@@ -3,7 +3,7 @@ id: 05
 title: Define the fit criteria Rune must pass
 labels: [wayfinder:grilling]
 status: open
-assignee:
+assignee: Dima Portenko
 blocked_by: []
 ---
 
