@@ -42,6 +42,7 @@ explicit cut list. Done when the native app's first slice could start with nothi
 
 - [Assess Blitz as a future full-fidelity rendering path](04-blitz-full-fidelity-path.md): viable later with caveats (beta, no fragmentation, we paginate); embeddable via anyrender; not for v1
 - [Inventory ook-reader for the port](01-inventory-ook-reader.md): only the webview renderer (~1,150 lines of JS/CSS) must be rebuilt; about 2.9k lines of logic port; anchors are `nth-child` DOM paths plus a character offset
+- [Survey Rust building blocks for XHTML and a book-CSS subset](03-xhtml-css-building-blocks.md): roxmltree (+ entity pre-pass), simplecss behind a trait, own cascade, parley; hyphenation and pagination are ours
 
 ## Not yet specified
 
