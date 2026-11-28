@@ -44,6 +44,7 @@ explicit cut list. Done when the native app's first slice could start with nothi
 - [Inventory ook-reader for the port](01-inventory-ook-reader.md): only the webview renderer (~1,150 lines of JS/CSS) must be rebuilt; about 2.9k lines of logic port; anchors are `nth-child` DOM paths plus a character offset
 - [Survey Rust building blocks for XHTML and a book-CSS subset](03-xhtml-css-building-blocks.md): roxmltree (+ entity pre-pass), simplecss behind a trait, own cascade, parley; hyphenation and pagination are ours
 - [Audit Rune's capabilities for a native book view](02-rune-book-view-audit.md): selection, justify, images, runtime fonts and Android all fine; spans lack family and small caps; no hyphenation; pagination only through hidden parley internals; iOS is a bare host; battery manageable if our Swift host pauses CADisplayLink
+- [Define the fit criteria Rune must pass](05-rune-fit-criteria.md): must draw our own parley layout with selection, run in the iOS sim through our Swift host, draw no frames at rest, select within a page, lay out a chapter in under 200 ms; needing a fork of Rune fails it
 
 ## Not yet specified
 
@@ -65,7 +66,8 @@ explicit cut list. Done when the native app's first slice could start with nothi
   text input. Battery measured with Instruments.
 - **Test strategy** — headless rendering/element-tree checks, ported unit tests.
 - **Slice order for the spec** — the walking-skeleton sequence to parity.
-- **Fallback framework evaluation** — only if the Rune spike fails its fit criteria.
+- **Fallback framework evaluation** — only if the Rune spike fails the fit criteria (i.e. a
+  must-have needs a Rune fork).
 - **Scroll reading mode** — maybe, later; not part of parity.
 
 ## Out of scope
