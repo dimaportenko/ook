@@ -40,6 +40,8 @@ explicit cut list. Done when the native app's first slice could start with nothi
 
 <!-- one line per closed ticket: - [title](NN-slug.md): gist -->
 
+- [Assess Blitz as a future full-fidelity rendering path](04-blitz-full-fidelity-path.md): viable later with caveats (beta, no fragmentation, we paginate); embeddable via anyrender; not for v1
+
 ## Not yet specified
 
 - **Pagination & locator mapping** — how laid-out lines split into pages, how a text anchor
