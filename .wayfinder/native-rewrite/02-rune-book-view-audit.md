@@ -1,0 +1,23 @@
+---
+id: 02
+title: Audit Rune's capabilities for a native book view
+labels: [wayfinder:research]
+status: open
+assignee:
+blocked_by: []
+---
+
+## Question
+
+Can Rune (github.com/anomalyco/rune, `dev` branch) host a paginated EPUB book view and the rest of the app? From primary sources (README, `crates/rune/README.md`, `rune-kit`, examples, source):
+
+- Rich text: italic, size, weight, family, letter-spacing, small caps, colour, underline per span; paragraph alignment/indent/justification; hyphenation.
+- Text measurement: can we get line boxes / line breaks / glyph positions to split text into pages? Is parley exposed?
+- Inline and block images; custom drawing.
+- Text selection across multiple paragraphs in app-drawn text; reading the selected string; link hit-testing.
+- Runtime-loaded fonts (fonts embedded in an EPUB).
+- Accessibility (accesskit) for long text.
+- Platform status: macOS, iOS (simulator + device, packaging), Linux, **Android**.
+- Async/background work (tokio, reqwest, streaming) integration with the app loop.
+- Text input, scrolling lists, drawers/popovers, markdown rendering for chat.
+- Maturity: pre-release risk, API churn, headless testing.
