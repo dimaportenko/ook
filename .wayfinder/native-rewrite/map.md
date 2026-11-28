@@ -43,6 +43,7 @@ explicit cut list. Done when the native app's first slice could start with nothi
 - [Assess Blitz as a future full-fidelity rendering path](04-blitz-full-fidelity-path.md): viable later with caveats (beta, no fragmentation, we paginate); embeddable via anyrender; not for v1
 - [Inventory ook-reader for the port](01-inventory-ook-reader.md): only the webview renderer (~1,150 lines of JS/CSS) must be rebuilt; about 2.9k lines of logic port; anchors are `nth-child` DOM paths plus a character offset
 - [Survey Rust building blocks for XHTML and a book-CSS subset](03-xhtml-css-building-blocks.md): roxmltree (+ entity pre-pass), simplecss behind a trait, own cascade, parley; hyphenation and pagination are ours
+- [Audit Rune's capabilities for a native book view](02-rune-book-view-audit.md): selection, justify, images, runtime fonts and Android all fine; spans lack family and small caps; no hyphenation; pagination only through hidden parley internals; iOS is a bare host; battery manageable if our Swift host pauses CADisplayLink
 
 ## Not yet specified
 
@@ -59,7 +60,9 @@ explicit cut list. Done when the native app's first slice could start with nothi
 - **Book resources** — images, SVG covers, embedded fonts, internal/external links, footnotes.
 - **Accessibility of book text** — AX tree for paginated native text (iOS VoiceOver, macOS).
 - **Platform plumbing** — async runtime/network (reqwest, SSE) inside Rune's loop, keychain,
-  window-frame autosave, iOS build/packaging without `dx`.
+  window-frame autosave, iOS build/packaging without `dx`. iOS needs our own Swift host
+  (Rune ships only `LayerHost`): pausing CADisplayLink when idle, Low Power/ProMotion pacing, native
+  text input. Battery measured with Instruments.
 - **Test strategy** — headless rendering/element-tree checks, ported unit tests.
 - **Slice order for the spec** — the walking-skeleton sequence to parity.
 - **Fallback framework evaluation** — only if the Rune spike fails its fit criteria.
