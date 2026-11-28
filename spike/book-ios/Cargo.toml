@@ -1,0 +1,13 @@
+[package]
+name = "book-ios"
+version = "0.0.0"
+edition.workspace = true
+publish = false
+
+[lib]
+crate-type = ["staticlib"]
+
+[dependencies]
+rune.workspace = true
+book-view = { path = "../book-view" }
+ook-layout-spike = { path = "../ook-layout-spike" }

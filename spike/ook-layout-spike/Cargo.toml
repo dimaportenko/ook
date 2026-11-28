@@ -1,0 +1,11 @@
+[package]
+name = "ook-layout-spike"
+version = "0.0.0"
+edition.workspace = true
+publish = false
+
+# Rune-free on purpose: this stands in for ook-layout.
+[dependencies]
+parley.workspace = true
+swash.workspace = true
+roxmltree.workspace = true

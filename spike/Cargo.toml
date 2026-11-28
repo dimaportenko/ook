@@ -1,0 +1,26 @@
+# PROTOTYPE: throwaway spike for "Spike a paginated, selectable chapter in Rune" (ook #7).
+[workspace]
+resolver = "3"
+members = ["ook-layout-spike", "book-view", "book-ios"]
+
+[workspace.package]
+edition = "2024"
+
+[workspace.dependencies]
+rune = { git = "https://github.com/anomalyco/rune", rev = "e9233e3881e2eb7e6de2e6f54c9b84bc637bf68b" }
+parley = { version = "0.12", default-features = false, features = ["std", "system"] }
+swash = "0.2.10"
+roxmltree = "0.21"
+
+[patch.crates-io]
+winit = { git = "https://github.com/anomalyco/rune", rev = "e9233e3881e2eb7e6de2e6f54c9b84bc637bf68b" }
+sctk-adwaita = { git = "https://github.com/anomalyco/rune", rev = "e9233e3881e2eb7e6de2e6f54c9b84bc637bf68b" }
+parley_engine = { git = "https://github.com/anomalyco/rune", rev = "e9233e3881e2eb7e6de2e6f54c9b84bc637bf68b" }
+wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "e9233e3881e2eb7e6de2e6f54c9b84bc637bf68b" }
+naga = { git = "https://github.com/anomalyco/rune", rev = "e9233e3881e2eb7e6de2e6f54c9b84bc637bf68b" }
+accesskit_windows = { git = "https://github.com/anomalyco/rune", rev = "e9233e3881e2eb7e6de2e6f54c9b84bc637bf68b" }
+accesskit_macos = { git = "https://github.com/anomalyco/rune", rev = "e9233e3881e2eb7e6de2e6f54c9b84bc637bf68b" }
+accesskit_atspi_common = { git = "https://github.com/anomalyco/rune", rev = "e9233e3881e2eb7e6de2e6f54c9b84bc637bf68b" }
+
+[profile.dev.package."*"]
+opt-level = 2

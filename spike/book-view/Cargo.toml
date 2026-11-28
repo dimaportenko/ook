@@ -1,0 +1,13 @@
+[package]
+name = "book-view"
+version = "0.0.0"
+edition.workspace = true
+publish = false
+
+[dependencies]
+rune = { workspace = true, features = ["tooling"] }
+ook-layout-spike = { path = "../ook-layout-spike" }
+
+[[bin]]
+name = "book-mac"
+path = "src/main.rs"
