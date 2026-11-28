@@ -21,3 +21,4 @@ Can Rune (github.com/anomalyco/rune, `dev` branch) host a paginated EPUB book vi
 - Async/background work (tokio, reqwest, streaming) integration with the app loop.
 - Text input, scrolling lists, drawers/popovers, markdown rendering for chat.
 - Maturity: pre-release risk, API churn, headless testing.
+- Energy efficiency on mobile: on-demand rendering / idle at zero frames, animation settling, damage tracking, frame caching, present mode and ProMotion, background throttling — battery risk for a mostly-static reading app.
