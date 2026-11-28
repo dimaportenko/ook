@@ -41,11 +41,13 @@ explicit cut list. Done when the native app's first slice could start with nothi
 <!-- one line per closed ticket: - [title](NN-slug.md): gist -->
 
 - [Assess Blitz as a future full-fidelity rendering path](04-blitz-full-fidelity-path.md): viable later with caveats (beta, no fragmentation, we paginate); embeddable via anyrender; not for v1
+- [Inventory ook-reader for the port](01-inventory-ook-reader.md): only the webview renderer (~1,150 lines of JS/CSS) must be rebuilt; about 2.9k lines of logic port; anchors are `nth-child` DOM paths plus a character offset
 
 ## Not yet specified
 
 - **Pagination & locator mapping** — how laid-out lines split into pages, how a text anchor
-  maps to/from a page, re-pagination on resize/theme change, per-chapter/per-book page counts.
+  maps to/from a page, re-pagination on resize/theme change, per-chapter/per-book page counts. Must stay compatible with
+  the existing `nth-child`-path + char-offset anchors (or define the new anchor format).
   Hangs on who owns layout.
 - **Selection → chat** — selection model in the native book view, the chat panel, streaming
   markdown rendering, prompt templates UI.
