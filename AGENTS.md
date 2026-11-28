@@ -4,7 +4,7 @@
 
 ### Issue tracker
 
-Local markdown under `.scratch/<feature>/` (wayfinder map: `.scratch/native-rewrite/map.md`). See `docs/agents/issue-tracker.md`.
+GitHub Issues on dimaportenko/ook, via the `gh` CLI. See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 
