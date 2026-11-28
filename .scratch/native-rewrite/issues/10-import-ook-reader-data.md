@@ -1,11 +1,8 @@
----
-id: 10
-title: Design the one-time import of ook-reader data
-labels: [wayfinder:grilling]
-status: open
-assignee:
-blocked_by: [01]
----
+# Design the one-time import of ook-reader data
+
+Type: grilling
+Status: open
+Blocked by: 01
 
 ## Question
 

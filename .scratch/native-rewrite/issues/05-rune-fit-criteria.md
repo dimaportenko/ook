@@ -1,17 +1,14 @@
----
-id: 05
-title: Define the fit criteria Rune must pass
-labels: [wayfinder:grilling]
-status: closed
-assignee: Dima Portenko
-blocked_by: []
----
+# Define the fit criteria Rune must pass
+
+Type: grilling
+Status: resolved
+Claimed by: Dima Portenko
 
 ## Question
 
 What pass/fail bar must Rune clear in the book-view spike to be chosen? Pin down must-haves (e.g. paginated chapter with italics/headings, cross-paragraph selection readable as a string, smooth page turn, runs in the iOS simulator, idles at zero frames on a static page so it doesn't drain battery), nice-to-haves, deal-breakers (e.g. no path to Android, unpatchable gaps), and how pre-release risk is weighed.
 
-## Resolution
+## Answer
 
 Settled in a grilling session (2026-11-28). The spike in [Spike a paginated, selectable chapter in Rune](06-rune-book-view-spike.md) is judged against this bar.
 

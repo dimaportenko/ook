@@ -1,11 +1,7 @@
----
-id: 03
-title: Survey Rust building blocks for XHTML and a book-CSS subset
-labels: [wayfinder:research]
-status: closed
-assignee:
-blocked_by: []
----
+# Survey Rust building blocks for XHTML and a book-CSS subset
+
+Type: research
+Status: resolved
 
 ## Question
 
@@ -16,7 +12,7 @@ Which pure-Rust crates parse EPUB XHTML and a subset of CSS well enough to build
 - Text shaping / line breaking / hyphenation if we own layout: parley, cosmic-text, hyphenation crates.
 - How established native (non-webview) readers do this — e.g. KOReader/crengine — what CSS subset they support and why.
 
-## Resolution
+## Answer
 
 **Recommended stack: roxmltree + an entity pre-pass for XHTML; simplecss behind our own trait for CSS; our own cascade; parley for layout; hypher for hyphenation.**
 - roxmltree 0.21 and quick-xml both treat `<a id="x"/>` as empty, which a probe confirmed. html5ever reproduces the ADR-0003 bug. roxmltree rejects `&nbsp;`, so we need an entity pre-pass. xml5ever (alpha) is only an optional lenient fallback.

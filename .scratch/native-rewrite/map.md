@@ -1,8 +1,5 @@
----
-title: Native rewrite of Ook Reader
-labels: [wayfinder:map]
-status: open
----
+# Native rewrite of Ook Reader
+
 
 ## Destination
 
@@ -38,13 +35,13 @@ explicit cut list. Done when the native app's first slice could start with nothi
 
 ## Decisions so far
 
-<!-- one line per closed ticket: - [title](NN-slug.md): gist -->
+<!-- one line per resolved ticket: - [title](issues/NN-slug.md): gist -->
 
-- [Assess Blitz as a future full-fidelity rendering path](04-blitz-full-fidelity-path.md): viable later with caveats (beta, no fragmentation, we paginate); embeddable via anyrender; not for v1
-- [Inventory ook-reader for the port](01-inventory-ook-reader.md): only the webview renderer (~1,150 lines of JS/CSS) must be rebuilt; about 2.9k lines of logic port; anchors are `nth-child` DOM paths plus a character offset
-- [Survey Rust building blocks for XHTML and a book-CSS subset](03-xhtml-css-building-blocks.md): roxmltree (+ entity pre-pass), simplecss behind a trait, own cascade, parley; hyphenation and pagination are ours
-- [Audit Rune's capabilities for a native book view](02-rune-book-view-audit.md): selection, justify, images, runtime fonts and Android all fine; spans lack family and small caps; no hyphenation; pagination only through hidden parley internals; iOS is a bare host; battery manageable if our Swift host pauses CADisplayLink
-- [Define the fit criteria Rune must pass](05-rune-fit-criteria.md): must draw our own parley layout with selection, run in the iOS sim through our Swift host, draw no frames at rest, select within a page, lay out a chapter in under 200 ms; needing a fork of Rune fails it
+- [Assess Blitz as a future full-fidelity rendering path](issues/04-blitz-full-fidelity-path.md): viable later with caveats (beta, no fragmentation, we paginate); embeddable via anyrender; not for v1
+- [Inventory ook-reader for the port](issues/01-inventory-ook-reader.md): only the webview renderer (~1,150 lines of JS/CSS) must be rebuilt; about 2.9k lines of logic port; anchors are `nth-child` DOM paths plus a character offset
+- [Survey Rust building blocks for XHTML and a book-CSS subset](issues/03-xhtml-css-building-blocks.md): roxmltree (+ entity pre-pass), simplecss behind a trait, own cascade, parley; hyphenation and pagination are ours
+- [Audit Rune's capabilities for a native book view](issues/02-rune-book-view-audit.md): selection, justify, images, runtime fonts and Android all fine; spans lack family and small caps; no hyphenation; pagination only through hidden parley internals; iOS is a bare host; battery manageable if our Swift host pauses CADisplayLink
+- [Define the fit criteria Rune must pass](issues/05-rune-fit-criteria.md): must draw our own parley layout with selection, run in the iOS sim through our Swift host, draw no frames at rest, select within a page, lay out a chapter in under 200 ms; needing a fork of Rune fails it
 
 ## Not yet specified
 

@@ -1,11 +1,7 @@
----
-id: 02
-title: Audit Rune's capabilities for a native book view
-labels: [wayfinder:research]
-status: closed
-assignee:
-blocked_by: []
----
+# Audit Rune's capabilities for a native book view
+
+Type: research
+Status: resolved
 
 ## Question
 
@@ -23,7 +19,7 @@ Can Rune (github.com/anomalyco/rune, `dev` branch) host a paginated EPUB book vi
 - Maturity: pre-release risk, API churn, headless testing.
 - Energy efficiency on mobile: on-demand rendering / idle at zero frames, animation settling, damage tracking, frame caching, present mode and ProMotion, background throttling — battery risk for a mostly-static reading app.
 
-## Resolution
+## Answer
 
 **Rune is good enough to put through the spike, but it has real gaps for book text and iOS. This comes from reading the source at `dev` e9233e3881e2; nothing was run.**
 - **Strong:** cross-paragraph selection (`selection_group`) with the string readable back; justify and `text_indent`; link hit-testing; inline and block images; runtime fonts (`rune_text::add_font`); headless testing; Android has a Kotlin host and a CI-built APK.

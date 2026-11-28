@@ -1,11 +1,7 @@
----
-id: 01
-title: Inventory ook-reader for the port
-labels: [wayfinder:research]
-status: closed
-assignee:
-blocked_by: []
----
+# Inventory ook-reader for the port
+
+Type: research
+Status: resolved
 
 ## Question
 
@@ -17,7 +13,7 @@ What exactly must the native app reproduce, and what ports as-is? From `~/work/h
 - SQLite schema and migrations (`src/db`), data dir location, keychain usage.
 - Existing tests that encode behaviour worth keeping.
 
-## Resolution
+## Answer
 
 **The renderer is the only part that has to be rewritten from scratch. Roughly 2,900 production lines and 5,000 test lines port.**
 - WebKit does the rendering today: two sandboxed iframes with about 1,150 lines of injected JS/CSS handle column pagination, anchor save/restore, gestures, theming and the two-slot chapter transition. The native book view must take all of that over.

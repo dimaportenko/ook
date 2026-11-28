@@ -1,11 +1,8 @@
----
-id: 09
-title: Decide the workspace and crate layout
-labels: [wayfinder:grilling]
-status: open
-assignee:
-blocked_by: [01, 07]
----
+# Decide the workspace and crate layout
+
+Type: grilling
+Status: open
+Blocked by: 01, 07
 
 ## Question
 

@@ -1,11 +1,8 @@
----
-id: 07
-title: Decide who owns book layout
-labels: [wayfinder:grilling]
-status: open
-assignee:
-blocked_by: [02, 04, 06]
----
+# Decide who owns book layout
+
+Type: grilling
+Status: open
+Blocked by: 02, 04, 06
 
 ## Question
 

@@ -1,11 +1,8 @@
----
-id: 08
-title: Define the block model and the book-CSS allowlist
-labels: [wayfinder:grilling]
-status: open
-assignee:
-blocked_by: [01, 03]
----
+# Define the block model and the book-CSS allowlist
+
+Type: grilling
+Status: open
+Blocked by: 01, 03
 
 ## Question
 

@@ -1,11 +1,8 @@
----
-id: 06
-title: Spike a paginated, selectable chapter in Rune
-labels: [wayfinder:prototype]
-status: open
-assignee:
-blocked_by: [02, 05]
----
+# Spike a paginated, selectable chapter in Rune
+
+Type: prototype
+Status: open
+Blocked by: 02, 05
 
 ## Question
 
