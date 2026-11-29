@@ -11,3 +11,43 @@ _Avoid_: Renderer, layout engine, webview
 **Page**:
 One laid-out screenful of a **content document**, produced by a **book engine**, holding the text it shows and where each character sits. It is distinct from a *page number*, which is always derived and never stored.
 _Avoid_: Screen, view, column
+
+## Styling a content document
+
+**Style layer**:
+One of three tiers that decide how a **content document** looks, from weakest to strongest: **RS defaults**, **author styles**, **reading settings**.
+_Avoid_: Stylesheet origin, override layer (ook-reader's name for the top tier)
+
+**RS defaults**:
+The reader's own baseline styles for every element (what a heading, a blockquote or a list looks like before the book says anything). They lose to **author styles**.
+_Avoid_: UA stylesheet, normalize
+
+**Author styles**:
+The styles the publication ships, in its stylesheets and `style` attributes, reduced to the properties the reader honours.
+_Avoid_: Publisher CSS, book CSS
+
+**Reading settings**:
+The reader's choices (theme, font, size, line height, margins), which always win on every **reader-owned property**.
+_Avoid_: User CSS, preferences
+
+**Reader-owned property**:
+A style property only **reading settings** control. Font family, line height, text and background colour, page margins and body font size are reader-owned, and **author styles** for them are ignored.
+_Avoid_: Locked property
+
+## The block model
+
+**Block**:
+One vertical unit of a **content document** as the **book engine** sees it. It is either a **container block**, a **text block**, a **replaced block** or a rule.
+_Avoid_: Box, node, element
+
+**Container block**:
+A **block** that holds other blocks and contributes only edges: margins, padding, borders, list numbering. A blockquote or a list is a container block.
+_Avoid_: Wrapper, section
+
+**Text block**:
+A **block** holding one flow of styled text, laid out as lines. It is the only block a **page** break can split.
+_Avoid_: Paragraph (a text block need not be a `p`)
+
+**Replaced block**:
+A **block** whose content is an image rather than text, such as an `img` or an SVG.
+_Avoid_: Media block, figure
