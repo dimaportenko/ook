@@ -1,0 +1,221 @@
+book	docs	strict_fail_nopre	fail_after_pre	entities_replaced	css_sheets	style_blocks	css_loss_sheets	allowlisted_decls	lost_decls_ook_wanted	lost_pct
+idpf-accessible_epub_3	22	0	0	0	2	1	0	228	0	0.0
+idpf-childrens-literature	3	0	0	0	2	0	2	45	14	31.1
+idpf-childrens-media-query	2	0	0	0	2	0	2	25	13	52.0
+idpf-cole-voyage-of-life	11	0	0	0	1	0	0	7	0	0.0
+idpf-epub30-spec	11	0	0	0	1	0	1	160	1	0.6
+idpf-figure-gallery-bindings	3	0	0	0	3	0	1	60	1	1.7
+idpf-georgia-cfi	3	0	0	0	1	0	1	7	2	28.6
+idpf-haruko-ahl	15	0	0	0	3	0	0	8	0	0.0
+idpf-hefty-water	2	0	0	0	0	1	0	3	0	0.0
+idpf-indexing-for-eds-and-auths-3md	23	0	0	0	1	0	0	654	0	0.0
+idpf-internallinks	9	0	0	0	16	1	1	312	1	0.3
+idpf-israelsailing	13	0	0	0	1	0	0	71	0	0.0
+idpf-jlreq-in-english	160	0	0	0	2	0	1	99	5	5.1
+idpf-kusamakura-preview	4	0	0	0	2	0	0	100	0	0.0
+idpf-linear-algebra	94	0	0	0	2	0	0	188	0	0.0
+idpf-mahabharata	2015	0	0	0	1	0	0	8	0	0.0
+idpf-moby-dick-mo	144	0	0	0	1	0	0	128	0	0.0
+idpf-moby-dick	144	0	0	0	1	0	0	128	0	0.0
+idpf-page-blanche	11	0	0	0	1	0	0	3	0	0.0
+idpf-quiz-bindings	3	0	0	0	2	0	1	28	1	3.6
+idpf-regime-anticancer-arabic	4	0	0	0	1	0	0	16	0	0.0
+idpf-sous-le-vent	14	0	0	0	1	13	0	359	0	0.0
+idpf-trees	3	0	0	0	1	3	0	15	0	0.0
+idpf-wasteland-otf-obf	2	0	0	0	3	0	1	16	1	6.2
+pg-1080	3	0	0	0	2	0	0	43	0	0.0
+pg-11	14	0	0	0	2	0	0	64	0	0.0
+pg-120	38	0	0	0	2	0	0	104	0	0.0
+pg-1232	38	0	0	0	2	0	0	71	0	0.0
+pg-1342	17	0	0	0	2	0	0	107	0	0.0
+pg-174	23	0	0	0	2	0	0	66	0	0.0
+pg-1952	3	0	0	0	2	0	0	48	0	0.0
+pg-2554	44	0	0	0	2	0	0	82	0	0.0
+pg-2814	18	0	0	0	2	0	0	66	0	0.0
+pg-345	32	0	0	0	2	0	0	93	0	0.0
+pg-35	19	0	0	0	2	0	0	65	0	0.0
+pg-46	5	0	0	0	2	0	0	49	0	0.0
+pg-55	27	0	0	0	2	0	0	65	0	0.0
+pg-64317	7	0	0	0	2	0	0	65	0	0.0
+pg-730	55	0	0	0	2	0	0	54	0	0.0
+pg-76	50	0	0	0	2	0	0	89	0	0.0
+pg-84	31	0	0	0	2	0	0	64	0	0.0
+pg-844	5	0	0	0	2	0	0	48	0	0.0
+pg-98	47	0	0	0	2	0	0	58	0	0.0
+pgimg-84	31	0	0	0	2	0	0	64	0	0.0
+se-arthur-conan-doyle-the-hound-of-the-baskervilles	22	0	0	0	3	0	1	162	4	2.5
+se-bram-stoker-dracula	36	0	0	0	3	0	2	218	12	5.5
+se-charles-dickens-great-expectations	64	0	0	0	3	0	1	146	4	2.7
+se-fyodor-dostoevsky-crime-and-punishment-constance-garnett	54	0	0	0	3	0	1	152	4	2.6
+se-h-g-wells-the-time-machine	19	0	0	0	3	0	1	138	4	2.9
+se-herman-melville-moby-dick	146	0	0	0	3	0	2	240	5	2.1
+se-jane-austen-pride-and-prejudice	66	0	0	0	3	0	1	147	4	2.7
+se-mary-shelley-frankenstein	39	0	0	0	3	0	2	186	10	5.4
+se-oscar-wilde-the-picture-of-dorian-gray	27	0	0	0	3	0	1	148	4	2.7
+se-robert-louis-stevenson-treasure-island	49	0	0	0	3	0	1	157	4	2.5
+se-t-s-eliot-poetry	7	0	0	0	3	0	2	186	5	2.7
+se-william-shakespeare-hamlet	13	0	0	0	3	0	2	209	21	10.0
+
+==== AGGREGATE ====
+  @media class: media-conditional	31
+  @media class: media-print/other	4
+  @media class: media-screen/all	4
+LOST by feature [:empty/:root/other-structural]	1
+LOST by feature [:last/only-child]	2
+LOST by feature [:nth-*+> child]	1
+LOST by feature [attribute []+> child+namespace |]	1
+LOST by feature [attribute []+namespace |]	11
+LOST by feature [attribute []]	2
+LOST decls (inside media-conditional)	25
+LOST decls (inside media-screen/all)	5
+LOST decls (inside supports/document)	64
+LOST decls (selector unsupported, all)	137
+LOST decls (selector unsupported, ook-wanted)	26
+LOST rule-selectors (selector unsupported, all)	50
+LOST rule-selectors (selector unsupported, ook-wanted)	18
+LOST rules (inside media-conditional)	9
+LOST rules (inside media-screen/all)	4
+LOST rules (inside supports/document)	19
+allowlisted_decls_total_nonprint	6122
+at-rule @charset	82
+at-rule @font-face	40
+at-rule @import	8
+at-rule @media	39
+at-rule @namespace	50
+at-rule @page	2
+at-rule @supports	29
+books	56
+books.with_css_loss	21
+books.with_css_loss[idpf]	9
+books.with_css_loss[se]	12
+books.with_ook_wanted_loss	21
+books.with_ook_wanted_loss_ge_1pct	19
+books.with_ook_wanted_loss_ge_5pct	8
+books[idpf]	24
+books[pg]	19
+books[pgimg]	1
+books[se]	12
+css.bytes	347300
+css.sheets	146
+css.sheets_with_loss	28
+css.simplecss_rules_total	4211
+decls.allowlisted_ref[media-conditional]	19
+decls.allowlisted_ref[media-print/other]	18
+decls.allowlisted_ref[media-screen/all]	4
+decls.allowlisted_ref[supports/document]	28
+decls.allowlisted_ref[top]	6071
+docs	3764
+docs.fail_after_prepass	0
+docs.fail_after_prepass[idpf]	0
+docs.fail_after_prepass[pg]	0
+docs.fail_after_prepass[pgimg]	0
+docs.fail_after_prepass[se]	0
+docs.fail_default_opts_no_prepass	2545
+docs.fail_without_prepass	0
+docs.with_doctype	2545
+docs[idpf]	2715
+docs[pg]	476
+docs[pgimg]	31
+docs[se]	542
+entities_replaced	0
+lost-but-unwanted decls (pseudo-element/dynamic)	111
+lost_decls_ook_wanted_total	120
+rules.ref[media-conditional]	25
+rules.ref[media-print/other]	26
+rules.ref[media-screen/all]	13
+rules.ref[supports/document]	43
+rules.ref[top]	2983
+rules.ref_touching_allowlist[media-conditional]	9
+rules.ref_touching_allowlist[media-print/other]	11
+rules.ref_touching_allowlist[media-screen/all]	4
+rules.ref_touching_allowlist[supports/document]	19
+rules.ref_touching_allowlist[top]	2572
+sel feature + adjacent sibling: seen	343
+sel feature + adjacent sibling: simplecss KEPT	327
+sel feature :*-of-type: seen	2
+sel feature :*-of-type: simplecss KEPT	2
+sel feature :empty/:root/other-structural: seen	1
+sel feature :first-child: seen	6
+sel feature :first-child: simplecss KEPT	6
+sel feature :lang(): seen	1
+sel feature :lang(): simplecss KEPT	1
+sel feature :last/only-child: seen	2
+sel feature :nth-*: seen	1
+sel feature > child: seen	374
+sel feature > child: simplecss KEPT	370
+sel feature attribute []: seen	37
+sel feature attribute []: simplecss KEPT	23
+sel feature dynamic pseudo-class: seen	31
+sel feature dynamic pseudo-class: simplecss KEPT	31
+sel feature namespace |: seen	12
+sel feature pseudo-element: seen	32
+selectors.top_dropped	50
+selectors.top_total	3865
+style attributes	3400
+
+==== EXAMPLES ====
+## @import
+  - idpf-internallinks: @import url("sim2ruby.css")
+  - idpf-internallinks: @import url("cas.css")
+  - idpf-wasteland-otf-obf: @import "wasteland.css"
+  - idpf-wasteland-otf-obf: @import "fonts.css"
+## @media media-conditional
+  - idpf-childrens-media-query: @media screen and (max-width:480px)
+  - idpf-childrens-media-query: @media screen and (orientation:landscape)
+  - idpf-moby-dick-mo: @media all and (orientation:portrait)
+  - idpf-moby-dick-mo: @media all and (orientation:landscape)
+  - idpf-moby-dick: @media all and (orientation:portrait)
+  - idpf-moby-dick: @media all and (orientation:landscape)
+## @media media-print/other
+  - idpf-accessible_epub_3: @media speech
+  - idpf-internallinks: @media print
+  - idpf-jlreq-in-english: @media print
+  - idpf-jlreq-in-english: @media aural
+## @media media-screen/all
+  - idpf-jlreq-in-english: @media screen
+  - idpf-jlreq-in-english: @media all
+## @supports
+  - se-arthur-conan-doyle-the-hound-of-the-baskervilles: @supports (filter: invert(100%))
+  - se-arthur-conan-doyle-the-hound-of-the-baskervilles: @supports (font-size: 0)
+  - se-bram-stoker-dracula: @supports (filter: invert(100%))
+  - se-bram-stoker-dracula: @supports (font-size: 0)
+  - se-bram-stoker-dracula: @supports (display: flex) and (min-height: calc(98vh - 3em))
+  - se-bram-stoker-dracula: @supports selector(::marker)
+## LOST inside media-conditional
+  - idpf-childrens-media-query/EPUB/childrens-book-style.css: { div[epub|type="chapter"] } in media:screen and (max-width:480px) => background-position: top center, bottom center; background-size: 30% auto, 50% auto; padding: 1em; m
+  - idpf-childrens-media-query/EPUB/childrens-book-style.css: { h1 } in media:screen and (max-width:480px) => margin: 50% auto 0 0; font-size: 1em; text-align: center;
+  - idpf-childrens-media-query/EPUB/childrens-book-style.css: { p } in media:screen and (max-width:480px) => margin-left: 25%;
+  - idpf-childrens-media-query/EPUB/childrens-book-style.css: { div[epub|type="chapter"] } in media:screen and (orientation:landscape) => background-position: 97% 40%, bottom center; background-size: 20% auto, 50% auto; -webkit-column-cou
+  - se-william-shakespeare-hamlet/epub/css/local.css: { .epub-type-contains-word-z3998-drama td, .epub-type-contains-word-z3998-drama td.epub-type-contains-word-z3998-persona, .epub-type-contains-word-z3998-drama td.last-child } in media:all and (max-width: 400px) => display: block; padding: 0; text-align: left; width: 100%;
+  - se-william-shakespeare-hamlet/epub/css/local.css: { .epub-type-contains-word-z3998-drama td.epub-type-contains-word-z3998-persona } in media:all and (max-width: 400px) => break-after: avoid; page-break-after: avoid; margin-top: 1.5em;
+## LOST inside media-screen/all
+  - idpf-jlreq-in-english/OEBPS/css/base.css: { .sec_ref } in media:screen => font-style: italic;
+  - idpf-jlreq-in-english/OEBPS/css/base.css: { ins } in media:screen => text-decoration: underline; background-color: #CCFFCC;
+  - idpf-jlreq-in-english/OEBPS/css/base.css: { del, del a } in media:screen => text-decoration: line-through; color:#CCCCCC;
+  - idpf-jlreq-in-english/OEBPS/css/base.css: { span.index-link } in media:screen => margin-left: 1em;
+## LOST inside supports/document
+  - se-arthur-conan-doyle-the-hound-of-the-baskervilles/epub/css/core.css: { section.epub-type-contains-word-titlepage h1, section.epub-type-contains-word-titlepage p, section.epub-type-contains-word-colophon h2, section.epub-type-contains-word-imprint h2 } in supports => display: block;
+  - se-bram-stoker-dracula/epub/css/core.css: { section.epub-type-contains-word-titlepage h1, section.epub-type-contains-word-titlepage p, section.epub-type-contains-word-colophon h2, section.epub-type-contains-word-imprint h2 } in supports => display: block;
+  - se-bram-stoker-dracula/epub/css/local.css: { section.epub-type-contains-word-dedication } in supports => align-items: center; box-sizing: border-box; display: flex; flex-direction: column; justify-content:
+  - se-bram-stoker-dracula/epub/css/local.css: { section.epub-type-contains-word-dedication > * } in supports => margin-top: 0; margin-right: 0; margin-bottom: 0; margin-left: 0;
+  - se-bram-stoker-dracula/epub/css/local.css: { ol.inline > li::marker } in supports => font-variant-numeric: inherit; white-space: normal;
+  - se-charles-dickens-great-expectations/epub/css/core.css: { section.epub-type-contains-word-titlepage h1, section.epub-type-contains-word-titlepage p, section.epub-type-contains-word-colophon h2, section.epub-type-contains-word-imprint h2 } in supports => display: block;
+## LOST selector [:empty/:root/other-structural]
+  - idpf-epub30-spec: .biblioentry:target
+## LOST selector [:last/only-child]
+  - idpf-childrens-media-query: p:last-child
+  - idpf-internallinks: li:last-child
+## LOST selector [:nth-*+> child]
+  - idpf-childrens-media-query: p > span:nth-child(even)
+## LOST selector [attribute []+> child+namespace |]
+  - idpf-childrens-literature: nav[epub|type~='toc'] > ol > li > ol > li
+## LOST selector [attribute []+namespace |]
+  - idpf-childrens-literature: span[epub|type~='bridgehead']
+  - idpf-childrens-literature: div[epub|type~='z3998:author']
+  - idpf-childrens-literature: span[epub|type~='pagebreak']
+  - idpf-childrens-literature: aside[epub|type~='annotation']
+  - idpf-childrens-media-query: div[epub|type="chapter"]
+  - idpf-figure-gallery-bindings: *[epub|type~='dedication']
+## LOST selector [attribute []]
+  - idpf-childrens-literature: nav[epub\:type~='landmarks']
+  - idpf-childrens-literature: nav[epub\:type~='page-list']

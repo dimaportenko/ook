@@ -1,0 +1,12 @@
+[package]
+name = "harness"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+cssparser = "0.38.0"
+entities = "1.0.1"
+roxmltree = "0.21.2"
+serde_json = "1.0.154"
+simplecss = "0.2.2"
+zip = "9.9.0"
