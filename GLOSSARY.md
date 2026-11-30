@@ -12,6 +12,16 @@ _Avoid_: Renderer, layout engine, webview
 One laid-out screenful of a **content document**, produced by a **book engine**, holding the text it shows and where each character sits. It is distinct from a *page number*, which is always derived and never stored.
 _Avoid_: Screen, view, column
 
+## Reading position
+
+**Text anchor**:
+A place in a **content document** that doesn't depend on layout: an element and a character offset into that element's source text. It survives any change of window size, font or **reading settings**.
+_Avoid_: Selector, locator, CFI, bookmark
+
+**Reading position**:
+Where the reader is in a **publication**: a spine item plus the **text anchor** of the first character of the **page** they're on. Only navigation moves it; re-pagination never does. The page number is always derived from it, never stored.
+_Avoid_: Progress, location, current page
+
 ## Styling a content document
 
 **Style layer**:
