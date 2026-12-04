@@ -22,6 +22,10 @@ _Avoid_: Selector, locator, CFI, bookmark
 Where the reader is in a **publication**: a spine item plus the **text anchor** of the first character of the **page** they're on. Only navigation moves it; re-pagination never does. The page number is always derived from it, never stored.
 _Avoid_: Progress, location, current page
 
+**Page turn**:
+Moving the **reading position** one **page** forward or back. A turn that crosses into the next or previous **content document** is the same kind of turn as one inside a chapter; there is no separate chapter transition.
+_Avoid_: Chapter transition, swipe (a swipe is one way to ask for a turn)
+
 ## Styling a content document
 
 **Style layer**:
