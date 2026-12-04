@@ -1,0 +1,528 @@
+# Slices to parity
+
+The hand-off spec for the native rewrite of `ook-reader`. It orders the work into vertical slices, specifies the first slice in full, and lists what is cut. It doesn't restate decisions. Each decision lives in its ticket on the [wayfinder map](https://github.com/dimaportenko/ook/issues/1) ("Decisions so far"), in `GLOSSARY.md` and in `docs/adr/`. Read those before starting a slice. Decided in [Order the slices to parity](https://github.com/dimaportenko/ook/issues/22).
+
+## Rules for every slice
+
+- **Vertical.** Each slice ends in something you can run and use on its platforms, from `ook-core` up to the screen. No slice is "just the crate".
+- **Done means:** the slice's named tests exist and pass in `just check` and in CI (both jobs), and its **by-hand checklist** has been walked, with any device numbers written into `docs/measurements.md` (created in slice 2). Test kinds, recipes and CI jobs are the ones in [Define the test strategy](https://github.com/dimaportenko/ook/issues/21).
+- **Ported tests move with their module**, in the slice that ports the module. They keep their name and what they assert, except where a decision changed the behaviour on purpose. The commit says why.
+- **Platforms.** macOS comes first in every slice. From slice 2 on, every slice also runs on iOS and is checked on a physical iPhone, unless its platform line says macOS only. The iOS by-hand items always include frames at rest (0 frames and 0 display-link ticks over 10 s on a still screen). From slice 9 on, they also include a VoiceOver-by-ear pass over what the slice added.
+- **Rune.** Slice 1 pins Rune `dev` at its latest commit, which must be `74dbc7f9f` or later and not older than `4f71f79` (the revision [Revisit the iOS host now that Rune ships RuneView](https://github.com/dimaportenko/ook/issues/24) read). Any later bump must pass `just check` and a manual run in the iOS simulator. After a bump, rerun the iOS by-hand checks of every finished slice that touch frames at rest, text input and VoiceOver (ADR-0004).
+- **Fog is execution.** Tuning by eye (spring constants, colours, accent values), choosing among equivalent crates for a helper, and naming are left to whoever builds the slice. Anything that would change a decision on the map goes back to the map as a new ticket.
+- **No new crates beyond the plan**, except `crates/ook-testkit` (slice 1). `ook-ai` is created in slice 10, when it gets code.
+
+## The order
+
+| # | Slice | Platforms | Depends on |
+|---|---|---|---|
+| 1 | Walking skeleton: one chapter on macOS | macOS (+ iOS-sim cargo build) | — |
+| 2 | The skeleton on iPhone | iOS | 1 |
+| 3 | The whole book: page strip, ToC, chrome | macOS, iOS | 1, 2 |
+| 4 | Library and reading position | macOS, iOS | 3 |
+| 5 | Page-turn animation and gestures | macOS, iOS | 3 |
+| 6 | Book styling: author styles and the full block model | macOS, iOS | 3 |
+| 7 | Links, images and embedded fonts | macOS, iOS | 4, 6 |
+| 8 | Themes and reading settings | macOS, iOS | 4, 6 |
+| 9 | Selection and VoiceOver | macOS, iOS | 5 |
+| 10 | AI keys, models and prompt templates | macOS, iOS | 4, 8 |
+| 11 | Chat | macOS, iOS | 9, 10 |
+| 12 | Import from ook-reader, then parity sign-off | macOS (import), both (sign-off) | 1–11 |
+
+Why this order:
+- Slices 1 and 2 build the riskiest part first: our own layout drawn through Rune and kept still at rest, on both platforms, with the device numbers measured before anything is built on top.
+- Slices 3–8 are reading. After slice 4 you can read your own books with the position kept. After 6–8 they look right.
+- Selection (9) follows the gestures (5), because a tap, a drag and a selection compete for the same input.
+- AI comes last: settings and keys (10), then chat (11).
+- The import (12) comes last because it fills tables from slices 4, 8 and 10. Until then, dev builds use the real data folder and may be wiped. The import only runs into a freshly created database, so delete the folder before running it ([Design the one-time import of ook-reader data](https://github.com/dimaportenko/ook/issues/11)).
+- Slices 5 and 6 depend only on 3 and may run in parallel, as may 7 and 8.
+
+---
+
+## Slice 1. Walking skeleton: one chapter on macOS
+
+**Goal.** `cargo run -p ook-macos -- fixtures/pg1661.epub` opens a window showing one chapter of The Adventures of Sherlock Holmes, laid out and paginated by `ook-layout`, drawn as `Pixels` pages with per-block `positioned_text` layers. Keys and edge clicks turn pages (no animation yet). The mouse selects text across paragraphs. A resize re-paginates and keeps the reading position. The whole test harness is in place and CI is green.
+
+**Starting material** (throwaway branches, never merged; copy code, not history):
+- [`prototype/voiceover-page`](https://github.com/dimaportenko/ook/tree/prototype/voiceover-page/spike), the newer spike: `spike/ook-layout-spike/src/lib.rs` (parse, `Typesetter`, `Page`, `raster`), `spike/book-view/src/lib.rs` (page element with per-block `positioned_text` in a caret-browsing `selection_group`, `a11y_hidden` raster), `spike/book-view/tests/criteria.rs` and `tests/a11y_dump.rs`, `spike/book-ios/src/lib.rs`, `spike/Cargo.toml` (the Rune pin and its `[patch.crates-io]` block), `spike/rust-toolchain.toml`.
+- `ook-reader` (read-only reference): `src/epub.rs` (the pure parts and their tests), `book/pg1661-adventures-of-sherlock-holmes.epub`, `tests/webkit/giant-paragraph.xhtml`.
+
+### Scope
+
+**Workspace** ([Decide the workspace and crate layout](https://github.com/dimaportenko/ook/issues/10))
+```
+Cargo.toml            workspace; [workspace.dependencies] pins rune (git rev) and parley/swash/roxmltree/simplecss;
+                      carries Rune's [patch.crates-io] block from that same rev
+rust-toolchain.toml   same channel as the pinned Rune; targets aarch64-apple-ios, aarch64-apple-ios-sim
+justfile              check, perf, soak, corpus, bless (see Harness)
+.github/workflows/ci.yml
+fixtures/             pg1661.epub, giant-paragraph.xhtml, red-headed-league.xhtml
+crates/ook-core       Publication, TextAnchor, Position, page_label
+crates/ook-layout     BookEngine, Page, FontLibrary, parse → blocks → typeset → paginate → raster, anchor mapping
+crates/ook-ui         app(services), book view module
+crates/ook-testkit    dev-only: fixture paths, PNG and JSON golden compare with OOK_BLESS=1
+apps/macos            the ~20-line bin (crate ook-macos)
+apps/ios/ook-ios      staticlib: ook_ios_new_view() → rune::ios::view_app(ook_ui::app(..)); no Swift yet
+```
+parley follows the version the pinned Rune uses (0.12 with the spike's pin). `ook-layout` builds its parley collection with system fonts turned off.
+
+**`ook-core`**
+- `Publication` over rbook: open, metadata, spine hrefs, content-document bytes, resource lookup by href. Port `epub.rs`'s pure parts with their tests: `read_metadata`, `spine_hrefs`, `open_with_spine`, `link_target`/`resolve_internal_link`, `extension_for`/`content_type_for`.
+- `TextAnchor` (`4/2/57:153`) with parse and serialize, and `Position { spine_index, anchor }` (ADR-0003).
+- `page_label` from `ui/reader.rs`, with its tests.
+
+**`ook-layout`**
+- `BookEngine` trait and the reader-owned engine (ADR-0001). Input: a content document, a resource resolver and `ReadingSettings`. Output: `Vec<Page>`.
+- XHTML: roxmltree with `allow_dtd: true` behind the entity pre-pass ([Check real EPUBs against strict XHTML parsing and simplecss](https://github.com/dimaportenko/ook/issues/14)).
+- Styles: the bundled **RS defaults** stylesheet, parsed by simplecss behind our own parser trait, and cascaded. Author styles wait for slice 6. A `ReadingSettings` value with the ook-reader defaults is applied post-cascade (ADR-0002), so the override path exists from the start.
+- Block model: container and text blocks. Replaced blocks are dropped with a debug log until slice 7.
+- Fonts: `FontLibrary` with **Literata** (regular, italic, bold, bold italic, OFL, with licence file) compiled in with `include_bytes!`. Literata is also the fallback face whenever the font setting is Publisher and the book embeds no usable font.
+- Pagination: greedy fill to the content height. Only text blocks split, between lines. A vertical margin at the top of a page is dropped. Orphans, widows and break properties wait for slice 6.
+- `Page` exactly as ADR-0001: positioned glyph runs, plain text, one rect per char, soft-break markers, anchor segments. Every run keeps its source element path and source-text range.
+- Mapping: `anchor_of(page)` and `page_of(anchor)`, with the non-rendered, past-the-end and unresolvable rules of [Define pagination and the text-anchor format](https://github.com/dimaportenko/ook/issues/13). Fragment `#id` resolution waits for slice 3.
+- Raster: `Page` + scale + colours → RGBA through swash. Day colours only.
+
+**`ook-ui`**
+- `app(services) -> impl View` with a `Services` struct. In slice 1 it holds only the publication to open. It grows one field per slice, each with a test fake in `ook_ui::testing`.
+- Book view: the chapter is laid out on a worker thread, which hands the pages back through a channel and Rune's `Waker`. Five pages stay mounted (current ±2) and are rasterized lazily on the worker.
+- Each page element has the final shape from [Spike VoiceOver reading of a paginated page](https://github.com/dimaportenko/ook/issues/23): the raster as `Pixels` (`a11y_hidden`), then one `positioned_text` per block (role heading with level, or paragraph), with soft breaks `uncopied`, inside a `selection_group` with `caret_browsing`. The current page is `role("document")`, labelled "Page n of m". Custom actions, announcements and labels on the turn zones wait for slice 9.
+- Turns: ←/→, Space/Shift+Space and PageDown/PageUp, plus clicks in the outer ~20% edge zones. They snap with no animation. At the chapter's first and last page they do nothing.
+- A small "N of M" label (`page_label`).
+- Resize: re-paginate once resizing has paused for ~150 ms, keep the old page visible until then, and land on `page_of(anchor)`. The anchor is held in memory only. Only navigation sets it.
+- `AppSpec::scenes` registers the book scene, so `--snap --scene book` works.
+
+**`apps/macos`**: `ook-macos <path.epub> [--spine N]`. Without `--spine`, it opens the first spine document whose body has text.
+
+**`apps/ios/ook-ios`**: compiles for `aarch64-apple-ios-sim` and exposes `ook_ios_new_view`. It's unused until slice 2. It's here so `just check` guards the iOS build from day one.
+
+### Harness (set up in this slice, per [Define the test strategy](https://github.com/dimaportenko/ook/issues/21))
+- `just check`: `cargo fmt --check`, `cargo clippy --workspace --all-targets -D warnings`, `cargo test --workspace`, `cargo build -p ook-ios --target aarch64-apple-ios-sim`.
+- `just perf`: `#[ignore]`d release tests that print layout and raster timings. `just soak`: `PROPTEST_CASES=4096` on the property tests. `just corpus`: downloads the 56-EPUB `corpus.txt` from the [corpus research branch](https://github.com/dimaportenko/ook/blob/research/epub-parse-corpus/research/epub-parse-corpus.md) into a gitignored directory and runs the `#[ignore]`d sweep (every content document parses, cascades and lays out at two viewports without a panic, and the invariants hold). `just bless`: `OOK_BLESS=1 cargo test`.
+- `ook-testkit`: `fixture(name)`, PNG golden compare (per-channel tolerance plus a maximum differing-pixel fraction, diff image to `target/`), JSON golden compare, both re-blessed by `OOK_BLESS=1`.
+- `.github/workflows/ci.yml` on push and PR:
+  - `linux`: fmt, clippy, `cargo test -p ook-core -p ook-layout`
+  - `macos`: `cargo test --workspace`, then `cargo build -p ook-ios --target aarch64-apple-ios-sim`
+
+  If the PNG goldens differ across operating systems beyond tolerance, mark them macOS-only. If headless frames don't run on the hosted macOS runner, run the `ook-ui` tests locally only. Both fallbacks come from the test-strategy ticket.
+
+### Tests (named; all must pass)
+- `ook-core`: the ported `epub` tests. Plus `text_anchor_round_trips` and `text_anchor_rejects_malformed`, and the ported `page_label` tests.
+- `ook-layout`:
+  - insta snapshots: `block_tree__red_headed_league` and `block_tree__giant_paragraph` (blocks with computed styles), and `pages__red_headed_league` and `pages__giant_paragraph` (line text per page with anchor segments).
+  - proptest, over the fixtures and generated viewports 320–1600 × 480–1200 pt at scale 1, 2 and 3, with font size, line height and margins varied:
+    - `page_of_anchor_of_is_identity`
+    - `anchor_survives_relayout`
+    - `pages_tile_the_chapter`
+    - `anchor_serialization_round_trips`
+  - examples: `anchor_in_non_rendered_content_resolves_forward`, `anchor_past_end_is_last_page`, `unresolvable_anchor_is_chapter_start`, `top_margin_dropped_at_page_top`, `entities_decode_before_parse`, `doctype_is_accepted`.
+  - golden PNGs at scale 2: `golden/red_headed_league_p1_day.png` and `golden/giant_paragraph_p3_day.png`.
+  - perf, `#[ignore]`: `layout_red_headed_league_under_200ms` (release), with raster time per page printed.
+- `ook-ui` (headless runtime): `key_turns_forward_and_back`, `edge_click_turns`, `centre_click_does_not_turn`, `no_turn_past_chapter_ends`, `not_animating_after_turn`, `not_animating_on_still_page` (frames over a virtual 10 s), `resize_keeps_anchor`, `drag_selection_across_blocks_reads_source_text` (ported from the spike's `criteria.rs`), and the a11y JSON golden `a11y/book_page.json`.
+
+### By hand (macOS)
+- `cargo run -p ook-macos -- fixtures/pg1661.epub`: the chapter reads correctly, keys and edge clicks turn pages, and a mouse drag across paragraphs selects text that Cmd-C copies without soft-wrap newlines.
+- A still page draws 0 frames (Instruments Core Animation track, or Rune's frame stats).
+- Run `just perf` and keep its numbers for `docs/measurements.md` (created in slice 2). Layout must be under 200 ms.
+- Run `just corpus` once: no panics.
+
+### Done when
+`just check` passes locally, both CI jobs are green on `main`, and the by-hand list is walked.
+
+---
+
+## Slice 2. The skeleton on iPhone
+
+**Platforms:** iOS (device and simulator). **Depends on:** 1.
+
+**Scope**
+- `apps/ios` per ADR-0004 (as amended for RuneView):
+  - XcodeGen `project.yml` (the generated `.xcodeproj` is gitignored), with a build phase that runs `cargo build` for `aarch64-apple-ios` or `aarch64-apple-ios-sim`
+  - bundle id `com.dimaportenko.ook`, team `F2MP7G7FM5`, automatic signing, iOS 17 minimum
+  - universal, every orientation, one scene
+  - `Info.plist` with `CADisableMinimumFrameDurationOnPhone`, and a launch screen in the Day background
+  - a Swift SceneDelegate plus one view controller that adds the `RuneView` from `ook_ios_new_view()`, with a hand-written C header
+- `ook-ios` sets `App::gpu_backend(Metal)`.
+- Until slice 4, a `dev-fixture` cargo feature compiles `pg1661.epub` into the app with `include_bytes!`, because the app has no library yet.
+- Touch: a tap in an edge zone turns (snap). Rotation and size changes go through the resize path, and the anchor holds.
+- The `on_memory_warning` hook drops `ook-layout`'s raster cache except the mounted pages.
+- `just check-ios`: `xcodegen` plus an `xcodebuild` simulator build (local only).
+- Create `docs/measurements.md` and record slice 1's `just perf` numbers in it.
+
+**Tests:**
+- `ook-ios` Rust unit tests for the FFI functions that need no view: argument and lifecycle-order handling (per [Define the test strategy](https://github.com/dimaportenko/ook/issues/21)).
+- Headless: `rotation_keeps_anchor`, `memory_warning_keeps_mounted_pages`.
+
+**By hand on a physical iPhone** (record numbers in `docs/measurements.md`). These are the device measurements deferred by [Decide the iOS host and packaging](https://github.com/dimaportenko/ook/issues/20) and [Revisit the iOS host now that Rune ships RuneView](https://github.com/dimaportenko/ook/issues/24):
+- **First frame under 1 s** from a cold launch to the first page drawn, with no prewarm. If it fails, file a Rune issue asking for a `RuneView` prewarm.
+- **Frames at rest:** a still page draws 0 frames and ticks the display link 0 times over 10 s, at about 0% CPU. Use the Instruments Power Profiler plus the Core Animation / Animation Hitches track.
+- Frames stop within about 800 ms of a tap turn.
+- **Battery baseline:** record a Power Profiler figure for 60 s of reading with a tap turn every 10 s.
+- **Rune chrome font setup** costs no more than ~150 ms on the launch path. Otherwise apply the fallback from #20: `set_system_fonts(false)` plus a bundled fallback face.
+- Background, then foreground: no GPU work while in the background, and the page redraws on return. Rotation re-paginates onto the same text.
+- In the simulator: the 60 Hz watchdog doesn't break the at-rest check on the device.
+
+---
+
+## Slice 3. The whole book: page strip, ToC, chrome
+
+**Platforms:** macOS, iOS. **Depends on:** 1, 2.
+
+**Scope**
+- `ook-core`: port `toc.rs` (flattened, depth-tagged, current entry), `nav.rs` (lifted out of the Dioxus `Store` into a plain struct and reshaped for the page strip), and `chapter_label`, each with their tests.
+- `ook-layout`:
+  - fragment `#id` → element path `:0` → `page_of`
+  - a chapter cache keyed by `(spine index, layout key)` that keeps only the current chapter and its two neighbours; the neighbours are laid out in the background after the current one
+- `ook-ui`: **one page strip across chapters** ([Map page turns and gestures onto Rune](https://github.com/dimaportenko/ook/issues/12)):
+  - a turn across a chapter boundary is an ordinary page turn
+  - a turn into a neighbour that isn't laid out yet is accepted and lands once its page exists
+  - book start and end do nothing
+- Chrome: a centre tap or click toggles it. It shows the chapter label (the ToC label, else "Chapter N of M"), "N of M", and buttons for ToC and close. Close quits for now and goes to the library in slice 4.
+- A ToC popover: the current entry is marked, and picking an entry jumps to it, fragment included.
+
+**Tests:**
+- Ported: `toc`, `nav`, `chapter_label`.
+- `ook-layout`: `fragment_resolves_to_element_page`, `missing_fragment_goes_to_document_start`, `neighbours_cached_and_evicted`, and the property tests extended to every chapter of `pg1661`.
+- Headless:
+  - `turn_forward_across_chapter_lands_on_first_page`
+  - `turn_back_across_chapter_lands_on_last_page`
+  - `turn_into_unlaid_neighbour_completes`
+  - `toc_jump_with_fragment`
+  - `centre_tap_toggles_chrome`
+  - `chapter_label_follows_toc`
+  - a11y golden `a11y/book_chrome.json`
+
+**By hand:**
+- macOS: read across several chapter boundaries.
+- iOS device: the ToC is usable by touch, the safe areas are respected, frames at rest hold with the chrome shown and hidden, and cross-chapter turns cause no visible wait.
+
+---
+
+## Slice 4. Library and reading position
+
+**Platforms:** macOS, iOS. **Depends on:** 3.
+
+**Scope**
+- `ook-core`:
+  - port `config` (data dir `com.dimaportenko.ook`) and `clock`
+  - `db` on rusqlite with versioned migrations, starting with `books`, `positions` and a `meta` table; later slices add theirs. The legacy-shape tolerance is dropped.
+  - port `library` + `files`: import copies to `<uuid>.epub` and writes covers; re-importing the same source upserts; remove cascades and tolerates missing files; sort is `COALESCE(last_opened_at, added_at) DESC, title`; `touch_opened`
+  - save the position on each settled navigation and on close; restore it on open
+- `ook-layout`: the image decoder (`image` for JPEG/PNG/GIF/WebP, resvg for SVG), downsampled to the drawn size. Covers use it now, and book images reuse it in slice 7.
+- `ook-ui`, library screen:
+  - a cover grid, with a placeholder cover showing title and author
+  - multi-file import with a batch status line ("Imported N books[, M failed]")
+  - an edit mode with per-book delete and a confirm dialog
+  - open a book; close goes back to the library
+- `Platform`: document picking through Rune's file dialog on both platforms. On iOS that's `org.idpf.epub-container` with a security-scoped copy while the scope is open. On macOS, if Rune's dialog can't filter by `.epub`, fall back to `NSOpenPanel` as in #20. Tests use the scripted dialog.
+- macOS: window frame autosave `"ook-main"`, and `just bundle-macos` (Info.plist, icns, local Apple Development signing).
+- Remove slice 2's `dev-fixture` feature.
+
+**Tests:**
+- Ported: `library`, `db/*` (moved to migrations; legacy-shape tests dropped, with the reason in the commit), `config`, `files`.
+- New: `migrations_apply_from_empty`.
+- Headless (tempfile database, scripted picker):
+  - `import_shows_book_in_grid`
+  - `batch_import_reports_failures`
+  - `delete_requires_confirm`
+  - `reopen_restores_page`
+  - `position_survives_restart`
+  - `opening_floats_book_to_top`
+  - a11y golden `a11y/library.json`
+
+**By hand:**
+- macOS: import several EPUBs, quit and relaunch to the same page, the window frame is remembered, and the `just bundle-macos` app launches.
+- iOS device: the picker imports a book from Files, killing and relaunching restores the page, and the library screen draws 0 frames at rest.
+
+---
+
+## Slice 5. Page-turn animation and gestures
+
+**Platforms:** macOS, iOS. **Depends on:** 3.
+
+**Scope**: all of [Map page turns and gestures onto Rune](https://github.com/dimaportenko/ook/issues/12), as a Rune-free turn module in `ook-ui`'s book view, with Rune handlers that only translate input.
+- Touch drag on `on_drag`. A turn commits when the drag is mostly horizontal and goes at least 40 pt or ends in a flick. It cancels when the finger is moving back at release. Release velocity comes from `VelocityTracker` and goes into the spring.
+- A vertical drag does nothing. At the book's first and last page, a drag rubber-bands.
+- One spring for every settle, starting from `Spring::new(0.3, 0)` and tuned to ~300 ms. `animating` must go false within 1–2 frames of the last visible pixel, so snap to rest within half a device pixel if Rune's rest threshold can't be tuned.
+- A turn accepted mid-flight retargets. The position commits when the turn is accepted.
+- Trackpad: live drag while the phase is Began or Moved, the commit rule on Ended, and momentum ignored.
+- Mouse wheel: horizontal deltas add up to 40 pt for one turn, with 160 ms of quiet before the next. A vertical wheel does nothing.
+- Reduced motion: the drag follows the finger, and everything else snaps. A turn that no input caused uses `tx.animated()`.
+- In this slice taps fire at once. Slice 9 adds the double-tap deferral.
+
+**Tests:**
+- `Turn::of_swipe` and ook-reader's gesture tests, rewritten for the new rules.
+- Unit tests: `commit_on_40pt`, `commit_on_flick`, `cancel_when_reversing`, `vertical_drag_ignored`, `rubber_band_at_book_ends`, `retarget_mid_flight`, `wheel_accumulates_and_debounces`, `trackpad_momentum_ignored`.
+- Headless: `drag_turn_settles_and_stops_animating`, `reduced_motion_snaps_but_drag_follows`, `selection_vetoes_swipe`, `position_commits_on_accept`.
+
+**By hand:**
+- macOS: trackpad swipes feel right and show no visible hitches at 120 Hz on ProMotion.
+- iOS device:
+  - finger drag, flick and cancel all behave
+  - frames stop within ~800 ms of the touch ending
+  - Instruments Animation Hitches over 20 turns, with numbers recorded
+  - the Power Profiler figure from slice 2's routine, recorded again
+  - turning on Reduce Motion snaps the turns
+
+---
+
+## Slice 6. Book styling: author styles and the full block model
+
+**Platforms:** macOS, iOS. **Depends on:** 3.
+
+**Scope**: all of [Define the block model and the book-CSS allowlist](https://github.com/dimaportenko/ook/issues/9) and the page-break rules of [Define pagination and the text-anchor format](https://github.com/dimaportenko/ook/issues/13).
+- Author styles: `<link>`, `<style>`, one level of `@import`, and `style` attributes. Author `!important` beats only other author rules.
+- The simplecss pre-passes from #14: unwrap `@media screen|all`, handle simple `@supports`, and lowercase property and type names.
+- The full allowlist, with the reader-owned properties overridden after the cascade.
+- Container edges carry across page breaks. Borders are drawn solid. List numbering covers disc, circle, square, decimal, alpha and roman.
+- Tables are linearized. A float becomes a centred block. `display: none` is honoured. `pre` and `code` keep whitespace, set in bundled **IBM Plex Mono**.
+- Inline features: small caps, `font-variant-*`, `letter-spacing` and `word-spacing`, `vertical-align` sub and super, `text-decoration`, `text-transform`, and RTL through `direction`.
+- Hyphenation with hypher, honouring `hyphens` and its aliases.
+- Pagination: orphans and widows (2 by default), `break-*` with `avoid`, `h1`–`h6 { break-after: avoid }`, empty pages skipped, and vertical margins clamped.
+
+**Fixtures added:** one CC0 Standard Ebooks title, plus one hand-written case per feature: breaks, widows and orphans, lists and blockquote, the table linearization, `@media` and `@supports`, and a sloppy, entity-heavy EPUB 2 file.
+
+**Tests:**
+- insta block-tree and page snapshots for every new fixture.
+- The property tests over all fixtures.
+- Examples: `author_important_loses_to_reading_settings`, `widows_and_orphans_respected`, `break_after_avoid_on_headings`, `container_edges_reopen_after_break`, `hyphenation_only_when_enabled`.
+- Golden PNGs: `golden/standard_ebooks_justified_hyphenated.png`, `golden/lists_and_blockquote.png`.
+- `just corpus` passes before the slice closes.
+
+**By hand:** compare five corpus books against ook-reader side by side on macOS, and note any big gap as a follow-up within the allowlist. On an iOS device, check layout time on the longest chapter and record it.
+
+---
+
+## Slice 7. Links, images and embedded fonts
+
+**Platforms:** macOS, iOS. **Depends on:** 4, 6.
+
+**Scope**: all of [Decide what link taps, footnotes and images do in the book view](https://github.com/dimaportenko/ook/issues/17).
+- **Link regions** on `Page`. A tap on a link beats the edge zones and the chrome toggle. A drag that starts on a link still turns the page. A tap while a selection exists clears the selection.
+- Internal links and noterefs jump through `resolve_internal_link`, with no back stack.
+- `http(s):` and `mailto:` open through Rune's `open_url` (`Platform` in tests). Other schemes are ignored. A target outside the spine, or a missing fragment, logs a warning.
+- A pressed highlight is drawn as a Rune overlay. macOS shows a pointing-hand cursor.
+- Replaced blocks: `img` and SVG (both files and inline `<svg>`) are decoded on the raster worker. One that doesn't fit moves to the next page, and one taller than a page is scaled to fit. An `img` inside an `a` is a link region. Video and audio show nothing.
+- Embedded fonts: `@font-face` with TTF, OTF, WOFF and WOFF2, plus IDPF and Adobe de-obfuscation. Fonts register per publication before the first layout. A failure falls back to Literata.
+
+**Fixtures:** a links-and-noterefs case, an images case (JPEG, PNG, SVG file, inline SVG, one oversized), and a hand-built EPUB with an obfuscated WOFF2 font.
+
+**Tests:**
+- Page snapshots with link regions.
+- Examples: `oversized_image_scaled_to_page`, `image_that_does_not_fit_moves`, `obfuscated_font_loads`, `failed_font_falls_back`.
+- Headless:
+  - `link_tap_beats_edge_zone`
+  - `drag_from_link_still_turns`
+  - `tap_on_link_with_selection_clears_selection`
+  - `noteref_jumps_to_target_page`
+  - `external_link_opens_via_platform`
+- Golden PNGs: `golden/image_page.png`, `golden/embedded_font_page.png`.
+
+**By hand:** on macOS, the cursor changes over links and a noteref jump lands correctly. On an iOS device, an external link opens in Safari and an image-heavy book turns pages with no wait for rasters.
+
+---
+
+## Slice 8. Themes and reading settings
+
+**Platforms:** macOS, iOS. **Depends on:** 4, 6.
+
+**Scope**: all of [Decide how themes and reading settings reach the native app](https://github.com/dimaportenko/ook/issues/18).
+- `ook-core`: port `settings` (steppers, clamps, defaults and slugs; the CSS-generation code is dropped), plus a `settings` table migration. Settings are global and saved on every change.
+- Bundled faces: Literata, plus Charter, Source Sans 3 and Fira Sans, each in four styles, with their licences.
+- `Theme` gains an `accent`. The rune-kit `Kit` is built with `Kit::from_palette` and rebuilt when the theme changes, and every screen follows it.
+- A Settings screen with a "Reader theme" section (the AI section comes in slice 10). An in-reader reading-settings panel with `Select` and our own −/+ stepper.
+- Live apply with cost tiers:
+  - a theme change only re-rasters
+  - a typography change or a resize re-applies `ReadingSettings` over the cached cascade and re-lays out off the UI thread; the latest change wins, the old page stays until the new one is ready, and the new page snaps in
+  - the position holds throughout
+
+**Tests:**
+- Ported: the `settings` stepper and clamp tests.
+- Examples: `theme_change_does_not_relayout`, `typography_change_reuses_cascade`.
+- Headless: `font_size_change_keeps_anchor`, `rapid_changes_latest_wins`, `settings_persist_across_restart`, `chrome_follows_theme`.
+- Golden PNGs: `golden/p1_night_literata.png`, `golden/p1_sepia_fira.png`, `golden/p1_day_charter_large.png`.
+- a11y golden `a11y/settings.json`.
+
+**By hand:** step every control on macOS and on an iOS device. On the device, record the typography-change time on a long chapter, and check that the panel draws 0 frames at rest.
+
+---
+
+## Slice 9. Selection and VoiceOver
+
+**Platforms:** macOS, iOS. **Depends on:** 5.
+
+**Scope**
+- **Selection**, per [Decide the selection → chat flow](https://github.com/dimaportenko/ook/issues/19) as amended by #24:
+  - macOS: drag to select, double-click for a word, Cmd-C to copy with soft breaks left out.
+  - iOS: long-press selects a word, and Rune's native handles and edit menu work on our `selection_group`.
+  - On both: double-tap selects a word. A single tap in a turn zone waits ~300 ms in case it becomes a double-tap; this replaces slice 5's immediate tap. A selection stays on one page. A tap clears a selection.
+  - The selection maps to a `TextAnchor` range through `ook-layout`.
+- **Accessibility**, per #23:
+  - "Next page" and "Previous page" custom actions on the document, and on each paragraph for iOS
+  - labelled turn-zone buttons
+  - `tx.announce("Page n of m")` on a turn, with focus moving to the new page
+  - only the current page in the tree
+  - every chrome icon button labelled, including close-book
+
+**Tests:**
+- Headless: `double_click_selects_word`, `double_tap_defers_single_tap`, `selection_maps_to_anchor_range`, `copy_omits_soft_breaks`, `selection_does_not_cross_page`, `next_page_action_turns_and_announces`.
+- a11y goldens: `a11y/book_page.json` (updated), `a11y/book_page_after_turn.json`.
+
+**By hand.** These are the VoiceOver and selection checks deferred by #23 and #24.
+- macOS VoiceOver, by ear:
+  - the page reads
+  - the Headings rotor works
+  - line, word and character navigation work
+  - Next page works from the Actions rotor
+  - Open question 1: is the page read twice (the value and then its children)? If so, drop the document's value.
+  - Open question 2: what does VO+A do inside the caret-browsing document? Write down the behaviour.
+- iOS VoiceOver, by ear: the word, character and line rotors work, the Next page button turns, and the announcement is heard.
+- iOS selection on a device:
+  - native handles appear on page text
+  - the edit menu on read-only text shows Copy (and maybe Select All); write down what it shows
+  - dragging a handle to the edge never turns the page
+  - frames at rest hold with a selection shown
+
+---
+
+## Slice 10. AI keys, models and prompt templates
+
+**Platforms:** macOS, iOS. **Depends on:** 4, 8.
+
+**Scope**
+- Create `ook-ai`: port `ai/*` (gemini, completions, prompt, sse), `ai_client`, `chat` (`Conversation`) and `chat/markdown`, with their tests. It's async (reqwest + tokio) and Rune-free.
+- `ook-core`:
+  - port `secrets` (the trait, `Memory`, and `Keychain` behind cfg) for service `com.dimaportenko.ook`; macOS uses the login keychain, and iOS the data-protection keychain with the `keychain-access-groups` entitlement
+  - migrations for `chat_model`, `global_prompt_template` and `book_prompt_templates`
+  - the template fallback book → global → default, with the Ukrainian default carried word for word
+- `ook-ui`:
+  - Settings › AI: key status (Key set / Not set / Secret store unavailable) with Save and Forget, and the global template with **Reset to default**
+  - the reading-settings panel: the per-book template ("Following global" / "Custom", **Use global**)
+
+**Tests:**
+- Ported: `ai/*`, `ai_client`, `chat`, `chat/markdown`, `secrets/*`, and the library template tests.
+- Provider tests replay recorded transcripts. Each provider gets an `#[ignore]` live smoke test that reads its key from the environment.
+- Headless (`Memory` store): `save_and_forget_key`, `global_template_reset`, `book_template_follows_global_until_edited`, `use_global_clears_override`.
+
+**By hand:**
+- macOS: the keychain item shows up under the new service.
+- iOS device:
+  - **secure entry** in the key fields: no preedit, the secure keyboard, and no autocorrect
+  - the key survives a relaunch
+  - **marked text** (a CJK input method) and dictation in the template editor
+
+---
+
+## Slice 11. Chat
+
+**Platforms:** macOS, iOS. **Depends on:** 9, 10.
+
+**Scope**: the rest of [Decide the selection → chat flow](https://github.com/dimaportenko/ook/issues/19), wired as [Survey async streaming inside Rune's event loop](https://github.com/dimaportenko/ook/issues/16) describes.
+- Start with the canned-SSE frame-count check from #16, which becomes the fake `ChatProvider`.
+- tokio runs on its own threads. Results come back over a channel, then the `Waker`, then `poll`. `ook-ui`'s bridge coalesces wakes to ~30 Hz and wakes only on real deltas.
+- The **Ask AI** chrome button takes the passage (capped at 4,000 chars), clears the selection, opens the sheet and sends. With no selection it opens an empty chat. If the panel is already open, the passage goes in as another turn.
+- `render_prompt` fills `{title}`, `{author}`, `{chapter}` and `{selection}` (block-quoted, and appended if the template doesn't use it).
+- The sheet:
+  - macOS: a right-edge sheet `min(42rem, window)` wide over a dimmed backdrop
+  - iOS: full width with safe-area padding; a swipe right closes it, and the input follows `Cx::keyboard_inset()`
+- Streaming: a "Thinking…" placeholder, then `rune_kit::Markdown` (streaming and selectable). **Stop** keeps the partial reply. An error shows as one inline line. Follow-ups send the full history.
+- Input: Enter sends, Shift+Enter adds a newline, and Enter during IME composition doesn't send.
+- The model picker, grouped by provider, is saved; if the saved model is gone, it falls back to the first offered one. With a key missing, the panel says "Add your {provider} key in settings to chat."
+- One chat lives in memory, and closing the panel ends it.
+
+**Tests:**
+- Headless (fake `ChatProvider`):
+  - `ask_ai_takes_and_clears_passage`
+  - `ask_ai_without_selection_opens_empty_chat`
+  - `ask_ai_with_open_panel_adds_turn`
+  - `stream_appends_and_settles`
+  - `stop_keeps_partial`
+  - `error_shows_inline`
+  - `follow_up_sends_history`
+  - `enter_shift_enter_and_ime`
+  - `missing_key_message`
+  - `wakes_coalesced_to_30hz`
+  - `no_frames_at_rest_after_stream`
+- Ported: the `ask_message` and prompt-rendering tests.
+
+**By hand:**
+- Run the live smoke tests locally for both providers.
+- macOS: a real streamed reply renders code fences.
+- iOS device:
+  - chat streaming presents **≤ 30 fps** (Instruments)
+  - **marked text** (CJK) and dictation in the chat input
+  - the keyboard never covers the input
+  - VoiceOver reads the reply
+  - frames at rest hold after the stream ends
+  - record the Power Profiler figure for a 60 s streamed reply
+
+---
+
+## Slice 12. Import from ook-reader, then parity sign-off
+
+**Platforms:** macOS for the import; both for the sign-off. **Depends on:** 1–11.
+
+**Scope**
+- `ook-core` `import::from_ook_reader`, exactly as [Design the one-time import of ook-reader data](https://github.com/dimaportenko/ook/issues/11) specifies:
+  - it runs on the first macOS launch into a freshly created database when the old folder exists
+  - files go to a staging folder, then all rows go in one transaction, then the files move into place and the `meta` marker is set
+  - a broken book is skipped with a warning
+  - settings map field by field, and so do the chat model and both template scopes
+  - keychain items are copied from `com.dimaportenko.ook-reader`
+  - a one-line summary is shown afterwards
+- Anchor conversion `nth-child@utf16` → `path:offset`, recounted in chars against the content document, with the fallbacks from #11 and #13.
+
+**Tests:**
+- Built from a fixture of the old data folder (ook-reader's schema plus the Sherlock EPUB and one broken file):
+  - `import_all_or_nothing_rolls_back`
+  - `import_runs_once`
+  - `skips_broken_book_with_warning`
+  - `converts_nth_child_anchor_against_sherlock`
+  - `selector_without_offset_becomes_zero`
+  - `unresolvable_path_goes_to_chapter_start`
+  - `spine_past_end_resets`
+  - `unknown_setting_value_falls_back_per_field`
+- Ported: ook-reader's `every_page_of_a_giant_paragraph_reopens_on_itself` lives on as the property test, and is already covered.
+
+**By hand:**
+- Copy the real ook-reader folder, start the app with a fresh data folder, and confirm the summary (29 books, 17 positions today). Open five books and check they open on the same text ook-reader shows. The keys work after the macOS prompts.
+- **Parity sign-off:**
+  - walk §1 of the [ook-reader inventory](https://github.com/dimaportenko/ook/blob/research/inventory-ook-reader/research/inventory-ook-reader.md) on macOS and on an iPhone, item by item, against this spec and the cut list
+  - rerun every slice's iOS by-hand checks on the final Rune pin
+  - make sure `docs/measurements.md` is complete
+
+Parity is reached when the sign-off passes.
+
+---
+
+## Cut list (not part of parity)
+
+Consolidated from the map's Out of scope section and this ticket. Each is a candidate after parity unless marked never.
+
+**Never (outside this product's direction)**
+- Google Drive sync (ook-reader ADR-0005, never built).
+- App Store, TestFlight and notarized distribution. Builds are for personal use.
+
+**Reading**
+- Scroll reading mode. Reading is paginated only.
+- Page-curl or skeuomorphic turn effects.
+- Book-wide progress and book-wide page counts. Page numbers are per chapter ("N of M").
+- Real table layout, floats, drop caps (`::first-letter`), `::before`/`::after` content, vertical writing modes, and ruby annotations. Tables linearize, floats become blocks, and ruby shows only its base text.
+- Footnote popovers and back navigation after a link jump. Full-screen or zoomable images.
+- An auto theme that follows the system's light or dark mode.
+- New reading settings: paragraph spacing, justification and hyphenation toggles, per-book settings.
+- Search, bookmarks, a spine navigation UI, and hiding the macOS title bar (none of them existed in ook-reader).
+
+**AI**
+- Saved chats, chat history, highlights and annotations, chats tied to anchors.
+- Copy, retry and regenerate on replies. A prompt-template list or picker.
+- An "Ask AI" item in the iOS native edit menu (needs a Rune feature).
+
+**Platforms and accessibility**
+- Linux and Android apps. The platform-free crates are tested on Linux in CI; that's all.
+- Dynamic Type in the chrome, iPad multi-window, Mac Catalyst.
+- Continuous VoiceOver "read all" across page turns (needs a Rune iOS-bridge change or a host wrapper, plus a macOS sentinel).
+- Our own iOS selection handles and a Copy · Ask AI callout (replaced by Rune's).
+- A thermal 60 Hz cap, an 80 Hz ProMotion floor, and host signposts (dropped by #24).
+
+**Testing**
+- XCTest or XCUITest for the Swift host, pixel goldens of the UI chrome, timing or battery gates in CI, live-API tests in CI, and UI test runs on Linux or Android.
