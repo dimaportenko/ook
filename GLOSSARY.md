@@ -73,3 +73,17 @@ _Avoid_: Paragraph (a text block need not be a `p`)
 **Replaced block**:
 A **block** whose content is an image rather than text, such as an `img` or an SVG.
 _Avoid_: Media block, figure
+
+## Asking about a passage
+
+**Passage**:
+The text the reader selected and hands to a **chat**, always from a single **page**. It is never stored or highlighted. Once it's sent, the selection goes away.
+_Avoid_: Quote, excerpt, highlight
+
+**Prompt template**:
+The wording that turns a **passage** into the first message of a **chat**. It can name the book's title, author and chapter. There is one global template, and a **publication** may override it with its own.
+_Avoid_: Prompt, preset, instruction
+
+**Chat**:
+One conversation with a model about one or more **passages**. It lasts only while the chat panel is open. Closing the panel ends it, and there's no chat history.
+_Avoid_: Thread, session, conversation history
