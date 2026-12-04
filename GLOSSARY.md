@@ -48,6 +48,10 @@ _Avoid_: Publisher CSS, book CSS
 The reader's choices (theme, font, size, line height, margins), which always win on every **reader-owned property**.
 _Avoid_: User CSS, preferences
 
+**Theme**:
+The **reading setting** that picks the colours (Day, Sepia or Night). It paints the whole app, not just the book: library, settings and reader chrome all follow it, and the system's light or dark mode does not.
+_Avoid_: Appearance, colour scheme, dark mode
+
 **Reader-owned property**:
 A style property only **reading settings** control. Font family, line height, text and background colour, page margins and body font size are reader-owned, and **author styles** for them are ignored.
 _Avoid_: Locked property
