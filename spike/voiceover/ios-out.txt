@@ -1,0 +1,25 @@
+== page 1 (RuneView accessibilityElements) ==
+RuneView el=false traits=[] label=- value=- frame=(0,0,0,0) container=0 actions=[]
+  RuneAccessibilityElement el=true traits=["header"] label=II.⏎THE RED-HEADED LEAGUE⏎ value=- frame=(40,64,321,74) container=0 actions=[]
+  RuneAccessibilityElement el=true traits=["staticText"] label=I had called upon my friend, Mr. Sherlock Holmes, one day in the autum… value=- frame=(28,165,350,247) container=0 actions=[]
+  RuneAccessibilityElement el=true traits=["staticText"] label=“You could not possibly have come at a better time, my dear Watson,” h… value=- frame=(28,413,350,82) container=0 actions=[]
+  RuneAccessibilityElement el=true traits=["staticText"] label=“I was afraid that you were engaged.”⏎ value=- frame=(56,496,311,27) container=0 actions=[]
+  RuneAccessibilityElement el=true traits=["staticText"] label=“So I am. Very much so.”⏎ value=- frame=(56,524,206,27) container=0 actions=[]
+  RuneAccessibilityElement el=true traits=["staticText"] label=“Then I can wait in the next room.”⏎ value=- frame=(56,551,296,27) container=0 actions=[]
+  RuneAccessibilityElement el=true traits=["staticText"] label=“Not at all. This gentleman, Mr. Wilson, has been my partner and helpe… value=- frame=(28,579,350,137) container=0 actions=[]
+  RuneAccessibilityElement el=true traits=["staticText"] label=The stout gentleman half rose from his chair and gave a bob of greetin… value=- frame=(28,716,350,82) container=0 actions=[]
+  RuneAccessibilityElement el=true traits=["button"] label=Previous page value=- frame=(0,64,28,762) container=0 actions=[]
+  RuneAccessibilityElement el=true traits=["button"] label=Next page value=- frame=(374,64,28,762) container=0 actions=[]
+OOK accessibilityScroll(.next) on RuneView -> false; any element with causesPageTurn: false
+OOK no 'Next page' custom action found
+OOK accessibilityActivate('Next page' button) -> true
+== after custom action ==
+RuneView el=false traits=[] label=- value=- frame=(0,0,0,0) container=0 actions=[]
+  RuneAccessibilityElement el=true traits=["staticText"] label=from his small fat-encircled eyes.⏎ value=- frame=(28,64,281,27) container=0 actions=[]
+  RuneAccessibilityElement el=true traits=["staticText"] label=“Try the settee,” said Holmes, relapsing into his armchair and putting… value=- frame=(28,91,350,358) container=0 actions=[]
+  RuneAccessibilityElement el=true traits=["staticText"] label=“Your cases have indeed been of the greatest interest to me,” I observ… value=- frame=(28,449,350,55) container=0 actions=[]
+  RuneAccessibilityElement el=true traits=["staticText"] label=“You will remember that I remarked the other day, just before we went … value=- frame=(28,504,350,220) container=0 actions=[]
+  RuneAccessibilityElement el=true traits=["staticText"] label=“A proposition which I took the liberty of doubting.”⏎ value=- frame=(28,725,350,55) container=0 actions=[]
+  RuneAccessibilityElement el=true traits=["staticText"] label=“You did, Doctor, but none the less  value=- frame=(56,780,321,27) container=0 actions=[]
+  RuneAccessibilityElement el=true traits=["button"] label=Previous page value=- frame=(0,64,28,762) container=0 actions=[]
+  RuneAccessibilityElement el=true traits=["button"] label=Next page value=- frame=(374,64,28,762) container=0 actions=[]

@@ -14,3 +14,4 @@ uint32_t ook_page(Host *h);
 const char *ook_selected(Host *h);
 OokStats ook_stats(Host *h);
 void ook_detach(Host *h);
+void *ook_a11y_create_view(float width, float height);

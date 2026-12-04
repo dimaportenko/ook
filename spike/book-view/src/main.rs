@@ -45,6 +45,29 @@ fn main() {
             .on_close(|s, _| report(&LOG.get().unwrap().lock().unwrap(), &s.book))
             .on_quit(|s, _| report(&LOG.get().unwrap().lock().unwrap(), &s.book));
     }
+    if std::env::var("OOK_AXPROBE").is_ok() {
+        // ook #23: probe NSAccessibility in-process on the main thread at set times. A thread
+        // wakes the app; the queued turn makes frames draw so `on_frame_drawn` runs.
+        let q: Arc<std::sync::atomic::AtomicUsize> = Default::default();
+        let q2 = q.clone();
+        app = app.init(move || { let mut s = book_view::desktop_state(); s.queued_turns = q2; s });
+        let start = Instant::now();
+        let mut step = 0;
+        app = app.on_frame_drawn(move |rt: &rune::Runtime<book_view::State>| {
+            let t = start.elapsed().as_secs_f64();
+            if step == 0 && t > 1.5 { step = 1; let _ = book_view::axprobe::dump("activate"); }
+            else if step == 1 && t > 3.0 { step = 2; println!("{}", book_view::axprobe::dump(&format!("page {}", rt.state.page + 1))); }
+            else if step == 2 && t > 5.5 { step = 3; println!("{}", book_view::axprobe::dump(&format!("after one turn: page {}", rt.state.page + 1))); std::process::exit(0); }
+        });
+        let handle = app.handle();
+        std::thread::spawn(move || {
+            for i in 0..30 {
+                std::thread::sleep(Duration::from_millis(250));
+                if i == 16 { q.fetch_add(1, Ordering::SeqCst); }
+                handle.wake();
+            }
+        });
+    }
     if let Some(n) = auto {
         let (l1, l2) = (log.clone(), log.clone());
         app = app

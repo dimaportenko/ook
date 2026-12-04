@@ -1,0 +1,38 @@
+== page 1 ==
+AXUnknown sub=- id=- label=- title=- value=- chars=0 frame=(564,168,600,860)
+  AXGroup sub=- id=- label=- title=- value=- chars=0 frame=(564,168,600,860)
+    AXGroup sub=AXApplicationGroup id=stage label=- title=- value=- chars=0 frame=(564,168,600,860)
+      AXGroup sub=AXDocument id=page-0 label=- title=Page 1 of 37 value=II.⏎THE RED-HEADED LEAGUE⏎I had called upon my friend, Mr. Sherlock Ho… chars=1150 frame=(564,168,600,860)
+        customAction: Next page
+        customAction: Previous page
+        text: string[0..48]=II.⏎THE RED-HEADED LEAGUE⏎I had called upon my f lineForIndex(30)=2 rangeForLine(1)=(4, 22) frameForRange(0,5)=(703,898,174,74) selectedRange=(0, 0)
+        AXHeading sub=- id=text-0-0 label=- title=II.⏎THE RED-HEADED LEAGUE⏎ value=1 chars=0 frame=(703,898,322,74)
+        AXGroup sub=- id=text-0-1 label=- title=I had called upon my friend, Mr. Sherlock Holmes, one day in the autum… value=- chars=0 frame=(612,705,508,165)
+        AXGroup sub=- id=text-0-2 label=- title=“You could not possibly have come at a better time, my dear Watson,” h… value=- chars=0 frame=(612,650,508,55)
+        AXGroup sub=- id=text-0-3 label=- title=“I was afraid that you were engaged.”⏎ value=- chars=0 frame=(640,622,311,28)
+        AXGroup sub=- id=text-0-4 label=- title=“So I am. Very much so.”⏎ value=- chars=0 frame=(640,595,207,28)
+        AXGroup sub=- id=text-0-5 label=- title=“Then I can wait in the next room.”⏎ value=- chars=0 frame=(640,567,296,28)
+        AXGroup sub=- id=text-0-6 label=- title=“Not at all. This gentleman, Mr. Wilson, has been my partner and helpe… value=- chars=0 frame=(612,457,508,110)
+        AXGroup sub=- id=text-0-7 label=- title=The stout gentleman half rose from his chair and gave a bob of greetin… value=- chars=0 frame=(612,374,508,83)
+        AXGroup sub=- id=text-0-8 label=- title=“Try the settee,” said Holmes, relapsing into his armchair and putting… value=- chars=0 frame=(612,236,508,138)
+      AXButton sub=- id=prev label=- title=Previous page value=- chars=0 frame=(564,224,48,748)
+      AXButton sub=- id=next label=- title=Next page value=- chars=0 frame=(1116,224,48,748)
+    AXGroup sub=AXApplicationStatus id=- label=- title=- value=- chars=0 frame=(564,1027,1,1)
+
+== after one turn: page 2 ==
+AXUnknown sub=- id=- label=- title=- value=- chars=0 frame=(564,168,600,860)
+  AXGroup sub=- id=- label=- title=- value=- chars=0 frame=(564,168,600,860)
+    AXGroup sub=AXApplicationGroup id=stage label=- title=- value=- chars=0 frame=(564,168,600,860)
+      AXGroup sub=AXDocument id=page-1 label=- title=Page 2 of 37 value=have shown your relish for it by the enthusiasm which has prompted you… chars=1371 frame=(564,168,600,860)
+        customAction: Next page
+        customAction: Previous page
+        text: string[0..48]=have shown your relish for it by the enthusiasm  lineForIndex(30)=0 rangeForLine(1)=(58, 54) frameForRange(0,5)=(612,944,45,28) selectedRange=(0, 0)
+        AXGroup sub=- id=text-1-0 label=- title=have shown your relish for it by the enthusiasm which has prompted you… value=- chars=0 frame=(612,862,508,110)
+        AXGroup sub=- id=text-1-1 label=- title=“Your cases have indeed been of the greatest interest to me,” I observ… value=- chars=0 frame=(612,807,508,55)
+        AXGroup sub=- id=text-1-2 label=- title=“You will remember that I remarked the other day, just before we went … value=- chars=0 frame=(612,641,508,165)
+        AXGroup sub=- id=text-1-3 label=- title=“A proposition which I took the liberty of doubting.”⏎ value=- chars=0 frame=(640,614,437,28)
+        AXGroup sub=- id=text-1-4 label=- title=“You did, Doctor, but none the less you must come round to my view, fo… value=- chars=0 frame=(612,228,508,386)
+      AXButton sub=- id=prev label=- title=Previous page value=- chars=0 frame=(564,224,48,748)
+      AXButton sub=- id=next label=- title=Next page value=- chars=0 frame=(1116,224,48,748)
+    AXGroup sub=AXApplicationStatus id=- label=- title=- value=- chars=0 frame=(564,1027,1,1)
+

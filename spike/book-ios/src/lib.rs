@@ -140,3 +140,16 @@ pub unsafe extern "C" fn ook_stats(h: *mut Host) -> OokStats {
 pub unsafe extern "C" fn ook_detach(h: *mut Host) {
     unsafe { &mut *h }.host.detach_surface();
 }
+
+/// ook #23: Rune's own UIKit `RuneView` (it carries Rune's iOS accessibility bridge), for the
+/// VoiceOver spike. Our LayerHost path above has no accessibility at all.
+#[unsafe(no_mangle)]
+pub extern "C" fn ook_a11y_create_view(width: f32, height: f32) -> *mut c_void {
+    fn init() -> State {
+        let (w, h) = A11Y_SIZE.get().copied().unwrap_or((402.0, 874.0));
+        State::new(PageStyle { width: w, height: h, margin_x: 28.0, margin_top: 64.0, margin_bottom: 48.0, ..PageStyle::default() })
+    }
+    let _ = A11Y_SIZE.set((width, height));
+    rune::ios::view_app(rune::App::new(book_view::spec(init)))
+}
+static A11Y_SIZE: std::sync::OnceLock<(f32, f32)> = std::sync::OnceLock::new();
