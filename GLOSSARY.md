@@ -26,6 +26,10 @@ _Avoid_: Progress, location, current page
 Moving the **reading position** one **page** forward or back. A turn that crosses into the next or previous **content document** is the same kind of turn as one inside a chapter; there is no separate chapter transition.
 _Avoid_: Chapter transition, swipe (a swipe is one way to ask for a turn)
 
+**Link region**:
+The part of a **page** a link covers, with the link's target as the book wrote it. A link split across lines or pages has one region on each. Tapping a link region follows the link, and that wins over a **page turn** tap.
+_Avoid_: Hotspot, hit area
+
 ## Styling a content document
 
 **Style layer**:
