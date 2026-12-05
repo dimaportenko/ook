@@ -1,0 +1,50 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/ook-core",
+    "crates/ook-layout",
+    "crates/ook-ui",
+    "crates/ook-testkit",
+    "apps/macos",
+    "apps/ios/ook-ios",
+]
+
+[workspace.package]
+edition = "2024"
+version = "0.1.0"
+publish = false
+license = "MIT"
+
+[workspace.dependencies]
+ook-core = { path = "crates/ook-core" }
+ook-layout = { path = "crates/ook-layout" }
+ook-ui = { path = "crates/ook-ui" }
+ook-testkit = { path = "crates/ook-testkit" }
+
+# Rune `dev`, pinned. A bump must pass `just check` and a manual iOS-simulator run (ADR-0004),
+# and the [patch.crates-io] block below must be re-copied from the same rev.
+rune = { git = "https://github.com/anomalyco/rune", rev = "2e4cf2cc26541ddd9a0d7895a20beae3adc338db" }
+# parley at the version the pinned Rune uses; book text gets no system fonts (ADR-0001).
+parley = { version = "0.12", default-features = false, features = ["std"] }
+swash = "0.2.10"
+roxmltree = "0.21"
+simplecss = "0.2"
+
+png = "0.18"
+serde_json = "1"
+
+# Rune's own [patch.crates-io] block at the pinned rev: Rune patches these crates in-tree and
+# "apps that build Rune patch it too". Keep the rev in step with `rune` above.
+[patch.crates-io]
+wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "2e4cf2cc26541ddd9a0d7895a20beae3adc338db" }
+naga = { git = "https://github.com/anomalyco/rune", rev = "2e4cf2cc26541ddd9a0d7895a20beae3adc338db" }
+winit = { git = "https://github.com/anomalyco/rune", rev = "2e4cf2cc26541ddd9a0d7895a20beae3adc338db" }
+sctk-adwaita = { git = "https://github.com/anomalyco/rune", rev = "2e4cf2cc26541ddd9a0d7895a20beae3adc338db" }
+parley_engine = { git = "https://github.com/anomalyco/rune", rev = "2e4cf2cc26541ddd9a0d7895a20beae3adc338db" }
+accesskit_windows = { git = "https://github.com/anomalyco/rune", rev = "2e4cf2cc26541ddd9a0d7895a20beae3adc338db" }
+accesskit_atspi_common = { git = "https://github.com/anomalyco/rune", rev = "2e4cf2cc26541ddd9a0d7895a20beae3adc338db" }
+accesskit_unix = { git = "https://github.com/anomalyco/rune", rev = "2e4cf2cc26541ddd9a0d7895a20beae3adc338db" }
+accesskit_macos = { git = "https://github.com/anomalyco/rune", rev = "2e4cf2cc26541ddd9a0d7895a20beae3adc338db" }
+
+[profile.dev.package."*"]
+opt-level = 2
