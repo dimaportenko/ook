@@ -113,9 +113,17 @@ fn click(rt: &mut Runtime<ook_ui::State>, x: f32, y: f32) {
 #[test]
 fn edge_click_turns() {
     let (mut rt, count) = league();
-    // The view is 800 pt wide: the outer 160 pt either side turn.
+    // The view is 800 pt wide: the outer 160 pt either side turn, in the margin or on the text.
     click(&mut rt, 790.0, 300.0);
-    click(&mut rt, 650.0, 50.0);
+    // The last char of page 2's first full line.
+    let text = rt.state.book().unwrap().pages()[1].text.clone();
+    let (x, y) = text
+        .match_indices('\n')
+        .filter_map(|(end, _)| text[..end].trim_end().char_indices().last())
+        .map(|(at, _)| char_centre(&rt, at))
+        .find(|&(x, _)| x > 700.0)
+        .expect("a full line");
+    click(&mut rt, x, y);
     assert_eq!((shown(&rt), label(&rt)), (2, format!("3 of {count}")));
     click(&mut rt, 10.0, 590.0);
     assert_eq!((shown(&rt), label(&rt)), (1, format!("2 of {count}")));
@@ -179,4 +187,91 @@ fn not_animating_after_turn() {
     click(&mut rt, 790.0, 300.0);
     assert!(!rt.animating, "an edge click turn snaps");
     assert_still_for(&mut rt, 1.0);
+}
+
+/// The centre of the char at byte `at` of the current page's text, in window points.
+fn char_centre(rt: &Runtime<ook_ui::State>, at: usize) -> (f32, f32) {
+    let book = rt.state.book().expect("a book");
+    let page = &book.pages()[book.current()];
+    let [x, y, w, h] = page.rects[page.text[..at].chars().count()];
+    (x + w * 0.5, y + h * 0.5)
+}
+
+/// A mouse drag from `from` to `to`, in ten steps.
+fn drag(rt: &mut Runtime<ook_ui::State>, (x0, y0): (f32, f32), (x1, y1): (f32, f32)) {
+    rt.pointer_move(x0, y0);
+    rt.pointer_down(x0, y0);
+    rt.frame(0.05);
+    for k in 1..=10 {
+        let t = k as f32 / 10.0;
+        rt.pointer_move(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t);
+        rt.frame(1.0 / 60.0);
+    }
+    rt.pointer_up(x1, y1);
+    rt.frame(1.0 / 60.0);
+}
+
+/// The Red-Headed League's text blocks as the source has them (whitespace collapsed, `<br/>`
+/// as `'\n'`), straight from the block tree rather than from any page.
+fn league_blocks() -> Vec<String> {
+    let book = ook_core::Publication::open(ook_testkit::fixture("pg1661.epub")).expect("the fixture opens");
+    let bytes = book.content_document(3).expect("spine item 3");
+    let document = ook_layout::ContentDocument {
+        href: &book.spine()[3],
+        bytes: &bytes,
+    };
+    let tree = ook_layout::ReaderEngine::new()
+        .blocks(document, &ook_core::ReadingSettings::default())
+        .expect("the chapter parses");
+    tree.text_blocks().iter().map(|b| b.text.clone()).collect()
+}
+
+#[test]
+fn drag_selection_across_blocks_reads_source_text() {
+    let (mut rt, _) = league();
+    let text = rt.state.book().unwrap().pages()[0].text.clone();
+    let from = text.find("Holmes pulled").unwrap();
+    let to = text.find("Very much").unwrap() + "Very much".len() - 1;
+    // From a hair left of the first char's centre to a hair right of the last one's.
+    let (x0, y0) = char_centre(&rt, from);
+    let (x1, y1) = char_centre(&rt, to);
+    drag(&mut rt, (x0 - 3.0, y0), (x1 + 3.0, y1));
+
+    let blocks = league_blocks();
+    let start = &blocks[1][blocks[1].find("Holmes pulled").unwrap()..];
+    let end = &blocks[4][..blocks[4].find("Very much").unwrap() + "Very much".len()];
+    let expected = format!("{start}\n{}\n{}\n{end}", blocks[2], blocks[3]);
+    // Rune's copy string: blocks joined by one newline, the soft wraps dropped.
+    assert_eq!(rt.selected_text().as_deref(), Some(expected.as_str()));
+}
+
+#[test]
+fn edge_drag_selects_and_keys_still_turn() {
+    let (mut rt, count) = league();
+    // "last" ends the chapter's first full line, in the right edge zone (x > 640).
+    let text = rt.state.book().unwrap().pages()[0].text.clone();
+    let at = text.find("of last").unwrap() + "of ".len();
+    let ((x0, y0), (x1, y1)) = (char_centre(&rt, at), char_centre(&rt, at + "las".len()));
+    assert!(x0 > 640.0, "the word starts at x = {x0}");
+    drag(&mut rt, (x0 - 3.0, y0), (x1 + 3.0, y1));
+    assert_eq!(rt.selected_text().as_deref(), Some("last"));
+    assert_eq!(shown(&rt), 0, "a drag in an edge zone selects; it doesn't turn");
+
+    // The drag focused the page, whose caret would take the arrows: they still turn.
+    press(&mut rt, Key::Right, false);
+    press(&mut rt, Key::Text(" ".into()), false);
+    assert_eq!((shown(&rt), label(&rt)), (2, format!("3 of {count}")));
+    press(&mut rt, Key::Left, false);
+    assert_eq!((shown(&rt), label(&rt)), (1, format!("2 of {count}")));
+}
+
+/// The accessibility shape of a page (#23): the current page is a document "Page n of m" holding
+/// a heading with its level and paragraphs; its raster and the other mounted pages are hidden.
+#[test]
+fn a11y_book_page() {
+    let (rt, _) = league();
+    ook_testkit::assert_json_golden(
+        concat!(env!("CARGO_MANIFEST_DIR"), "/tests/golden/a11y/book_page.json"),
+        &rt.accessibility_json(),
+    );
 }

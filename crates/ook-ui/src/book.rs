@@ -2,12 +2,15 @@
 //! channel and Rune's `Waker`, with the pages around the current one rasterized there too and
 //! shown as `Pixels`.
 //!
+//! Each page also gets one glyph-less text layer per block it shows ([`BlockText`]), for
+//! selection, copy and accessibility (#23).
+//!
 //! The worker owns the publication and the book engine. The UI thread only sends it the
 //! viewport and the pages it wants drawn, and receives finished pages and rasters, so it never
 //! waits on layout or rasterizing.
 
 use std::collections::HashMap;
-use std::ops::RangeInclusive;
+use std::ops::{Range, RangeInclusive};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -15,7 +18,7 @@ use std::time::Duration;
 
 use ook_core::{Publication, ReadingSettings};
 use ook_layout::{BookEngine, ContentDocument, Page, RasterContext, ReaderEngine, Viewport, raster};
-use rune::{Pixels, Waker};
+use rune::{Pixels, PositionedText, Waker};
 
 use crate::Services;
 
@@ -38,6 +41,8 @@ pub struct Book {
     status: Status,
     spine_index: Option<usize>,
     pages: Arc<Vec<Page>>,
+    /// Each page's block text layers, by page index.
+    texts: Vec<Vec<BlockText>>,
     /// The page the reader is on, as an index into `pages`.
     current: usize,
     /// The mounted pages' rasters, by page index. A page asked of the worker and not drawn yet
@@ -47,6 +52,19 @@ pub struct Book {
     /// asked for (the worker drops all but the latest).
     viewport: Option<(Viewport, f32)>,
     generation: u64,
+}
+
+/// One block's lines on a page, as a text layer over the raster: the page's chars and rects
+/// for that block, without the block's final line end.
+pub struct BlockText {
+    /// The heading level (1–6) for an `h1`–`h6`, `None` for any other block.
+    pub heading: Option<u32>,
+    /// Where the layer sits, in page points.
+    pub rect: [f32; 4],
+    /// The block's text and char boxes, relative to `rect`.
+    pub text: PositionedText,
+    /// Byte ranges in the layer's text of the soft wraps, which copying drops.
+    pub soft_breaks: Vec<Range<usize>>,
 }
 
 /// A mounted page's raster.
@@ -77,6 +95,7 @@ enum Update {
     Laid {
         generation: u64,
         pages: Arc<Vec<Page>>,
+        texts: Vec<Vec<BlockText>>,
     },
     Drawn {
         generation: u64,
@@ -102,6 +121,7 @@ impl Book {
             status: Status::Loading,
             spine_index: None,
             pages: Arc::default(),
+            texts: Vec::new(),
             current: 0,
             rasters: HashMap::new(),
             viewport: None,
@@ -120,6 +140,11 @@ impl Book {
 
     pub fn pages(&self) -> &[Page] {
         &self.pages
+    }
+
+    /// The block text layers of page `index`.
+    pub fn texts(&self, index: usize) -> &[BlockText] {
+        self.texts.get(index).map_or(&[], Vec::as_slice)
     }
 
     /// The page the reader is on, as an index into [`Book::pages`].
@@ -201,12 +226,17 @@ impl Book {
     fn apply(&mut self, update: Update) -> bool {
         match update {
             Update::Opened { spine_index } => self.spine_index = Some(spine_index),
-            Update::Laid { generation, pages } => {
+            Update::Laid {
+                generation,
+                pages,
+                texts,
+            } => {
                 if generation != self.generation {
                     return false;
                 }
                 self.current = self.current.min(pages.len().saturating_sub(1));
                 self.pages = pages;
+                self.texts = texts;
                 self.rasters.clear();
                 self.status = Status::Ready;
                 self.mount();
@@ -267,6 +297,15 @@ fn worker(path: PathBuf, spine: Option<usize>, jobs: Receiver<Job>, updates: Sen
     let href = book.spine()[spine_index].clone();
     let bytes = book.content_document(spine_index).unwrap_or_default();
     send(Update::Opened { spine_index });
+    let document = ContentDocument {
+        href: &href,
+        bytes: &bytes,
+    };
+    // Which text blocks are headings: the same for every layout of the chapter.
+    let headings: Vec<Option<u32>> = engine
+        .blocks(document, &ReadingSettings::default())
+        .map(|tree| tree.text_blocks().iter().map(|b| heading_level(&b.tag)).collect())
+        .unwrap_or_default();
 
     let theme = ReadingSettings::default().theme;
     let mut cx = RasterContext::new();
@@ -288,20 +327,19 @@ fn worker(path: PathBuf, spine: Option<usize>, jobs: Receiver<Job>, updates: Sen
                     viewport,
                     scale,
                     generation,
-                } => {
-                    let document = ContentDocument {
-                        href: &href,
-                        bytes: &bytes,
-                    };
-                    match engine.paginate(document, &book, &ReadingSettings::default(), viewport) {
-                        Ok(pages) => {
-                            let pages = Arc::new(pages);
-                            laid = Some((generation, scale, pages.clone()));
-                            send(Update::Laid { generation, pages });
-                        }
-                        Err(e) => send(Update::Failed(format!("{href}: {e}"))),
+                } => match engine.paginate(document, &book, &ReadingSettings::default(), viewport) {
+                    Ok(pages) => {
+                        let texts = pages.iter().map(|p| block_texts(p, &headings)).collect();
+                        let pages = Arc::new(pages);
+                        laid = Some((generation, scale, pages.clone()));
+                        send(Update::Laid {
+                            generation,
+                            pages,
+                            texts,
+                        });
                     }
-                }
+                    Err(e) => send(Update::Failed(format!("{href}: {e}"))),
+                },
                 Job::Raster { page, generation, .. } => {
                     if still_mounted.as_ref().is_some_and(|m| !m.contains(&page)) {
                         continue;
@@ -341,4 +379,64 @@ fn open(path: &std::path::Path, spine: Option<usize>, engine: &ReaderEngine) -> 
             .ok_or_else(|| format!("{}: no content document has text", path.display()))?,
     };
     Ok((book, index))
+}
+
+/// The heading level of a block's tag: 1 for `h1` up to 6 for `h6`.
+fn heading_level(tag: &str) -> Option<u32> {
+    let level = tag.strip_prefix('h')?.parse().ok()?;
+    (1..=6).contains(&level).then_some(level)
+}
+
+/// Splits a page into one text layer per block: each run of consecutive lines from one text
+/// block, given its heading level from `headings` (by text block index).
+fn block_texts(page: &Page, headings: &[Option<u32>]) -> Vec<BlockText> {
+    // Each block's byte range in the page text, up to the end of its last line.
+    let mut spans: Vec<(usize, Range<usize>)> = Vec::new();
+    for segment in &page.segments {
+        match spans.last_mut() {
+            Some((block, range)) if *block == segment.block => range.end = segment.text.end,
+            _ => spans.push((segment.block, segment.text.clone())),
+        }
+    }
+    spans
+        .into_iter()
+        .map(|(block, range)| {
+            let first = page.text[..range.start].chars().count();
+            let rects = &page.rects[first..first + page.text[range.clone()].chars().count()];
+            let drawn = rects.iter().filter(|r| r[2] > 0.0 || r[3] > 0.0);
+            let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
+            for r in drawn {
+                x0 = x0.min(r[0]);
+                y0 = y0.min(r[1]);
+                x1 = x1.max(r[0] + r[2]);
+                y1 = y1.max(r[1] + r[3]);
+            }
+            if x0 > x1 {
+                (x0, y0, x1, y1) = (0.0, 0.0, 0.0, 0.0);
+            }
+            let rect = [x0, y0, (x1 - x0).max(1.0), (y1 - y0).max(1.0)];
+            let shifted: Vec<[f32; 4]> = rects
+                .iter()
+                .map(|r| {
+                    if r[2] > 0.0 || r[3] > 0.0 {
+                        [r[0] - x0, r[1] - y0, r[2], r[3]]
+                    } else {
+                        *r
+                    }
+                })
+                .collect();
+            let soft_breaks = page
+                .soft_breaks
+                .iter()
+                .filter(|&&b| range.contains(&b))
+                .map(|&b| b - range.start..b - range.start + 1)
+                .collect();
+            BlockText {
+                heading: headings.get(block).copied().flatten(),
+                rect,
+                text: PositionedText::new(&page.text[range], shifted).view_box(rect[2], rect[3]),
+                soft_breaks,
+            }
+        })
+        .collect()
 }
