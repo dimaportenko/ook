@@ -7,3 +7,10 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
+# Default features include `threadsafe`, so a `Publication` can move to the layout worker.
+rbook.workspace = true
+percent-encoding.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+ook-testkit.workspace = true

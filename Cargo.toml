@@ -30,8 +30,14 @@ swash = "0.2.10"
 roxmltree = "0.21"
 simplecss = "0.2"
 
+rbook = "0.7"
+percent-encoding = "2.3"
+thiserror = "2"
+log = "0.4"
+
 png = "0.18"
 serde_json = "1"
+insta = "1"
 
 # Rune's own [patch.crates-io] block at the pinned rev: Rune patches these crates in-tree and
 # "apps that build Rune patch it too". Keep the rev in step with `rune` above.
