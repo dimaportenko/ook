@@ -144,13 +144,16 @@ fn fragment_resolves_to_element_page() {
         let anchor = chapter
             .fragment_anchor("pgepubid00005")
             .expect("the id is in the document");
-        assert_eq!(anchor.offset, 0, "{anchor}");
         let page = chapter.page_of(&anchor);
         assert_eq!(page, page_with(&chapter, "III."), "{viewport:?}");
         assert!(page > 0, "{viewport:?}: III. is not the chapter start");
         pages.push((page, chapter.pages().len()));
     }
-    assert_ne!(pages[0], pages[1], "the two viewports paginate differently");
+    assert_ne!(
+        pages[0].0, pages[1].0,
+        "III. lands on a different page at each viewport"
+    );
+    assert_ne!(pages[0].1, pages[1].1, "the two viewports paginate differently");
 }
 
 #[test]

@@ -1,6 +1,7 @@
 //! The text-anchor invariants (ADR-0003, #13), as properties over the two XHTML fixtures and
-//! every content document of `pg1661.epub` that has text (#61), laid out at viewports 320–1600 × 480–1200 pt, snapped to device pixels at scale 1, 2 or 3, with the font
-//! size, line height and margins varied.
+//! every content document of `pg1661.epub` that has text (#61), laid out at viewports
+//! 320–1600 × 480–1200 pt, snapped to device pixels at scale 1, 2 or 3, with the font size, line
+//! height and margins varied.
 //!
 //! A plain `cargo test` runs a few cases from a fixed seed, to fit the test budget
 //! (CODING_STANDARDS.md), so it covers part of the book on each run; `just soak` runs 4096
@@ -64,6 +65,12 @@ static DOCUMENTS: LazyLock<Vec<Document>> = LazyLock::new(|| {
             });
         }
     }
+    // A document that stopped parsing would drop out here and leave the properties green.
+    assert_eq!(
+        documents.len(),
+        2 + 14,
+        "pg1661: every spine document but the cover has text"
+    );
     documents
 });
 

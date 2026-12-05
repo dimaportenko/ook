@@ -32,13 +32,7 @@ impl Chapter {
     /// Indexes `pages`, laid out from `body`. Panics if a segment names an element `body`
     /// doesn't have.
     pub(crate) fn new(pages: Vec<Page>, body: roxmltree::Node<'_, '_>) -> Chapter {
-        let mut index = Index::default();
-        if let Some(id) = body.attribute("id") {
-            index.ids.insert(id.to_owned(), Vec::new());
-        }
-        let end = index.walk(body, &mut Vec::new(), 0);
-        let Index { mut elements, ids } = index;
-        elements.insert(Vec::new(), 0..end);
+        let Index { elements, ids } = Index::of(body);
         let lines = pages
             .iter()
             .enumerate()
@@ -67,7 +61,8 @@ impl Chapter {
 
     /// Where a jump to this content document, `#fragment` or not, lands: the fragment's anchor,
     /// else the document start (`TextAnchor::default()`). A fragment the document doesn't have
-    /// lands on the start too, with a warning (#17): a sloppy ToC or link still gets close.
+    /// lands on the start too, with a warning (#17): a sloppy ToC or link still gets close. The
+    /// chapter doesn't know its href, so the caller logs which document it was.
     pub fn landing(&self, fragment: Option<&str>) -> TextAnchor {
         let Some(id) = fragment else {
             return TextAnchor::default();
@@ -121,6 +116,17 @@ struct Index {
 }
 
 impl Index {
+    /// Indexes `<body>`: itself (the empty path, and its own id first) and everything under it.
+    fn of(body: roxmltree::Node<'_, '_>) -> Index {
+        let mut index = Index::default();
+        if let Some(id) = body.attribute("id") {
+            index.ids.insert(id.to_owned(), Vec::new());
+        }
+        let end = index.walk(body, &mut Vec::new(), 0);
+        index.elements.insert(Vec::new(), 0..end);
+        index
+    }
+
     /// Records every element under `node` (at `path`), whose text starts at `at` in the body's
     /// text, and returns where `node`'s text ends. Counts text nodes only, as the block builder
     /// does.
