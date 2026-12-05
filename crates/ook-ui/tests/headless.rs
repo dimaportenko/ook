@@ -3,7 +3,7 @@
 
 use ook_ui::Services;
 use ook_ui::testing::{self, settle};
-use rune::{Env, Key, KeyEvent, Mods, Runtime};
+use rune::{Env, Key, KeyEvent, Mods, Runtime, TouchPhase};
 
 fn runtime(services: Services) -> Runtime<ook_ui::State> {
     let mut rt = ook_ui::app(services).headless_runtime((800.0, 600.0), Env::new(false, 2.0));
@@ -127,6 +127,36 @@ fn edge_click_turns() {
     assert_eq!((shown(&rt), label(&rt)), (2, format!("3 of {count}")));
     click(&mut rt, 10.0, 590.0);
     assert_eq!((shown(&rt), label(&rt)), (1, format!("2 of {count}")));
+}
+
+/// A finger tap, as a phone sends it: touch, not mouse (#32: mouse-only tests missed device
+/// behaviour).
+fn tap(rt: &mut Runtime<ook_ui::State>, x: f32, y: f32) {
+    rt.touch(1, TouchPhase::Started, x, y, 0.0);
+    rt.frame(0.05);
+    rt.touch(1, TouchPhase::Ended, x, y, 0.05);
+    settle(rt);
+}
+
+#[test]
+fn edge_tap_turns() {
+    let (mut rt, count) = league();
+    // The view is 800 pt wide: the outer 160 pt either side turn, on the text too.
+    tap(&mut rt, 790.0, 300.0);
+    tap(&mut rt, 700.0, 100.0);
+    assert_eq!((shown(&rt), label(&rt)), (2, format!("3 of {count}")));
+    tap(&mut rt, 10.0, 590.0);
+    assert_eq!((shown(&rt), label(&rt)), (1, format!("2 of {count}")));
+    // The centre is the chrome toggle's (slice 3): no turn.
+    for x in [170.0, 400.0, 630.0] {
+        tap(&mut rt, x, 300.0);
+    }
+    assert_eq!((shown(&rt), label(&rt)), (1, format!("2 of {count}")));
+    // The chapter's first page: nothing before it.
+    tap(&mut rt, 10.0, 300.0);
+    tap(&mut rt, 10.0, 300.0);
+    assert_eq!((shown(&rt), label(&rt)), (0, format!("1 of {count}")));
+    assert!(!rt.animating, "a tap turn snaps");
 }
 
 #[test]
@@ -333,6 +363,18 @@ fn a11y_book_page() {
     );
 }
 
+/// Page `page` shows the char `anchor` names.
+fn assert_holds(book: &ook_ui::Book, page: usize, anchor: &ook_core::TextAnchor) {
+    assert!(
+        book.pages()[page]
+            .segments
+            .iter()
+            .any(|s| *s.path == *anchor.path && s.source.contains(&anchor.offset)),
+        "page {} doesn't hold {anchor}",
+        page + 1
+    );
+}
+
 #[test]
 fn resize_keeps_anchor() {
     let (mut rt, _) = league();
@@ -384,16 +426,70 @@ fn resize_keeps_anchor() {
         rt.presented(&format!("page-{page}")).map(|(r, _)| (r[2], r[3])),
         Some((420.0, 520.0))
     );
-    let anchor = &position.anchor;
-    assert!(
-        book.pages()[page]
-            .segments
-            .iter()
-            .any(|s| *s.path == *anchor.path && s.source.contains(&anchor.offset)),
-        "page {} doesn't hold {anchor}",
-        page + 1
-    );
+    assert_holds(book, page, &position.anchor);
     assert_eq!(label(&rt), format!("{} of {count}", page + 1));
     // Re-pagination never rewrites the reading position.
     assert_eq!(book.position(), Some(&position));
+}
+
+/// An iPhone's view in portrait and landscape, in points, at its scale of 3.
+const PORTRAIT: (f32, f32) = (390.0, 844.0);
+const LANDSCAPE: (f32, f32) = (844.0, 390.0);
+
+/// Rotates the phone to `size`: the old page stays until the resize debounce (150 ms) passes,
+/// then the chapter is laid out once at the new size. Returns the page shown after.
+fn rotate(rt: &mut Runtime<ook_ui::State>, size: (f32, f32)) -> usize {
+    let (before, laid_out) = (shown(rt), rt.state.book().unwrap().pages().len());
+    rt.set_viewport(size, 3.0);
+    // Two 60 Hz ticks: one lays the view out at its new size, the next runs its layout
+    // handler, which starts the debounce.
+    rt.frame(1.0 / 60.0);
+    rt.frame(1.0 / 60.0);
+    rt.frame(0.1);
+    settle(rt);
+    assert_eq!(shown(rt), before, "the old page stays during the debounce");
+    assert_eq!(
+        rt.state.book().unwrap().pages().len(),
+        laid_out,
+        "laid out mid-debounce"
+    );
+    rt.frame(0.1);
+    settle(rt);
+    let page = shown(rt);
+    assert_eq!(
+        rt.presented(&format!("page-{page}")).map(|(r, _)| (r[2], r[3])),
+        Some(size)
+    );
+    page
+}
+
+#[test]
+fn rotation_keeps_anchor() {
+    let mut rt = ook_ui::app(Services {
+        spine: Some(3),
+        ..testing::services()
+    })
+    .headless_runtime(PORTRAIT, Env::new(false, 3.0));
+    settle(&mut rt);
+    for _ in 0..10 {
+        tap(&mut rt, 380.0, 400.0);
+    }
+    let book = rt.state.book().unwrap();
+    let (portrait_pages, position) = (book.pages().len(), book.position().unwrap().clone());
+    assert_eq!(shown(&rt), 10);
+
+    // Landscape: shorter pages, so the same text is further into the chapter, on the page
+    // holding the anchor.
+    let page = rotate(&mut rt, LANDSCAPE);
+    let book = rt.state.book().unwrap();
+    let count = book.pages().len();
+    assert!(page > 10 && count > portrait_pages, "page {} of {count}", page + 1);
+    assert_holds(book, page, &position.anchor);
+    assert_eq!(label(&rt), format!("{} of {count}", page + 1));
+    assert_eq!(book.position(), Some(&position));
+
+    // And back: the same layout as before, so the same page.
+    assert_eq!(rotate(&mut rt, PORTRAIT), 10);
+    assert_eq!(label(&rt), format!("11 of {portrait_pages}"));
+    assert_eq!(rt.state.book().unwrap().position(), Some(&position));
 }
