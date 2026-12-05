@@ -181,8 +181,8 @@ fn folio() -> rune::Color {
 /// inside the page gutter.
 const LABEL_RISE: f32 = 20.0;
 
-/// The share of the view's width at either edge where a click turns the page (ook-reader's
-/// turn zones). The centre is left for the chrome toggle (slice 3).
+/// The share of the page's width (the safe area's) at either edge where a click turns the page
+/// (ook-reader's turn zones). The centre is left for the chrome toggle (slice 3).
 const EDGE_ZONE: f32 = 0.2;
 
 /// Page turns from the keyboard: →, Space and PageDown forward; ←, Shift+Space and PageUp back.

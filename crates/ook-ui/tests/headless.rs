@@ -64,15 +64,17 @@ fn label(rt: &Runtime<ook_ui::State>) -> String {
         .expect("the page label is on screen")
 }
 
-/// The page drawn over the view, by its index in the chapter: the mounted page whose left edge
-/// is on screen (at the safe area's left inset; its neighbours sit a page width either side).
+/// The page drawn over the view, by its index in the chapter, with no safe-area insets.
 fn shown(rt: &Runtime<ook_ui::State>) -> usize {
+    shown_at(rt, 0.0)
+}
+
+/// The page drawn over the view, by its index in the chapter: the one mounted page whose left
+/// edge is at `left`, the safe area's left inset (its neighbours sit a page width either side).
+fn shown_at(rt: &Runtime<ook_ui::State>, left: f32) -> usize {
     let count = rt.state.book().expect("a book").pages().len();
     let on_screen: Vec<usize> = (0..count)
-        .filter(|i| {
-            rt.presented(&format!("page-{i}"))
-                .is_some_and(|([x, _, w, _], _)| (0.0..w).contains(&x))
-        })
+        .filter(|i| rt.presented(&format!("page-{i}")).is_some_and(|([x, ..], _)| x == left))
         .collect();
     assert_eq!(on_screen.len(), 1, "one page covers the view: {on_screen:?}");
     on_screen[0]
@@ -491,8 +493,9 @@ fn resize_keeps_anchor() {
 const PORTRAIT: (f32, f32) = (390.0, 844.0);
 const LANDSCAPE: (f32, f32) = (844.0, 390.0);
 /// A Dynamic Island iPhone's safe-area insets (top, right, bottom, left), in points: the status
-/// bar and island over the top and the home indicator under the bottom in portrait, and the
-/// sensor housing on the left in landscape (the home indicator still at the bottom).
+/// bar and island over the top and the home indicator under the bottom in portrait. In
+/// landscape iOS reports the sensor housing's inset on both sides, whichever side it's on, and
+/// the home indicator's at the bottom.
 const PORTRAIT_INSETS: [f32; 4] = [59.0, 0.0, 34.0, 0.0];
 const LANDSCAPE_INSETS: [f32; 4] = [0.0, 59.0, 21.0, 59.0];
 const NO_INSETS: [f32; 4] = [0.0; 4];
@@ -501,7 +504,10 @@ const NO_INSETS: [f32; 4] = [0.0; 4];
 /// reports there: the old page stays until the resize debounce (150 ms) passes, then the chapter
 /// is laid out once at the new size. Returns the page shown after.
 fn rotate(rt: &mut Runtime<ook_ui::State>, size: (f32, f32), insets: [f32; 4]) -> usize {
-    let (before, laid_out) = (shown(rt), rt.state.book().unwrap().pages().len());
+    let left = insets[3];
+    // The folio sits at the old safe area's left edge.
+    let old_left = rt.presented("page-label").map_or(0.0, |([x, ..], _)| x);
+    let (before, laid_out) = (shown_at(rt, old_left), rt.state.book().unwrap().pages().len());
     rt.set_viewport(size, 3.0);
     rt.set_safe_area(insets);
     // Two 60 Hz ticks: one lays the view out at its new size, the next runs its layout
@@ -510,7 +516,7 @@ fn rotate(rt: &mut Runtime<ook_ui::State>, size: (f32, f32), insets: [f32; 4]) -
     rt.frame(1.0 / 60.0);
     rt.frame(0.1);
     settle(rt);
-    assert_eq!(shown(rt), before, "the old page stays during the debounce");
+    assert_eq!(shown_at(rt, left), before, "the old page stays during the debounce");
     assert_eq!(
         rt.state.book().unwrap().pages().len(),
         laid_out,
@@ -518,7 +524,7 @@ fn rotate(rt: &mut Runtime<ook_ui::State>, size: (f32, f32), insets: [f32; 4]) -
     );
     rt.frame(0.1);
     settle(rt);
-    let page = shown(rt);
+    let page = shown_at(rt, left);
     assert_eq!(
         rt.presented(&format!("page-{page}")).map(|(r, _)| r),
         Some(safe_rect(size, insets))
@@ -603,10 +609,11 @@ fn safe_area_insets_the_page() {
         "laid out at the view minus the insets"
     );
     assert_eq!(rt.presented("page-0").map(|(r, _)| r), Some(safe));
-    let ([_, y, ..], _) = rt.presented("text-0-0").expect("the heading's text layer");
+    // Char rects are in page points: offset them by the page's origin on screen.
+    let ([px, py, ..], _) = rt.presented("page-0").expect("the first page");
     let first = page.rects[0];
     assert!(
-        inside([first[0], y + first[1], first[2], first[3]], safe),
+        inside([px + first[0], py + first[1], first[2], first[3]], safe),
         "the first char {first:?} sits under the system UI"
     );
     let (folio, _) = rt.presented("page-label").expect("the folio");
@@ -618,10 +625,10 @@ fn safe_area_insets_the_page() {
     for _ in 0..4 {
         tap(&mut rt, 380.0, 400.0);
     }
-    assert_eq!(shown(&rt), 4);
+    assert_eq!(shown_at(&rt, PORTRAIT_INSETS[3]), 4);
     let position = rt.state.book().unwrap().position().unwrap().clone();
 
-    // Landscape, sensor housing on the left: the page is inset on both sides and from the home
+    // Landscape (the housing's inset on both sides): the page is inset on both sides and from the home
     // indicator, and still holds the same text.
     let page = rotate(&mut rt, LANDSCAPE, LANDSCAPE_INSETS);
     let book = rt.state.book().unwrap();
