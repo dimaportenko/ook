@@ -336,8 +336,10 @@ impl Book {
                 // An awaited landing on a chapter's first page commits its start (#58).
                 Some(Target::Start) => TextAnchor::default(),
                 Some(Target::Anchor(anchor)) => anchor,
-                // A fragment's own anchor comes with the ToC jump (#66).
-                Some(Target::End | Target::Fragment(_)) | None => chapter.anchor_of(spot.page),
+                // A jump that lands on its fragment commits the fragment's anchor, resolved again
+                // in the chapter it landed in (#58).
+                Some(Target::Fragment(id)) => chapter.landing(Some(&id)),
+                Some(Target::End) | None => chapter.anchor_of(spot.page),
             };
             self.position = Some(Position {
                 spine_index: spot.spine_index,
@@ -601,8 +603,7 @@ fn resolve(chapter: &Chapter, target: &Target) -> usize {
         Target::Start => 0,
         Target::End => chapter.pages().len() - 1,
         Target::Anchor(anchor) => chapter.page_of(anchor),
-        // Fragments come with the ToC (#61, #66).
-        Target::Fragment(_) => 0,
+        Target::Fragment(id) => chapter.page_of(&chapter.landing(Some(id))),
     }
 }
 
