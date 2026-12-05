@@ -2272,6 +2272,7 @@ dependencies = [
  "ook-layout",
  "ook-testkit",
  "rune",
+ "rune-kit",
 ]
 
 [[package]]
@@ -3009,6 +3010,17 @@ dependencies = [
 name = "rune-justify"
 version = "0.1.0"
 source = "git+https://github.com/anomalyco/rune?rev=2e4cf2cc26541ddd9a0d7895a20beae3adc338db#2e4cf2cc26541ddd9a0d7895a20beae3adc338db"
+
+[[package]]
+name = "rune-kit"
+version = "0.0.1"
+source = "git+https://github.com/anomalyco/rune?rev=2e4cf2cc26541ddd9a0d7895a20beae3adc338db#2e4cf2cc26541ddd9a0d7895a20beae3adc338db"
+dependencies = [
+ "icu_normalizer",
+ "rune",
+ "rune-motion",
+ "unicode-segmentation",
+]
 
 [[package]]
 name = "rune-media"

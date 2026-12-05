@@ -9,6 +9,8 @@
 //! resize lays the chapters out again once it pauses, on the page holding the reading position.
 //! A memory warning (iOS) gives back the layout worker's glyph cache and keeps the mounted pages.
 //! On iOS the page sits inside the safe area, with the paper filling the view to its edges.
+//! A tap or click in the centre toggles the chrome: a bar over the top of the page with a close
+//! button, the chapter label and a ToC button.
 
 use std::path::PathBuf;
 
@@ -16,8 +18,10 @@ use ook_core::Spot;
 use ook_core::page_label;
 use ook_layout::Viewport;
 use rune::{
-    Align, App, AppSpec, Cx, El, Key, KeyEvent, TextStyle, Tx, WakeKey, Waker, el, oklch, positioned_text, text,
+    Align, App, AppSpec, Cx, El, Icon, Key, KeyEvent, TextStyle, Tx, WakeKey, Waker, el, oklch, positioned_text, row,
+    text,
 };
+use rune_kit::{ControlSize, IconButton, IconButtonVariant, Kit, PaletteSeed};
 
 mod book;
 pub mod testing;
@@ -90,6 +94,8 @@ impl std::fmt::Display for Source {
 pub struct State {
     services: Option<Services>,
     book: Option<Book>,
+    /// Whether the chrome is shown. The book opens with it hidden (#58).
+    chrome_shown: bool,
 }
 
 impl State {
@@ -103,8 +109,8 @@ impl State {
 type Scene = (&'static str, fn(&mut State));
 
 /// The scenes `--snap --scene <name>` renders (#21: every screen registers one). The book
-/// scene is the app as it opens.
-const SCENES: &[Scene] = &[("book", |_| {})];
+/// scene is the app as it opens; book-chrome is it with the chrome shown.
+const SCENES: &[Scene] = &[("book", |_| {}), ("book-chrome", |s| s.chrome_shown = true)];
 
 /// The whole app over `services`, ready to `run()`, embed, or run headless. Without services
 /// (no book to open) it shows "No book".
@@ -121,13 +127,18 @@ pub fn app(services: impl Into<Option<Services>>) -> App<State> {
             || State {
                 services: None,
                 book: None,
+                chrome_shown: false,
             },
             view,
         )
     };
     App::new(spec)
         .on_memory_warning(on_memory_warning)
-        .init(move || State { services, book: None })
+        .init(move || State {
+            services,
+            book: None,
+            chrome_shown: false,
+        })
         // `--snap --settle` waits for the layout worker before capturing.
         .settle_ready(std::time::Duration::from_secs(10), |s: &State| {
             !s.book().is_some_and(Book::busy)
@@ -190,7 +201,7 @@ fn folio() -> rune::Color {
 const LABEL_RISE: f32 = 20.0;
 
 /// The share of the page's width (the safe area's) at either edge where a click turns the page
-/// (ook-reader's turn zones). The centre is left for the chrome toggle (slice 3).
+/// (ook-reader's turn zones). The centre toggles the chrome.
 const EDGE_ZONE: f32 = 0.2;
 
 /// Page turns from the keyboard: →, Space and PageDown forward; ←, Shift+Space and PageUp back.
@@ -216,7 +227,8 @@ fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     true
 }
 
-/// A click in an edge zone turns the page that way; a click in the centre does nothing.
+/// A click in an edge zone turns the page that way; a click in the centre shows or hides the
+/// chrome, at once (fades are motion, slice 5).
 fn on_page_press(s: &mut State, tx: &mut Tx) {
     let Some(p) = tx.press_point() else { return };
     let delta = if p.x < p.w * EDGE_ZONE {
@@ -224,6 +236,8 @@ fn on_page_press(s: &mut State, tx: &mut Tx) {
     } else if p.x > p.w * (1.0 - EDGE_ZONE) {
         1
     } else {
+        s.chrome_shown = !s.chrome_shown;
+        tx.instant();
         return;
     };
     turn(s, delta, tx);
@@ -276,6 +290,9 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
                 let dx = (k as f32 - here as f32) * page.width;
                 safe = safe.child(page_el(book, current, spot, dx));
             }
+            if s.chrome_shown {
+                safe = safe.child(chrome_el(book));
+            }
             safe.child(
                 text(page_label(current.page, book.pages().len()))
                     .key("page-label")
@@ -290,6 +307,76 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         }
     };
     stage.child(safe)
+}
+
+/// The chrome bar's height. It sits over the top of the page, which keeps its size.
+const BAR_HEIGHT: f32 = 44.0;
+
+/// The ToC button's glyph: a list.
+static TOC_ICON: Icon = Icon {
+    name: "ook-toc",
+    view: 16.0,
+    body: r#"<path d="M5.5 4.5H13.5M5.5 8H13.5M5.5 11.5H13.5M2.5 4.5H3M2.5 8H3M2.5 11.5H3" stroke="currentColor"/>"#,
+};
+
+/// The chrome's components' colours: the Day theme's paper and ink until the settings slice
+/// builds the kit from the theme (#18).
+fn kit() -> Kit {
+    Kit::from_palette(PaletteSeed {
+        bg: paper(),
+        fg: ink(),
+        accent: ink(),
+    })
+}
+
+/// The chrome (#65): a bar over the top of the page, its full width, on the paper: close
+/// (leading), the chapter label (one line, cut short to fit) and the ToC button (trailing; none
+/// when the book has no ToC). The bar takes presses between its controls, so a near miss of a
+/// button never turns the page.
+fn chrome_el(book: &Book) -> El {
+    let kit = kit();
+    let button = |icon: &'static Icon, label: &str| {
+        IconButton::new(icon)
+            .variant(IconButtonVariant::Ghost)
+            .control_size(ControlSize::ExtraLarge)
+            .label(label)
+    };
+    let close = button(&rune_kit::glyphs::CLOSE, "Close book")
+        // Until the library (slice 4), closing the book quits, on iOS too.
+        .on_press_tx(|_: &mut State, tx: &mut Tx| tx.quit())
+        .build(&kit)
+        .key("chrome-close");
+    let label = text(book.chapter_label().unwrap_or_default())
+        .key("chapter-label")
+        .font(TextStyle::new(15.0, 600.0))
+        .color(ink())
+        .truncate()
+        .grow(1.0)
+        .align(Align::Center);
+    let mut bar = row()
+        .key("chrome")
+        .role("toolbar")
+        .absolute(0.0, 0.0)
+        .w_full()
+        .h(BAR_HEIGHT)
+        .px(4.0)
+        .gap(4.0)
+        .items_center()
+        .fill(paper())
+        // Rune passes a press through an element without a handler to the page under it.
+        .on_background_press(|_: &mut State| {})
+        .child(close)
+        .child(label);
+    if !book.toc().is_empty() {
+        // The popover comes with #66: until then the button shows, disabled.
+        bar = bar.child(
+            button(&TOC_ICON, "Table of contents")
+                .disabled(true)
+                .build(&kit)
+                .key("chrome-toc"),
+        );
+    }
+    bar
 }
 
 /// The page at `spot` (#23), `dx` from the viewport's left edge: its raster, hidden from

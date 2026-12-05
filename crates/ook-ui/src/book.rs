@@ -22,7 +22,9 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Duration;
 
-use ook_core::{Move, Navigator, Position, Publication, ReadingSettings, Spot, Target, TextAnchor};
+use ook_core::{
+    Move, Navigator, Position, Publication, ReadingSettings, Spot, Target, TextAnchor, TocEntry, chapter_label,
+};
 use ook_layout::{
     BookEngine, Chapter, ChapterCache, ContentDocument, LayoutKey, Page, RasterContext, ReaderEngine, Viewport, raster,
 };
@@ -62,6 +64,8 @@ pub struct Book {
     /// The spine index the book opened at, and the spine's length.
     opened_at: usize,
     spine_count: usize,
+    /// The publication's ToC, from the worker, which owns the publication.
+    toc: Vec<TocEntry>,
     /// The chapter the worker's cache centres on: the awaited landing's, else the current
     /// spot's. Its window (it and its neighbours) is what's laid out.
     focus: usize,
@@ -141,6 +145,7 @@ enum Update {
     Opened {
         spine_count: usize,
         start: usize,
+        toc: Vec<TocEntry>,
     },
     Laid {
         spine_index: usize,
@@ -175,6 +180,7 @@ impl Book {
             nav: None,
             opened_at: 0,
             spine_count: 0,
+            toc: Vec::new(),
             focus: 0,
             chapters: HashMap::new(),
             position: None,
@@ -198,6 +204,18 @@ impl Book {
     /// The spine index of the chapter shown, once a page has landed.
     pub fn spine_index(&self) -> Option<usize> {
         self.spot().map(|s| s.spine_index)
+    }
+
+    /// The chrome's label for the chapter shown, once the publication is open: its ToC label,
+    /// else "Chapter N of M".
+    pub fn chapter_label(&self) -> Option<String> {
+        self.spine_index()
+            .map(|i| chapter_label(&self.toc, i, self.spine_count))
+    }
+
+    /// The publication's ToC entries, flattened in reading order (empty until it's open).
+    pub fn toc(&self) -> &[TocEntry] {
+        &self.toc
     }
 
     /// The current chapter's pages, once laid out.
@@ -523,7 +541,12 @@ impl Book {
 
     fn apply(&mut self, update: Update) -> bool {
         match update {
-            Update::Opened { spine_count, start } => {
+            Update::Opened {
+                spine_count,
+                start,
+                toc,
+            } => {
+                self.toc = toc;
                 // Opening the book awaits the start of its first chapter.
                 let opening = Position {
                     spine_index: start,
@@ -691,7 +714,11 @@ fn worker(services: Services, jobs: Receiver<Job>, updates: Sender<Update>, wake
         Err(e) => return send(Update::Failed(e)),
     };
     let spine_count = book.spine().len();
-    send(Update::Opened { spine_count, start });
+    send(Update::Opened {
+        spine_count,
+        start,
+        toc: book.toc().to_vec(),
+    });
     let mut w = Worker {
         book,
         engine,

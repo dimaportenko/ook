@@ -154,7 +154,7 @@ fn edge_tap_turns() {
     assert_eq!((shown(&rt), label(&rt)), (2, format!("3 of {count}")));
     tap(&mut rt, 10.0, 590.0);
     assert_eq!((shown(&rt), label(&rt)), (1, format!("2 of {count}")));
-    // The centre is the chrome toggle's (slice 3): no turn.
+    // The centre toggles the chrome: no turn.
     for x in [170.0, 400.0, 630.0] {
         tap(&mut rt, x, 300.0);
     }
@@ -164,12 +164,14 @@ fn edge_tap_turns() {
     assert!(!rt.animating, "a tap turn snaps");
 }
 
+/// A click in the centre, anywhere between the edge zones, toggles the chrome; it doesn't turn.
 #[test]
 fn centre_click_does_not_turn() {
     let (mut rt, count) = league();
     click(&mut rt, 795.0, 300.0);
-    for x in [170.0, 400.0, 630.0] {
+    for (x, chrome) in [(170.0, true), (400.0, false), (630.0, true)] {
         click(&mut rt, x, 300.0);
+        assert_eq!(chapter_label(&rt).is_some(), chrome, "after a click at x = {x}");
     }
     assert_eq!((shown(&rt), label(&rt)), (1, format!("2 of {count}")));
 }
@@ -924,4 +926,157 @@ fn turn_after_memory_warning_draws_its_pages() {
     assert_eq!(shown(&rt), 2);
     let again = mounted_rasters(&rt);
     assert_eq!(again[..3], first[..], "pages 1 to 3 drawn after the warning");
+}
+
+/// The chrome's chapter label as drawn, or `None` while the chrome is hidden.
+fn chapter_label(rt: &Runtime<ook_ui::State>) -> Option<String> {
+    rt.elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some("chapter-label"))
+        .and_then(|e| e.text)
+}
+
+/// A tap or click in the centre (between the edge zones) shows the chrome and another hides it
+/// (#65). It opens hidden. Showing it is instant, changes no page size and moves no text, and
+/// edge taps and keys still turn under it.
+#[test]
+fn centre_tap_toggles_chrome() {
+    let (mut rt, count) = league();
+    assert_eq!(chapter_label(&rt), None, "the book opens with the chrome hidden");
+    let laid_out = rt.state.book().unwrap().pages().as_ptr();
+    let page = rt.presented("page-0").map(|(r, _)| r);
+
+    tap(&mut rt, 400.0, 300.0);
+    assert_eq!(chapter_label(&rt).as_deref(), Some("II. THE RED-HEADED LEAGUE"));
+    assert!(!rt.animating, "the chrome shows at once");
+    assert_eq!(rt.presented("page-0").map(|(r, _)| r), page, "the page moved");
+    assert_eq!(rt.state.book().unwrap().pages().as_ptr(), laid_out, "laid out again");
+
+    // Keys and edge taps still turn with it shown, and it stays.
+    press(&mut rt, Key::Right, false);
+    assert_eq!((shown(&rt), label(&rt)), (1, format!("2 of {count}")));
+    tap(&mut rt, 10.0, 300.0);
+    assert_eq!((shown(&rt), label(&rt)), (0, format!("1 of {count}")));
+    tap(&mut rt, 790.0, 300.0);
+    assert_eq!((shown(&rt), label(&rt)), (1, format!("2 of {count}")));
+    assert!(chapter_label(&rt).is_some());
+
+    tap(&mut rt, 400.0, 300.0);
+    assert_eq!(chapter_label(&rt), None);
+    assert!(!rt.animating, "the chrome hides at once");
+
+    // A mouse click does the same.
+    click(&mut rt, 400.0, 300.0);
+    assert!(chapter_label(&rt).is_some());
+    assert!(!rt.animating);
+    click(&mut rt, 630.0, 300.0);
+    assert_eq!(chapter_label(&rt), None);
+    assert_eq!((shown(&rt), label(&rt)), (1, format!("2 of {count}")));
+    assert_eq!(rt.state.book().unwrap().pages().as_ptr(), laid_out, "laid out again");
+}
+
+/// The chrome is a bar over the top of the page, on the paper, with the label in the ink: its
+/// colours are decided, not Rune's (CODING_STANDARDS.md).
+#[test]
+fn chrome_bar_is_paper_with_ink() {
+    let mut rt = ook_ui::app(Services {
+        spine: Some(3),
+        ..testing::services()
+    })
+    .headless_runtime(PORTRAIT, Env::new(false, 3.0));
+    rt.set_safe_area(PORTRAIT_INSETS);
+    settle(&mut rt);
+    tap(&mut rt, 195.0, 400.0);
+    let safe = safe_rect(PORTRAIT, PORTRAIT_INSETS);
+    let (bar, _) = rt.presented("chrome").expect("the chrome is on screen");
+    assert_eq!(
+        [bar[0], bar[1], bar[2]],
+        [safe[0], safe[1], safe[2]],
+        "across the top of the safe area"
+    );
+    // The bar hides the page's text under it: below its buttons and label, across its whole
+    // width, it's plain paper.
+    let ([lx, ly, lw, lh], _) = rt.presented("chapter-label").expect("the label");
+    let (close, _) = rt.presented("chrome-close").expect("the close button");
+    let below = close[1] + close[3];
+    assert!(bar[1] + bar[3] - below >= 3.0, "the buttons fill the bar");
+    let strip = [bar[0], below + 0.5, bar[2], bar[1] + bar[3] - below - 1.0];
+    assert_eq!(darkest(&mut rt, strip), 255, "the bar's paper");
+    // The label is drawn in the ink, and so is the close glyph.
+    assert!(darkest(&mut rt, [lx, ly, lw, lh]) < 80, "the label's ink");
+    assert!(darkest(&mut rt, close) < 120, "the close glyph");
+}
+
+/// The chrome's label is the ToC's for the chapter on screen, else "Chapter N of M" (#59).
+#[test]
+fn chapter_label_follows_toc() {
+    for (spine, expected) in [(2, "I. A SCANDAL IN BOHEMIA"), (0, "Chapter 1 of 15")] {
+        let mut rt = runtime(Services {
+            spine: Some(spine),
+            ..testing::services()
+        });
+        tap(&mut rt, 400.0, 300.0);
+        assert_eq!(chapter_label(&rt).as_deref(), Some(expected), "at spine {spine}");
+    }
+}
+
+/// The close button quits the app (#65; slice 4 sends it to the library), by tap and by click.
+/// It doesn't turn.
+#[test]
+fn close_quits() {
+    let (mut rt, _) = league();
+    tap(&mut rt, 400.0, 300.0);
+    let ([x, y, w, h], _) = rt.presented("chrome-close").expect("the close button");
+    let (cx, cy) = (x + w * 0.5, y + h * 0.5);
+    assert_eq!(rt.shell_request, None);
+    tap(&mut rt, cx, cy);
+    assert_eq!(rt.shell_request.take(), Some(rune::Shell::Quit), "a tap on close");
+    click(&mut rt, cx, cy);
+    assert_eq!(rt.shell_request.take(), Some(rune::Shell::Quit), "a click on close");
+    assert_eq!(shown(&rt), 0, "close doesn't turn");
+}
+
+/// The bar takes presses between its controls: a near miss of close, in the left edge zone,
+/// neither turns nor hides the chrome nor quits. So the top 44 pt of each edge zone doesn't
+/// turn while the chrome is shown. Keys still do.
+#[test]
+fn press_on_chrome_bar_does_nothing() {
+    let (mut rt, count) = league();
+    tap(&mut rt, 400.0, 300.0);
+    let ([x, y, w, h], _) = rt.presented("chrome-close").expect("the close button");
+    let (px, py) = (x + w + 10.0, y + h * 0.5);
+    assert!(px < 800.0 * 0.2, "the press at x = {px} is in the left edge zone");
+    press(&mut rt, Key::Right, false);
+    tap(&mut rt, px, py);
+    click(&mut rt, px, py);
+    assert_eq!(
+        (shown(&rt), label(&rt)),
+        (1, format!("2 of {count}")),
+        "a press on the bar turned"
+    );
+    assert!(chapter_label(&rt).is_some(), "a press on the bar hid the chrome");
+    assert_eq!(rt.shell_request, None);
+    press(&mut rt, Key::Right, false);
+    assert_eq!((shown(&rt), label(&rt)), (2, format!("3 of {count}")));
+}
+
+/// Nothing draws at rest with the chrome shown.
+#[test]
+fn not_animating_with_chrome_and_toc() {
+    let (mut rt, _) = league();
+    tap(&mut rt, 400.0, 300.0);
+    assert!(chapter_label(&rt).is_some());
+    assert_still_for(&mut rt, 10.0);
+}
+
+/// The accessibility shape with the chrome shown: the labelled close and ToC buttons and the
+/// chapter label, over the page.
+#[test]
+fn a11y_book_chrome() {
+    let (mut rt, _) = league();
+    tap(&mut rt, 400.0, 300.0);
+    ook_testkit::assert_json_golden(
+        concat!(env!("CARGO_MANIFEST_DIR"), "/tests/golden/a11y/book_chrome.json"),
+        &rt.accessibility_json(),
+    );
 }
