@@ -40,3 +40,8 @@ bless:
 corpus:
     scripts/fetch-corpus.sh corpus
     cargo test --release -p ook-layout --test corpus -- --ignored --nocapture corpus_
+
+# Each worktree's target/ is 3-27 GB; see docs/agents/delegating.md. `just tidy --help` for flags.
+# Remove finished worktrees and their target/. Dry run unless --yes; keeps dirty, unpushed, in use.
+tidy *args:
+    scripts/tidy.sh {{args}}
