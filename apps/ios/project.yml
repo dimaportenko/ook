@@ -57,4 +57,18 @@ targets:
       - sdk: Foundation.framework
       - sdk: Security.framework
       - sdk: UniformTypeIdentifiers.framework
-    scheme: {}
+schemes:
+  Ook:
+    build:
+      targets:
+        Ook: all
+    run:
+      config: Debug
+      # Xcode's GPU Frame Capture wraps the Metal device in a proxy (CaptureMTLDevice) that
+      # objc2's debug-build message checks reject, so a Debug run panics at launch (#46). For a
+      # Metal capture, turn it back on in the scheme's Run options and run Release.
+      enableGPUFrameCaptureMode: disabled
+    profile:
+      config: Release
+    archive:
+      config: Release
