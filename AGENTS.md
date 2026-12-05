@@ -20,7 +20,7 @@ Checking behaviour in a real window, the iOS simulator or a device, or reading R
 
 ### Delegating
 
-Handing a ticket to a subagent, and where code review runs: see `docs/agents/delegating.md`.
+Handing a ticket to a subagent, where code review runs, and cleaning up worktrees (`just tidy`): see `docs/agents/delegating.md`.
 
 ### Coding standards
 

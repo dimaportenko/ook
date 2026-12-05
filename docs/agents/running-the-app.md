@@ -37,4 +37,4 @@ dirname "$(cargo metadata --format-version 1 | jq -r '.packages[] | select(.name
 
 ## Long runs
 
-A cold `just check-ios` takes ~9 min and a cold workspace build several more. A laptop restart kills background runs, so after one, rerun in the foreground and read the result rather than waiting on a background notification.
+A cold `just check-ios` takes ~9 min and a cold workspace build several more. Each worktree's `target/` grows to 3–27 GB: remove your worktree when you're done (see `delegating.md`). A laptop restart kills background runs, so after one, rerun in the foreground and read the result rather than waiting on a background notification.
