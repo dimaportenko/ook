@@ -192,10 +192,21 @@ impl Book {
         self.rasters.get(&index).filter(|r| r.drawn).map(|r| &r.pixels)
     }
 
-    /// Whether the worker still owes the UI anything: a layout, or a mounted page's raster.
+    /// Whether the book view is still waiting for anything: the chapter, or a mounted page's
+    /// raster.
     pub fn busy(&self) -> bool {
         match self.status {
             Status::Loading => true,
+            Status::Ready | Status::Failed(_) => self.owed(),
+        }
+    }
+
+    /// Whether the worker owes the UI an update: the publication opening, a layout asked for, or
+    /// a mounted page's raster. Not so while loading once the publication is open and before the
+    /// view has asked for its first layout (#52): that's the UI's move, on its next frame.
+    pub(crate) fn owed(&self) -> bool {
+        match self.status {
+            Status::Loading => self.spine_index.is_none() || self.laid != self.generation,
             Status::Ready => self.laid != self.generation || self.rasters.values().any(|r| !r.drawn),
             Status::Failed(_) => false,
         }
