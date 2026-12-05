@@ -63,7 +63,9 @@ pub struct Publication {
 
 impl std::fmt::Debug for Publication {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Publication").field("spine", &self.spine).finish_non_exhaustive()
+        f.debug_struct("Publication")
+            .field("spine", &self.spine)
+            .finish_non_exhaustive()
     }
 }
 
@@ -159,7 +161,9 @@ pub fn resolve_internal_link(hrefs: &[String], current_index: usize, href: &str)
         return None;
     }
 
-    let base = hrefs.get(current_index).map_or("", |h| h.rsplit_once('/').map_or("", |(dir, _)| dir));
+    let base = hrefs
+        .get(current_index)
+        .map_or("", |h| h.rsplit_once('/').map_or("", |(dir, _)| dir));
     link_target(hrefs, &join(base, path), fragment)
 }
 
@@ -305,7 +309,11 @@ mod test {
 
         let cover = meta.cover.expect("the bundled book declares a cover image");
         assert!(cover.media_type.starts_with("image/"));
-        assert!(is_image(&cover.bytes), "expected JPEG or PNG bytes, got {} bytes", cover.bytes.len());
+        assert!(
+            is_image(&cover.bytes),
+            "expected JPEG or PNG bytes, got {} bytes",
+            cover.bytes.len()
+        );
     }
 
     #[test]
@@ -399,7 +407,8 @@ mod test {
 
         assert_eq!(docs, spine_hrefs(&epub).expect("fixture spine"));
         assert!(
-            docs.iter().all(|href| epub.read_resource_bytes(format!("/{href}")).is_ok()),
+            docs.iter()
+                .all(|href| epub.read_resource_bytes(format!("/{href}")).is_ok()),
             "every returned href must be readable from the epub it was returned with",
         );
     }
