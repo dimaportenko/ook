@@ -186,12 +186,29 @@
                 36.0,
                 36.0
               ],
-              "key": "chrome-toc",
-              "name": "Table of contents",
-              "role": "button",
-              "states": [
-                "disabled"
-              ]
+              "children": [
+                {
+                  "actions": [
+                    "click",
+                    "focus",
+                    "expand"
+                  ],
+                  "bounds": [
+                    760.0,
+                    4.0,
+                    36.0,
+                    36.0
+                  ],
+                  "key": "chrome-toc",
+                  "name": "Table of contents",
+                  "role": "button",
+                  "states": [
+                    "collapsed"
+                  ]
+                }
+              ],
+              "key": "toc-trigger",
+              "role": "group"
             }
           ],
           "key": "chrome",

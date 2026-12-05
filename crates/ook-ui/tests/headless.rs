@@ -1007,17 +1007,76 @@ fn chrome_bar_is_paper_with_ink() {
     assert!(darkest(&mut rt, close) < 120, "the close glyph");
 }
 
-/// The chrome's label is the ToC's for the chapter on screen, else "Chapter N of M" (#59).
+/// The chrome's label is the ToC's for the chapter on screen, else "Chapter N of M" (#59), and
+/// it follows every landing: a turn across a boundary and a ToC jump.
 #[test]
 fn chapter_label_follows_toc() {
-    for (spine, expected) in [(2, "I. A SCANDAL IN BOHEMIA"), (0, "Chapter 1 of 15")] {
-        let mut rt = runtime(Services {
-            spine: Some(spine),
-            ..testing::services()
-        });
-        tap(&mut rt, 400.0, 300.0);
-        assert_eq!(chapter_label(&rt).as_deref(), Some(expected), "at spine {spine}");
+    let mut rt = runtime(Services {
+        spine: Some(0),
+        ..testing::services()
+    });
+    tap(&mut rt, 400.0, 300.0);
+    assert_eq!(chapter_label(&rt).as_deref(), Some("Chapter 1 of 15"), "on the cover");
+
+    let mut rt = tall(Services {
+        spine: Some(2),
+        ..testing::services()
+    });
+    tap(&mut rt, 400.0, 300.0);
+    assert_eq!(chapter_label(&rt).as_deref(), Some("I. A SCANDAL IN BOHEMIA"));
+    to_last_page(&mut rt);
+    press(&mut rt, Key::Right, false);
+    assert_eq!(chapter_label(&rt).as_deref(), Some("II. THE RED-HEADED LEAGUE"));
+    let far = entry(&rt, "VII. THE ADVENTURE OF THE BLUE CARBUNCLE", None);
+    pick(&mut rt, far);
+    assert_eq!(
+        chapter_label(&rt).as_deref(),
+        Some("VII. THE ADVENTURE OF THE BLUE CARBUNCLE")
+    );
+}
+
+/// An EPUB 2 of two short chapters whose package names no ToC: a book with no ToC entries.
+fn book_without_toc() -> &'static [u8] {
+    use std::io::Write;
+    let chapter = |title: &str| {
+        format!(
+            r#"<?xml version="1.0" encoding="utf-8"?><html xmlns="http://www.w3.org/1999/xhtml"><head><title>{title}</title></head><body><h1>{title}</h1><p>Some text.</p></body></html>"#
+        )
+    };
+    let files = [
+        (
+            "META-INF/container.xml",
+            r#"<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"#.to_owned(),
+        ),
+        (
+            "content.opf",
+            r#"<?xml version="1.0" encoding="utf-8"?><package xmlns="http://www.idpf.org/2007/opf" version="2.0" unique-identifier="id"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">no-toc</dc:identifier><dc:title>No ToC</dc:title><dc:language>en</dc:language></metadata><manifest><item id="one" href="one.xhtml" media-type="application/xhtml+xml"/><item id="two" href="two.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="one"/><itemref idref="two"/></spine></package>"#.to_owned(),
+        ),
+        ("one.xhtml", chapter("One")),
+        ("two.xhtml", chapter("Two")),
+    ];
+    let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    let stored = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    zip.start_file("mimetype", stored).unwrap();
+    zip.write_all(b"application/epub+zip").unwrap();
+    for (name, body) in files {
+        zip.start_file(name, stored).unwrap();
+        zip.write_all(body.as_bytes()).unwrap();
     }
+    Box::leak(zip.finish().unwrap().into_inner().into_boxed_slice())
+}
+
+/// A book with no ToC entries gets no ToC button: it's never offered an empty list (#58).
+#[test]
+fn no_toc_button_without_entries() {
+    let mut rt = runtime(Services::compiled_in(book_without_toc()));
+    let book = rt.state.book().unwrap();
+    assert!(book.toc().is_empty());
+    assert!(matches!(book.status(), ook_ui::Status::Ready), "{:?}", book.status());
+    tap(&mut rt, 400.0, 300.0);
+    assert_eq!(chapter_label(&rt).as_deref(), Some("Chapter 1 of 2"));
+    assert!(rt.presented("chrome-close").is_some());
+    assert!(rt.presented("chrome-toc").is_none(), "a ToC button with no ToC");
 }
 
 /// The close button quits the app (#65; slice 4 sends it to the library), by tap and by click.
@@ -1060,13 +1119,248 @@ fn press_on_chrome_bar_does_nothing() {
     assert_eq!((shown(&rt), label(&rt)), (2, format!("3 of {count}")));
 }
 
-/// Nothing draws at rest with the chrome shown.
+/// Nothing draws at rest with the chrome shown, or with the ToC open over it.
 #[test]
 fn not_animating_with_chrome_and_toc() {
     let (mut rt, _) = league();
     tap(&mut rt, 400.0, 300.0);
     assert!(chapter_label(&rt).is_some());
     assert_still_for(&mut rt, 10.0);
+    open_toc(&mut rt);
+    // The ToC button's press feedback (rune-kit's fill spring) runs out first.
+    for _ in 0..30 {
+        rt.frame(1.0 / 60.0);
+    }
+    assert!(rt.presented("toc-list").is_some());
+    assert_still_for(&mut rt, 10.0);
+}
+
+/// The centre of the element keyed `key` as presented, in window points.
+fn centre_of(rt: &Runtime<ook_ui::State>, key: &str) -> (f32, f32) {
+    let ([x, y, w, h], _) = rt.presented(key).unwrap_or_else(|| panic!("{key} is on screen"));
+    (x + w * 0.5, y + h * 0.5)
+}
+
+/// Shows the chrome with a centre tap and opens the ToC with a tap on its button.
+fn open_toc(rt: &mut Runtime<ook_ui::State>) {
+    if chapter_label(rt).is_none() {
+        tap(rt, 400.0, 300.0);
+    }
+    let (x, y) = centre_of(rt, "chrome-toc");
+    tap(rt, x, y);
+    assert!(rt.presented("toc-list").is_some(), "the ToC opened");
+}
+
+/// The index of the ToC entry labelled `label`, after the entry labelled `after` if given (pg1661
+/// has two "I." entries: a story's and its first section's).
+fn entry(rt: &Runtime<ook_ui::State>, label: &str, after: Option<&str>) -> usize {
+    let toc = rt.state.book().expect("a book").toc();
+    let from = after.map_or(0, |a| {
+        toc.iter().position(|e| e.label == a).expect("the entry before") + 1
+    });
+    from + (toc[from..].iter().position(|e| e.label == label)).unwrap_or_else(|| panic!("no entry {label}"))
+}
+
+/// Opens the ToC and taps entry `index`.
+fn pick(rt: &mut Runtime<ook_ui::State>, index: usize) {
+    open_toc(rt);
+    let (x, y) = centre_of(rt, &format!("toc-{index}"));
+    tap(rt, x, y);
+    assert!(rt.presented("toc-list").is_none(), "picking an entry closes the ToC");
+}
+
+/// A runtime as tall as the macOS window, so the ToC's entries all fit without scrolling.
+fn tall(services: Services) -> Runtime<ook_ui::State> {
+    let mut rt = ook_ui::app(services).headless_runtime((800.0, 1100.0), Env::new(false, 2.0));
+    settle(&mut rt);
+    rt
+}
+
+/// Picking a ToC entry jumps to it (#66): a section's `#fragment` lands on the page holding its
+/// heading and commits the heading's `path:0`; a far chapter's entry lands on its first page;
+/// and a jump the worker can't lay out yet waits, with turns adding up, and lands once it can.
+#[test]
+fn toc_jump_with_fragment() {
+    let mut rt = tall(Services {
+        spine: Some(3),
+        ..testing::services()
+    });
+    let section = entry(&rt, "III.", Some("I. A SCANDAL IN BOHEMIA"));
+    let fragment = rt.state.book().unwrap().toc()[section].target.clone();
+    assert_eq!(fragment.spine_index, 2);
+    let id = fragment.fragment.expect("the section's entry names a fragment");
+    pick(&mut rt, section);
+    let book = rt.state.book().unwrap();
+    let page = shown(&rt);
+    assert_eq!(book.spine_index(), Some(2));
+    assert!(page > 0, "landed on the story's first page, not its section");
+    let position = book.position().expect("a jump commits the reading position");
+    assert_eq!(position.spine_index, 2);
+    // The heading's own `path:0`, from the layout of the same chapter (#61).
+    let chapter = chapter_at(2, (800.0, 1100.0));
+    assert_eq!(Some(&position.anchor), chapter.fragment_anchor(&id).as_ref());
+    assert_holds(book, page, &position.anchor);
+    assert!(book.pages()[page].text.contains("III."));
+
+    // A far chapter's entry, laid out only once it's picked: its first page, which holds its
+    // heading, the entry's target.
+    let far = entry(&rt, "VII. THE ADVENTURE OF THE BLUE CARBUNCLE", None);
+    let target = rt.state.book().unwrap().toc()[far].target.clone();
+    pick(&mut rt, far);
+    let book = rt.state.book().unwrap();
+    assert_eq!((book.spine_index(), shown(&rt)), (Some(8), 0));
+    assert!(first_page_text(&rt).contains("BLUE CARBUNCLE"));
+    let position = book.position().unwrap();
+    let landing = chapter_at(8, (800.0, 1100.0)).landing(target.fragment.as_deref());
+    assert_eq!((position.spine_index, &position.anchor), (8, &landing));
+
+    // With the worker held back from every chapter but the one opened, the jump waits on the
+    // old page; a turn made meanwhile adds to it; it lands once the gate opens.
+    let mut rt = tall(Services {
+        spine: Some(3),
+        ..testing::gated_services()
+    });
+    let page = shown(&rt);
+    pick(&mut rt, far);
+    press(&mut rt, Key::Right, false);
+    assert_eq!((rt.state.book().unwrap().spine_index(), shown(&rt)), (Some(3), page));
+    testing::open_gate(&mut rt);
+    settle(&mut rt);
+    let book = rt.state.book().unwrap();
+    assert_eq!((book.spine_index(), shown(&rt)), (Some(8), 1));
+    let position = book.position().unwrap();
+    assert_eq!((position.spine_index, &position.anchor), (8, &first_char(book)));
+}
+
+/// A tap outside the ToC, on the page's edge zone even, or Escape closes it with no jump and no
+/// turn (#58: opening it by mistake is harmless).
+#[test]
+fn toc_closes_without_jump_or_turn() {
+    let mut rt = tall(Services {
+        spine: Some(3),
+        ..testing::services()
+    });
+    press(&mut rt, Key::Right, false);
+    let at = |rt: &Runtime<ook_ui::State>| {
+        let book = rt.state.book().unwrap();
+        (book.spine_index(), shown(rt), book.position().cloned())
+    };
+    let before = at(&rt);
+
+    open_toc(&mut rt);
+    tap(&mut rt, 790.0, 900.0);
+    assert!(rt.presented("toc-list").is_none(), "a tap outside closes the ToC");
+    assert_eq!(at(&rt), before, "a tap outside turned or jumped");
+    assert!(chapter_label(&rt).is_some(), "the chrome stays");
+
+    open_toc(&mut rt);
+    press(&mut rt, Key::Escape, false);
+    assert!(rt.presented("toc-list").is_none(), "Escape closes the ToC");
+    assert_eq!(at(&rt), before, "Escape turned or jumped");
+}
+
+/// While the ToC is open, the keys are the list's (#58): page-turn keys don't turn the page under
+/// it, Down moves from the current entry to the next, and Return picks it.
+#[test]
+fn toc_keys_go_to_the_list() {
+    let mut rt = tall(Services {
+        spine: Some(3),
+        ..testing::services()
+    });
+    click(&mut rt, 400.0, 300.0);
+    let (x, y) = centre_of(&rt, "chrome-toc");
+    click(&mut rt, x, y);
+    assert!(rt.presented("toc-list").is_some(), "the ToC opened");
+    for key in [Key::Right, Key::PageDown, Key::Text(" ".into()), Key::Left, Key::PageUp] {
+        press(&mut rt, key, false);
+    }
+    assert_eq!((rt.state.book().unwrap().spine_index(), shown(&rt)), (Some(3), 0));
+    assert!(rt.presented("toc-list").is_some(), "the ToC stays open");
+
+    press(&mut rt, Key::Down, false);
+    press(&mut rt, Key::Enter, false);
+    assert!(rt.presented("toc-list").is_none(), "picking an entry closes the ToC");
+    let book = rt.state.book().unwrap();
+    assert_eq!((book.spine_index(), shown(&rt)), (Some(4), 0));
+    assert!(first_page_text(&rt).contains("A CASE OF IDENTITY"));
+
+    // Closed, the keys turn again.
+    press(&mut rt, Key::Right, false);
+    assert_eq!((rt.state.book().unwrap().spine_index(), shown(&rt)), (Some(4), 1));
+}
+
+/// On the iPhone the ToC opens inside the safe area with its current entry scrolled into view
+/// and marked, to the eye and to accessibility, and every row is a 44 pt touch target (#58).
+#[test]
+fn toc_opens_on_current_entry() {
+    // The licence, whose entry is the ToC's last: the list is taller than the safe area.
+    let mut rt = ook_ui::app(Services {
+        spine: Some(14),
+        ..testing::services()
+    })
+    .headless_runtime(PORTRAIT, Env::new(false, 3.0));
+    rt.set_safe_area(PORTRAIT_INSETS);
+    settle(&mut rt);
+    tap(&mut rt, 195.0, 400.0);
+    let (x, y) = centre_of(&rt, "chrome-toc");
+    tap(&mut rt, x, y);
+    let count = rt.state.book().unwrap().toc().len();
+    let current = count - 1;
+
+    let safe = safe_rect(PORTRAIT, PORTRAIT_INSETS);
+    let (list, _) = rt.presented("toc-content").expect("the ToC is on screen");
+    assert!(inside(list, safe), "the ToC {list:?} leaves the safe area {safe:?}");
+    let (row, _) = rt.presented(&format!("toc-{current}")).expect("the current entry");
+    assert!(
+        inside(row, list),
+        "the current entry {row:?} is scrolled out of {list:?}"
+    );
+    let (first, _) = rt.presented("toc-0").expect("the first entry");
+    assert!(!inside(first, list), "the list fits, so nothing scrolled");
+    for i in 0..count {
+        let ([.., h], _) = rt.presented(&format!("toc-{i}")).expect("a row");
+        assert!(h >= 44.0, "row {i} is {h} pt tall");
+    }
+
+    // Marked: the current row's fill is darker than its neighbour's, past the label's end.
+    let [rx, ry, rw, rh] = row;
+    let fill = |rt: &mut Runtime<ook_ui::State>, y: f32| darkest(rt, [rx + rw - 12.0, y + 2.0, 8.0, rh - 4.0]);
+    let (marked, plain) = (fill(&mut rt, ry), fill(&mut rt, ry - rh));
+    assert!(
+        marked + 8 < plain,
+        "the current row's fill {marked} vs its neighbour's {plain}"
+    );
+    let a11y = rt.accessibility_json();
+    let node = a11y_node(&a11y, &format!("toc-{current}")).expect("the current entry is accessible");
+    assert_eq!(node["current"], "location", "{node}");
+}
+
+/// The node keyed `key` in an accessibility tree.
+fn a11y_node<'a>(tree: &'a serde_json::Value, key: &str) -> Option<&'a serde_json::Value> {
+    if tree["key"] == key {
+        return Some(tree);
+    }
+    let children = tree.as_array().or(tree["children"].as_array()).into_iter().flatten();
+    children.into_iter().find_map(|c| a11y_node(c, key))
+}
+
+/// Content document `spine` of pg1661 laid out at `viewport`, as the book view lays it out.
+fn chapter_at(spine: usize, (width, height): (f32, f32)) -> ook_layout::Chapter {
+    let book = ook_core::Publication::open(ook_testkit::fixture("pg1661.epub")).expect("the fixture opens");
+    let bytes = book.content_document(spine).expect("the spine item");
+    let document = ook_layout::ContentDocument {
+        href: &book.spine()[spine],
+        bytes: &bytes,
+    };
+    use ook_layout::BookEngine;
+    ook_layout::ReaderEngine::new()
+        .paginate(
+            document,
+            &book,
+            &ook_core::ReadingSettings::default(),
+            ook_layout::Viewport { width, height },
+        )
+        .expect("the chapter lays out")
 }
 
 /// The accessibility shape with the chrome shown: the labelled close and ToC buttons and the

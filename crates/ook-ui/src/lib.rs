@@ -10,18 +10,19 @@
 //! A memory warning (iOS) gives back the layout worker's glyph cache and keeps the mounted pages.
 //! On iOS the page sits inside the safe area, with the paper filling the view to its edges.
 //! A tap or click in the centre toggles the chrome: a bar over the top of the page with a close
-//! button, the chapter label and a ToC button.
+//! button, the chapter label and a ToC button. That opens the ToC in a popover, and picking an
+//! entry jumps to it, `#fragment` included.
 
 use std::path::PathBuf;
 
-use ook_core::Spot;
 use ook_core::page_label;
+use ook_core::{Spot, TocEntry};
 use ook_layout::Viewport;
 use rune::{
-    Align, App, AppSpec, Cx, El, Icon, Key, KeyEvent, TextStyle, Tx, WakeKey, Waker, el, oklch, positioned_text, row,
-    text,
+    Align, App, AppSpec, Current, Cx, El, Icon, Key, KeyEvent, TextStyle, Tx, WakeKey, Waker, col, el, oklch,
+    positioned_text, row, text,
 };
-use rune_kit::{ControlSize, IconButton, IconButtonVariant, Kit, PaletteSeed};
+use rune_kit::{ControlSize, IconButton, IconButtonVariant, Kit, PaletteSeed, Placement, Popover, popover};
 
 mod book;
 pub mod testing;
@@ -96,6 +97,8 @@ pub struct State {
     book: Option<Book>,
     /// Whether the chrome is shown. The book opens with it hidden (#58).
     chrome_shown: bool,
+    /// Whether the ToC popover is open (over the chrome).
+    toc_open: bool,
 }
 
 impl State {
@@ -109,8 +112,13 @@ impl State {
 type Scene = (&'static str, fn(&mut State));
 
 /// The scenes `--snap --scene <name>` renders (#21: every screen registers one). The book
-/// scene is the app as it opens; book-chrome is it with the chrome shown.
-const SCENES: &[Scene] = &[("book", |_| {}), ("book-chrome", |s| s.chrome_shown = true)];
+/// scene is the app as it opens; book-chrome is it with the chrome shown, and book-toc with the
+/// ToC open over it.
+const SCENES: &[Scene] = &[
+    ("book", |_| {}),
+    ("book-chrome", |s| s.chrome_shown = true),
+    ("book-toc", |s| (s.chrome_shown, s.toc_open) = (true, true)),
+];
 
 /// The whole app over `services`, ready to `run()`, embed, or run headless. Without services
 /// (no book to open) it shows "No book".
@@ -128,6 +136,7 @@ pub fn app(services: impl Into<Option<Services>>) -> App<State> {
                 services: None,
                 book: None,
                 chrome_shown: false,
+                toc_open: false,
             },
             view,
         )
@@ -138,6 +147,7 @@ pub fn app(services: impl Into<Option<Services>>) -> App<State> {
             services,
             book: None,
             chrome_shown: false,
+            toc_open: false,
         })
         // `--snap --settle` waits for the layout worker before capturing.
         .settle_ready(std::time::Duration::from_secs(10), |s: &State| {
@@ -207,8 +217,18 @@ const EDGE_ZONE: f32 = 0.2;
 /// Page turns from the keyboard: →, Space and PageDown forward; ←, Shift+Space and PageUp back.
 /// The window gets them when nothing has focus, and the page previews them before its caret
 /// (`caret_browsing`) can take them once a click has focused it. Shift with an arrow or a Page
-/// key is left to the caret, which extends the selection with it.
+/// key is left to the caret, which extends the selection with it. While the ToC is open they're
+/// the list's (#58) and never turn.
 fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    let Some(delta) = turn_delta(ev) else { return false };
+    if !s.toc_open {
+        turn(s, delta, tx);
+    }
+    true
+}
+
+/// The page turn a key asks for, if it's a page-turn key: a page forward or back.
+fn turn_delta(ev: &KeyEvent) -> Option<isize> {
     let m = &ev.mods;
     let plain = !(m.shift || m.cmd || m.alt || m.ctrl);
     let delta = match &ev.key {
@@ -221,10 +241,9 @@ fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
                 1
             }
         }
-        _ => return false,
+        _ => return None,
     };
-    turn(s, delta, tx);
-    true
+    Some(delta)
 }
 
 /// A click in an edge zone turns the page that way; a click in the centre shows or hides the
@@ -271,6 +290,8 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
             }
         });
     let stage = el().key("book").w_full().h_full().fill(paper()).clip_soft(0.0);
+    // What overlays the view (the ToC popover and its outside-press scrim), over everything.
+    let mut layer = Vec::new();
     let Some(book) = &s.book else {
         return stage.child(safe.center().child(text("No book").color(ink())));
     };
@@ -291,7 +312,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
                 safe = safe.child(page_el(book, current, spot, dx));
             }
             if s.chrome_shown {
-                safe = safe.child(chrome_el(book));
+                safe = safe.child(chrome_el(book, s.toc_open, page.height, &mut layer));
             }
             safe.child(
                 text(page_label(current.page, book.pages().len()))
@@ -306,7 +327,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
             )
         }
     };
-    stage.child(safe)
+    stage.child(safe).children(layer)
 }
 
 /// The chrome bar's height. It sits over the top of the page, which keeps its size.
@@ -332,8 +353,9 @@ fn kit() -> Kit {
 /// The chrome (#65): a bar over the top of the page, its full width, on the paper: close
 /// (leading), the chapter label (one line, cut short to fit) and the ToC button (trailing; none
 /// when the book has no ToC). The bar takes presses between its controls, so a near miss of a
-/// button never turns the page.
-fn chrome_el(book: &Book) -> El {
+/// button never turns the page. The ToC button opens the ToC popover (#66) into `layer`, below
+/// it, its list fitting the `page_height` of the safe area.
+fn chrome_el(book: &Book, toc_open: bool, page_height: f32, layer: &mut Vec<El>) -> El {
     let kit = kit();
     let button = |icon: &'static Icon, label: &str| {
         IconButton::new(icon)
@@ -368,15 +390,127 @@ fn chrome_el(book: &Book) -> El {
         .child(close)
         .child(label);
     if !book.toc().is_empty() {
-        // The popover comes with #66: until then the button shows, disabled.
-        bar = bar.child(
-            button(&TOC_ICON, "Table of contents")
-                .disabled(true)
-                .build(&kit)
-                .key("chrome-toc"),
-        );
+        let current = book.toc_entry();
+        let trigger = button(&TOC_ICON, "Table of contents")
+            .on_press_tx(move |s: &mut State, tx: &mut Tx| {
+                s.toc_open = !s.toc_open;
+                tx.instant();
+                if s.toc_open
+                    && let Some(i) = current
+                {
+                    // The current entry is in view, and has the keyboard, as the list opens.
+                    tx.scroll_into_view(entry_key(i));
+                    tx.focus(entry_key(i), false);
+                }
+            })
+            .build(&kit)
+            .key("chrome-toc");
+        // The list's height is capped to the page (the safe area's) below the bar.
+        let list = toc_list(book.toc(), current, page_height - BAR_HEIGHT - 2.0 * TOC_GAP);
+        let popover = Popover::new("toc")
+            .trigger(trigger)
+            .open(toc_open)
+            .label("Table of contents")
+            .placement(Placement::BottomEnd)
+            .gutter(TOC_GAP)
+            .padding(4.0)
+            .width(TOC_WIDTH)
+            .on_close_tx(|s: &mut State, tx: &mut Tx| {
+                s.toc_open = false;
+                tx.instant();
+            })
+            .child(list)
+            .build(&kit, layer);
+        bar = bar.child(popover);
     }
     bar
+}
+
+/// How far the ToC sits below its button, and above the bottom of the page.
+const TOC_GAP: f32 = 8.0;
+/// The ToC's width: it fits an iPhone's in portrait (390 pt), with room either side.
+const TOC_WIDTH: f32 = 340.0;
+/// A ToC row's least height: a comfortable touch target (Apple's 44 pt).
+const TOC_ROW: f32 = 44.0;
+/// How far each level of the ToC is indented.
+const TOC_INDENT: f32 = 16.0;
+
+/// The key of ToC entry `i`'s row.
+fn entry_key(i: usize) -> String {
+    format!("toc-{i}")
+}
+
+/// The ToC's entries as a list scrolling inside `max_height`, indented by depth, the current one
+/// marked. Picking one closes the ToC and jumps to it. Up and Down move between the entries,
+/// Return picks one, and the other page-turn keys stay in the list.
+fn toc_list(entries: &[TocEntry], current: Option<usize>, max_height: f32) -> El {
+    let rows = entries.iter().enumerate().map(|(i, entry)| {
+        let target = entry.target.clone();
+        let mut row = row()
+            .key(entry_key(i))
+            .role("button")
+            .label(entry.label.clone())
+            .focusable(true)
+            .w_full()
+            .min_h(TOC_ROW)
+            .items_center()
+            .pl(12.0 + TOC_INDENT * entry.depth as f32)
+            .pr(12.0)
+            .py(6.0)
+            .radius(6.0)
+            .hover(toc_hover())
+            .on_press_tx(move |s: &mut State, tx: &mut Tx| {
+                s.toc_open = false;
+                tx.instant();
+                if let Some(book) = &mut s.book {
+                    book.jump(target.spine_index, target.fragment.as_deref());
+                }
+            })
+            .child(
+                text(entry.label.clone())
+                    .a11y_hidden()
+                    .font(TextStyle::new(15.0, if Some(i) == current { 600.0 } else { 400.0 }))
+                    .color(ink())
+                    .wrap()
+                    .shrink(),
+            );
+        if Some(i) == current {
+            row = row.current(Current::Location).fill(toc_current());
+        }
+        row
+    });
+    let list = col()
+        .key("toc-list")
+        .role("list")
+        .focus_group()
+        .w_full()
+        .children(rows)
+        // With focus on a row, the preview sees each key before the row does (Space would
+        // press it); with focus elsewhere, the key layer hears keys before anything else.
+        .on_key_preview(toc_key)
+        .key_layer(toc_key);
+    popover::fit_scroll(list).max_h(max_height)
+}
+
+/// A key while the ToC is open: page-turn keys stay in the list and do nothing there (they never
+/// turn the page under it, and Space doesn't pick), and Escape closes it. Up, Down and Return
+/// go on to the rows. (Rune-kit's popover Escape isn't offered keys from inside the key layer.)
+fn toc_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    if ev.key == Key::Escape {
+        s.toc_open = false;
+        tx.instant();
+        return true;
+    }
+    turn_delta(ev).is_some()
+}
+
+/// The current ToC entry's fill: a quiet grey on the Day paper.
+fn toc_current() -> rune::Color {
+    oklch(0.93, 0.0, 0.0)
+}
+/// A ToC row's fill under the pointer.
+fn toc_hover() -> rune::Color {
+    oklch(0.96, 0.0, 0.0)
 }
 
 /// The page at `spot` (#23), `dx` from the viewport's left edge: its raster, hidden from

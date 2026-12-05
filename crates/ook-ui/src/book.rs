@@ -13,7 +13,7 @@
 //! that isn't laid out yet is accepted and awaited: the old page stays until the chapter lands.
 //!
 //! The reading position is a spine index and a text anchor held here (ADR-0003). Only
-//! navigation sets it: opening the book and page turns. A new layout lands on `page_of(anchor)`
+//! navigation sets it: opening the book, page turns and jumps (the ToC). A new layout lands on `page_of(anchor)`
 //! and leaves it alone, so any number of resizes can't drift it.
 
 use std::collections::{HashMap, VecDeque};
@@ -24,6 +24,7 @@ use std::time::Duration;
 
 use ook_core::{
     Move, Navigator, Position, Publication, ReadingSettings, Spot, Target, TextAnchor, TocEntry, chapter_label,
+    toc::entry_index_for_spine,
 };
 use ook_layout::{
     BookEngine, Chapter, ChapterCache, ContentDocument, LayoutKey, Page, RasterContext, ReaderEngine, Viewport, raster,
@@ -73,7 +74,7 @@ pub struct Book {
     /// left on screen while a far landing is awaited). The navigator knows exactly these
     /// chapters' page counts.
     chapters: HashMap<usize, Held>,
-    /// The reading position: set by opening the book and by turns, never by a layout.
+    /// The reading position: set by opening the book, by turns and by jumps, never by a layout.
     position: Option<Position>,
     /// The mounted pages' rasters. A page asked of the worker and not drawn yet is here too, so
     /// it's asked for once.
@@ -218,6 +219,12 @@ impl Book {
         &self.toc
     }
 
+    /// The index in [`Book::toc`] of the chapter shown's entry: the first naming its content
+    /// document, else the last naming an earlier one (per document, not per page).
+    pub fn toc_entry(&self) -> Option<usize> {
+        self.spine_index().and_then(|i| entry_index_for_spine(&self.toc, i))
+    }
+
     /// The current chapter's pages, once laid out.
     pub fn pages(&self) -> &[Page] {
         self.spine_index().map_or(&[], |i| self.pages_of(i))
@@ -235,7 +242,8 @@ impl Book {
 
     /// The reading position, once a page has landed: the spine index and the text anchor of
     /// the page the reader last turned to (its first char, or the chapter start when the turn
-    /// waited for the chapter).
+    /// waited for the chapter), or of the place they last jumped to (a fragment's element, or
+    /// the chapter start).
     pub fn position(&self) -> Option<&Position> {
         self.position.as_ref()
     }
@@ -371,6 +379,23 @@ impl Book {
         self.spot() != before
     }
 
+    /// A jump to content document `spine_index`, at its element with `id` `fragment` or at its
+    /// start (a ToC entry; links in slice 7). It's navigation: it sets the reading position. In
+    /// a chapter that's laid out it lands at once. Elsewhere it's awaited: the worker lays that
+    /// chapter out first, the old page stays until it has, and turns made meanwhile add to it.
+    /// A fragment the document doesn't have lands on its start, with a warning.
+    pub fn jump(&mut self, spine_index: usize, fragment: Option<&str>) {
+        let Some(nav) = &mut self.nav else { return };
+        let target = fragment.map_or(Target::Start, |id| Target::Fragment(id.to_owned()));
+        let chapters = &self.chapters;
+        let next = nav.jump(spine_index, target, |t| {
+            // The navigator resolves a target only in a chapter it knows the page count of, and
+            // it knows exactly the held chapters'.
+            resolve(&chapters[&spine_index].chapter, t)
+        });
+        self.go(next);
+    }
+
     /// Acts on the navigator's answer: commits the reading position for a landing, re-centres
     /// the worker, and mounts the pages around the current one.
     fn go(&mut self, next: Move) {
@@ -382,7 +407,12 @@ impl Book {
                 Some(Target::Anchor(anchor)) => anchor,
                 // A jump that lands on its fragment commits the fragment's anchor, resolved again
                 // in the chapter it landed in (#58).
-                Some(Target::Fragment(id)) => chapter.landing(Some(&id)),
+                Some(Target::Fragment(id)) => {
+                    if chapter.fragment_anchor(&id).is_none() {
+                        log::warn!("spine item {}: no element #{id}", spot.spine_index);
+                    }
+                    chapter.landing(Some(&id))
+                }
                 Some(Target::End) | None => chapter.anchor_of(spot.page),
             };
             self.position = Some(Position {
