@@ -10,6 +10,8 @@ use std::path::Path;
 use percent_encoding::percent_decode_str;
 use rbook::Epub;
 
+use crate::toc::{TocEntry, toc_entries};
+
 const XHTML: &str = "application/xhtml+xml";
 
 #[derive(Debug, thiserror::Error)]
@@ -59,6 +61,7 @@ pub struct Resource {
 pub struct Publication {
     epub: Epub,
     spine: Vec<String>,
+    toc: Vec<TocEntry>,
 }
 
 impl std::fmt::Debug for Publication {
@@ -72,14 +75,24 @@ impl std::fmt::Debug for Publication {
 impl Publication {
     pub fn open(path: impl AsRef<Path>) -> Result<Publication, OpenError> {
         let (epub, spine) = open_with_spine(path.as_ref())?;
-        Ok(Publication { epub, spine })
+        Ok(Publication::new(epub, spine))
     }
 
     /// The EPUB whose zip is `bytes`, such as one compiled into the app.
     pub fn from_bytes(bytes: &'static [u8]) -> Result<Publication, OpenError> {
         let epub = Epub::read(std::io::Cursor::new(bytes))?;
         let spine = spine_hrefs(&epub)?;
-        Ok(Publication { epub, spine })
+        Ok(Publication::new(epub, spine))
+    }
+
+    fn new(epub: Epub, spine: Vec<String>) -> Publication {
+        let toc = toc_entries(&epub, &spine);
+        Publication { epub, spine, toc }
+    }
+
+    /// The book's table of contents, flattened in reading order (see [`crate::toc`]).
+    pub fn toc(&self) -> &[TocEntry] {
+        &self.toc
     }
 
     pub fn metadata(&self) -> BookMeta {
