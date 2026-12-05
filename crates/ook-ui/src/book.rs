@@ -407,12 +407,15 @@ impl Book {
                 Some(Target::Anchor(anchor)) => anchor,
                 // A jump that lands on its fragment commits the fragment's anchor, resolved again
                 // in the chapter it landed in (#58).
-                Some(Target::Fragment(id)) => {
-                    if chapter.fragment_anchor(&id).is_none() {
-                        log::warn!("spine item {}: no element #{id}", spot.spine_index);
-                    }
-                    chapter.landing(Some(&id))
-                }
+                // A fragment the document doesn't have lands on its start (#17), logged once,
+                // here, where the spine item is known.
+                Some(Target::Fragment(id)) => chapter.fragment_anchor(&id).unwrap_or_else(|| {
+                    log::warn!(
+                        "spine item {}: no element #{id}: landing at its start",
+                        spot.spine_index
+                    );
+                    TextAnchor::default()
+                }),
                 Some(Target::End) | None => chapter.anchor_of(spot.page),
             };
             self.position = Some(Position {
@@ -701,7 +704,8 @@ fn resolve(chapter: &Chapter, target: &Target) -> usize {
         Target::Start => 0,
         Target::End => chapter.pages().len() - 1,
         Target::Anchor(anchor) => chapter.page_of(anchor),
-        Target::Fragment(id) => chapter.page_of(&chapter.landing(Some(id))),
+        // A missing fragment is page 0; the landing logs it (`Book::go`).
+        Target::Fragment(id) => chapter.fragment_anchor(id).map_or(0, |a| chapter.page_of(&a)),
     }
 }
 

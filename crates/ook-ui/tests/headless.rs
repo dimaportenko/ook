@@ -1005,6 +1005,8 @@ fn chrome_bar_is_paper_with_ink() {
     // The label is drawn in the ink, and so is the close glyph.
     assert!(darkest(&mut rt, [lx, ly, lw, lh]) < 80, "the label's ink");
     assert!(darkest(&mut rt, close) < 120, "the close glyph");
+    let (toc, _) = rt.presented("chrome-toc").expect("the ToC button");
+    assert!(darkest(&mut rt, toc) < 120, "the ToC glyph");
 }
 
 /// The chrome's label is the ToC's for the chapter on screen, else "Chapter N of M" (#59), and
@@ -1119,6 +1121,10 @@ fn press_on_chrome_bar_does_nothing() {
     assert_eq!((shown(&rt), label(&rt)), (2, format!("3 of {count}")));
 }
 
+/// Frames (at 60 Hz) for rune-kit's colour springs to land: an IconButton's press feedback or a
+/// row's hover fill. They take about 0.35 s (21 frames); 0.5 s leaves a margin.
+const PRESS_FEEDBACK_FRAMES: usize = 30;
+
 /// Nothing draws at rest with the chrome shown, or with the ToC open over it.
 #[test]
 fn not_animating_with_chrome_and_toc() {
@@ -1127,8 +1133,8 @@ fn not_animating_with_chrome_and_toc() {
     assert!(chapter_label(&rt).is_some());
     assert_still_for(&mut rt, 10.0);
     open_toc(&mut rt);
-    // The ToC button's press feedback (rune-kit's fill spring) runs out first.
-    for _ in 0..30 {
+    // The ToC button's press feedback runs out first.
+    for _ in 0..PRESS_FEEDBACK_FRAMES {
         rt.frame(1.0 / 60.0);
     }
     assert!(rt.presented("toc-list").is_some());
@@ -1257,6 +1263,26 @@ fn toc_closes_without_jump_or_turn() {
     press(&mut rt, Key::Escape, false);
     assert!(rt.presented("toc-list").is_none(), "Escape closes the ToC");
     assert_eq!(at(&rt), before, "Escape turned or jumped");
+
+    // The cover has no ToC entry, so no row takes focus as the ToC opens: the keys still go to
+    // the list, not the page.
+    let mut rt = tall(Services {
+        spine: Some(0),
+        ..testing::services()
+    });
+    open_toc(&mut rt);
+    press(&mut rt, Key::Right, false);
+    assert_eq!(
+        rt.state.book().unwrap().spine_index(),
+        Some(0),
+        "→ turned under the ToC"
+    );
+    assert!(rt.presented("toc-list").is_some(), "→ closed the ToC");
+    press(&mut rt, Key::Escape, false);
+    assert!(
+        rt.presented("toc-list").is_none(),
+        "Escape closes the ToC with no entry focused"
+    );
 }
 
 /// While the ToC is open, the keys are the list's (#58): page-turn keys don't turn the page under
@@ -1316,7 +1342,10 @@ fn toc_opens_on_current_entry() {
         "the current entry {row:?} is scrolled out of {list:?}"
     );
     let (first, _) = rt.presented("toc-0").expect("the first entry");
-    assert!(!inside(first, list), "the list fits, so nothing scrolled");
+    assert!(
+        !inside(first, list),
+        "toc-0 is still in view: the list didn't scroll to the current entry"
+    );
     for i in 0..count {
         let ([.., h], _) = rt.presented(&format!("toc-{i}")).expect("a row");
         assert!(h >= 44.0, "row {i} is {h} pt tall");
@@ -1326,6 +1355,27 @@ fn toc_opens_on_current_entry() {
     let [rx, ry, rw, rh] = row;
     let fill = |rt: &mut Runtime<ook_ui::State>, y: f32| darkest(rt, [rx + rw - 12.0, y + 2.0, 8.0, rh - 4.0]);
     let (marked, plain) = (fill(&mut rt, ry), fill(&mut rt, ry - rh));
+    // The popover's edge: on the paper as it is, its border (rune-kit's, a decision: 225 on 255
+    // paper, with its shadow outside) sets it off from the page; inside the border, paper.
+    let [lx, ly, _, lh] = list;
+    let edge = darkest(&mut rt, [lx, ly + lh * 0.25, 1.0, lh * 0.5]);
+    assert!(edge < 240, "the ToC's border {edge} is lost on the paper");
+    assert_eq!(
+        darkest(&mut rt, [lx + 1.5, ly + 12.0, 2.0, lh - 24.0]),
+        255,
+        "the ToC's paper"
+    );
+    // A row under the pointer is filled too, lighter than the current one.
+    let (hx, hy) = (rx + rw * 0.5, ry - rh * 0.5);
+    rt.pointer_move(hx, hy);
+    for _ in 0..PRESS_FEEDBACK_FRAMES {
+        rt.frame(1.0 / 60.0);
+    }
+    let hovered = fill(&mut rt, ry - rh);
+    assert!(
+        marked < hovered && hovered < plain.saturating_sub(4),
+        "the hovered row's fill {hovered} vs the current {marked} and the plain {plain}"
+    );
     assert!(
         marked + 8 < plain,
         "the current row's fill {marked} vs its neighbour's {plain}"

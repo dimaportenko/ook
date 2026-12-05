@@ -405,9 +405,7 @@ fn chrome_el(book: &Book, toc_open: bool, page_height: f32, layer: &mut Vec<El>)
             })
             .build(&kit)
             .key("chrome-toc");
-        // The list's height is capped to the page (the safe area's) below the bar.
-        let list = toc_list(book.toc(), current, page_height - BAR_HEIGHT - 2.0 * TOC_GAP);
-        let popover = Popover::new("toc")
+        let mut popover = Popover::new("toc")
             .trigger(trigger)
             .open(toc_open)
             .label("Table of contents")
@@ -417,12 +415,17 @@ fn chrome_el(book: &Book, toc_open: bool, page_height: f32, layer: &mut Vec<El>)
             .width(TOC_WIDTH)
             // On the paper, as the chrome is; its border and shadow lift it off the page.
             .surface_fill(paper())
+            // A press outside (the scrim) closes it. Escape doesn't reach this: see `toc_key`.
             .on_close_tx(|s: &mut State, tx: &mut Tx| {
                 s.toc_open = false;
                 tx.instant();
-            })
-            .child(list)
-            .build(&kit, layer);
+            });
+        if toc_open {
+            // The list's height is capped to the page (the safe area's) below the bar.
+            let max_height = page_height - BAR_HEIGHT - 2.0 * TOC_GAP;
+            popover = popover.child(toc_list(book.toc(), current, max_height));
+        }
+        let popover = popover.build(&kit, layer);
         bar = bar.child(popover);
     }
     bar
@@ -496,8 +499,12 @@ fn toc_list(entries: &[TocEntry], current: Option<usize>, max_height: f32) -> El
 
 /// A key while the ToC is open: page-turn keys stay in the list and do nothing there (they never
 /// turn the page under it, and Space doesn't pick), and Escape closes it. Up, Down and Return
-/// go on to the rows. (Rune-kit's popover Escape isn't offered keys from inside the key layer.)
+/// go on to the rows.
 fn toc_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    // Escape is closed here, not by rune-kit's popover Escape (`Kit::popover_escape`): with
+    // focus on a row the list is Rune's active key layer, and Rune offers Escape only to the
+    // `on_escape` handlers inside that layer; the popover's sits on its content, outside it.
+    // With no row focused (the cover has no current entry), the key layer hears it first.
     if ev.key == Key::Escape {
         s.toc_open = false;
         tx.instant();
