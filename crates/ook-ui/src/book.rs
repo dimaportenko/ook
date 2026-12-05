@@ -516,7 +516,9 @@ fn block_texts(page: &Page, headings: &[Option<u32>]) -> Vec<BlockText> {
     let mut texts = Vec::with_capacity(laid.len());
     let mut top = 0.0;
     for (k, (block, range, rects, [_, y1])) in laid.iter().enumerate() {
-        let bottom = laid.get(k + 1).map_or(page.height, |next| (y1 + next.3[0]) * 0.5);
+        let bottom = laid
+            .get(k + 1)
+            .map_or(page.height, |&(_, _, _, [next_top, _])| (y1 + next_top) * 0.5);
         let rect = [0.0, top, page.width.max(1.0), (bottom - top).max(1.0)];
         top = bottom;
         let shifted: Vec<[f32; 4]> = rects
