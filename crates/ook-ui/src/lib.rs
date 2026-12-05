@@ -3,14 +3,15 @@
 //! `RuneView` (ADR-0004). Tests run it headless with [`testing`]'s services.
 //!
 //! Slice 1 so far: the book view opens one chapter, lays it out on a worker thread, shows its
-//! pages as `Pixels` and turns them by key and edge click, with an "N of M" label. Selection
-//! and resize handling land in the next tickets.
+//! pages as `Pixels` under one selectable text layer per block, and turns them by key and edge
+//! click, with an "N of M" label. The current page is the accessible document (#23). Resize
+//! handling lands in the next ticket.
 
 use std::path::PathBuf;
 
 use ook_core::page_label;
 use ook_layout::Viewport;
-use rune::{Align, App, AppSpec, Cx, El, Key, KeyEvent, TextStyle, Tx, Waker, el, oklch, text};
+use rune::{Align, App, AppSpec, Cx, El, Key, KeyEvent, TextStyle, Tx, Waker, el, oklch, positioned_text, text};
 
 mod book;
 pub mod testing;
@@ -116,12 +117,17 @@ const LABEL_RISE: f32 = 20.0;
 const EDGE_ZONE: f32 = 0.2;
 
 /// Page turns from the keyboard: →, Space and PageDown forward; ←, Shift+Space and PageUp back.
+/// The window gets them when nothing has focus, and the page previews them before its caret
+/// (`caret_browsing`) can take them once a click has focused it. Shift with an arrow or a Page
+/// key is left to the caret, which extends the selection with it.
 fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    let m = &ev.mods;
+    let plain = !(m.shift || m.cmd || m.alt || m.ctrl);
     let delta = match &ev.key {
-        Key::Right | Key::PageDown => 1,
-        Key::Left | Key::PageUp => -1,
-        Key::Text(t) if t == " " && !ev.mods.cmd => {
-            if ev.mods.shift {
+        Key::Right | Key::PageDown if plain => 1,
+        Key::Left | Key::PageUp if plain => -1,
+        Key::Text(t) if t == " " && !(m.cmd || m.alt || m.ctrl) => {
+            if m.shift {
                 -1
             } else {
                 1
@@ -134,7 +140,7 @@ fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
 }
 
 /// A click in an edge zone turns the page that way; a click in the centre does nothing.
-fn on_stage_press(s: &mut State, tx: &mut Tx) {
+fn on_page_press(s: &mut State, tx: &mut Tx) {
     let Some(p) = tx.press_point() else { return };
     let delta = if p.x < p.w * EDGE_ZONE {
         -1
@@ -166,8 +172,7 @@ fn view(s: &State, _cx: &mut Cx<State>) -> El {
             if let Some(book) = &mut s.book {
                 book.resize(Viewport { width, height }, scale);
             }
-        })
-        .on_background_press_tx(on_stage_press);
+        });
     let Some(book) = &s.book else {
         return stage.center().child(text("No book").color(ink()));
     };
@@ -179,16 +184,7 @@ fn view(s: &State, _cx: &mut Cx<State>) -> El {
             // The mounted pages side by side, the current one over the view. A turn snaps
             // (slice 5 animates it).
             for i in book.mounted() {
-                let page = &book.pages()[i];
-                let dx = (i as f32 - book.current() as f32) * page.width;
-                let mut el = el()
-                    .key(format!("page-{i}"))
-                    .absolute(dx, 0.0)
-                    .size(page.width, page.height);
-                if let Some(pixels) = book.pixels(i) {
-                    el = el.pixels(pixels);
-                }
-                stage = stage.child(el.a11y_hidden());
+                stage = stage.child(page_el(book, i));
             }
             let page = &book.pages()[book.current()];
             stage.child(
@@ -202,4 +198,51 @@ fn view(s: &State, _cx: &mut Cx<State>) -> El {
             )
         }
     }
+}
+
+/// Page `i` (#23): its raster, hidden from accessibility, under one text layer per block, all
+/// one selection. The current page is the document a screen reader reads; the other mounted
+/// pages are hidden from it.
+fn page_el(book: &Book, i: usize) -> El {
+    let page = &book.pages()[i];
+    let dx = (i as f32 - book.current() as f32) * page.width;
+    let mut raster = el().absolute(0.0, 0.0).size(page.width, page.height).a11y_hidden();
+    if let Some(pixels) = book.pixels(i) {
+        raster = raster.pixels(pixels);
+    }
+    let mut el = el()
+        .key(format!("page-{i}"))
+        .absolute(dx, 0.0)
+        .size(page.width, page.height)
+        .selection_group(true)
+        .caret_browsing(true)
+        // Edge clicks land on the page, which sits over the stage. Taking a press would make
+        // the page unfocusable, and caret browsing needs focus (VoiceOver sets the selection
+        // through it, #23), so focus is asked for back.
+        .on_background_press_tx(on_page_press)
+        .focusable(true)
+        .on_key_preview(on_key)
+        .child(raster);
+    el = if i == book.current() {
+        el.role("document")
+            .label(format!("Page {} of {}", i + 1, book.pages().len()))
+    } else {
+        el.a11y_hidden()
+    };
+    for (k, block) in book.texts(i).iter().enumerate() {
+        let [x, y, w, h] = block.rect;
+        let mut layer = positioned_text(&block.text)
+            .key(format!("text-{i}-{k}"))
+            .absolute(x, y)
+            .size(w, h);
+        for wrap in &block.soft_breaks {
+            layer = layer.uncopied(wrap.clone());
+        }
+        layer = match block.heading {
+            Some(level) => layer.role("heading").level(level),
+            None => layer.role("paragraph"),
+        };
+        el = el.child(layer);
+    }
+    el
 }

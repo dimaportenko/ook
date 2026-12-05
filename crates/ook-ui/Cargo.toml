@@ -10,3 +10,6 @@ license.workspace = true
 ook-core.workspace = true
 ook-layout.workspace = true
 rune.workspace = true
+
+[dev-dependencies]
+ook-testkit.workspace = true
