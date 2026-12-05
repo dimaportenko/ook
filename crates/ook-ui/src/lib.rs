@@ -37,7 +37,7 @@ pub struct State {
 
 impl State {
     /// The publication the app was asked to open, if any.
-    pub fn publication(&self) -> Option<&std::path::Path> {
+    fn publication(&self) -> Option<&std::path::Path> {
         self.services.as_ref().map(|s| s.publication.as_path())
     }
 }
