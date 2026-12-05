@@ -116,3 +116,49 @@ fn unresolvable_anchor_is_chapter_start() {
         assert_eq!(chapter.page_of(&missing), 0, "{missing}");
     }
 }
+
+/// pg1661's spine 2, "I. A SCANDAL IN BOHEMIA", laid out at `viewport`.
+fn scandal_in_bohemia(viewport: Viewport) -> ook_layout::Chapter {
+    let book = ook_core::Publication::open(ook_testkit::fixture("pg1661.epub")).unwrap();
+    support::chapter(&book.content_document(2).unwrap(), viewport)
+}
+
+#[test]
+fn fragment_resolves_to_element_page() {
+    // The ToC's "III." under "I. A SCANDAL IN BOHEMIA" points at `#pgepubid00005`, the
+    // `<h3>III.</h3>` deep in the story: it lands on the page showing that heading, not the
+    // chapter start, at a phone's and a laptop's page.
+    let viewports = [
+        Viewport {
+            width: 390.0,
+            height: 844.0,
+        },
+        Viewport {
+            width: 1280.0,
+            height: 800.0,
+        },
+    ];
+    let mut pages = Vec::new();
+    for viewport in viewports {
+        let chapter = scandal_in_bohemia(viewport);
+        let anchor = chapter
+            .fragment_anchor("pgepubid00005")
+            .expect("the id is in the document");
+        assert_eq!(anchor.offset, 0, "{anchor}");
+        let page = chapter.page_of(&anchor);
+        assert_eq!(page, page_with(&chapter, "III."), "{viewport:?}");
+        assert!(page > 0, "{viewport:?}: III. is not the chapter start");
+        pages.push((page, chapter.pages().len()));
+    }
+    assert_ne!(pages[0], pages[1], "the two viewports paginate differently");
+}
+
+#[test]
+fn missing_fragment_goes_to_document_start() {
+    let chapter = hidden_between_headings();
+    assert_eq!(chapter.fragment_anchor("no-such-id"), None);
+    // The documented fallback (#17): the document start, page 0.
+    let landing = chapter.landing(Some("no-such-id"));
+    assert_eq!(landing, TextAnchor::default());
+    assert_eq!(chapter.page_of(&landing), 0);
+}

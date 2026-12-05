@@ -21,6 +21,9 @@ pub struct Chapter {
     /// Every element in `<body>` (and `<body>` itself, the empty path): its range in the body's
     /// source text.
     elements: HashMap<Vec<u32>, Range<usize>>,
+    /// The path of every element in `<body>` with an `id` attribute, by that id. A duplicated
+    /// id names its first element in document order.
+    ids: HashMap<String, Vec<u32>>,
     /// Every line in reading order: where its source ends in the body's text, and its page.
     lines: Vec<(usize, usize)>,
 }
@@ -29,8 +32,12 @@ impl Chapter {
     /// Indexes `pages`, laid out from `body`. Panics if a segment names an element `body`
     /// doesn't have.
     pub(crate) fn new(pages: Vec<Page>, body: roxmltree::Node<'_, '_>) -> Chapter {
-        let mut elements = HashMap::new();
-        let end = index(body, &mut Vec::new(), 0, &mut elements);
+        let mut index = Index::default();
+        if let Some(id) = body.attribute("id") {
+            index.ids.insert(id.to_owned(), Vec::new());
+        }
+        let end = index.walk(body, &mut Vec::new(), 0);
+        let Index { mut elements, ids } = index;
         elements.insert(Vec::new(), 0..end);
         let lines = pages
             .iter()
@@ -38,7 +45,37 @@ impl Chapter {
             .flat_map(|(i, page)| page.segments.iter().map(move |s| (i, s)))
             .map(|(i, s)| (elements[&*s.path].start + s.source.end, i))
             .collect();
-        Chapter { pages, elements, lines }
+        Chapter {
+            pages,
+            elements,
+            ids,
+            lines,
+        }
+    }
+
+    /// The text anchor a fragment `#id` names (#13): `path:0` of the element in `<body>` whose
+    /// `id` attribute is `id`, so its page is [`page_of`](Chapter::page_of) that anchor. An
+    /// element with no rendered text of its own (an empty `<a id>`, hidden content) goes forward
+    /// to the next rendered char, by `page_of`'s rule. `None` when no element has that id: see
+    /// [`landing`](Chapter::landing) for the fallback.
+    pub fn fragment_anchor(&self, id: &str) -> Option<TextAnchor> {
+        self.ids.get(id).map(|path| TextAnchor {
+            path: path.clone(),
+            offset: 0,
+        })
+    }
+
+    /// Where a jump to this content document, `#fragment` or not, lands: the fragment's anchor,
+    /// else the document start (`TextAnchor::default()`). A fragment the document doesn't have
+    /// lands on the start too, with a warning (#17): a sloppy ToC or link still gets close.
+    pub fn landing(&self, fragment: Option<&str>) -> TextAnchor {
+        let Some(id) = fragment else {
+            return TextAnchor::default();
+        };
+        self.fragment_anchor(id).unwrap_or_else(|| {
+            log::warn!("fragment #{id} names no element of this chapter: landing at its start");
+            TextAnchor::default()
+        })
     }
 
     /// The pages, in reading order. There's always at least one.
@@ -75,27 +112,35 @@ impl Chapter {
     }
 }
 
-/// Records the range of every element under `node` (at `path`), whose text starts at `at` in
-/// the body's text, and returns where `node`'s text ends. Counts text nodes only, as the block
-/// builder does.
-fn index(
-    node: roxmltree::Node<'_, '_>,
-    path: &mut Vec<u32>,
-    mut at: usize,
-    out: &mut HashMap<Vec<u32>, Range<usize>>,
-) -> usize {
-    let mut element = 0;
-    for child in node.children() {
-        if child.is_text() {
-            at += child.text().map_or(0, |t| t.chars().count());
-        } else if child.is_element() {
-            path.push(element);
-            let end = index(child, path, at, out);
-            out.insert(path.clone(), at..end);
-            path.pop();
-            at = end;
-            element += 1;
+/// What one walk of `<body>` gathers: every element's range in the body's text, and the path of
+/// every `id`.
+#[derive(Default)]
+struct Index {
+    elements: HashMap<Vec<u32>, Range<usize>>,
+    ids: HashMap<String, Vec<u32>>,
+}
+
+impl Index {
+    /// Records every element under `node` (at `path`), whose text starts at `at` in the body's
+    /// text, and returns where `node`'s text ends. Counts text nodes only, as the block builder
+    /// does.
+    fn walk(&mut self, node: roxmltree::Node<'_, '_>, path: &mut Vec<u32>, mut at: usize) -> usize {
+        let mut element = 0;
+        for child in node.children() {
+            if child.is_text() {
+                at += child.text().map_or(0, |t| t.chars().count());
+            } else if child.is_element() {
+                path.push(element);
+                if let Some(id) = child.attribute("id") {
+                    self.ids.entry(id.to_owned()).or_insert_with(|| path.clone());
+                }
+                let end = self.walk(child, path, at);
+                self.elements.insert(path.clone(), at..end);
+                path.pop();
+                at = end;
+                element += 1;
+            }
         }
+        at
     }
-    at
 }
