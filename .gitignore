@@ -1,3 +1,4 @@
 target/
 /corpus/
 /apps/ios/Ook.xcodeproj/
+.DS_Store
