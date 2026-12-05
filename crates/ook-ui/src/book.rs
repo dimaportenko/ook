@@ -359,10 +359,9 @@ impl Book {
         let Some(focus) = nav.awaited().map(|a| a.spine_index).or(spot) else {
             return;
         };
-        if focus == self.focus {
-            return;
-        }
+        let moved = focus != self.focus;
         self.focus = focus;
+        // Also once a far landing lands: the page it left was held outside the window.
         let window = self.window();
         let gone: Vec<usize> = (self.chapters.keys().copied())
             .filter(|i| !window.contains(i) && Some(*i) != spot)
@@ -370,7 +369,9 @@ impl Book {
         for i in gone {
             self.let_go(i);
         }
-        let _ = self.jobs.send(Job::Focus(focus));
+        if moved {
+            let _ = self.jobs.send(Job::Focus(focus));
+        }
     }
 
     /// Lets chapter `spine_index` go: the navigator awaits it again if a turn reaches it.
