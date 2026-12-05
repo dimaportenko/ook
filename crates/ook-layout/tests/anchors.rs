@@ -1,15 +1,18 @@
-//! The text-anchor invariants (ADR-0003, #13), as properties over the fixtures laid out at
-//! viewports 320–1600 × 480–1200 pt, snapped to device pixels at scale 1, 2 or 3, with the font
-//! size, line height and margins varied.
+//! The text-anchor invariants (ADR-0003, #13), as properties over the two XHTML fixtures and
+//! every content document of `pg1661.epub` that has text (#61), laid out at viewports
+//! 320–1600 × 480–1200 pt, snapped to device pixels at scale 1, 2 or 3, with the font size, line
+//! height and margins varied.
 //!
 //! A plain `cargo test` runs a few cases from a fixed seed, to fit the test budget
-//! (CODING_STANDARDS.md); `just soak` runs 4096 (`PROPTEST_CASES`).
+//! (CODING_STANDARDS.md), so it covers part of the book on each run; `just soak` runs 4096
+//! (`PROPTEST_CASES`), which covers all of it.
 
 mod support;
 
 use std::cell::RefCell;
+use std::sync::LazyLock;
 
-use ook_core::ReadingSettings;
+use ook_core::{Publication, ReadingSettings};
 use ook_layout::{BookEngine, Chapter, NoResources, ReaderEngine, Viewport};
 use proptest::prelude::*;
 use proptest::test_runner::{Config, RngSeed, TestCaseError};
@@ -30,7 +33,46 @@ fn config() -> Config {
     }
 }
 
-const FIXTURES: [&str; 2] = ["red-headed-league.xhtml", "giant-paragraph.xhtml"];
+/// A content document the properties draw from: its name in a failure, and its bytes.
+struct Document {
+    name: String,
+    bytes: Vec<u8>,
+}
+
+impl std::fmt::Debug for Document {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.name) // a failing case names its document, not its bytes
+    }
+}
+
+/// The two XHTML fixtures, then pg1661's spine documents with text (all but the cover).
+static DOCUMENTS: LazyLock<Vec<Document>> = LazyLock::new(|| {
+    let mut documents: Vec<Document> = ["red-headed-league.xhtml", "giant-paragraph.xhtml"]
+        .into_iter()
+        .map(|name| Document {
+            name: name.to_owned(),
+            bytes: fixture(name),
+        })
+        .collect();
+    let book = Publication::open(ook_testkit::fixture("pg1661.epub")).expect("pg1661 opens");
+    let engine = ReaderEngine::new();
+    for i in 0..book.spine().len() {
+        let bytes = book.content_document(i).expect("a spine document");
+        if engine.has_text(doc(&bytes)) {
+            documents.push(Document {
+                name: format!("pg1661 spine {i}"),
+                bytes,
+            });
+        }
+    }
+    // A document that stopped parsing would drop out here and leave the properties green.
+    assert_eq!(
+        documents.len(),
+        2 + 14,
+        "pg1661: every spine document but the cover has text"
+    );
+    documents
+});
 
 /// One way to lay a chapter out: the window and the reading settings.
 #[derive(Clone, Debug)]
@@ -67,8 +109,8 @@ fn layout() -> impl Strategy<Value = Layout> {
         })
 }
 
-fn fixture_name() -> impl Strategy<Value = &'static str> {
-    proptest::sample::select(&FIXTURES[..])
+fn document() -> impl Strategy<Value = &'static Document> {
+    (0..DOCUMENTS.len()).prop_map(|i| &DOCUMENTS[i])
 }
 
 thread_local! {
@@ -77,12 +119,11 @@ thread_local! {
     static ENGINE: RefCell<ReaderEngine> = RefCell::new(ReaderEngine::new());
 }
 
-fn lay_out(name: &str, layout: &Layout) -> Chapter {
-    let bytes = fixture(name);
+fn lay_out(document: &Document, layout: &Layout) -> Chapter {
     ENGINE.with_borrow_mut(|engine| {
         engine
-            .paginate(doc(&bytes), &NoResources, &layout.settings, layout.viewport)
-            .expect("the fixture parses")
+            .paginate(doc(&document.bytes), &NoResources, &layout.settings, layout.viewport)
+            .unwrap_or_else(|e| panic!("{} parses: {e}", document.name))
     })
 }
 
@@ -95,24 +136,24 @@ proptest! {
     #![proptest_config(config())]
 
     #[test]
-    fn page_of_anchor_of_is_identity(name in fixture_name(), layout in layout()) {
-        verdict(invariants::page_of_anchor_of_is_identity(&lay_out(name, &layout)))?;
+    fn page_of_anchor_of_is_identity(document in document(), layout in layout()) {
+        verdict(invariants::page_of_anchor_of_is_identity(&lay_out(document, &layout)))?;
     }
 
     #[test]
-    fn anchor_survives_relayout(name in fixture_name(), before in layout(), after in layout()) {
-        verdict(invariants::anchor_survives_relayout(&lay_out(name, &before), &lay_out(name, &after)))?;
+    fn anchor_survives_relayout(document in document(), before in layout(), after in layout()) {
+        verdict(invariants::anchor_survives_relayout(&lay_out(document, &before), &lay_out(document, &after)))?;
     }
 
     #[test]
-    fn pages_tile_the_chapter(name in fixture_name(), layout in layout()) {
-        let chapter = lay_out(name, &layout);
-        let blocks = ENGINE.with_borrow(|e| e.blocks(doc(&fixture(name)), &layout.settings)).unwrap();
+    fn pages_tile_the_chapter(document in document(), layout in layout()) {
+        let chapter = lay_out(document, &layout);
+        let blocks = ENGINE.with_borrow(|e| e.blocks(doc(&document.bytes), &layout.settings)).unwrap();
         verdict(invariants::pages_tile_the_chapter(&chapter, &blocks))?;
     }
 
     #[test]
-    fn anchor_serialization_round_trips(name in fixture_name(), layout in layout()) {
-        verdict(invariants::anchor_serialization_round_trips(&lay_out(name, &layout)))?;
+    fn anchor_serialization_round_trips(document in document(), layout in layout()) {
+        verdict(invariants::anchor_serialization_round_trips(&lay_out(document, &layout)))?;
     }
 }
