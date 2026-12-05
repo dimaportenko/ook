@@ -101,20 +101,20 @@ impl simplecss::Element for Element<'_, '_> {
     }
 }
 
-/// Rules from every stylesheet that applies, in origin order (lowest first).
+/// The rules of every stylesheet that applies, in origin order (lowest first).
 pub struct Cascade<'a> {
-    rules: Vec<Rule<'a>>,
+    rules: &'a [Rule<'a>],
 }
 
 impl<'a> Cascade<'a> {
-    pub fn new(rules: Vec<Rule<'a>>) -> Cascade<'a> {
+    pub fn new(rules: &'a [Rule<'a>]) -> Cascade<'a> {
         Cascade { rules }
     }
 
     /// The declarations that apply to `element`, weakest first: by importance, then
     /// specificity, then source order.
-    fn declarations(&self, element: Element<'_, '_>) -> Vec<&Declaration<'a>> {
-        let mut matched: Vec<(bool, [u8; 3], usize, &Declaration<'a>)> = Vec::new();
+    fn declarations(&self, element: Element<'_, '_>) -> Vec<&'a Declaration<'a>> {
+        let mut matched: Vec<(bool, [u8; 3], usize, &'a Declaration<'a>)> = Vec::new();
         for (order, rule) in self.rules.iter().enumerate() {
             if rule.selector.matches(element) {
                 for d in &rule.declarations {

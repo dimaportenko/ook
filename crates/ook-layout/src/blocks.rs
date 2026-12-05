@@ -53,21 +53,6 @@ pub struct TextBlock {
     pub source: Vec<usize>,
 }
 
-impl TextBlock {
-    /// The heading level when the source element is `h1`–`h6`.
-    pub fn heading_level(&self) -> Option<u8> {
-        match self.tag.as_str() {
-            "h1" => Some(1),
-            "h2" => Some(2),
-            "h3" => Some(3),
-            "h4" => Some(4),
-            "h5" => Some(5),
-            "h6" => Some(6),
-            _ => None,
-        }
-    }
-}
-
 /// The inline style of a run of text.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct InlineStyle {

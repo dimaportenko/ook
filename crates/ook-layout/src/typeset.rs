@@ -140,8 +140,7 @@ impl Paginator<'_> {
         let layout = self.layout(block, width);
         let chars = CharIndex::new(&block.text);
         for line in layout.lines() {
-            let m = *line.metrics();
-            let height = m.block_max_coord - m.block_min_coord;
+            let height = line_height(&line);
             let empty = self.page.text.is_empty();
             let margin = if empty { 0.0 } else { self.margin };
             if !empty && self.y + margin + height > self.geometry.height + 0.01 {
@@ -154,7 +153,7 @@ impl Paginator<'_> {
             self.y += margin;
             self.margin = 0.0;
             let top = self.geometry.top + self.y;
-            self.place_line(&line, block, &chars, x, top - m.block_min_coord, top, height);
+            self.place_line(&line, block, &chars, x, top);
             self.y += height;
         }
     }
@@ -203,18 +202,11 @@ impl Paginator<'_> {
         layout
     }
 
-    /// Adds one line to the page: its glyph runs, its chars with a box each, then a `'\n'`.
-    #[allow(clippy::too_many_arguments)]
-    fn place_line(
-        &mut self,
-        line: &parley::Line<'_, ()>,
-        block: &TextBlock,
-        chars: &CharIndex,
-        dx: f32,
-        dy: f32,
-        top: f32,
-        height: f32,
-    ) {
+    /// Adds one line to the page with its left edge at `dx` and its top at `top`: its glyph
+    /// runs, its chars with a box each, then a `'\n'`.
+    fn place_line(&mut self, line: &parley::Line<'_, ()>, block: &TextBlock, chars: &CharIndex, dx: f32, top: f32) {
+        let height = line_height(line);
+        let dy = top - line.metrics().block_min_coord;
         let range = line.text_range();
         // A box per byte of the line, filled from the clusters (justification is in their advance).
         let mut boxes: Vec<Option<[f32; 4]>> = vec![None; range.len()];
@@ -292,6 +284,11 @@ impl Paginator<'_> {
         }
         self.pages
     }
+}
+
+fn line_height(line: &parley::Line<'_, ()>) -> f32 {
+    let m = line.metrics();
+    m.block_max_coord - m.block_min_coord
 }
 
 /// Char index of each byte offset of a text (and of its end).

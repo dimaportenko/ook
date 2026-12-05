@@ -101,17 +101,7 @@ impl ReaderEngine {
         let text = parse::prepare(document.bytes);
         let doc = parse::parse(&text)?;
         let body = parse::body(&doc)?;
-        // Borrow the RS defaults' rules rather than re-parsing them per document.
-        let rules = self
-            .rs_defaults
-            .iter()
-            .map(|r| Rule {
-                selector: Box::new(Borrowed(&*r.selector)),
-                specificity: r.specificity,
-                declarations: r.declarations.clone(),
-            })
-            .collect();
-        let cascade = Cascade::new(rules);
+        let cascade = Cascade::new(&self.rs_defaults);
         Ok(blocks::build(body, &cascade, &ComputedStyle::root(settings)))
     }
 
@@ -120,15 +110,6 @@ impl ReaderEngine {
     pub fn has_text(&self, document: ContentDocument<'_>) -> bool {
         self.blocks(document, &ReadingSettings::default())
             .is_ok_and(|tree| !tree.text_blocks().is_empty())
-    }
-}
-
-/// A selector lent from a longer-lived rule.
-struct Borrowed<'r>(&'r dyn style::Selector);
-
-impl style::Selector for Borrowed<'_> {
-    fn matches(&self, element: style::Element<'_, '_>) -> bool {
-        self.0.matches(element)
     }
 }
 
