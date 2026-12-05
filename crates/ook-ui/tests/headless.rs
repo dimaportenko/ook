@@ -643,6 +643,50 @@ fn resize_keeps_anchor() {
     );
 }
 
+/// A re-layout that reaches the next chapter before the one it left: a turn back across the
+/// boundary waits for the previous chapter at the new size, rather than landing on the page count
+/// it had at the old size.
+#[test]
+fn turn_after_relayout_awaits_stale_neighbour() {
+    let mut rt = ook_ui::app(Services {
+        spine: Some(4),
+        ..testing::gated_services()
+    })
+    .headless_runtime((800.0, 600.0), Env::new(false, 2.0));
+    testing::open_gate(&mut rt);
+    settle(&mut rt);
+    press(&mut rt, Key::Left, false);
+    assert_eq!(rt.state.book().unwrap().spine_index(), Some(3));
+
+    // The resize lays out only chapter 4 again (the gate holds the rest back).
+    testing::close_gate(&mut rt);
+    rt.set_viewport((420.0, 520.0), 2.0);
+    rt.frame(1.0 / 60.0);
+    rt.frame(1.0 / 60.0);
+    rt.frame(0.2);
+    settle(&mut rt);
+
+    press(&mut rt, Key::Right, false);
+    assert_eq!((rt.state.book().unwrap().spine_index(), shown(&rt)), (Some(4), 0));
+    press(&mut rt, Key::Left, false);
+    assert_eq!((rt.state.book().unwrap().spine_index(), shown(&rt)), (Some(4), 0));
+
+    testing::open_gate(&mut rt);
+    settle(&mut rt);
+    let book = rt.state.book().unwrap();
+    let count = book.pages().len();
+    assert_eq!((book.spine_index(), shown(&rt)), (Some(3), count - 1));
+    assert!(
+        book.pages()[count - 1].text.contains("Gustave Flaubert"),
+        "{}",
+        book.pages()[count - 1].text
+    );
+    assert_eq!(
+        rt.presented(&format!("page-{}", count - 1)).map(|(r, _)| (r[2], r[3])),
+        Some((420.0, 520.0))
+    );
+}
+
 /// An iPhone's view in portrait and landscape, in points, at its scale of 3.
 const PORTRAIT: (f32, f32) = (390.0, 844.0);
 const LANDSCAPE: (f32, f32) = (844.0, 390.0);

@@ -347,8 +347,30 @@ impl Book {
             });
             self.status = Status::Ready;
         }
+        self.release_stale();
         self.refocus();
         self.mount();
+    }
+
+    /// Once the page on screen is at the latest layout, lets go of every other chapter still at
+    /// an older one: their page counts no longer hold, so a turn into one waits for it to come
+    /// back at the new size. Until then they stay, for the page on screen and its neighbours.
+    fn release_stale(&mut self) {
+        let Some(spot) = self.spot() else { return };
+        if self
+            .chapters
+            .get(&spot.spine_index)
+            .is_none_or(|h| h.generation != self.generation)
+        {
+            return;
+        }
+        let stale: Vec<usize> = (self.chapters.iter())
+            .filter(|(_, h)| h.generation != self.generation)
+            .map(|(i, _)| *i)
+            .collect();
+        for i in stale {
+            self.let_go(i);
+        }
     }
 
     /// Centres the worker on the awaited landing's chapter, else the current spot's, letting
@@ -524,17 +546,6 @@ impl Book {
             .is_none_or(|h| h.generation != generation)
         {
             self.rasters.retain(|s, _| s.spine_index != spine_index);
-        }
-        if relaid && on_it {
-            // The page on screen is laid out anew: the neighbours' old page counts no longer
-            // hold, and they come back laid out at the new size.
-            let stale: Vec<usize> = (self.chapters.iter())
-                .filter(|(i, h)| **i != spine_index && h.generation != generation)
-                .map(|(i, _)| *i)
-                .collect();
-            for i in stale {
-                self.let_go(i);
-            }
         }
         self.chapters.insert(
             spine_index,
