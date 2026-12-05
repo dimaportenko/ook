@@ -34,6 +34,7 @@ pub struct Services {
     pub spine: Option<usize>,
     /// Tests only ([`testing::gated_services`]): holds the layout worker back from neighbour
     /// chapters. Always `None` in the apps.
+    #[doc(hidden)]
     pub neighbour_gate: Option<testing::Gate>,
 }
 

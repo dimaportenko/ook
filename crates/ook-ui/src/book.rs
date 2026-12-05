@@ -293,6 +293,32 @@ impl Book {
         }
     }
 
+    /// What the book view is waiting for, for a test helper's timeout message: the status, the
+    /// focus and its window, the latest layout, each held chapter's layout, the undrawn rasters,
+    /// the page on screen, the awaited landing and the gate.
+    pub(crate) fn debug_owed(&self) -> String {
+        let mut held: Vec<(usize, u64)> = self.chapters.iter().map(|(i, h)| (*i, h.generation)).collect();
+        held.sort_unstable();
+        let mut undrawn: Vec<Spot> = (self.rasters.iter())
+            .filter(|(_, r)| !r.drawn)
+            .map(|(s, _)| *s)
+            .collect();
+        undrawn.sort_unstable_by_key(|s| (s.spine_index, s.page));
+        let nav = self.nav.as_ref();
+        format!(
+            "status {:?}, focus {} window {:?}, layout {}, held (spine, layout) {held:?}, undrawn {undrawn:?}, \
+             spot {:?}, awaited {:?}, gate {:?} (opened at {})",
+            self.status,
+            self.focus,
+            self.window(),
+            self.generation,
+            nav.and_then(Navigator::spot),
+            nav.and_then(Navigator::awaited),
+            self.gate,
+            self.opened_at,
+        )
+    }
+
     fn layouts_owed(&self) -> bool {
         self.generation > 0
             && self
@@ -307,7 +333,7 @@ impl Book {
     /// Whether the tests' gate lets chapter `spine_index` be laid out: it holds back every
     /// chapter but the one the book opened at.
     fn gate_lets(&self, spine_index: usize) -> bool {
-        self.gate.as_ref().is_none_or(Gate::is_open) || spine_index == self.opened_at
+        Gate::lets(self.gate.as_ref(), self.opened_at, spine_index)
     }
 
     /// The focus chapter and its neighbours.
@@ -390,6 +416,13 @@ impl Book {
             .collect();
         for i in gone {
             self.let_go(i);
+        }
+        // The worker evicts the page on screen's chapter when the window leaves it, so its
+        // undrawn rasters are no longer owed; the drawn ones stay on screen.
+        if let Some(spot) = spot.filter(|s| !window.contains(s))
+            && moved
+        {
+            self.rasters.retain(|s, r| r.drawn || s.spine_index != spot);
         }
         if moved {
             let _ = self.jobs.send(Job::Focus(focus));
@@ -749,7 +782,7 @@ impl Worker {
 
     /// Whether the tests' gate lets chapter `spine_index` be laid out.
     fn lets(&self, spine_index: usize) -> bool {
-        self.gate.as_ref().is_none_or(Gate::is_open) || spine_index == self.opened_at
+        Gate::lets(self.gate.as_ref(), self.opened_at, spine_index)
     }
 
     /// The focus chapter's layout, then the rasters of chapters laid out, then the neighbours'

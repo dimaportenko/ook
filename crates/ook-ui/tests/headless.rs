@@ -191,7 +191,8 @@ fn to_last_page(rt: &mut Runtime<ook_ui::State>) {
     assert_eq!(rt.state.book().unwrap().current(), count - 1);
 }
 
-/// The text anchor of the current page's first char: what a turn onto it commits.
+/// The text anchor of the current page's first char: what a turn onto it commits. It restates
+/// `Chapter::anchor_of` on purpose, from the page's own segments, as the spec's definition.
 fn first_char(book: &ook_ui::Book) -> ook_core::TextAnchor {
     let s = &book.pages()[book.current()].segments[0];
     ook_core::TextAnchor {
@@ -243,13 +244,31 @@ fn turn_into_unlaid_neighbour_completes() {
     let last = shown(&rt);
     let before = rt.state.book().unwrap().position().cloned();
 
-    // The turn is taken, but the next chapter isn't laid out: the old page stays.
+    // The turns are taken, but the next chapter isn't laid out: the old page stays.
+    press(&mut rt, Key::Right, false);
     press(&mut rt, Key::Right, false);
     let book = rt.state.book().unwrap();
     assert_eq!((book.spine_index(), shown(&rt)), (Some(3), last));
     assert_eq!(book.position().cloned(), before);
 
-    // Once it is, the turn lands on its first page and commits the chapter start.
+    // Once it is, they add up: the second page of the next chapter, its first char committed.
+    testing::open_gate(&mut rt);
+    settle(&mut rt);
+    let book = rt.state.book().unwrap();
+    assert_eq!((book.spine_index(), shown(&rt)), (Some(4), 1));
+    let position = book.position().unwrap();
+    assert_eq!((position.spine_index, &position.anchor), (4, &first_char(book)));
+    assert!(!rt.animating);
+
+    // One turn alone lands on the chapter's first page and commits the chapter start.
+    let mut rt = ook_ui::app(Services {
+        spine: Some(3),
+        ..testing::gated_services()
+    })
+    .headless_runtime((800.0, 600.0), Env::new(false, 2.0));
+    settle(&mut rt);
+    to_last_page(&mut rt);
+    press(&mut rt, Key::Right, false);
     testing::open_gate(&mut rt);
     settle(&mut rt);
     let book = rt.state.book().unwrap();
@@ -260,7 +279,6 @@ fn turn_into_unlaid_neighbour_completes() {
         (position.spine_index, &position.anchor),
         (4, &ook_core::TextAnchor::default())
     );
-    assert!(!rt.animating);
 }
 
 #[test]

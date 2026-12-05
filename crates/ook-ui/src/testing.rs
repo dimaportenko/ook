@@ -20,7 +20,7 @@ pub fn services() -> Services {
 /// yet", without racing the worker.
 pub fn gated_services() -> Services {
     Services {
-        neighbour_gate: Some(Gate::default()),
+        neighbour_gate: Some(Gate(Arc::default())),
         ..services()
     }
 }
@@ -46,12 +46,19 @@ pub fn close_gate(rt: &mut Runtime<State>) {
 }
 
 /// The tests' hold on the layout worker: while closed, it lays out only the chapter the book
-/// opened at. Production code never sets one.
-#[derive(Clone, Default)]
+/// opened at. Production code never sets one: [`gated_services`] is the only way to get one.
+#[derive(Clone)]
 pub struct Gate(Arc<AtomicBool>);
 
 impl Gate {
-    pub(crate) fn is_open(&self) -> bool {
+    /// Whether `gate` (none in production) lets chapter `spine_index` be laid out, for a book
+    /// opened at `opened_at`. The book view and its worker both ask this, so `settle` waits for
+    /// exactly the layouts the worker does.
+    pub(crate) fn lets(gate: Option<&Gate>, opened_at: usize, spine_index: usize) -> bool {
+        gate.is_none_or(Gate::is_open) || spine_index == opened_at
+    }
+
+    fn is_open(&self) -> bool {
         self.0.load(Ordering::SeqCst)
     }
 
@@ -97,12 +104,16 @@ pub fn settle(rt: &mut Runtime<State>) {
             app_frames = 0;
             let mut got = false;
             rt.update(|s, _| got = s.book.as_mut().is_some_and(|b| b.wait(Duration::from_secs(30))));
-            assert!(got, "the layout worker sent nothing for 30 s");
+            if !got {
+                let state = rt.state.book().map_or_else(String::new, Book::debug_owed);
+                panic!("the layout worker sent nothing for 30 s; the book was waiting on {state}");
+            }
         } else {
             app_frames += 1;
             assert!(
                 app_frames <= APP_FRAMES,
-                "the app asked the worker for nothing in {APP_FRAMES} frames"
+                "the app asked the worker for nothing in {APP_FRAMES} frames; the book: {}",
+                rt.state.book().map_or_else(String::new, Book::debug_owed)
             );
         }
         rt.frame(0.0);
