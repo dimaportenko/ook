@@ -20,7 +20,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Duration;
 
-use ook_core::{Position, Publication, ReadingSettings};
+use ook_core::{Position, Publication, ReadingSettings, TextAnchor};
 use ook_layout::{BookEngine, Chapter, ContentDocument, Page, RasterContext, ReaderEngine, Viewport, raster};
 use rune::{Pixels, PositionedText, Waker};
 
@@ -208,11 +208,9 @@ impl Book {
         if to == self.current {
             return false;
         }
+        let anchor = chapter.anchor_of(to);
         self.current = to;
-        self.position = Some(Position {
-            spine_index: self.spine_index.unwrap_or_default(),
-            anchor: chapter.anchor_of(to),
-        });
+        self.navigate(anchor);
         self.mount();
         true
     }
@@ -233,6 +231,15 @@ impl Book {
         let due = now + RESIZE_DEBOUNCE;
         self.resizing = Some((viewport, scale, due));
         Some(due)
+    }
+
+    /// Moves the reading position: only opening the chapter and turns call this.
+    fn navigate(&mut self, anchor: TextAnchor) {
+        self.position = Some(Position {
+            // The worker reports the spine index before any layout.
+            spine_index: self.spine_index.unwrap_or_default(),
+            anchor,
+        });
     }
 
     /// Lays the chapter out at the size a resize paused at, once its deadline has passed.
@@ -292,10 +299,7 @@ impl Book {
                     Some(position) => self.current = chapter.page_of(&position.anchor),
                     None => {
                         self.current = 0;
-                        self.position = Some(Position {
-                            spine_index: self.spine_index.unwrap_or_default(),
-                            anchor: chapter.anchor_of(0),
-                        });
+                        self.navigate(chapter.anchor_of(0));
                     }
                 }
                 self.chapter = Some(chapter);
