@@ -5,7 +5,7 @@ The hand-off spec for the native rewrite of `ook-reader`. It orders the work int
 ## Rules for every slice
 
 - **Vertical.** Each slice ends in something you can run and use on its platforms, from `ook-core` up to the screen. No slice is "just the crate".
-- **Done means:** the slice's named tests exist and pass in `just check` and in CI (both jobs), and its **by-hand checklist** has been walked, with any device numbers written into `docs/measurements.md` (created in slice 2). Test kinds, recipes and CI jobs are the ones in [Define the test strategy](https://github.com/dimaportenko/ook/issues/21).
+- **Done means:** the slice's named tests exist and pass in `just check` and in CI (both jobs), and its **by-hand checklist** has been walked, with any device numbers written into [`docs/measurements.md`](measurements.md) (created in slice 2). Test kinds, recipes and CI jobs are the ones in [Define the test strategy](https://github.com/dimaportenko/ook/issues/21).
 - **Ported tests move with their module**, in the slice that ports the module. They keep their name and what they assert, except where a decision changed the behaviour on purpose. The commit says why.
 - **Platforms.** macOS comes first in every slice. From slice 2 on, every slice also runs on iOS and is checked on a physical iPhone, unless its platform line says macOS only. The iOS by-hand items always include frames at rest (0 frames and 0 display-link ticks over 10 s on a still screen). From slice 9 on, they also include a VoiceOver-by-ear pass over what the slice added.
 - **Rune.** Slice 1 pins Rune `dev` at its latest commit, which must be `74dbc7f9f` or later and not older than `4f71f79` (the revision [Revisit the iOS host now that Rune ships RuneView](https://github.com/dimaportenko/ook/issues/24) read). Any later bump must pass `just check` and a manual run in the iOS simulator. After a bump, rerun the iOS by-hand checks of every finished slice that touch frames at rest, text input and VoiceOver (ADR-0004).
@@ -122,7 +122,7 @@ parley follows the version the pinned Rune uses (0.12 with the spike's pin). `oo
 ### By hand (macOS)
 - `cargo run -p ook-macos -- fixtures/pg1661.epub`: the chapter reads correctly, keys and edge clicks turn pages, and a mouse drag across paragraphs selects text that Cmd-C copies without soft-wrap newlines.
 - A still page draws 0 frames (Instruments Core Animation track, or Rune's frame stats).
-- Run `just perf` and keep its numbers for `docs/measurements.md` (created in slice 2). Layout must be under 200 ms.
+- Run `just perf` and keep its numbers for [`docs/measurements.md`](measurements.md) (created in slice 2). Layout must be under 200 ms.
 - Run `just corpus` once: no panics.
 
 ### Done when
