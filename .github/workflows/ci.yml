@@ -1,6 +1,9 @@
-# CI from #21 (Q7). `just check` is the local gate; these two jobs guard what it can't:
-# `linux` proves the platform-free crates build and pass off Apple platforms, and `macos` runs
-# the whole workspace (including ook-ui's headless Rune tests) and the iOS-simulator build.
+# CI from #21 (Q7). `just check` is the local gate; these jobs guard what it can't: `linux`
+# proves the platform-free crates build and pass off Apple platforms, `macos` runs the whole
+# workspace (including ook-ui's headless Rune tests), and `ios-sim` the iOS-simulator build.
+#
+# Every job caches with rust-cache, saved even when a run fails, so a red run still warms the next
+# one. Caches saved on a PR serve only that PR; the ones saved by pushes to main serve every PR.
 name: ci
 
 on:
@@ -31,6 +34,8 @@ jobs:
       - name: Rust toolchain (rust-toolchain.toml)
         run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
       - name: fmt
         run: cargo fmt --all --check
       # Only the platform-free crates: Rune is never built on Linux (#21).
@@ -44,10 +49,25 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v5
+      - name: Rust toolchain (rust-toolchain.toml)
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+      - name: test
+        run: cargo test --workspace
+
+  # Its own job, in parallel with `macos`: the simulator target recompiles all of Rune and its
+  # dependencies (~10 min cold on the 3-core runner), so in sequence it doubled the wall time.
+  ios-sim:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
       - name: Rust toolchain (rust-toolchain.toml, with the iOS targets)
         run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
-      - name: test
-        run: cargo test --workspace
+        with:
+          cache-on-failure: true
       - name: iOS simulator build
         run: cargo build -p ook-ios --target aarch64-apple-ios-sim
