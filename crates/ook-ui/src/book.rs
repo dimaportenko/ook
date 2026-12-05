@@ -8,6 +8,10 @@
 //! The worker owns the publication and the book engine. The UI thread only sends it the
 //! viewport and the pages it wants drawn, and receives finished pages and rasters, so it never
 //! waits on layout or rasterizing.
+//!
+//! The reading position is a text anchor held here (ADR-0003). Only navigation sets it: opening
+//! the chapter and page turns. A new layout lands on `page_of(anchor)` and leaves it alone, so
+//! any number of resizes can't drift it.
 
 use std::collections::HashMap;
 use std::ops::{Range, RangeInclusive};
@@ -16,14 +20,18 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Duration;
 
-use ook_core::{Publication, ReadingSettings};
-use ook_layout::{BookEngine, ContentDocument, Page, RasterContext, ReaderEngine, Viewport, raster};
+use ook_core::{Position, Publication, ReadingSettings};
+use ook_layout::{BookEngine, Chapter, ContentDocument, Page, RasterContext, ReaderEngine, Viewport, raster};
 use rune::{Pixels, PositionedText, Waker};
 
 use crate::Services;
 
 /// How many pages either side of the current one stay mounted, and rasterized (#25).
 const MOUNTED: usize = 2;
+
+/// How long a resize has to pause before the chapter is laid out again (#13): until then the old
+/// pages stay.
+const RESIZE_DEBOUNCE: f64 = 0.150;
 
 /// What the book view knows about its chapter.
 #[derive(Clone, Debug)]
@@ -40,11 +48,13 @@ pub struct Book {
     updates: Receiver<Update>,
     status: Status,
     spine_index: Option<usize>,
-    pages: Arc<Vec<Page>>,
+    chapter: Option<Arc<Chapter>>,
     /// Each page's block text layers, by page index.
     texts: Vec<Vec<BlockText>>,
-    /// The page the reader is on, as an index into `pages`.
+    /// The page the reader is on, as an index into the chapter's pages.
     current: usize,
+    /// The reading position: set by opening the chapter and by turns, never by a layout.
+    position: Option<Position>,
     /// The mounted pages' rasters, by page index. A page asked of the worker and not drawn yet
     /// is here too, so it's asked for once.
     rasters: HashMap<usize, Slot>,
@@ -52,6 +62,11 @@ pub struct Book {
     /// asked for (the worker drops all but the latest).
     viewport: Option<(Viewport, f32)>,
     generation: u64,
+    /// The generation of the layout `chapter` holds.
+    laid: u64,
+    /// A size the view took since, waiting for the resize to pause: it's laid out at the
+    /// deadline (on the app's clock) unless it changes again first.
+    resizing: Option<(Viewport, f32, f64)>,
 }
 
 /// One block's lines on a page, as a text layer over the raster: the page's chars and rects
@@ -94,7 +109,7 @@ enum Update {
     },
     Laid {
         generation: u64,
-        pages: Arc<Vec<Page>>,
+        chapter: Arc<Chapter>,
         texts: Vec<Vec<BlockText>>,
     },
     Drawn {
@@ -120,12 +135,15 @@ impl Book {
             updates,
             status: Status::Loading,
             spine_index: None,
-            pages: Arc::default(),
+            chapter: None,
             texts: Vec::new(),
             current: 0,
+            position: None,
             rasters: HashMap::new(),
             viewport: None,
             generation: 0,
+            laid: 0,
+            resizing: None,
         }
     }
 
@@ -138,8 +156,15 @@ impl Book {
         self.spine_index
     }
 
+    /// The chapter's pages, once laid out.
     pub fn pages(&self) -> &[Page] {
-        &self.pages
+        self.chapter.as_deref().map_or(&[], Chapter::pages)
+    }
+
+    /// The reading position, once the chapter is open: the text anchor of the first char of the
+    /// page the reader last turned to.
+    pub fn position(&self) -> Option<&Position> {
+        self.position.as_ref()
     }
 
     /// The block text layers of page `index`.
@@ -154,7 +179,7 @@ impl Book {
 
     /// The pages kept mounted: the current one and up to two either side.
     pub fn mounted(&self) -> RangeInclusive<usize> {
-        let last = self.pages.len().saturating_sub(1);
+        let last = self.pages().len().saturating_sub(1);
         self.current.saturating_sub(MOUNTED)..=(self.current + MOUNTED).min(last)
     }
 
@@ -163,11 +188,11 @@ impl Book {
         self.rasters.get(&index).filter(|r| r.drawn).map(|r| &r.pixels)
     }
 
-    /// Whether the worker still owes the UI anything: the layout, or a mounted page's raster.
+    /// Whether the worker still owes the UI anything: a layout, or a mounted page's raster.
     pub fn busy(&self) -> bool {
         match self.status {
             Status::Loading => true,
-            Status::Ready => self.rasters.values().any(|r| !r.drawn),
+            Status::Ready => self.laid != self.generation || self.rasters.values().any(|r| !r.drawn),
             Status::Failed(_) => false,
         }
     }
@@ -175,24 +200,52 @@ impl Book {
     /// A page turn: `delta` pages forward (or back, if negative). At the chapter's first or last
     /// page it does nothing. True when the page changed.
     pub fn turn(&mut self, delta: isize) -> bool {
-        if !matches!(self.status, Status::Ready) {
+        let (Status::Ready, Some(chapter)) = (&self.status, &self.chapter) else {
             return false;
-        }
-        let last = self.pages.len().saturating_sub(1);
+        };
+        let last = chapter.pages().len() - 1;
         let to = self.current.saturating_add_signed(delta).min(last);
         if to == self.current {
             return false;
         }
         self.current = to;
+        self.position = Some(Position {
+            spine_index: self.spine_index.unwrap_or_default(),
+            anchor: chapter.anchor_of(to),
+        });
         self.mount();
         true
     }
 
-    /// The book view now has this size (points) at this scale: lay the chapter out for it.
-    pub fn resize(&mut self, viewport: Viewport, scale: f32) {
-        if self.viewport == Some((viewport, scale)) {
-            return;
+    /// The book view now has this size (points) at this scale, at `now` on the app's clock. The
+    /// first size is laid out at once. A later one waits for the resize to pause: the deadline
+    /// it returns is when to call [`Book::settle_resize`], and the old pages stay until then.
+    pub fn resize(&mut self, viewport: Viewport, scale: f32, now: f64) -> Option<f64> {
+        if self.viewport.is_none() {
+            self.lay_out(viewport, scale);
+            return None;
         }
+        if self.viewport == Some((viewport, scale)) {
+            // Back to the size it's laid out at.
+            self.resizing = None;
+            return None;
+        }
+        let due = now + RESIZE_DEBOUNCE;
+        self.resizing = Some((viewport, scale, due));
+        Some(due)
+    }
+
+    /// Lays the chapter out at the size a resize paused at, once its deadline has passed.
+    pub fn settle_resize(&mut self, now: f64) {
+        if let Some((viewport, scale, due)) = self.resizing
+            && now >= due
+        {
+            self.resizing = None;
+            self.lay_out(viewport, scale);
+        }
+    }
+
+    fn lay_out(&mut self, viewport: Viewport, scale: f32) {
         self.viewport = Some((viewport, scale));
         self.generation += 1;
         let _ = self.jobs.send(Job::Layout {
@@ -228,15 +281,26 @@ impl Book {
             Update::Opened { spine_index } => self.spine_index = Some(spine_index),
             Update::Laid {
                 generation,
-                pages,
+                chapter,
                 texts,
             } => {
                 if generation != self.generation {
                     return false;
                 }
-                self.current = self.current.min(pages.len().saturating_sub(1));
-                self.pages = pages;
+                // Opening the chapter sets the reading position; a new layout only finds it.
+                match &self.position {
+                    Some(position) => self.current = chapter.page_of(&position.anchor),
+                    None => {
+                        self.current = 0;
+                        self.position = Some(Position {
+                            spine_index: self.spine_index.unwrap_or_default(),
+                            anchor: chapter.anchor_of(0),
+                        });
+                    }
+                }
+                self.chapter = Some(chapter);
                 self.texts = texts;
+                self.laid = generation;
                 self.rasters.clear();
                 self.status = Status::Ready;
                 self.mount();
@@ -309,8 +373,8 @@ fn worker(path: PathBuf, spine: Option<usize>, jobs: Receiver<Job>, updates: Sen
 
     let theme = ReadingSettings::default().theme;
     let mut cx = RasterContext::new();
-    // The latest layout: its generation, scale and pages.
-    let mut laid: Option<(u64, f32, Arc<Vec<Page>>)> = None;
+    // The latest layout: its generation, scale and chapter.
+    let mut laid: Option<(u64, f32, Arc<Chapter>)> = None;
     while let Ok(first) = jobs.recv() {
         // Latest wins: a newer viewport makes the older ones, and their rasters, moot.
         let mut batch = vec![first];
@@ -328,13 +392,13 @@ fn worker(path: PathBuf, spine: Option<usize>, jobs: Receiver<Job>, updates: Sen
                     scale,
                     generation,
                 } => match engine.paginate(document, &book, &ReadingSettings::default(), viewport) {
-                    Ok(pages) => {
-                        let texts = pages.iter().map(|p| block_texts(p, &headings)).collect();
-                        let pages = Arc::new(pages);
-                        laid = Some((generation, scale, pages.clone()));
+                    Ok(chapter) => {
+                        let texts = chapter.pages().iter().map(|p| block_texts(p, &headings)).collect();
+                        let chapter = Arc::new(chapter);
+                        laid = Some((generation, scale, chapter.clone()));
                         send(Update::Laid {
                             generation,
-                            pages,
+                            chapter,
                             texts,
                         });
                     }
@@ -344,10 +408,10 @@ fn worker(path: PathBuf, spine: Option<usize>, jobs: Receiver<Job>, updates: Sen
                     if still_mounted.as_ref().is_some_and(|m| !m.contains(&page)) {
                         continue;
                     }
-                    let Some((_, scale, pages)) = laid.as_ref().filter(|(g, ..)| *g == generation) else {
+                    let Some((_, scale, chapter)) = laid.as_ref().filter(|(g, ..)| *g == generation) else {
                         continue;
                     };
-                    let Some(p) = pages.get(page) else { continue };
+                    let Some(p) = chapter.pages().get(page) else { continue };
                     let raster = raster(p, *scale, theme, &mut cx);
                     send(Update::Drawn {
                         generation,

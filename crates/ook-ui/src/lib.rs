@@ -4,14 +4,16 @@
 //!
 //! Slice 1 so far: the book view opens one chapter, lays it out on a worker thread, shows its
 //! pages as `Pixels` under one selectable text layer per block, and turns them by key and edge
-//! click, with an "N of M" label. The current page is the accessible document (#23). Resize
-//! handling lands in the next ticket.
+//! click, with an "N of M" label. The current page is the accessible document (#23). A resize
+//! lays the chapter out again once it pauses, on the page holding the reading position.
 
 use std::path::PathBuf;
 
 use ook_core::page_label;
 use ook_layout::Viewport;
-use rune::{Align, App, AppSpec, Cx, El, Key, KeyEvent, TextStyle, Tx, Waker, el, oklch, positioned_text, text};
+use rune::{
+    Align, App, AppSpec, Cx, El, Key, KeyEvent, TextStyle, Tx, WakeKey, Waker, el, oklch, positioned_text, text,
+};
 
 mod book;
 pub mod testing;
@@ -92,8 +94,14 @@ fn setup(s: &mut State, wake: Waker) {
     }
 }
 
-fn poll(s: &mut State, _clock: f64, _tx: &mut rune::Tx) -> bool {
-    s.book.as_mut().is_some_and(Book::poll)
+/// The wake for the end of a resize's debounce.
+const RESIZE_SETTLED: WakeKey = WakeKey::new(1);
+
+fn poll(s: &mut State, clock: f64, _tx: &mut rune::Tx) -> bool {
+    s.book.as_mut().is_some_and(|book| {
+        book.settle_resize(clock);
+        book.poll()
+    })
 }
 
 /// The Day theme's page colours (ook-reader's `#ffffff` paper, `#121212` ink).
@@ -169,8 +177,10 @@ fn view(s: &State, _cx: &mut Cx<State>) -> El {
         .clip_soft(0.0)
         .on_layout_tx(|s: &mut State, [_, _, width, height], tx| {
             let scale = tx.scale();
-            if let Some(book) = &mut s.book {
-                book.resize(Viewport { width, height }, scale);
+            if let Some(book) = &mut s.book
+                && let Some(due) = book.resize(Viewport { width, height }, scale, tx.clock())
+            {
+                tx.wake_at_key(RESIZE_SETTLED, due);
             }
         });
     let Some(book) = &s.book else {

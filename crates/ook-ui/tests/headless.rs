@@ -275,3 +275,68 @@ fn a11y_book_page() {
         &rt.accessibility_json(),
     );
 }
+
+#[test]
+fn resize_keeps_anchor() {
+    let (mut rt, _) = league();
+    for _ in 0..5 {
+        rt.key(KeyEvent {
+            key: Key::Right,
+            mods: Mods::default(),
+        });
+        rt.frame(0.0);
+    }
+    settle(&mut rt);
+    let book = rt.state.book().expect("a book");
+    let position = book
+        .position()
+        .expect("opening and turns set the reading position")
+        .clone();
+    let laid_out = book.pages().len();
+    assert_eq!(shown(&rt), 5);
+
+    // A drag-resize: a new size every 50 ms, never pausing for 150 ms. The old page stays,
+    // at its old size, and nothing is laid out again.
+    for size in [
+        (760.0, 590.0),
+        (680.0, 570.0),
+        (600.0, 550.0),
+        (500.0, 530.0),
+        (420.0, 520.0),
+    ] {
+        rt.set_viewport(size, 2.0);
+        rt.frame(0.05);
+        settle(&mut rt);
+        assert_eq!(shown(&rt), 5, "at {size:?}");
+        assert_eq!(rt.presented("page-5").map(|(r, _)| (r[2], r[3])), Some((800.0, 600.0)));
+        assert_eq!(rt.state.book().unwrap().pages().len(), laid_out, "laid out mid-resize");
+    }
+    rt.frame(0.1);
+    settle(&mut rt);
+    assert_eq!(shown(&rt), 5, "laid out before the resize paused for 150 ms");
+
+    // Then it pauses: one layout, at the last size, on the page holding the same first char.
+    rt.frame(0.06);
+    settle(&mut rt);
+    let book = rt.state.book().unwrap();
+    let count = book.pages().len();
+    let page = shown(&rt);
+    // Smaller pages: the same text is further into the chapter.
+    assert!(page > 5 && count > laid_out, "page {} of {count}", page + 1);
+    assert_eq!(
+        rt.presented(&format!("page-{page}")).map(|(r, _)| (r[2], r[3])),
+        Some((420.0, 520.0))
+    );
+    let anchor = &position.anchor;
+    assert!(
+        book.pages()[page]
+            .segments
+            .iter()
+            .any(|s| *s.path == *anchor.path && s.source.contains(&anchor.offset)),
+        "page {} doesn't hold {anchor}",
+        page + 1
+    );
+    assert_eq!(label(&rt), format!("{} of {count}", page + 1));
+    // Re-pagination never rewrites the reading position.
+    assert_eq!(book.position(), Some(&position));
+}

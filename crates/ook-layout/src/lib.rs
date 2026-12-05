@@ -8,6 +8,7 @@
 //! ```
 
 pub mod blocks;
+mod chapter;
 mod fonts;
 mod page;
 pub mod parse;
@@ -19,6 +20,7 @@ use ook_core::{Publication, ReadingSettings};
 use parley::LayoutContext;
 
 pub use blocks::{Block, BlockTree, ContainerBlock, ElementPath, TextBlock};
+pub use chapter::Chapter;
 pub use fonts::FontLibrary;
 pub use page::{Glyph, GlyphRun, Page, Segment};
 pub use parse::ParseError;
@@ -62,8 +64,9 @@ pub enum LayoutError {
     Parse(#[from] ParseError),
 }
 
-/// Whatever turns a content document, under the reading settings, into pages (ADR-0001). The
-/// seam for a future full-fidelity engine.
+/// Whatever turns a content document, under the reading settings, into pages (ADR-0001): a
+/// [`Chapter`], which also maps between its pages and text anchors. The seam for a future
+/// full-fidelity engine.
 pub trait BookEngine {
     fn paginate(
         &mut self,
@@ -71,7 +74,7 @@ pub trait BookEngine {
         resources: &dyn ResourceResolver,
         settings: &ReadingSettings,
         viewport: Viewport,
-    ) -> Result<Vec<Page>, LayoutError>;
+    ) -> Result<Chapter, LayoutError>;
 }
 
 /// The reader-owned engine: parse → blocks → typeset → paginate.
@@ -100,9 +103,12 @@ impl ReaderEngine {
     pub fn blocks(&self, document: ContentDocument<'_>, settings: &ReadingSettings) -> Result<BlockTree, LayoutError> {
         let text = parse::prepare(document.bytes);
         let doc = parse::parse(&text)?;
-        let body = parse::body(&doc)?;
+        Ok(self.build(parse::body(&doc)?, settings))
+    }
+
+    fn build(&self, body: roxmltree::Node<'_, '_>, settings: &ReadingSettings) -> BlockTree {
         let cascade = Cascade::new(&self.rs_defaults);
-        Ok(blocks::build(body, &cascade, &ComputedStyle::root(settings)))
+        blocks::build(body, &cascade, &ComputedStyle::root(settings))
     }
 
     /// Whether the content document's body has any text to show: a cover or an image wrapper
@@ -120,14 +126,12 @@ impl BookEngine for ReaderEngine {
         _resources: &dyn ResourceResolver,
         settings: &ReadingSettings,
         viewport: Viewport,
-    ) -> Result<Vec<Page>, LayoutError> {
-        let tree = self.blocks(document, settings)?;
-        Ok(typeset::paginate(
-            &tree,
-            &mut self.fonts,
-            &mut self.lcx,
-            settings,
-            viewport,
-        ))
+    ) -> Result<Chapter, LayoutError> {
+        let text = parse::prepare(document.bytes);
+        let doc = parse::parse(&text)?;
+        let body = parse::body(&doc)?;
+        let tree = self.build(body, settings);
+        let pages = typeset::paginate(&tree, &mut self.fonts, &mut self.lcx, settings, viewport);
+        Ok(Chapter::new(pages, body))
     }
 }

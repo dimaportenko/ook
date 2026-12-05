@@ -1,831 +1,831 @@
 ---
 source: crates/ook-layout/tests/pages.rs
-expression: dump_pages(&pages)
+expression: dump_pages(chapter.pages())
 ---
 --- page 1
-II.
-THE RED-HEADED LEAGUE
-I had called upon my friend, Mr. Sherlock Holmes, one day in the
-autumn of last year and found him in deep conversation with a very
-stout, florid-faced, elderly gentleman with fiery red hair. With an
-apology for my intrusion, I was about to withdraw when Holmes pulled
-me abruptly into the room and closed the door behind me.
-“You could not possibly have come at a better time, my dear Watson,”
-he said cordially.
-“I was afraid that you were engaged.”
-“So I am. Very much so.”
-“Then I can wait in the next room.”
-“Not at all. This gentleman, Mr. Wilson, has been my partner and
-helper in many of my most successful cases, and I have no doubt that he
-will be of the utmost use to me in yours also.”
-The stout gentleman half rose from his chair and gave a bob of
-greeting, with a quick little questioning glance from his small fat-
-encircled eyes.
-“Try the settee,” said Holmes, relapsing into his armchair and putting
-his fingertips together, as was his custom when in judicial moods. “I
-know, my dear Watson, that you share my love of all that is bizarre and
-outside the conventions and humdrum routine of everyday life. You have
-shown your relish for it by the enthusiasm which has prompted you to
-chronicle, and, if you will excuse my saying so, somewhat to embellish so
-many of my own little adventures.”
-“Your cases have indeed been of the greatest interest to me,” I
-observed.
-“You will remember that I remarked the other day, just before we
-went into the very simple problem presented by Miss Mary Sutherland,
-that for strange effects and extraordinary combinations we must go to
-life itself, which is always far more daring than any effort of the
-imagination.”
-“A proposition which I took the liberty of doubting.”
-“You did, Doctor, but none the less you must come round to my view,
+0/0:0..4         II.
+0/0:4..25        THE RED-HEADED LEAGUE
+0/1:1..66        I had called upon my friend, Mr. Sherlock Holmes, one day in the
+0/1:66..133      autumn of last year and found him in deep conversation with a very
+0/1:133..201     stout, florid-faced, elderly gentleman with fiery red hair. With an
+0/1:201..270     apology for my intrusion, I was about to withdraw when Holmes pulled
+0/1:270..327     me abruptly into the room and closed the door behind me.
+0/2:1..70        “You could not possibly have come at a better time, my dear Watson,”
+0/2:70..89       he said cordially.
+0/3:1..39        “I was afraid that you were engaged.”
+0/4:1..26        “So I am. Very much so.”
+0/5:1..37        “Then I can wait in the next room.”
+0/6:1..66        “Not at all. This gentleman, Mr. Wilson, has been my partner and
+0/6:66..138      helper in many of my most successful cases, and I have no doubt that he
+0/6:138..186     will be of the utmost use to me in yours also.”
+0/7:1..64        The stout gentleman half rose from his chair and gave a bob of
+0/7:64..132      greeting, with a quick little questioning glance from his small fat-
+0/7:132..148     encircled eyes.
+0/8:1..72        “Try the settee,” said Holmes, relapsing into his armchair and putting
+0/8:72..142      his fingertips together, as was his custom when in judicial moods. “I
+0/8:142..214     know, my dear Watson, that you share my love of all that is bizarre and
+0/8:214..285     outside the conventions and humdrum routine of everyday life. You have
+0/8:285..354     shown your relish for it by the enthusiasm which has prompted you to
+0/8:354..428     chronicle, and, if you will excuse my saying so, somewhat to embellish so
+0/8:428..463     many of my own little adventures.”
+0/9:1..65        “Your cases have indeed been of the greatest interest to me,” I
+0/9:65..75       observed.
+0/10:1..66       “You will remember that I remarked the other day, just before we
+0/10:66..135     went into the very simple problem presented by Miss Mary Sutherland,
+0/10:135..205    that for strange effects and extraordinary combinations we must go to
+0/10:205..273    life itself, which is always far more daring than any effort of the
+0/10:273..287    imagination.”
+0/11:1..55       “A proposition which I took the liberty of doubting.”
+0/12:1..69       “You did, Doctor, but none the less you must come round to my view,
 --- page 2
-for otherwise I shall keep on piling fact upon fact on you until your
-reason breaks down under them and acknowledges me to be right. Now,
-Mr. Jabez Wilson here has been good enough to call upon me this
-morning, and to begin a narrative which promises to be one of the most
-singular which I have listened to for some time. You have heard me
-remark that the strangest and most unique things are very often
-connected not with the larger but with the smaller crimes, and
-occasionally, indeed, where there is room for doubt whether any positive
-crime has been committed. As far as I have heard, it is impossible for me
-to say whether the present case is an instance of crime or not, but the
-course of events is certainly among the most singular that I have ever
-listened to. Perhaps, Mr. Wilson, you would have the great kindness to
-recommence your narrative. I ask you not merely because my friend Dr.
-Watson has not heard the opening part but also because the peculiar
-nature of the story makes me anxious to have every possible detail from
-your lips. As a rule, when I have heard some slight indication of the
-course of events, I am able to guide myself by the thousands of other
-similar cases which occur to my memory. In the present instance I am
-forced to admit that the facts are, to the best of my belief, unique.”
-The portly client puffed out his chest with an appearance of some
-little pride and pulled a dirty and wrinkled newspaper from the inside
-pocket of his greatcoat. As he glanced down the advertisement column,
-with his head thrust forward and the paper flattened out upon his knee, I
-took a good look at the man and endeavoured, after the fashion of my
-companion, to read the indications which might be presented by his
-dress or appearance.
-I did not gain very much, however, by my inspection. Our visitor bore
-every mark of being an average commonplace British tradesman, obese,
-pompous, and slow. He wore rather baggy grey shepherd’s check
-trousers, a not over-clean black frock-coat, unbuttoned in the front, and
-a drab waistcoat with a heavy brassy Albert chain, and a square pierced
-bit of metal dangling down as an ornament. A frayed top-hat and a faded
-brown overcoat with a wrinkled velvet collar lay upon a chair beside
-him. Altogether, look as I would, there was nothing remarkable about
-the man save his blazing red head, and the expression of extreme chagrin
-and discontent upon his features.
+0/12:69..139     for otherwise I shall keep on piling fact upon fact on you until your
+0/12:139..207    reason breaks down under them and acknowledges me to be right. Now,
+0/12:207..271    Mr. Jabez Wilson here has been good enough to call upon me this
+0/12:271..342    morning, and to begin a narrative which promises to be one of the most
+0/12:342..409    singular which I have listened to for some time. You have heard me
+0/12:409..473    remark that the strangest and most unique things are very often
+0/12:473..536    connected not with the larger but with the smaller crimes, and
+0/12:536..609    occasionally, indeed, where there is room for doubt whether any positive
+0/12:609..683    crime has been committed. As far as I have heard, it is impossible for me
+0/12:683..755    to say whether the present case is an instance of crime or not, but the
+0/12:755..826    course of events is certainly among the most singular that I have ever
+0/12:826..897    listened to. Perhaps, Mr. Wilson, you would have the great kindness to
+0/12:897..967    recommence your narrative. I ask you not merely because my friend Dr.
+0/12:967..1035   Watson has not heard the opening part but also because the peculiar
+0/12:1035..1107  nature of the story makes me anxious to have every possible detail from
+0/12:1107..1177  your lips. As a rule, when I have heard some slight indication of the
+0/12:1177..1247  course of events, I am able to guide myself by the thousands of other
+0/12:1247..1316  similar cases which occur to my memory. In the present instance I am
+0/12:1316..1387  forced to admit that the facts are, to the best of my belief, unique.”
+0/13:1..67       The portly client puffed out his chest with an appearance of some
+0/13:67..138     little pride and pulled a dirty and wrinkled newspaper from the inside
+0/13:138..208    pocket of his greatcoat. As he glanced down the advertisement column,
+0/13:208..282    with his head thrust forward and the paper flattened out upon his knee, I
+0/13:282..351    took a good look at the man and endeavoured, after the fashion of my
+0/13:351..418    companion, to read the indications which might be presented by his
+0/13:418..439    dress or appearance.
+0/14:1..71       I did not gain very much, however, by my inspection. Our visitor bore
+0/14:71..140     every mark of being an average commonplace British tradesman, obese,
+0/14:140..202    pompous, and slow. He wore rather baggy grey shepherd’s check
+0/14:202..276    trousers, a not over-clean black frock-coat, unbuttoned in the front, and
+0/14:276..348    a drab waistcoat with a heavy brassy Albert chain, and a square pierced
+0/14:348..420    bit of metal dangling down as an ornament. A frayed top-hat and a faded
+0/14:420..489    brown overcoat with a wrinkled velvet collar lay upon a chair beside
+0/14:489..558    him. Altogether, look as I would, there was nothing remarkable about
+0/14:558..631    the man save his blazing red head, and the expression of extreme chagrin
+0/14:631..665    and discontent upon his features.
 --- page 3
-Sherlock Holmes’ quick eye took in my occupation, and he shook his
-head with a smile as he noticed my questioning glances. “Beyond the
-obvious facts that he has at some time done manual labour, that he takes
-snuff, that he is a Freemason, that he has been in China, and that he has
-done a considerable amount of writing lately, I can deduce nothing else.”
-Mr. Jabez Wilson started up in his chair, with his forefinger upon the
-paper, but his eyes upon my companion.
-“How, in the name of good-fortune, did you know all that, Mr.
-Holmes?” he asked. “How did you know, for example, that I did manual
-labour. It’s as true as gospel, for I began as a ship’s carpenter.”
-“Your hands, my dear sir. Your right hand is quite a size larger than
-your left. You have worked with it, and the muscles are more developed.”
-“Well, the snuff, then, and the Freemasonry?”
-“I won’t insult your intelligence by telling you how I read that,
-especially as, rather against the strict rules of your order, you use an arc-
-and-compass breastpin.”
-“Ah, of course, I forgot that. But the writing?”
-“What else can be indicated by that right cuff so very shiny for five
-inches, and the left one with the smooth patch near the elbow where you
-rest it upon the desk?”
-“Well, but China?”
-“The fish that you have tattooed immediately above your right wrist
-could only have been done in China. I have made a small study of tattoo
-marks and have even contributed to the literature of the subject. That
-trick of staining the fishes’ scales of a delicate pink is quite peculiar to
-China. When, in addition, I see a Chinese coin hanging from your watch-
-chain, the matter becomes even more simple.”
-Mr. Jabez Wilson laughed heavily. “Well, I never!” said he. “I thought
-at first that you had done something clever, but I see that there was
-nothing in it after all.”
-“I begin to think, Watson,” said Holmes, “that I make a mistake in
-explaining. ‘Omne ignotum pro magnifico,’ you know, and my poor little
-reputation, such as it is, will suffer shipwreck if I am so candid. Can you
-not find the advertisement, Mr. Wilson?”
-“Yes, I have got it now,” he answered with his thick red finger planted
-halfway down the column. “Here it is. This is what began it all. You just
+0/15:1..68       Sherlock Holmes’ quick eye took in my occupation, and he shook his
+0/15:68..136     head with a smile as he noticed my questioning glances. “Beyond the
+0/15:136..209    obvious facts that he has at some time done manual labour, that he takes
+0/15:209..283    snuff, that he is a Freemason, that he has been in China, and that he has
+0/15:283..357    done a considerable amount of writing lately, I can deduce nothing else.”
+0/16:1..72       Mr. Jabez Wilson started up in his chair, with his forefinger upon the
+0/16:72..111     paper, but his eyes upon my companion.
+0/17:1..63       “How, in the name of good-fortune, did you know all that, Mr.
+0/17:63..132     Holmes?” he asked. “How did you know, for example, that I did manual
+0/17:132..200    labour. It’s as true as gospel, for I began as a ship’s carpenter.”
+0/18:1..71       “Your hands, my dear sir. Your right hand is quite a size larger than
+0/18:71..144     your left. You have worked with it, and the muscles are more developed.”
+0/19:1..47       “Well, the snuff, then, and the Freemasonry?”
+0/20:1..67       “I won’t insult your intelligence by telling you how I read that,
+0/20:67..144     especially as, rather against the strict rules of your order, you use an arc-
+0/20:144..168    and-compass breastpin.”
+0/21:1..50       “Ah, of course, I forgot that. But the writing?”
+0/22:1..71       “What else can be indicated by that right cuff so very shiny for five
+0/22:71..143     inches, and the left one with the smooth patch near the elbow where you
+0/22:143..167    rest it upon the desk?”
+0/23:1..20       “Well, but China?”
+0/24:1..69       “The fish that you have tattooed immediately above your right wrist
+0/24:69..141     could only have been done in China. I have made a small study of tattoo
+0/24:141..212    marks and have even contributed to the literature of the subject. That
+0/24:212..289    trick of staining the fishes’ scales of a delicate pink is quite peculiar to
+0/24:289..360    China. When, in addition, I see a Chinese coin hanging from your watch-
+0/24:360..405    chain, the matter becomes even more simple.”
+0/25:1..72       Mr. Jabez Wilson laughed heavily. “Well, I never!” said he. “I thought
+0/25:72..142     at first that you had done something clever, but I see that there was
+0/25:142..168    nothing in it after all.”
+0/26:1..68       “I begin to think, Watson,” said Holmes, “that I make a mistake in
+0/26:68..139     explaining. ‘Omne ignotum pro magnifico,’ you know, and my poor little
+0/26:139..215    reputation, such as it is, will suffer shipwreck if I am so candid. Can you
+0/26:215..256    not find the advertisement, Mr. Wilson?”
+0/27:1..73       “Yes, I have got it now,” he answered with his thick red finger planted
+0/27:73..147     halfway down the column. “Here it is. This is what began it all. You just
 --- page 4
-read it for yourself, sir.”
-I took the paper from him and read as follows:
-“TO THE RED-HEADED LEAGUE: On account of the bequest of the
-late Ezekiah Hopkins, of Lebanon, Pennsylvania, U.S.A., there is now
-another vacancy open which entitles a member of the League to a salary
-of £ 4 a week for purely nominal services. All red-headed men who are
-sound in body and mind and above the age of twenty-one years, are
-eligible. Apply in person on Monday, at eleven o’clock, to Duncan Ross, at
-the offices of the League, 7 Pope’s Court, Fleet Street.”
-“What on earth does this mean?” I ejaculated after I had twice read
-over the extraordinary announcement.
-Holmes chuckled and wriggled in his chair, as was his habit when in
-high spirits. “It is a little off the beaten track, isn’t it?” said he. “And now,
-Mr. Wilson, off you go at scratch and tell us all about yourself, your
-household, and the effect which this advertisement had upon your
-fortunes. You will first make a note, Doctor, of the paper and the date.”
-“It is The Morning Chronicle of April 27, 1890. Just two months ago.”
-“Very good. Now, Mr. Wilson?”
-“Well, it is just as I have been telling you, Mr. Sherlock Holmes,” said
-Jabez Wilson, mopping his forehead; “I have a small pawnbroker’s
-business at Coburg Square, near the City. It’s not a very large affair, and
-of late years it has not done more than just give me a living. I used to be
-able to keep two assistants, but now I only keep one; and I would have a
-job to pay him but that he is willing to come for half wages so as to learn
-the business.”
-“What is the name of this obliging youth?” asked Sherlock Holmes.
-“His name is Vincent Spaulding, and he’s not such a youth, either. It’s
-hard to say his age. I should not wish a smarter assistant, Mr. Holmes;
-and I know very well that he could better himself and earn twice what I
-am able to give him. But, after all, if he is satisfied, why should I put ideas
-in his head?”
-“Why, indeed? You seem most fortunate in having an employé who
-comes under the full market price. It is not a common experience among
-employers in this age. I don’t know that your assistant is not as
-remarkable as your advertisement.”
-“Oh, he has his faults, too,” said Mr. Wilson. “Never was such a fellow
+0/27:147..175    read it for yourself, sir.”
+0/28:1..48       I took the paper from him and read as follows:
+0/29:1..61       “TO THE RED-HEADED LEAGUE: On account of the bequest of the
+0/29:61..130     late Ezekiah Hopkins, of Lebanon, Pennsylvania, U.S.A., there is now
+0/29:130..201    another vacancy open which entitles a member of the League to a salary
+0/29:201..271    of £ 4 a week for purely nominal services. All red-headed men who are
+0/29:271..337    sound in body and mind and above the age of twenty-one years, are
+0/29:337..412    eligible. Apply in person on Monday, at eleven o’clock, to Duncan Ross, at
+0/29:412..470    the offices of the League, 7 Pope’s Court, Fleet Street.”
+0/30:1..69       “What on earth does this mean?” I ejaculated after I had twice read
+0/30:69..106     over the extraordinary announcement.
+0/31:1..69       Holmes chuckled and wriggled in his chair, as was his habit when in
+0/31:69..151     high spirits. “It is a little off the beaten track, isn’t it?” said he. “And now,
+0/31:151..222    Mr. Wilson, off you go at scratch and tell us all about yourself, your
+0/31:222..287    household, and the effect which this advertisement had upon your
+0/31:287..361    fortunes. You will first make a note, Doctor, of the paper and the date.”
+0/32:1..71       “It is The Morning Chronicle of April 27, 1890. Just two months ago.”
+0/33:1..31       “Very good. Now, Mr. Wilson?”
+0/34:1..74       “Well, it is just as I have been telling you, Mr. Sherlock Holmes,” said
+0/34:74..139     Jabez Wilson, mopping his forehead; “I have a small pawnbroker’s
+0/34:139..215    business at Coburg Square, near the City. It’s not a very large affair, and
+0/34:215..291    of late years it has not done more than just give me a living. I used to be
+0/34:291..364    able to keep two assistants, but now I only keep one; and I would have a
+0/34:364..440    job to pay him but that he is willing to come for half wages so as to learn
+0/34:440..455    the business.”
+0/35:1..67       “What is the name of this obliging youth?” asked Sherlock Holmes.
+0/36:1..73       “His name is Vincent Spaulding, and he’s not such a youth, either. It’s
+0/36:73..145     hard to say his age. I should not wish a smarter assistant, Mr. Holmes;
+0/36:145..217    and I know very well that he could better himself and earn twice what I
+0/36:217..297    am able to give him. But, after all, if he is satisfied, why should I put ideas
+0/36:297..311    in his head?”
+0/37:1..64       “Why, indeed? You seem most fortunate in having an employé who
+0/37:64..135     comes under the full market price. It is not a common experience among
+0/37:135..201    employers in this age. I don’t know that your assistant is not as
+0/37:201..236    remarkable as your advertisement.”
+0/38:1..73       “Oh, he has his faults, too,” said Mr. Wilson. “Never was such a fellow
 --- page 5
-for photography. Snapping away with a camera when he ought to be
-improving his mind, and then diving down into the cellar like a rabbit
-into its hole to develop his pictures. That is his main fault, but on the
-whole he’s a good worker. There’s no vice in him.”
-“He is still with you, I presume?”
-“Yes, sir. He and a girl of fourteen, who does a bit of simple cooking
-and keeps the place clean—that’s all I have in the house, for I am a
-widower and never had any family. We live very quietly, sir, the three of
-us; and we keep a roof over our heads and pay our debts, if we do nothing
-more.
-“The first thing that put us out was that advertisement. Spaulding, he
-came down into the office just this day eight weeks, with this very paper
-in his hand, and he says:
-“‘I wish to the Lord, Mr. Wilson, that I was a red-headed man.’
-“‘Why that?’ I asks.
-“‘Why,’ says he, ‘here’s another vacancy on the League of the Red-
-headed Men. It’s worth quite a little fortune to any man who gets it, and I
-understand that there are more vacancies than there are men, so that the
-trustees are at their wits’ end what to do with the money. If my hair
-would only change colour, here’s a nice little crib all ready for me to step
-into.’
-“‘Why, what is it, then?’ I asked. You see, Mr. Holmes, I am a very
-stay-at-home man, and as my business came to me instead of my having
-to go to it, I was often weeks on end without putting my foot over the
-door-mat. In that way I didn’t know much of what was going on outside,
-and I was always glad of a bit of news.
-“‘Have you never heard of the League of the Red-headed Men?’ he
-asked with his eyes open.
-“‘Never.’
-“‘Why, I wonder at that, for you are eligible yourself for one of the
-vacancies.’
-“‘And what are they worth?’ I asked.
-“‘Oh, merely a couple of hundred a year, but the work is slight, and it
-need not interfere very much with one’s other occupations.’
-“Well, you can easily think that that made me prick up my ears, for
-the business has not been over good for some years, and an extra couple
+0/38:73..138     for photography. Snapping away with a camera when he ought to be
+0/38:138..209    improving his mind, and then diving down into the cellar like a rabbit
+0/38:209..283    into its hole to develop his pictures. That is his main fault, but on the
+0/38:283..334    whole he’s a good worker. There’s no vice in him.”
+0/39:1..36       “He is still with you, I presume?”
+0/40:1..72       “Yes, sir. He and a girl of fourteen, who does a bit of simple cooking
+0/40:72..141     and keeps the place clean—that’s all I have in the house, for I am a
+0/40:141..215    widower and never had any family. We live very quietly, sir, the three of
+0/40:215..289    us; and we keep a roof over our heads and pay our debts, if we do nothing
+0/40:289..295    more.
+0/41:1..72       “The first thing that put us out was that advertisement. Spaulding, he
+0/41:72..146     came down into the office just this day eight weeks, with this very paper
+0/41:146..172    in his hand, and he says:
+0/42:1..65       “‘I wish to the Lord, Mr. Wilson, that I was a red-headed man.’
+0/43:1..22       “‘Why that?’ I asks.
+0/44:1..67       “‘Why,’ says he, ‘here’s another vacancy on the League of the Red-
+0/44:67..143     headed Men. It’s worth quite a little fortune to any man who gets it, and I
+0/44:143..216    understand that there are more vacancies than there are men, so that the
+0/44:216..286    trustees are at their wits’ end what to do with the money. If my hair
+0/44:286..363    would only change colour, here’s a nice little crib all ready for me to step
+0/44:363..370    into.’
+0/45:1..69       “‘Why, what is it, then?’ I asked. You see, Mr. Holmes, I am a very
+0/45:69..138     stay-at-home man, and as my business came to me instead of my having
+0/45:138..209    to go to it, I was often weeks on end without putting my foot over the
+0/45:209..280    door-mat. In that way I didn’t know much of what was going on outside,
+0/45:280..320    and I was always glad of a bit of news.
+0/46:1..65       “‘Have you never heard of the League of the Red-headed Men?’ he
+0/46:65..91      asked with his eyes open.
+0/47:1..11       “‘Never.’
+0/48:1..71       “‘Why, I wonder at that, for you are eligible yourself for one of the
+0/48:71..83      vacancies.’
+0/49:1..38       “‘And what are they worth?’ I asked.
+0/50:1..73       “‘Oh, merely a couple of hundred a year, but the work is slight, and it
+0/50:73..133     need not interfere very much with one’s other occupations.’
+0/51:1..69       “Well, you can easily think that that made me prick up my ears, for
+0/51:69..141     the business has not been over good for some years, and an extra couple
 --- page 6
-of hundred would have been very handy.
-“‘Tell me all about it,’ said I.
-“‘Well,’ said he, showing me the advertisement, ‘you can see for
-yourself that the League has a vacancy, and there is the address where
-you should apply for particulars. As far as I can make out, the League was
-founded by an American millionaire, Ezekiah Hopkins, who was very
-peculiar in his ways. He was himself red-headed, and he had a great
-sympathy for all red-headed men; so, when he died, it was found that he
-had left his enormous fortune in the hands of trustees, with instructions
-to apply the interest to the providing of easy berths to men whose hair is
-of that colour. From all I hear it is splendid pay and very little to do.’
-“‘But,’ said I, ‘there would be millions of red-headed men who would
-apply.’
-“‘Not so many as you might think,’ he answered. ‘You see it is really
-confined to Londoners, and to grown men. This American had started
-from London when he was young, and he wanted to do the old town a
-good turn. Then, again, I have heard it is no use your applying if your
-hair is light red, or dark red, or anything but real bright, blazing, fiery
-red. Now, if you cared to apply, Mr. Wilson, you would just walk in; but
-perhaps it would hardly be worth your while to put yourself out of the
-way for the sake of a few hundred pounds.’
-“Now, it is a fact, gentlemen, as you may see for yourselves, that my
-hair is of a very full and rich tint, so that it seemed to me that if there was
-to be any competition in the matter I stood as good a chance as any man
-that I had ever met. Vincent Spaulding seemed to know so much about it
-that I thought he might prove useful, so I just ordered him to put up the
-shutters for the day and to come right away with me. He was very willing
-to have a holiday, so we shut the business up and started off for the
-address that was given us in the advertisement.
-“I never hope to see such a sight as that again, Mr. Holmes. From
-north, south, east, and west every man who had a shade of red in his hair
-had tramped into the city to answer the advertisement. Fleet Street was
-choked with red-headed folk, and Pope’s Court looked like a coster’s
-orange barrow. I should not have thought there were so many in the
-whole country as were brought together by that single advertisement.
-Every shade of colour they were—straw, lemon, orange, brick, Irish-
+0/51:141..180    of hundred would have been very handy.
+0/52:1..34       “‘Tell me all about it,’ said I.
+0/53:1..66       “‘Well,’ said he, showing me the advertisement, ‘you can see for
+0/53:66..137     yourself that the League has a vacancy, and there is the address where
+0/53:137..212    you should apply for particulars. As far as I can make out, the League was
+0/53:212..278    founded by an American millionaire, Ezekiah Hopkins, who was very
+0/53:278..346    peculiar in his ways. He was himself red-headed, and he had a great
+0/53:346..418    sympathy for all red-headed men; so, when he died, it was found that he
+0/53:418..492    had left his enormous fortune in the hands of trustees, with instructions
+0/53:492..567    to apply the interest to the providing of easy berths to men whose hair is
+0/53:567..642    of that colour. From all I hear it is splendid pay and very little to do.’
+0/54:1..70       “‘But,’ said I, ‘there would be millions of red-headed men who would
+0/54:70..78      apply.’
+0/55:1..71       “‘Not so many as you might think,’ he answered. ‘You see it is really
+0/55:71..138     confined to Londoners, and to grown men. This American had started
+0/55:138..204    from London when he was young, and he wanted to do the old town a
+0/55:204..276    good turn. Then, again, I have heard it is no use your applying if your
+0/55:276..352    hair is light red, or dark red, or anything but real bright, blazing, fiery
+0/55:352..425    red. Now, if you cared to apply, Mr. Wilson, you would just walk in; but
+0/55:425..496    perhaps it would hardly be worth your while to put yourself out of the
+0/55:496..539    way for the sake of a few hundred pounds.’
+0/56:1..71       “Now, it is a fact, gentlemen, as you may see for yourselves, that my
+0/56:71..151     hair is of a very full and rich tint, so that it seemed to me that if there was
+0/56:151..223    to be any competition in the matter I stood as good a chance as any man
+0/56:223..294    that I had ever met. Vincent Spaulding seemed to know so much about it
+0/56:294..368    that I thought he might prove useful, so I just ordered him to put up the
+0/56:368..441    shutters for the day and to come right away with me. He was very willing
+0/56:441..511    to have a holiday, so we shut the business up and started off for the
+0/56:511..559    address that was given us in the advertisement.
+0/57:1..67       “I never hope to see such a sight as that again, Mr. Holmes. From
+0/57:67..141     north, south, east, and west every man who had a shade of red in his hair
+0/57:141..213    had tramped into the city to answer the advertisement. Fleet Street was
+0/57:213..282    choked with red-headed folk, and Pope’s Court looked like a coster’s
+0/57:282..349    orange barrow. I should not have thought there were so many in the
+0/57:349..418    whole country as were brought together by that single advertisement.
+0/57:418..485    Every shade of colour they were—straw, lemon, orange, brick, Irish-
 --- page 7
-setter, liver, clay; but, as Spaulding said, there were not many who had
-the real vivid flame-coloured tint. When I saw how many were waiting, I
-would have given it up in despair; but Spaulding would not hear of it.
-How he did it I could not imagine, but he pushed and pulled and butted
-until he got me through the crowd, and right up to the steps which led to
-the office. There was a double stream upon the stair, some going up in
-hope, and some coming back dejected; but we wedged in as well as we
-could and soon found ourselves in the office.”
-“Your experience has been a most entertaining one,” remarked
-Holmes as his client paused and refreshed his memory with a huge pinch
-of snuff. “Pray continue your very interesting statement.”
-“There was nothing in the office but a couple of wooden chairs and a
-deal table, behind which sat a small man with a head that was even
-redder than mine. He said a few words to each candidate as he came up,
-and then he always managed to find some fault in them which would
-disqualify them. Getting a vacancy did not seem to be such a very easy
-matter, after all. However, when our turn came the little man was much
-more favourable to me than to any of the others, and he closed the door
-as we entered, so that he might have a private word with us.
-“‘This is Mr. Jabez Wilson,’ said my assistant, ‘and he is willing to fill
-a vacancy in the League.’
-“‘And he is admirably suited for it,’ the other answered. ‘He has every
-requirement. I cannot recall when I have seen anything so fine.’ He took
-a step backward, cocked his head on one side, and gazed at my hair until I
-felt quite bashful. Then suddenly he plunged forward, wrung my hand,
-and congratulated me warmly on my success.
-“‘It would be injustice to hesitate,’ said he. ‘You will, however, I am
-sure, excuse me for taking an obvious precaution.’ With that he seized
-my hair in both his hands, and tugged until I yelled with the pain. ‘There
-is water in your eyes,’ said he as he released me. ‘I perceive that all is as it
-should be. But we have to be careful, for we have twice been deceived by
-wigs and once by paint. I could tell you tales of cobbler’s wax which
-would disgust you with human nature.’ He stepped over to the window
-and shouted through it at the top of his voice that the vacancy was filled.
-A groan of disappointment came up from below, and the folk all trooped
-away in different directions until there was not a red-head to be seen
+0/57:485..558    setter, liver, clay; but, as Spaulding said, there were not many who had
+0/57:558..630    the real vivid flame-coloured tint. When I saw how many were waiting, I
+0/57:630..701    would have given it up in despair; but Spaulding would not hear of it.
+0/57:701..772    How he did it I could not imagine, but he pushed and pulled and butted
+0/57:772..846    until he got me through the crowd, and right up to the steps which led to
+0/57:846..917    the office. There was a double stream upon the stair, some going up in
+0/57:917..985    hope, and some coming back dejected; but we wedged in as well as we
+0/57:985..1032   could and soon found ourselves in the office.”
+0/58:1..62       “Your experience has been a most entertaining one,” remarked
+0/58:62..133     Holmes as his client paused and refreshed his memory with a huge pinch
+0/58:133..192    of snuff. “Pray continue your very interesting statement.”
+0/59:1..70       “There was nothing in the office but a couple of wooden chairs and a
+0/59:70..137     deal table, behind which sat a small man with a head that was even
+0/59:137..208    redder than mine. He said a few words to each candidate as he came up,
+0/59:208..274    and then he always managed to find some fault in them which would
+0/59:274..345    disqualify them. Getting a vacancy did not seem to be such a very easy
+0/59:345..416    matter, after all. However, when our turn came the little man was much
+0/59:416..488    more favourable to me than to any of the others, and he closed the door
+0/59:488..549    as we entered, so that he might have a private word with us.
+0/60:1..76       “‘This is Mr. Jabez Wilson,’ said my assistant, ‘and he is willing to fill
+0/60:76..102     a vacancy in the League.’
+0/61:1..73       “‘And he is admirably suited for it,’ the other answered. ‘He has every
+0/61:73..146     requirement. I cannot recall when I have seen anything so fine.’ He took
+0/61:146..221    a step backward, cocked his head on one side, and gazed at my hair until I
+0/61:221..290    felt quite bashful. Then suddenly he plunged forward, wrung my hand,
+0/61:290..333    and congratulated me warmly on my success.
+0/62:1..73       “‘It would be injustice to hesitate,’ said he. ‘You will, however, I am
+0/62:73..144     sure, excuse me for taking an obvious precaution.’ With that he seized
+0/62:144..219    my hair in both his hands, and tugged until I yelled with the pain. ‘There
+0/62:219..300    is water in your eyes,’ said he as he released me. ‘I perceive that all is as it
+0/62:300..373    should be. But we have to be careful, for we have twice been deceived by
+0/62:373..443    wigs and once by paint. I could tell you tales of cobbler’s wax which
+0/62:443..511    would disgust you with human nature.’ He stepped over to the window
+0/62:511..587    and shouted through it at the top of his voice that the vacancy was filled.
+0/62:587..658    A groan of disappointment came up from below, and the folk all trooped
+0/62:658..729    away in different directions until there was not a red-head to be seen
 --- page 8
-except my own and that of the manager.
-“‘My name,’ said he, ‘is Mr. Duncan Ross, and I am myself one of the
-pensioners upon the fund left by our noble benefactor. Are you a married
-man, Mr. Wilson? Have you a family?’
-“I answered that I had not.
-“His face fell immediately.
-“‘Dear me!’ he said gravely, ‘that is very serious indeed! I am sorry to
-hear you say that. The fund was, of course, for the propagation and
-spread of the red-heads as well as for their maintenance. It is exceedingly
-unfortunate that you should be a bachelor.’
-“My face lengthened at this, Mr. Holmes, for I thought that I was not
-to have the vacancy after all; but after thinking it over for a few minutes
-he said that it would be all right.
-“‘In the case of another,’ said he, ‘the objection might be fatal, but we
-must stretch a point in favour of a man with such a head of hair as yours.
-When shall you be able to enter upon your new duties?’
-“‘Well, it is a little awkward, for I have a business already,’ said I.
-“‘Oh, never mind about that, Mr. Wilson!’ said Vincent Spaulding. ‘I
-should be able to look after that for you.’
-“‘What would be the hours?’ I asked.
-“‘Ten to two.’
-“Now a pawnbroker’s business is mostly done of an evening, Mr.
-Holmes, especially Thursday and Friday evening, which is just before
-pay-day; so it would suit me very well to earn a little in the mornings.
-Besides, I knew that my assistant was a good man, and that he would see
-to anything that turned up.
-“‘That would suit me very well,’ said I. ‘And the pay?’
-“‘Is £ 4 a week.’
-“‘And the work?’
-“‘Is purely nominal.’
-“‘What do you call purely nominal?’
-“‘Well, you have to be in the office, or at least in the building, the
-whole time. If you leave, you forfeit your whole position forever. The will
-is very clear upon that point. You don’t comply with the conditions if you
-budge from the office during that time.’
-“‘It’s only four hours a day, and I should not think of leaving,’ said I.
+0/62:729..768    except my own and that of the manager.
+0/63:1..70       “‘My name,’ said he, ‘is Mr. Duncan Ross, and I am myself one of the
+0/63:70..143     pensioners upon the fund left by our noble benefactor. Are you a married
+0/63:143..180    man, Mr. Wilson? Have you a family?’
+0/64:1..29       “I answered that I had not.
+0/65:1..29       “His face fell immediately.
+0/66:1..74       “‘Dear me!’ he said gravely, ‘that is very serious indeed! I am sorry to
+0/66:74..142     hear you say that. The fund was, of course, for the propagation and
+0/66:142..218    spread of the red-heads as well as for their maintenance. It is exceedingly
+0/66:218..262    unfortunate that you should be a bachelor.’
+0/67:1..71       “My face lengthened at this, Mr. Holmes, for I thought that I was not
+0/67:71..147     to have the vacancy after all; but after thinking it over for a few minutes
+0/67:147..183    he said that it would be all right.
+0/68:1..75       “‘In the case of another,’ said he, ‘the objection might be fatal, but we
+0/68:75..150     must stretch a point in favour of a man with such a head of hair as yours.
+0/68:150..205    When shall you be able to enter upon your new duties?’
+0/69:1..73       “‘Well, it is a little awkward, for I have a business already,’ said I.
+0/70:1..70       “‘Oh, never mind about that, Mr. Wilson!’ said Vincent Spaulding. ‘I
+0/70:70..114     should be able to look after that for you.’
+0/71:1..38       “‘What would be the hours?’ I asked.
+0/72:1..16       “‘Ten to two.’
+0/73:1..64       “Now a pawnbroker’s business is mostly done of an evening, Mr.
+0/73:64..133     Holmes, especially Thursday and Friday evening, which is just before
+0/73:133..206    pay-day; so it would suit me very well to earn a little in the mornings.
+0/73:206..278    Besides, I knew that my assistant was a good man, and that he would see
+0/73:278..306    to anything that turned up.
+0/74:1..57       “‘That would suit me very well,’ said I. ‘And the pay?’
+0/75:1..19       “‘Is £ 4 a week.’
+0/76:1..18       “‘And the work?’
+0/77:1..23       “‘Is purely nominal.’
+0/78:1..37       “‘What do you call purely nominal?’
+0/79:1..72       “‘Well, you have to be in the office, or at least in the building, the
+0/79:72..148     whole time. If you leave, you forfeit your whole position forever. The will
+0/79:148..223    is very clear upon that point. You don’t comply with the conditions if you
+0/79:223..264    budge from the office during that time.’
+0/80:1..75       “‘It’s only four hours a day, and I should not think of leaving,’ said I.
 --- page 9
-“‘No excuse will avail,’ said Mr. Duncan Ross; ‘neither sickness nor
-business nor anything else. There you must stay, or you lose your billet.’
-“‘And the work?’
-“‘Is to copy out the Encyclopædia Britannica. There is the first volume
-of it in that press. You must find your own ink, pens, and blotting-paper,
-but we provide this table and chair. Will you be ready to-morrow?’
-“‘Certainly,’ I answered.
-“‘Then, good-bye, Mr. Jabez Wilson, and let me congratulate you once
-more on the important position which you have been fortunate enough
-to gain.’ He bowed me out of the room and I went home with my
-assistant, hardly knowing what to say or do, I was so pleased at my own
-good fortune.
-“Well, I thought over the matter all day, and by evening I was in low
-spirits again; for I had quite persuaded myself that the whole affair must
-be some great hoax or fraud, though what its object might be I could not
-imagine. It seemed altogether past belief that anyone could make such a
-will, or that they would pay such a sum for doing anything so simple as
-copying out the Encyclopædia Britannica. Vincent Spaulding did what he
-could to cheer me up, but by bedtime I had reasoned myself out of the
-whole thing. However, in the morning I determined to have a look at it
-anyhow, so I bought a penny bottle of ink, and with a quill-pen, and
-seven sheets of foolscap paper, I started off for Pope’s Court.
-“Well, to my surprise and delight, everything was as right as possible.
-The table was set out ready for me, and Mr. Duncan Ross was there to see
-that I got fairly to work. He started me off upon the letter A, and then he
-left me; but he would drop in from time to time to see that all was right
-with me. At two o’clock he bade me good-day, complimented me upon
-the amount that I had written, and locked the door of the office after me.
-“This went on day after day, Mr. Holmes, and on Saturday the
-manager came in and planked down four golden sovereigns for my
-week’s work. It was the same next week, and the same the week after.
-Every morning I was there at ten, and every afternoon I left at two. By
-degrees Mr. Duncan Ross took to coming in only once of a morning, and
-then, after a time, he did not come in at all. Still, of course, I never dared
-to leave the room for an instant, for I was not sure when he might come,
-and the billet was such a good one, and suited me so well, that I would
+0/81:1..70       “‘No excuse will avail,’ said Mr. Duncan Ross; ‘neither sickness nor
+0/81:70..145     business nor anything else. There you must stay, or you lose your billet.’
+0/82:1..18       “‘And the work?’
+0/83:1..73       “‘Is to copy out the Encyclopædia Britannica. There is the first volume
+0/83:73..148     of it in that press. You must find your own ink, pens, and blotting-paper,
+0/83:148..215    but we provide this table and chair. Will you be ready to-morrow?’
+0/84:1..27       “‘Certainly,’ I answered.
+0/85:1..70       “‘Then, good-bye, Mr. Jabez Wilson, and let me congratulate you once
+0/85:70..138     more on the important position which you have been fortunate enough
+0/85:138..200    to gain.’ He bowed me out of the room and I went home with my
+0/85:200..272    assistant, hardly knowing what to say or do, I was so pleased at my own
+0/85:272..286    good fortune.
+0/86:1..71       “Well, I thought over the matter all day, and by evening I was in low
+0/86:71..146     spirits again; for I had quite persuaded myself that the whole affair must
+0/86:146..219    be some great hoax or fraud, though what its object might be I could not
+0/86:219..291    imagine. It seemed altogether past belief that anyone could make such a
+0/86:291..363    will, or that they would pay such a sum for doing anything so simple as
+0/86:363..434    copying out the Encyclopædia Britannica. Vincent Spaulding did what he
+0/86:434..504    could to cheer me up, but by bedtime I had reasoned myself out of the
+0/86:504..575    whole thing. However, in the morning I determined to have a look at it
+0/86:575..644    anyhow, so I bought a penny bottle of ink, and with a quill-pen, and
+0/86:644..708    seven sheets of foolscap paper, I started off for Pope’s Court.
+0/87:1..73       “Well, to my surprise and delight, everything was as right as possible.
+0/87:73..146     The table was set out ready for me, and Mr. Duncan Ross was there to see
+0/87:146..222    that I got fairly to work. He started me off upon the letter A, and then he
+0/87:222..296    left me; but he would drop in from time to time to see that all was right
+0/87:296..362    with me. At two o’clock he bade me good-day, complimented me upon
+0/87:362..437    the amount that I had written, and locked the door of the office after me.
+0/88:1..62       “This went on day after day, Mr. Holmes, and on Saturday the
+0/88:62..125     manager came in and planked down four golden sovereigns for my
+0/88:125..194    week’s work. It was the same next week, and the same the week after.
+0/88:194..266    Every morning I was there at ten, and every afternoon I left at two. By
+0/88:266..336    degrees Mr. Duncan Ross took to coming in only once of a morning, and
+0/88:336..415    then, after a time, he did not come in at all. Still, of course, I never dared
+0/88:415..488    to leave the room for an instant, for I was not sure when he might come,
+0/88:488..560    and the billet was such a good one, and suited me so well, that I would
 --- page 10
-not risk the loss of it.
-“Eight weeks passed away like this, and I had written about Abbots
-and Archery and Armour and Architecture and Attica, and hoped with
-diligence that I might get on to the B’s before very long. It cost me
-something in foolscap, and I had pretty nearly filled a shelf with my
-writings. And then suddenly the whole business came to an end.”
-“To an end?”
-“Yes, sir. And no later than this morning. I went to my work as usual
-at ten o’clock, but the door was shut and locked, with a little square of
-cardboard hammered on to the middle of the panel with a tack. Here it
-is, and you can read for yourself.”
-He held up a piece of white cardboard about the size of a sheet of note-
-paper. It read in this fashion:
-“THE RED-HEADED LEAGUE IS DISSOLVED. October 9, 1890.”
-Sherlock Holmes and I surveyed this curt announcement and the
-rueful face behind it, until the comical side of the affair so completely
-overtopped every other consideration that we both burst out into a roar
-of laughter.
-“I cannot see that there is anything very funny,” cried our client,
-flushing up to the roots of his flaming head. “If you can do nothing
-better than laugh at me, I can go elsewhere.”
-“No, no,” cried Holmes, shoving him back into the chair from which
-he had half risen. “I really wouldn’t miss your case for the world. It is
-most refreshingly unusual. But there is, if you will excuse my saying so,
-something just a little funny about it. Pray what steps did you take when
-you found the card upon the door?”
-“I was staggered, sir. I did not know what to do. Then I called at the
-offices round, but none of them seemed to know anything about it.
-Finally, I went to the landlord, who is an accountant living on the ground
-floor, and I asked him if he could tell me what had become of the Red-
-headed League. He said that he had never heard of any such body. Then I
-asked him who Mr. Duncan Ross was. He answered that the name was
-new to him.
-“‘Well,’ said I, ‘the gentleman at No. 4.’
-“‘What, the red-headed man?’
-“‘Yes.’
+0/88:560..585    not risk the loss of it.
+0/89:1..68       “Eight weeks passed away like this, and I had written about Abbots
+0/89:68..135     and Archery and Armour and Architecture and Attica, and hoped with
+0/89:135..205    diligence that I might get on to the B’s before very long. It cost me
+0/89:205..275    something in foolscap, and I had pretty nearly filled a shelf with my
+0/89:275..339    writings. And then suddenly the whole business came to an end.”
+0/90:1..14       “To an end?”
+0/91:1..71       “Yes, sir. And no later than this morning. I went to my work as usual
+0/91:71..145     at ten o’clock, but the door was shut and locked, with a little square of
+0/91:145..215    cardboard hammered on to the middle of the panel with a tack. Here it
+0/91:215..251    is, and you can read for yourself.”
+0/92:1..73       He held up a piece of white cardboard about the size of a sheet of note-
+0/92:73..105     paper. It read in this fashion:
+0/93:1..56       “THE RED-HEADED LEAGUE IS DISSOLVED. October 9, 1890.”
+0/94:1..63       Sherlock Holmes and I surveyed this curt announcement and the
+0/94:63..137     rueful face behind it, until the comical side of the affair so completely
+0/94:137..209    overtopped every other consideration that we both burst out into a roar
+0/94:209..222    of laughter.
+0/95:1..69       “I cannot see that there is anything very funny,” cried our client,
+0/95:69..138     flushing up to the roots of his flaming head. “If you can do nothing
+0/95:138..184    better than laugh at me, I can go elsewhere.”
+0/96:1..68       “No, no,” cried Holmes, shoving him back into the chair from which
+0/96:68..142     he had half risen. “I really wouldn’t miss your case for the world. It is
+0/96:142..216    most refreshingly unusual. But there is, if you will excuse my saying so,
+0/96:216..290    something just a little funny about it. Pray what steps did you take when
+0/96:290..325    you found the card upon the door?”
+0/97:1..72       “I was staggered, sir. I did not know what to do. Then I called at the
+0/97:72..138     offices round, but none of them seemed to know anything about it.
+0/97:138..213    Finally, I went to the landlord, who is an accountant living on the ground
+0/97:213..283    floor, and I asked him if he could tell me what had become of the Red-
+0/97:283..355    headed League. He said that he had never heard of any such body. Then I
+0/97:355..420    asked him who Mr. Duncan Ross was. He answered that the name was
+0/97:420..432    new to him.
+0/98:1..44       “‘Well,’ said I, ‘the gentleman at No. 4.’
+0/99:1..30       “‘What, the red-headed man?’
+0/100:1..9       “‘Yes.’
 --- page 11
-“‘Oh,’ said he, ‘his name was William Morris. He was a solicitor and
-was using my room as a temporary convenience until his new premises
-were ready. He moved out yesterday.’
-“‘Where could I find him?’
-“‘Oh, at his new offices. He did tell me the address. Yes, 17 King
-Edward Street, near St. Paul’s.’
-“I started off, Mr. Holmes, but when I got to that address it was a
-manufactory of artificial knee-caps, and no one in it had ever heard of
-either Mr. William Morris or Mr. Duncan Ross.”
-“And what did you do then?” asked Holmes.
-“I went home to Saxe-Coburg Square, and I took the advice of my
-assistant. But he could not help me in any way. He could only say that if I
-waited I should hear by post. But that was not quite good enough, Mr.
-Holmes. I did not wish to lose such a place without a struggle, so, as I had
-heard that you were good enough to give advice to poor folk who were in
-need of it, I came right away to you.”
-“And you did very wisely,” said Holmes. “Your case is an exceedingly
-remarkable one, and I shall be happy to look into it. From what you have
-told me I think that it is possible that graver issues hang from it than
-might at first sight appear.”
-“Grave enough!” said Mr. Jabez Wilson. “Why, I have lost four pound
-a week.”
-“As far as you are personally concerned,” remarked Holmes, “I do not
-see that you have any grievance against this extraordinary league. On the
-contrary, you are, as I understand, richer by some £ 30, to say nothing of
-the minute knowledge which you have gained on every subject which
-comes under the letter A. You have lost nothing by them.”
-“No, sir. But I want to find out about them, and who they are, and
-what their object was in playing this prank—if it was a prank—upon me.
-It was a pretty expensive joke for them, for it cost them two and thirty
-pounds.”
-“We shall endeavour to clear up these points for you. And, first, one
-or two questions, Mr. Wilson. This assistant of yours who first called
-your attention to the advertisement—how long had he been with you?”
-“About a month then.”
-“How did he come?”
+0/101:1..70      “‘Oh,’ said he, ‘his name was William Morris. He was a solicitor and
+0/101:70..138    was using my room as a temporary convenience until his new premises
+0/101:138..175   were ready. He moved out yesterday.’
+0/102:1..28      “‘Where could I find him?’
+0/103:1..68      “‘Oh, at his new offices. He did tell me the address. Yes, 17 King
+0/103:68..101    Edward Street, near St. Paul’s.’
+0/104:1..69      “I started off, Mr. Holmes, but when I got to that address it was a
+0/104:69..141    manufactory of artificial knee-caps, and no one in it had ever heard of
+0/104:141..188   either Mr. William Morris or Mr. Duncan Ross.”
+0/105:1..43      “And what did you do then?” asked Holmes.
+0/106:1..65      “I went home to Saxe-Coburg Square, and I took the advice of my
+0/106:65..141    assistant. But he could not help me in any way. He could only say that if I
+0/106:141..211   waited I should hear by post. But that was not quite good enough, Mr.
+0/106:211..288   Holmes. I did not wish to lose such a place without a struggle, so, as I had
+0/106:288..360   heard that you were good enough to give advice to poor folk who were in
+0/106:360..399   need of it, I came right away to you.”
+0/107:1..70      “And you did very wisely,” said Holmes. “Your case is an exceedingly
+0/107:70..143    remarkable one, and I shall be happy to look into it. From what you have
+0/107:143..216   told me I think that it is possible that graver issues hang from it than
+0/107:216..246   might at first sight appear.”
+0/108:1..69      “Grave enough!” said Mr. Jabez Wilson. “Why, I have lost four pound
+0/108:69..78     a week.”
+0/109:1..70      “As far as you are personally concerned,” remarked Holmes, “I do not
+0/109:70..144    see that you have any grievance against this extraordinary league. On the
+0/109:144..219   contrary, you are, as I understand, richer by some £ 30, to say nothing of
+0/109:219..285   the minute knowledge which you have gained on every subject which
+0/109:285..343   comes under the letter A. You have lost nothing by them.”
+0/110:1..68      “No, sir. But I want to find out about them, and who they are, and
+0/110:68..139    what their object was in playing this prank—if it was a prank—upon me.
+0/110:139..212   It was a pretty expensive joke for them, for it cost them two and thirty
+0/110:212..221   pounds.”
+0/111:1..71      “We shall endeavour to clear up these points for you. And, first, one
+0/111:71..142    or two questions, Mr. Wilson. This assistant of yours who first called
+0/111:142..210   your attention to the advertisement—how long had he been with you?”
+0/112:1..23      “About a month then.”
+0/113:1..20      “How did he come?”
 --- page 12
-“In answer to an advertisement.”
-“Was he the only applicant?”
-“No, I had a dozen.”
-“Why did you pick him?”
-“Because he was handy and would come cheap.”
-“At half wages, in fact.”
-“Yes.”
-“What is he like, this Vincent Spaulding?”
-“Small, stout-built, very quick in his ways, no hair on his face, though
-he’s not short of thirty. Has a white splash of acid upon his forehead.”
-Holmes sat up in his chair in considerable excitement. “I thought as
-much,” said he. “Have you ever observed that his ears are pierced for
-earrings?”
-“Yes, sir. He told me that a gipsy had done it for him when he was a
-lad.”
-“Hum!” said Holmes, sinking back in deep thought. “He is still with
-you?”
-“Oh, yes, sir; I have only just left him.”
-“And has your business been attended to in your absence?”
-“Nothing to complain of, sir. There’s never very much to do of a
-morning.”
-“That will do, Mr. Wilson. I shall be happy to give you an opinion
-upon the subject in the course of a day or two. To-day is Saturday, and I
-hope that by Monday we may come to a conclusion.”
-“Well, Watson,” said Holmes when our visitor had left us, “what do
-you make of it all?”
-“I make nothing of it,” I answered frankly. “It is a most mysterious
-business.”
-“As a rule,” said Holmes, “the more bizarre a thing is the less
-mysterious it proves to be. It is your commonplace, featureless crimes
-which are really puzzling, just as a commonplace face is the most
-difficult to identify. But I must be prompt over this matter.”
-“What are you going to do, then?” I asked.
-“To smoke,” he answered. “It is quite a three pipe problem, and I beg
-that you won’t speak to me for fifty minutes.” He curled himself up in his
-chair, with his thin knees drawn up to his hawk-like nose, and there he
+0/114:1..34      “In answer to an advertisement.”
+0/115:1..30      “Was he the only applicant?”
+0/116:1..22      “No, I had a dozen.”
+0/117:1..25      “Why did you pick him?”
+0/118:1..46      “Because he was handy and would come cheap.”
+0/119:1..27      “At half wages, in fact.”
+0/120:1..8       “Yes.”
+0/121:1..44      “What is he like, this Vincent Spaulding?”
+0/122:1..74      “Small, stout-built, very quick in his ways, no hair on his face, though
+0/122:74..147    he’s not short of thirty. Has a white splash of acid upon his forehead.”
+0/123:1..70      Holmes sat up in his chair in considerable excitement. “I thought as
+0/123:70..140    much,” said he. “Have you ever observed that his ears are pierced for
+0/123:140..151   earrings?”
+0/124:1..70      “Yes, sir. He told me that a gipsy had done it for him when he was a
+0/124:70..76     lad.”
+0/125:1..69      “Hum!” said Holmes, sinking back in deep thought. “He is still with
+0/125:69..75     you?”
+0/126:1..44      “Oh, yes, sir; I have only just left him.”
+0/127:1..59      “And has your business been attended to in your absence?”
+0/128:1..66      “Nothing to complain of, sir. There’s never very much to do of a
+0/128:66..76     morning.”
+0/129:1..68      “That will do, Mr. Wilson. I shall be happy to give you an opinion
+0/129:68..142    upon the subject in the course of a day or two. To-day is Saturday, and I
+0/129:142..192   hope that by Monday we may come to a conclusion.”
+0/130:1..68      “Well, Watson,” said Holmes when our visitor had left us, “what do
+0/130:68..89     you make of it all?”
+0/131:1..70      “I make nothing of it,” I answered frankly. “It is a most mysterious
+0/131:70..81     business.”
+0/132:1..65      “As a rule,” said Holmes, “the more bizarre a thing is the less
+0/132:65..136    mysterious it proves to be. It is your commonplace, featureless crimes
+0/132:136..202   which are really puzzling, just as a commonplace face is the most
+0/132:202..265   difficult to identify. But I must be prompt over this matter.”
+0/133:1..44      “What are you going to do, then?” I asked.
+0/134:1..71      “To smoke,” he answered. “It is quite a three pipe problem, and I beg
+0/134:71..146    that you won’t speak to me for fifty minutes.” He curled himself up in his
+0/134:146..218   chair, with his thin knees drawn up to his hawk-like nose, and there he
 --- page 13
-sat with his eyes closed and his black clay pipe thrusting out like the bill
-of some strange bird. I had come to the conclusion that he had dropped
-asleep, and indeed was nodding myself, when he suddenly sprang out of
-his chair with the gesture of a man who has made up his mind and put
-his pipe down upon the mantelpiece.
-“Sarasate plays at the St. James’s Hall this afternoon,” he remarked.
-“What do you think, Watson? Could your patients spare you for a few
-hours?”
-“I have nothing to do to-day. My practice is never very absorbing.”
-“Then put on your hat and come. I am going through the City first,
-and we can have some lunch on the way. I observe that there is a good
-deal of German music on the programme, which is rather more to my
-taste than Italian or French. It is introspective, and I want to introspect.
-Come along!”
-We travelled by the Underground as far as Aldersgate; and a short
-walk took us to Saxe-Coburg Square, the scene of the singular story
-which we had listened to in the morning. It was a poky, little, shabby-
-genteel place, where four lines of dingy two-storied brick houses looked
-out into a small railed-in enclosure, where a lawn of weedy grass and a
-few clumps of faded laurel bushes made a hard fight against a smoke-
-laden and uncongenial atmosphere. Three gilt balls and a brown board
-with “JABEZ WILSON” in white letters, upon a corner house, announced
-the place where our red-headed client carried on his business. Sherlock
-Holmes stopped in front of it with his head on one side and looked it all
-over, with his eyes shining brightly between puckered lids. Then he
-walked slowly up the street, and then down again to the corner, still
-looking keenly at the houses. Finally he returned to the pawnbroker’s,
-and, having thumped vigorously upon the pavement with his stick two
-or three times, he went up to the door and knocked. It was instantly
-opened by a bright-looking, clean-shaven young fellow, who asked him
-to step in.
-“Thank you,” said Holmes, “I only wished to ask you how you would
-go from here to the Strand.”
-“Third right, fourth left,” answered the assistant promptly, closing
-the door.
-“Smart fellow, that,” observed Holmes as we walked away. “He is, in
+0/134:218..295   sat with his eyes closed and his black clay pipe thrusting out like the bill
+0/134:295..366   of some strange bird. I had come to the conclusion that he had dropped
+0/134:366..436   asleep, and indeed was nodding myself, when he suddenly sprang out of
+0/134:436..505   his chair with the gesture of a man who has made up his mind and put
+0/134:505..541   his pipe down upon the mantelpiece.
+0/135:1..71      “Sarasate plays at the St. James’s Hall this afternoon,” he remarked.
+0/135:71..139    “What do you think, Watson? Could your patients spare you for a few
+0/135:139..147   hours?”
+0/136:1..69      “I have nothing to do to-day. My practice is never very absorbing.”
+0/137:1..68      “Then put on your hat and come. I am going through the City first,
+0/137:68..138    and we can have some lunch on the way. I observe that there is a good
+0/137:138..204   deal of German music on the programme, which is rather more to my
+0/137:204..281   taste than Italian or French. It is introspective, and I want to introspect.
+0/137:281..294   Come along!”
+0/138:1..67      We travelled by the Underground as far as Aldersgate; and a short
+0/138:67..135    walk took us to Saxe-Coburg Square, the scene of the singular story
+0/138:135..206   which we had listened to in the morning. It was a poky, little, shabby-
+0/138:206..279   genteel place, where four lines of dingy two-storied brick houses looked
+0/138:279..351   out into a small railed-in enclosure, where a lawn of weedy grass and a
+0/138:351..419   few clumps of faded laurel bushes made a hard fight against a smoke-
+0/138:419..488   laden and uncongenial atmosphere. Three gilt balls and a brown board
+0/138:488..557   with “JABEZ WILSON” in white letters, upon a corner house, announced
+0/138:557..629   the place where our red-headed client carried on his business. Sherlock
+0/138:629..703   Holmes stopped in front of it with his head on one side and looked it all
+0/138:703..771   over, with his eyes shining brightly between puckered lids. Then he
+0/138:771..841   walked slowly up the street, and then down again to the corner, still
+0/138:841..912   looking keenly at the houses. Finally he returned to the pawnbroker’s,
+0/138:912..980   and, having thumped vigorously upon the pavement with his stick two
+0/138:980..1049  or three times, he went up to the door and knocked. It was instantly
+0/138:1049..1118 opened by a bright-looking, clean-shaven young fellow, who asked him
+0/138:1118..1130 to step in.
+0/139:1..67      “Thank you,” said Holmes, “I only wished to ask you how you would
+0/139:67..96     go from here to the Strand.”
+0/140:1..70      “Third right, fourth left,” answered the assistant promptly, closing
+0/140:70..80     the door.
+0/141:1..69      “Smart fellow, that,” observed Holmes as we walked away. “He is, in
 --- page 14
-my judgment, the fourth smartest man in London, and for daring I am
-not sure that he has not a claim to be third. I have known something of
-him before.”
-“Evidently,” said I, “Mr. Wilson’s assistant counts for a good deal in
-this mystery of the Red-headed League. I am sure that you inquired your
-way merely in order that you might see him.”
-“Not him.”
-“What then?”
-“The knees of his trousers.”
-“And what did you see?”
-“What I expected to see.”
-“Why did you beat the pavement?”
-“My dear doctor, this is a time for observation, not for talk. We are
-spies in an enemy’s country. We know something of Saxe-Coburg Square.
-Let us now explore the parts which lie behind it.”
-The road in which we found ourselves as we turned round the corner
-from the retired Saxe-Coburg Square presented as great a contrast to it as
-the front of a picture does to the back. It was one of the main arteries
-which conveyed the traffic of the City to the north and west. The
-roadway was blocked with the immense stream of commerce flowing in a
-double tide inward and outward, while the footpaths were black with the
-hurrying swarm of pedestrians. It was difficult to realise as we looked at
-the line of fine shops and stately business premises that they really
-abutted on the other side upon the faded and stagnant square which we
-had just quitted.
-“Let me see,” said Holmes, standing at the corner and glancing along
-the line, “I should like just to remember the order of the houses here. It
-is a hobby of mine to have an exact knowledge of London. There is
-Mortimer’s, the tobacconist, the little newspaper shop, the Coburg
-branch of the City and Suburban Bank, the Vegetarian Restaurant, and
-McFarlane’s carriage-building depot. That carries us right on to the other
-block. And now, Doctor, we’ve done our work, so it’s time we had some
-play. A sandwich and a cup of coffee, and then off to violin-land, where
-all is sweetness and delicacy and harmony, and there are no red-headed
-clients to vex us with their conundrums.”
-My friend was an enthusiastic musician, being himself not only a very
+0/141:69..137    my judgment, the fourth smartest man in London, and for daring I am
+0/141:137..209   not sure that he has not a claim to be third. I have known something of
+0/141:209..222   him before.”
+0/142:1..72      “Evidently,” said I, “Mr. Wilson’s assistant counts for a good deal in
+0/142:72..144    this mystery of the Red-headed League. I am sure that you inquired your
+0/142:144..189   way merely in order that you might see him.”
+0/143:1..12      “Not him.”
+0/144:1..14      “What then?”
+0/145:1..30      “The knees of his trousers.”
+0/146:1..25      “And what did you see?”
+0/147:1..27      “What I expected to see.”
+0/148:1..34      “Why did you beat the pavement?”
+0/149:1..71      “My dear doctor, this is a time for observation, not for talk. We are
+0/149:71..141    spies in an enemy’s country. We know something of Saxe-Coburg Square.
+0/149:141..192   Let us now explore the parts which lie behind it.”
+0/150:1..68      The road in which we found ourselves as we turned round the corner
+0/150:68..143    from the retired Saxe-Coburg Square presented as great a contrast to it as
+0/150:143..216   the front of a picture does to the back. It was one of the main arteries
+0/150:216..282   which conveyed the traffic of the City to the north and west. The
+0/150:282..351   roadway was blocked with the immense stream of commerce flowing in a
+0/150:351..423   double tide inward and outward, while the footpaths were black with the
+0/150:423..498   hurrying swarm of pedestrians. It was difficult to realise as we looked at
+0/150:498..568   the line of fine shops and stately business premises that they really
+0/150:568..638   abutted on the other side upon the faded and stagnant square which we
+0/150:638..656   had just quitted.
+0/151:1..70      “Let me see,” said Holmes, standing at the corner and glancing along
+0/151:70..145    the line, “I should like just to remember the order of the houses here. It
+0/151:145..211   is a hobby of mine to have an exact knowledge of London. There is
+0/151:211..278   Mortimer’s, the tobacconist, the little newspaper shop, the Coburg
+0/151:278..347   branch of the City and Suburban Bank, the Vegetarian Restaurant, and
+0/151:347..422   McFarlane’s carriage-building depot. That carries us right on to the other
+0/151:422..492   block. And now, Doctor, we’ve done our work, so it’s time we had some
+0/151:492..565   play. A sandwich and a cup of coffee, and then off to violin-land, where
+0/151:565..636   all is sweetness and delicacy and harmony, and there are no red-headed
+0/151:636..678   clients to vex us with their conundrums.”
+0/152:1..71      My friend was an enthusiastic musician, being himself not only a very
 --- page 15
-capable performer but a composer of no ordinary merit. All the
-afternoon he sat in the stalls wrapped in the most perfect happiness,
-gently waving his long, thin fingers in time to the music, while his gently
-smiling face and his languid, dreamy eyes were as unlike those of Holmes
-the sleuth-hound, Holmes the relentless, keen-witted, ready-handed
-criminal agent, as it was possible to conceive. In his singular character
-the dual nature alternately asserted itself, and his extreme exactness and
-astuteness represented, as I have often thought, the reaction against the
-poetic and contemplative mood which occasionally predominated in
-him. The swing of his nature took him from extreme languor to
-devouring energy; and, as I knew well, he was never so truly formidable
-as when, for days on end, he had been lounging in his armchair amid his
-improvisations and his black-letter editions. Then it was that the lust of
-the chase would suddenly come upon him, and that his brilliant
-reasoning power would rise to the level of intuition, until those who
-were unacquainted with his methods would look askance at him as on a
-man whose knowledge was not that of other mortals. When I saw him
-that afternoon so enwrapped in the music at St. James’s Hall I felt that an
-evil time might be coming upon those whom he had set himself to hunt
-down.
-“You want to go home, no doubt, Doctor,” he remarked as we
-emerged.
-“Yes, it would be as well.”
-“And I have some business to do which will take some hours. This
-business at Coburg Square is serious.”
-“Why serious?”
-“A considerable crime is in contemplation. I have every reason to
-believe that we shall be in time to stop it. But to-day being Saturday
-rather complicates matters. I shall want your help to-night.”
-“At what time?”
-“Ten will be early enough.”
-“I shall be at Baker Street at ten.”
-“Very well. And, I say, Doctor, there may be some little danger, so
-kindly put your army revolver in your pocket.” He waved his hand,
-turned on his heel, and disappeared in an instant among the crowd.
-I trust that I am not more dense than my neighbours, but I was always
+0/152:71..134    capable performer but a composer of no ordinary merit. All the
+0/152:134..204   afternoon he sat in the stalls wrapped in the most perfect happiness,
+0/152:204..280   gently waving his long, thin fingers in time to the music, while his gently
+0/152:280..353   smiling face and his languid, dreamy eyes were as unlike those of Holmes
+0/152:353..420   the sleuth-hound, Holmes the relentless, keen-witted, ready-handed
+0/152:420..494   criminal agent, as it was possible to conceive. In his singular character
+0/152:494..569   the dual nature alternately asserted itself, and his extreme exactness and
+0/152:569..643   astuteness represented, as I have often thought, the reaction against the
+0/152:643..708   poetic and contemplative mood which occasionally predominated in
+0/152:708..770   him. The swing of his nature took him from extreme languor to
+0/152:770..842   devouring energy; and, as I knew well, he was never so truly formidable
+0/152:842..914   as when, for days on end, he had been lounging in his armchair amid his
+0/152:914..989   improvisations and his black-letter editions. Then it was that the lust of
+0/152:989..1052  the chase would suddenly come upon him, and that his brilliant
+0/152:1052..1122 reasoning power would rise to the level of intuition, until those who
+0/152:1122..1191 were unacquainted with his methods would look askance at him as on a
+0/152:1191..1257 man whose knowledge was not that of other mortals. When I saw him
+0/152:1257..1333 that afternoon so enwrapped in the music at St. James’s Hall I felt that an
+0/152:1333..1402 evil time might be coming upon those whom he had set himself to hunt
+0/152:1402..1408 down.
+0/153:1..60      “You want to go home, no doubt, Doctor,” he remarked as we
+0/153:60..69     emerged.
+0/154:1..29      “Yes, it would be as well.”
+0/155:1..66      “And I have some business to do which will take some hours. This
+0/155:66..105    business at Coburg Square is serious.”
+0/156:1..16      “Why serious?”
+0/157:1..67      “A considerable crime is in contemplation. I have every reason to
+0/157:67..138    believe that we shall be in time to stop it. But to-day being Saturday
+0/157:138..200   rather complicates matters. I shall want your help to-night.”
+0/158:1..17      “At what time?”
+0/159:1..29      “Ten will be early enough.”
+0/160:1..38      “I shall be at Baker Street at ten.”
+0/161:1..69      “Very well. And, I say, Doctor, there may be some little danger, so
+0/161:69..135    kindly put your army revolver in your pocket.” He waved his hand,
+0/161:135..202   turned on his heel, and disappeared in an instant among the crowd.
+0/162:1..71      I trust that I am not more dense than my neighbours, but I was always
 --- page 16
-oppressed with a sense of my own stupidity in my dealings with Sherlock
-Holmes. Here I had heard what he had heard, I had seen what he had
-seen, and yet from his words it was evident that he saw clearly not only
-what had happened but what was about to happen, while to me the
-whole business was still confused and grotesque. As I drove home to my
-house in Kensington I thought over it all, from the extraordinary story
-of the red-headed copier of the Encyclopædia down to the visit to Saxe-
-Coburg Square, and the ominous words with which he had parted from
-me. What was this nocturnal expedition, and why should I go armed?
-Where were we going, and what were we to do? I had the hint from
-Holmes that this smooth-faced pawnbroker’s assistant was a formidable
-man—a man who might play a deep game. I tried to puzzle it out, but
-gave it up in despair and set the matter aside until night should bring an
-explanation.
-It was a quarter-past nine when I started from home and made my
-way across the Park, and so through Oxford Street to Baker Street. Two
-hansoms were standing at the door, and as I entered the passage I heard
-the sound of voices from above. On entering his room, I found Holmes in
-animated conversation with two men, one of whom I recognised as Peter
-Jones, the official police agent, while the other was a long, thin, sad-
-faced man, with a very shiny hat and oppressively respectable frock-coat.
-“Ha! Our party is complete,” said Holmes, buttoning up his pea-jacket
-and taking his heavy hunting crop from the rack. “Watson, I think you
-know Mr. Jones, of Scotland Yard? Let me introduce you to Mr.
-Merryweather, who is to be our companion in to-night’s adventure.”
-“We’re hunting in couples again, Doctor, you see,” said Jones in his
-consequential way. “Our friend here is a wonderful man for starting a
-chase. All he wants is an old dog to help him to do the running down.”
-“I hope a wild goose may not prove to be the end of our chase,”
-observed Mr. Merryweather gloomily.
-“You may place considerable confidence in Mr. Holmes, sir,” said the
-police agent loftily. “He has his own little methods, which are, if he won’t
-mind my saying so, just a little too theoretical and fantastic, but he has
-the makings of a detective in him. It is not too much to say that once or
-twice, as in that business of the Sholto murder and the Agra treasure, he
-has been more nearly correct than the official force.”
+0/162:71..143    oppressed with a sense of my own stupidity in my dealings with Sherlock
+0/162:143..210   Holmes. Here I had heard what he had heard, I had seen what he had
+0/162:210..283   seen, and yet from his words it was evident that he saw clearly not only
+0/162:283..347   what had happened but what was about to happen, while to me the
+0/162:347..418   whole business was still confused and grotesque. As I drove home to my
+0/162:418..490   house in Kensington I thought over it all, from the extraordinary story
+0/162:490..561   of the red-headed copier of the Encyclopædia down to the visit to Saxe-
+0/162:561..628   Coburg Square, and the ominous words with which he had parted from
+0/162:628..695   me. What was this nocturnal expedition, and why should I go armed?
+0/162:695..760   Where were we going, and what were we to do? I had the hint from
+0/162:760..830   Holmes that this smooth-faced pawnbroker’s assistant was a formidable
+0/162:830..898   man—a man who might play a deep game. I tried to puzzle it out, but
+0/162:898..973   gave it up in despair and set the matter aside until night should bring an
+0/162:973..986   explanation.
+0/163:1..65      It was a quarter-past nine when I started from home and made my
+0/163:65..136    way across the Park, and so through Oxford Street to Baker Street. Two
+0/163:136..208   hansoms were standing at the door, and as I entered the passage I heard
+0/163:208..280   the sound of voices from above. On entering his room, I found Holmes in
+0/163:280..350   animated conversation with two men, one of whom I recognised as Peter
+0/163:350..422   Jones, the official police agent, while the other was a long, thin, sad-
+0/163:422..496   faced man, with a very shiny hat and oppressively respectable frock-coat.
+0/164:1..71      “Ha! Our party is complete,” said Holmes, buttoning up his pea-jacket
+0/164:71..141    and taking his heavy hunting crop from the rack. “Watson, I think you
+0/164:141..203   know Mr. Jones, of Scotland Yard? Let me introduce you to Mr.
+0/164:203..270   Merryweather, who is to be our companion in to-night’s adventure.”
+0/165:1..70      “We’re hunting in couples again, Doctor, you see,” said Jones in his
+0/165:70..140    consequential way. “Our friend here is a wonderful man for starting a
+0/165:140..211   chase. All he wants is an old dog to help him to do the running down.”
+0/166:1..65      “I hope a wild goose may not prove to be the end of our chase,”
+0/166:65..101    observed Mr. Merryweather gloomily.
+0/167:1..70      “You may place considerable confidence in Mr. Holmes, sir,” said the
+0/167:70..147    police agent loftily. “He has his own little methods, which are, if he won’t
+0/167:147..222   mind my saying so, just a little too theoretical and fantastic, but he has
+0/167:222..296   the makings of a detective in him. It is not too much to say that once or
+0/167:296..370   twice, as in that business of the Sholto murder and the Agra treasure, he
+0/167:370..425   has been more nearly correct than the official force.”
 --- page 17
-“Oh, if you say so, Mr. Jones, it is all right,” said the stranger with
-deference. “Still, I confess that I miss my rubber. It is the first Saturday
-night for seven-and-twenty years that I have not had my rubber.”
-“I think you will find,” said Sherlock Holmes, “that you will play for a
-higher stake to-night than you have ever done yet, and that the play will
-be more exciting. For you, Mr. Merryweather, the stake will be some £
-30,000; and for you, Jones, it will be the man upon whom you wish to lay
-your hands.”
-“John Clay, the murderer, thief, smasher, and forger. He’s a young
-man, Mr. Merryweather, but he is at the head of his profession, and I
-would rather have my bracelets on him than on any criminal in London.
-He’s a remarkable man, is young John Clay. His grandfather was a royal
-duke, and he himself has been to Eton and Oxford. His brain is as
-cunning as his fingers, and though we meet signs of him at every turn,
-we never know where to find the man himself. He’ll crack a crib in
-Scotland one week, and be raising money to build an orphanage in
-Cornwall the next. I’ve been on his track for years and have never set
-eyes on him yet.”
-“I hope that I may have the pleasure of introducing you to-night. I’ve
-had one or two little turns also with Mr. John Clay, and I agree with you
-that he is at the head of his profession. It is past ten, however, and quite
-time that we started. If you two will take the first hansom, Watson and I
-will follow in the second.”
-Sherlock Holmes was not very communicative during the long drive
-and lay back in the cab humming the tunes which he had heard in the
-afternoon. We rattled through an endless labyrinth of gas-lit streets until
-we emerged into Farrington Street.
-“We are close there now,” my friend remarked. “This fellow
-Merryweather is a bank director, and personally interested in the
-matter. I thought it as well to have Jones with us also. He is not a bad
-fellow, though an absolute imbecile in his profession. He has one positive
-virtue. He is as brave as a bulldog and as tenacious as a lobster if he gets
-his claws upon anyone. Here we are, and they are waiting for us.”
-We had reached the same crowded thoroughfare in which we had
-found ourselves in the morning. Our cabs were dismissed, and,
-following the guidance of Mr. Merryweather, we passed down a narrow
+0/168:1..73      “Oh, if you say so, Mr. Jones, it is all right,” said the stranger with
+0/168:73..150    deference. “Still, I confess that I miss my rubber. It is the first Saturday
+0/168:150..215   night for seven-and-twenty years that I have not had my rubber.”
+0/169:1..74      “I think you will find,” said Sherlock Holmes, “that you will play for a
+0/169:74..148    higher stake to-night than you have ever done yet, and that the play will
+0/169:148..218   be more exciting. For you, Mr. Merryweather, the stake will be some £
+0/169:218..291   30,000; and for you, Jones, it will be the man upon whom you wish to lay
+0/169:291..304   your hands.”
+0/170:1..68      “John Clay, the murderer, thief, smasher, and forger. He’s a young
+0/170:68..138    man, Mr. Merryweather, but he is at the head of his profession, and I
+0/170:138..208   would rather have my bracelets on him than on any criminal in London.
+0/170:208..279   He’s a remarkable man, is young John Clay. His grandfather was a royal
+0/170:279..345   duke, and he himself has been to Eton and Oxford. His brain is as
+0/170:345..416   cunning as his fingers, and though we meet signs of him at every turn,
+0/170:416..483   we never know where to find the man himself. He’ll crack a crib in
+0/170:483..548   Scotland one week, and be raising money to build an orphanage in
+0/170:548..619   Cornwall the next. I’ve been on his track for years and have never set
+0/170:619..637   eyes on him yet.”
+0/171:1..72      “I hope that I may have the pleasure of introducing you to-night. I’ve
+0/171:72..146    had one or two little turns also with Mr. John Clay, and I agree with you
+0/171:146..223   that he is at the head of his profession. It is past ten, however, and quite
+0/171:223..297   time that we started. If you two will take the first hansom, Watson and I
+0/171:297..325   will follow in the second.”
+0/172:1..66      Sherlock Holmes was not very communicative during the long drive
+0/172:66..134    and lay back in the cab humming the tunes which he had heard in the
+0/172:134..210   afternoon. We rattled through an endless labyrinth of gas-lit streets until
+0/172:210..245   we emerged into Farrington Street.
+0/173:1..60      “We are close there now,” my friend remarked. “This fellow
+0/173:60..126    Merryweather is a bank director, and personally interested in the
+0/173:126..199   matter. I thought it as well to have Jones with us also. He is not a bad
+0/173:199..274   fellow, though an absolute imbecile in his profession. He has one positive
+0/173:274..351   virtue. He is as brave as a bulldog and as tenacious as a lobster if he gets
+0/173:351..417   his claws upon anyone. Here we are, and they are waiting for us.”
+0/174:1..62      We had reached the same crowded thoroughfare in which we had
+0/174:62..124    found ourselves in the morning. Our cabs were dismissed, and,
+0/174:124..192   following the guidance of Mr. Merryweather, we passed down a narrow
 --- page 18
-passage and through a side door, which he opened for us. Within there
-was a small corridor, which ended in a very massive iron gate. This also
-was opened, and led down a flight of winding stone steps, which
-terminated at another formidable gate. Mr. Merryweather stopped to
-light a lantern, and then conducted us down a dark, earth-smelling
-passage, and so, after opening a third door, into a huge vault or cellar,
-which was piled all round with crates and massive boxes.
-“You are not very vulnerable from above,” Holmes remarked as he
-held up the lantern and gazed about him.
-“Nor from below,” said Mr. Merryweather, striking his stick upon the
-flags which lined the floor. “Why, dear me, it sounds quite hollow!” he
-remarked, looking up in surprise.
-“I must really ask you to be a little more quiet!” said Holmes severely.
-“You have already imperilled the whole success of our expedition. Might
-I beg that you would have the goodness to sit down upon one of those
-boxes, and not to interfere?”
-The solemn Mr. Merryweather perched himself upon a crate, with a
-very injured expression upon his face, while Holmes fell upon his knees
-upon the floor and, with the lantern and a magnifying lens, began to
-examine minutely the cracks between the stones. A few seconds sufficed
-to satisfy him, for he sprang to his feet again and put his glass in his
-pocket.
-“We have at least an hour before us,” he remarked, “for they can
-hardly take any steps until the good pawnbroker is safely in bed. Then
-they will not lose a minute, for the sooner they do their work the longer
-time they will have for their escape. We are at present, Doctor—as no
-doubt you have divined—in the cellar of the City branch of one of the
-principal London banks. Mr. Merryweather is the chairman of directors,
-and he will explain to you that there are reasons why the more daring
-criminals of London should take a considerable interest in this cellar at
-present.”
-“It is our French gold,” whispered the director. “We have had several
-warnings that an attempt might be made upon it.”
-“Your French gold?”
-“Yes. We had occasion some months ago to strengthen our resources
-and borrowed for that purpose 30,000 napoleons from the Bank of
+0/174:192..262   passage and through a side door, which he opened for us. Within there
+0/174:262..335   was a small corridor, which ended in a very massive iron gate. This also
+0/174:335..399   was opened, and led down a flight of winding stone steps, which
+0/174:399..466   terminated at another formidable gate. Mr. Merryweather stopped to
+0/174:466..533   light a lantern, and then conducted us down a dark, earth-smelling
+0/174:533..607   passage, and so, after opening a third door, into a huge vault or cellar,
+0/174:607..664   which was piled all round with crates and massive boxes.
+0/175:1..65      “You are not very vulnerable from above,” Holmes remarked as he
+0/175:65..106    held up the lantern and gazed about him.
+0/176:1..70      “Nor from below,” said Mr. Merryweather, striking his stick upon the
+0/176:70..142    flags which lined the floor. “Why, dear me, it sounds quite hollow!” he
+0/176:142..176   remarked, looking up in surprise.
+0/177:1..74      “I must really ask you to be a little more quiet!” said Holmes severely.
+0/177:74..146    “You have already imperilled the whole success of our expedition. Might
+0/177:146..215   I beg that you would have the goodness to sit down upon one of those
+0/177:215..245   boxes, and not to interfere?”
+0/178:1..66      The solemn Mr. Merryweather perched himself upon a crate, with a
+0/178:66..138    very injured expression upon his face, while Holmes fell upon his knees
+0/178:138..207   upon the floor and, with the lantern and a magnifying lens, began to
+0/178:207..278   examine minutely the cracks between the stones. A few seconds sufficed
+0/178:278..351   to satisfy him, for he sprang to his feet again and put his glass in his
+0/178:351..359   pocket.
+0/179:1..66      “We have at least an hour before us,” he remarked, “for they can
+0/179:66..137    hardly take any steps until the good pawnbroker is safely in bed. Then
+0/179:137..211   they will not lose a minute, for the sooner they do their work the longer
+0/179:211..281   time they will have for their escape. We are at present, Doctor—as no
+0/179:281..351   doubt you have divined—in the cellar of the City branch of one of the
+0/179:351..422   principal London banks. Mr. Merryweather is the chairman of directors,
+0/179:422..492   and he will explain to you that there are reasons why the more daring
+0/179:492..566   criminals of London should take a considerable interest in this cellar at
+0/179:566..576   present.”
+0/180:1..71      “It is our French gold,” whispered the director. “We have had several
+0/180:71..120    warnings that an attempt might be made upon it.”
+0/181:1..21      “Your French gold?”
+0/182:1..67      “Yes. We had occasion some months ago to strengthen our resources
+0/182:67..131    and borrowed for that purpose 30,000 napoleons from the Bank of
 --- page 19
-France. It has become known that we have never had occasion to unpack
-the money, and that it is still lying in our cellar. The crate upon which I
-sit contains 2,000 napoleons packed between layers of lead foil. Our
-reserve of bullion is much larger at present than is usually kept in a
-single branch office, and the directors have had misgivings upon the
-subject.”
-“Which were very well justified,” observed Holmes. “And now it is
-time that we arranged our little plans. I expect that within an hour
-matters will come to a head. In the meantime Mr. Merryweather, we
-must put the screen over that dark lantern.”
-“And sit in the dark?”
-“I am afraid so. I had brought a pack of cards in my pocket, and I
-thought that, as we were a partie carrée, you might have your rubber
-after all. But I see that the enemy’s preparations have gone so far that we
-cannot risk the presence of a light. And, first of all, we must choose our
-positions. These are daring men, and though we shall take them at a
-disadvantage, they may do us some harm unless we are careful. I shall
-stand behind this crate, and do you conceal yourselves behind those.
-Then, when I flash a light upon them, close in swiftly. If they fire,
-Watson, have no compunction about shooting them down.”
-I placed my revolver, cocked, upon the top of the wooden case behind
-which I crouched. Holmes shot the slide across the front of his lantern
-and left us in pitch darkness—such an absolute darkness as I have never
-before experienced. The smell of hot metal remained to assure us that
-the light was still there, ready to flash out at a moment’s notice. To me,
-with my nerves worked up to a pitch of expectancy, there was something
-depressing and subduing in the sudden gloom, and in the cold dank air of
-the vault.
-“They have but one retreat,” whispered Holmes. “That is back
-through the house into Saxe-Coburg Square. I hope that you have done
-what I asked you, Jones?”
-“I have an inspector and two officers waiting at the front door.”
-“Then we have stopped all the holes. And now we must be silent and
-wait.”
-What a time it seemed! From comparing notes afterwards it was but
-an hour and a quarter, yet it appeared to me that the night must have
+0/182:131..201   France. It has become known that we have never had occasion to unpack
+0/182:201..277   the money, and that it is still lying in our cellar. The crate upon which I
+0/182:277..346   sit contains 2,000 napoleons packed between layers of lead foil. Our
+0/182:346..417   reserve of bullion is much larger at present than is usually kept in a
+0/182:417..486   single branch office, and the directors have had misgivings upon the
+0/182:486..496   subject.”
+0/183:1..67      “Which were very well justified,” observed Holmes. “And now it is
+0/183:67..136    time that we arranged our little plans. I expect that within an hour
+0/183:136..202   matters will come to a head. In the meantime Mr. Merryweather, we
+0/183:202..247   must put the screen over that dark lantern.”
+0/184:1..24      “And sit in the dark?”
+0/185:1..68      “I am afraid so. I had brought a pack of cards in my pocket, and I
+0/185:68..137    thought that, as we were a partie carrée, you might have your rubber
+0/185:137..213   after all. But I see that the enemy’s preparations have gone so far that we
+0/185:213..288   cannot risk the presence of a light. And, first of all, we must choose our
+0/185:288..356   positions. These are daring men, and though we shall take them at a
+0/185:356..426   disadvantage, they may do us some harm unless we are careful. I shall
+0/185:426..495   stand behind this crate, and do you conceal yourselves behind those.
+0/185:495..565   Then, when I flash a light upon them, close in swiftly. If they fire,
+0/185:565..620   Watson, have no compunction about shooting them down.”
+0/186:1..70      I placed my revolver, cocked, upon the top of the wooden case behind
+0/186:70..142    which I crouched. Holmes shot the slide across the front of his lantern
+0/186:142..214   and left us in pitch darkness—such an absolute darkness as I have never
+0/186:214..284   before experienced. The smell of hot metal remained to assure us that
+0/186:284..359   the light was still there, ready to flash out at a moment’s notice. To me,
+0/186:359..430   with my nerves worked up to a pitch of expectancy, there was something
+0/186:430..503   depressing and subduing in the sudden gloom, and in the cold dank air of
+0/186:503..514   the vault.
+0/187:1..62      “They have but one retreat,” whispered Holmes. “That is back
+0/187:62..131    through the house into Saxe-Coburg Square. I hope that you have done
+0/187:131..157   what I asked you, Jones?”
+0/188:1..67      “I have an inspector and two officers waiting at the front door.”
+0/189:1..68      “Then we have stopped all the holes. And now we must be silent and
+0/189:68..75     wait.”
+0/190:1..67      What a time it seemed! From comparing notes afterwards it was but
+0/190:67..137    an hour and a quarter, yet it appeared to me that the night must have
 --- page 20
-almost gone, and the dawn be breaking above us. My limbs were weary
-and stiff, for I feared to change my position; yet my nerves were worked
-up to the highest pitch of tension, and my hearing was so acute that I
-could not only hear the gentle breathing of my companions, but I could
-distinguish the deeper, heavier in-breath of the bulky Jones from the
-thin, sighing note of the bank director. From my position I could look
-over the case in the direction of the floor. Suddenly my eyes caught the
-glint of a light.
-At first it was but a lurid spark upon the stone pavement. Then it
-lengthened out until it became a yellow line, and then, without any
-warning or sound, a gash seemed to open and a hand appeared, a white,
-almost womanly hand, which felt about in the centre of the little area of
-light. For a minute or more the hand, with its writhing fingers,
-protruded out of the floor. Then it was withdrawn as suddenly as it
-appeared, and all was dark again save the single lurid spark which
-marked a chink between the stones.
-Its disappearance, however, was but momentary. With a rending,
-tearing sound, one of the broad, white stones turned over upon its side
-and left a square, gaping hole, through which streamed the light of a
-lantern. Over the edge there peeped a clean-cut, boyish face, which
-looked keenly about it, and then, with a hand on either side of the
-aperture, drew itself shoulder-high and waist-high, until one knee rested
-upon the edge. In another instant he stood at the side of the hole and was
-hauling after him a companion, lithe and small like himself, with a pale
-face and a shock of very red hair.
-“It’s all clear,” he whispered. “Have you the chisel and the bags? Great
-Scott! Jump, Archie, jump, and I’ll swing for it!”
-Sherlock Holmes had sprung out and seized the intruder by the collar.
-The other dived down the hole, and I heard the sound of rending cloth as
-Jones clutched at his skirts. The light flashed upon the barrel of a
-revolver, but Holmes’ hunting crop came down on the man’s wrist, and
-the pistol clinked upon the stone floor.
-“It’s no use, John Clay,” said Holmes blandly. “You have no chance at
-all.”
-“So I see,” the other answered with the utmost coolness. “I fancy that
-my pal is all right, though I see you have got his coat-tails.”
+0/190:137..205   almost gone, and the dawn be breaking above us. My limbs were weary
+0/190:205..278   and stiff, for I feared to change my position; yet my nerves were worked
+0/190:278..349   up to the highest pitch of tension, and my hearing was so acute that I
+0/190:349..420   could not only hear the gentle breathing of my companions, but I could
+0/190:420..490   distinguish the deeper, heavier in-breath of the bulky Jones from the
+0/190:490..561   thin, sighing note of the bank director. From my position I could look
+0/190:561..634   over the case in the direction of the floor. Suddenly my eyes caught the
+0/190:634..652   glint of a light.
+0/191:1..68      At first it was but a lurid spark upon the stone pavement. Then it
+0/191:68..136    lengthened out until it became a yellow line, and then, without any
+0/191:136..206   warning or sound, a gash seemed to open and a hand appeared, a white,
+0/191:206..280   almost womanly hand, which felt about in the centre of the little area of
+0/191:280..345   light. For a minute or more the hand, with its writhing fingers,
+0/191:345..413   protruded out of the floor. Then it was withdrawn as suddenly as it
+0/191:413..480   appeared, and all was dark again save the single lurid spark which
+0/191:480..515   marked a chink between the stones.
+0/192:1..64      Its disappearance, however, was but momentary. With a rending,
+0/192:64..136    tearing sound, one of the broad, white stones turned over upon its side
+0/192:136..206   and left a square, gaping hole, through which streamed the light of a
+0/192:206..274   lantern. Over the edge there peeped a clean-cut, boyish face, which
+0/192:274..342   looked keenly about it, and then, with a hand on either side of the
+0/192:342..416   aperture, drew itself shoulder-high and waist-high, until one knee rested
+0/192:416..491   upon the edge. In another instant he stood at the side of the hole and was
+0/192:491..564   hauling after him a companion, lithe and small like himself, with a pale
+0/192:564..599   face and a shock of very red hair.
+0/193:1..74      “It’s all clear,” he whispered. “Have you the chisel and the bags? Great
+0/193:74..125    Scott! Jump, Archie, jump, and I’ll swing for it!”
+0/194:1..71      Sherlock Holmes had sprung out and seized the intruder by the collar.
+0/194:71..144    The other dived down the hole, and I heard the sound of rending cloth as
+0/194:144..213   Jones clutched at his skirts. The light flashed upon the barrel of a
+0/194:213..282   revolver, but Holmes’ hunting crop came down on the man’s wrist, and
+0/194:282..323   the pistol clinked upon the stone floor.
+0/195:1..71      “It’s no use, John Clay,” said Holmes blandly. “You have no chance at
+0/195:71..77     all.”
+0/196:1..72      “So I see,” the other answered with the utmost coolness. “I fancy that
+0/196:72..136    my pal is all right, though I see you have got his coat-tails.”
 --- page 21
-“There are three men waiting for him at the door,” said Holmes.
-“Oh, indeed! You seem to have done the thing very completely. I must
-compliment you.”
-“And I you,” Holmes answered. “Your red-headed idea was very new
-and effective.”
-“You’ll see your pal again presently,” said Jones. “He’s quicker at
-climbing down holes than I am. Just hold out while I fix the derbies.”
-“I beg that you will not touch me with your filthy hands,” remarked
-our prisoner as the handcuffs clattered upon his wrists. “You may not be
-aware that I have royal blood in my veins. Have the goodness, also, when
-you address me always to say ‘sir’ and ‘please.’”
-“All right,” said Jones with a stare and a snigger. “Well, would you
-please, sir, march upstairs, where we can get a cab to carry your
-Highness to the police-station?”
-“That is better,” said John Clay serenely. He made a sweeping bow to
-the three of us and walked quietly off in the custody of the detective.
-“Really, Mr. Holmes,” said Mr. Merryweather as we followed them
-from the cellar, “I do not know how the bank can thank you or repay
-you. There is no doubt that you have detected and defeated in the most
-complete manner one of the most determined attempts at bank robbery
-that have ever come within my experience.”
-“I have had one or two little scores of my own to settle with Mr. John
-Clay,” said Holmes. “I have been at some small expense over this matter,
-which I shall expect the bank to refund, but beyond that I am amply
-repaid by having had an experience which is in many ways unique, and
-by hearing the very remarkable narrative of the Red-headed League.”
-“You see, Watson,” he explained in the early hours of the morning as
-we sat over a glass of whisky and soda in Baker Street, “it was perfectly
-obvious from the first that the only possible object of this rather fantastic
-business of the advertisement of the League, and the copying of the
-Encyclopædia, must be to get this not over-bright pawnbroker out of the
-way for a number of hours every day. It was a curious way of managing it,
-but, really, it would be difficult to suggest a better. The method was no
-doubt suggested to Clay’s ingenious mind by the colour of his
-accomplice’s hair. The £ 4 a week was a lure which must draw him, and
-what was it to them, who were playing for thousands? They put in the
+0/197:1..65      “There are three men waiting for him at the door,” said Holmes.
+0/198:1..70      “Oh, indeed! You seem to have done the thing very completely. I must
+0/198:70..87     compliment you.”
+0/199:1..66      “And I you,” Holmes answered. “Your red-headed idea was very new
+0/199:66..82     and effective.”
+0/200:1..69      “You’ll see your pal again presently,” said Jones. “He’s quicker at
+0/200:69..140    climbing down holes than I am. Just hold out while I fix the derbies.”
+0/201:1..69      “I beg that you will not touch me with your filthy hands,” remarked
+0/201:69..142    our prisoner as the handcuffs clattered upon his wrists. “You may not be
+0/201:142..215   aware that I have royal blood in my veins. Have the goodness, also, when
+0/201:215..265   you address me always to say ‘sir’ and ‘please.’”
+0/202:1..70      “All right,” said Jones with a stare and a snigger. “Well, would you
+0/202:70..136    please, sir, march upstairs, where we can get a cab to carry your
+0/202:136..169   Highness to the police-station?”
+0/203:1..70      “That is better,” said John Clay serenely. He made a sweeping bow to
+0/203:70..142    the three of us and walked quietly off in the custody of the detective.
+0/204:1..65      “Really, Mr. Holmes,” said Mr. Merryweather as we followed them
+0/204:65..133    from the cellar, “I do not know how the bank can thank you or repay
+0/204:133..204   you. There is no doubt that you have detected and defeated in the most
+0/204:204..272   complete manner one of the most determined attempts at bank robbery
+0/204:272..315   that have ever come within my experience.”
+0/205:1..72      “I have had one or two little scores of my own to settle with Mr. John
+0/205:72..145    Clay,” said Holmes. “I have been at some small expense over this matter,
+0/205:145..213   which I shall expect the bank to refund, but beyond that I am amply
+0/205:213..282   repaid by having had an experience which is in many ways unique, and
+0/205:282..350   by hearing the very remarkable narrative of the Red-headed League.”
+0/206:1..70      “You see, Watson,” he explained in the early hours of the morning as
+0/206:70..144    we sat over a glass of whisky and soda in Baker Street, “it was perfectly
+0/206:144..222   obvious from the first that the only possible object of this rather fantastic
+0/206:222..290   business of the advertisement of the League, and the copying of the
+0/206:290..362   Encyclopædia, must be to get this not over-bright pawnbroker out of the
+0/206:362..436   way for a number of hours every day. It was a curious way of managing it,
+0/206:436..510   but, really, it would be difficult to suggest a better. The method was no
+0/206:510..572   doubt suggested to Clay’s ingenious mind by the colour of his
+0/206:572..642   accomplice’s hair. The £ 4 a week was a lure which must draw him, and
+0/206:642..711   what was it to them, who were playing for thousands? They put in the
 --- page 22
-advertisement, one rogue has the temporary office, the other rogue
-incites the man to apply for it, and together they manage to secure his
-absence every morning in the week. From the time that I heard of the
-assistant having come for half wages, it was obvious to me that he had
-some strong motive for securing the situation.”
-“But how could you guess what the motive was?”
-“Had there been women in the house, I should have suspected a mere
-vulgar intrigue. That, however, was out of the question. The man’s
-business was a small one, and there was nothing in his house which
-could account for such elaborate preparations, and such an expenditure
-as they were at. It must, then, be something out of the house. What could
-it be? I thought of the assistant’s fondness for photography, and his trick
-of vanishing into the cellar. The cellar! There was the end of this tangled
-clue. Then I made inquiries as to this mysterious assistant and found that
-I had to deal with one of the coolest and most daring criminals in
-London. He was doing something in the cellar—something which took
-many hours a day for months on end. What could it be, once more? I
-could think of nothing save that he was running a tunnel to some other
-building.
-“So far I had got when we went to visit the scene of action. I surprised
-you by beating upon the pavement with my stick. I was ascertaining
-whether the cellar stretched out in front or behind. It was not in front.
-Then I rang the bell, and, as I hoped, the assistant answered it. We have
-had some skirmishes, but we had never set eyes upon each other before. I
-hardly looked at his face. His knees were what I wished to see. You must
-yourself have remarked how worn, wrinkled, and stained they were.
-They spoke of those hours of burrowing. The only remaining point was
-what they were burrowing for. I walked round the corner, saw the City
-and Suburban Bank abutted on our friend’s premises, and felt that I had
-solved my problem. When you drove home after the concert I called
-upon Scotland Yard and upon the chairman of the bank directors, with
-the result that you have seen.”
-“And how could you tell that they would make their attempt to-
-night?” I asked.
-“Well, when they closed their League offices that was a sign that they
-cared no longer about Mr. Jabez Wilson’s presence—in other words, that
+0/206:711..778   advertisement, one rogue has the temporary office, the other rogue
+0/206:778..850   incites the man to apply for it, and together they manage to secure his
+0/206:850..919   absence every morning in the week. From the time that I heard of the
+0/206:919..990   assistant having come for half wages, it was obvious to me that he had
+0/206:990..1038  some strong motive for securing the situation.”
+0/207:1..48      “But how could you guess what the motive was?”
+0/208:1..68      “Had there been women in the house, I should have suspected a mere
+0/208:68..135    vulgar intrigue. That, however, was out of the question. The man’s
+0/208:135..202   business was a small one, and there was nothing in his house which
+0/208:202..273   could account for such elaborate preparations, and such an expenditure
+0/208:273..347   as they were at. It must, then, be something out of the house. What could
+0/208:347..423   it be? I thought of the assistant’s fondness for photography, and his trick
+0/208:423..499   of vanishing into the cellar. The cellar! There was the end of this tangled
+0/208:499..574   clue. Then I made inquiries as to this mysterious assistant and found that
+0/208:574..641   I had to deal with one of the coolest and most daring criminals in
+0/208:641..707   London. He was doing something in the cellar—something which took
+0/208:707..774   many hours a day for months on end. What could it be, once more? I
+0/208:774..845   could think of nothing save that he was running a tunnel to some other
+0/208:845..855   building.
+0/209:1..74      “So far I had got when we went to visit the scene of action. I surprised
+0/209:74..141    you by beating upon the pavement with my stick. I was ascertaining
+0/209:141..215   whether the cellar stretched out in front or behind. It was not in front.
+0/209:215..289   Then I rang the bell, and, as I hoped, the assistant answered it. We have
+0/209:289..362   had some skirmishes, but we had never set eyes upon each other before. I
+0/209:362..435   hardly looked at his face. His knees were what I wished to see. You must
+0/209:435..501   yourself have remarked how worn, wrinkled, and stained they were.
+0/209:501..570   They spoke of those hours of burrowing. The only remaining point was
+0/209:570..640   what they were burrowing for. I walked round the corner, saw the City
+0/209:640..712   and Suburban Bank abutted on our friend’s premises, and felt that I had
+0/209:712..778   solved my problem. When you drove home after the concert I called
+0/209:778..847   upon Scotland Yard and upon the chairman of the bank directors, with
+0/209:847..879   the result that you have seen.”
+0/210:1..63      “And how could you tell that they would make their attempt to-
+0/210:63..80     night?” I asked.
+0/211:1..72      “Well, when they closed their League offices that was a sign that they
+0/211:72..143    cared no longer about Mr. Jabez Wilson’s presence—in other words, that
 --- page 23
-they had completed their tunnel. But it was essential that they should
-use it soon, as it might be discovered, or the bullion might be removed.
-Saturday would suit them better than any other day, as it would give
-them two days for their escape. For all these reasons I expected them to
-come to-night.”
-“You reasoned it out beautifully,” I exclaimed in unfeigned
-admiration. “It is so long a chain, and yet every link rings true.”
-“It saved me from ennui,” he answered, yawning. “Alas! I already feel
-it closing in upon me. My life is spent in one long effort to escape from
-the commonplaces of existence. These little problems help me to do so.”
-“And you are a benefactor of the race,” said I.
-He shrugged his shoulders. “Well, perhaps, after all, it is of some little
-use,” he remarked. “‘L’homme c’est rien—l’œuvre c’est tout,’ as Gustave
-Flaubert wrote to George Sand.”
+0/211:143..214   they had completed their tunnel. But it was essential that they should
+0/211:214..287   use it soon, as it might be discovered, or the bullion might be removed.
+0/211:287..356   Saturday would suit them better than any other day, as it would give
+0/211:356..429   them two days for their escape. For all these reasons I expected them to
+0/211:429..445   come to-night.”
+0/212:1..61      “You reasoned it out beautifully,” I exclaimed in unfeigned
+0/212:61..129    admiration. “It is so long a chain, and yet every link rings true.”
+0/213:1..71      “It saved me from ennui,” he answered, yawning. “Alas! I already feel
+0/213:71..145    it closing in upon me. My life is spent in one long effort to escape from
+0/213:145..217   the commonplaces of existence. These little problems help me to do so.”
+0/214:1..49      “And you are a benefactor of the race,” said I.
+0/215:1..76      He shrugged his shoulders. “Well, perhaps, after all, it is of some little
+0/215:76..148    use,” he remarked. “‘L’homme c’est rien—l’œuvre c’est tout,’ as Gustave
+0/215:148..180   Flaubert wrote to George Sand.”
