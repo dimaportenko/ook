@@ -2,4 +2,4 @@
 // Keep it in step with the Rust side (ADR-0004).
 
 // The RuneView (a UIView *, +1 retained) showing the reader. Call on the main thread.
-void *ook_ios_new_view(void);
+void *_Nonnull ook_ios_new_view(void);
