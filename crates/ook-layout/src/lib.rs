@@ -8,6 +8,7 @@
 //! ```
 
 pub mod blocks;
+mod cache;
 mod chapter;
 mod fonts;
 mod page;
@@ -20,6 +21,7 @@ use ook_core::{Publication, ReadingSettings};
 use parley::LayoutContext;
 
 pub use blocks::{Block, BlockTree, ContainerBlock, ElementPath, TextBlock};
+pub use cache::{ChapterCache, LayoutKey};
 pub use chapter::Chapter;
 pub use fonts::FontLibrary;
 pub use page::{Glyph, GlyphRun, Page, Segment};
