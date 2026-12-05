@@ -415,6 +415,8 @@ fn chrome_el(book: &Book, toc_open: bool, page_height: f32, layer: &mut Vec<El>)
             .gutter(TOC_GAP)
             .padding(4.0)
             .width(TOC_WIDTH)
+            // On the paper, as the chrome is; its border and shadow lift it off the page.
+            .surface_fill(paper())
             .on_close_tx(|s: &mut State, tx: &mut Tx| {
                 s.toc_open = false;
                 tx.instant();
