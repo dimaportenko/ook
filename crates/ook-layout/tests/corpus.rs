@@ -168,9 +168,14 @@ fn sweep_document(document: ContentDocument<'_>, engine: &mut ReaderEngine) -> R
             .map_err(|why| failed(viewport, "pages_tile_the_chapter", why))?;
         invariants::anchor_serialization_round_trips(chapter)
             .map_err(|why| failed(viewport, "anchor_serialization_round_trips", why))?;
-        for other in &chapters {
-            invariants::anchor_survives_relayout(chapter, other)
-                .map_err(|why| failed(viewport, "anchor_survives_relayout", why))?;
+        for (other, to) in chapters.iter().zip(&VIEWPORTS).filter(|(_, to)| *to != viewport) {
+            invariants::anchor_survives_relayout(chapter, other).map_err(|why| {
+                failed(
+                    viewport,
+                    "anchor_survives_relayout",
+                    format!("to {}×{}: {why}", to.width, to.height),
+                )
+            })?;
         }
         let pages = chapter.pages();
         for page in [pages.first(), pages.last()].into_iter().flatten() {
