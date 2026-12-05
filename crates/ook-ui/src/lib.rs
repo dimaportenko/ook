@@ -190,6 +190,8 @@ fn view(s: &State, _cx: &mut Cx<State>) -> El {
             stage.child(
                 text(page_label(book.current(), book.pages().len()))
                     .key("page-label")
+                    // The page's document label says it already.
+                    .a11y_hidden()
                     .font(TextStyle::new(12.0, 400.0))
                     .color(folio())
                     .absolute(0.0, page.height - LABEL_RISE)

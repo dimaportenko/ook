@@ -113,9 +113,17 @@ fn click(rt: &mut Runtime<ook_ui::State>, x: f32, y: f32) {
 #[test]
 fn edge_click_turns() {
     let (mut rt, count) = league();
-    // The view is 800 pt wide: the outer 160 pt either side turn.
+    // The view is 800 pt wide: the outer 160 pt either side turn, in the margin or on the text.
     click(&mut rt, 790.0, 300.0);
-    click(&mut rt, 650.0, 50.0);
+    // The last char of page 2's first full line.
+    let text = rt.state.book().unwrap().pages()[1].text.clone();
+    let (x, y) = text
+        .match_indices('\n')
+        .filter_map(|(end, _)| text[..end].trim_end().char_indices().last())
+        .map(|(at, _)| char_centre(&rt, at))
+        .find(|&(x, _)| x > 700.0)
+        .expect("a full line");
+    click(&mut rt, x, y);
     assert_eq!((shown(&rt), label(&rt)), (2, format!("3 of {count}")));
     click(&mut rt, 10.0, 590.0);
     assert_eq!((shown(&rt), label(&rt)), (1, format!("2 of {count}")));

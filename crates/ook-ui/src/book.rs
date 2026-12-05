@@ -42,7 +42,7 @@ pub struct Book {
     spine_index: Option<usize>,
     pages: Arc<Vec<Page>>,
     /// Each page's block text layers, by page index.
-    texts: Arc<Vec<Vec<BlockText>>>,
+    texts: Vec<Vec<BlockText>>,
     /// The page the reader is on, as an index into `pages`.
     current: usize,
     /// The mounted pages' rasters, by page index. A page asked of the worker and not drawn yet
@@ -95,7 +95,7 @@ enum Update {
     Laid {
         generation: u64,
         pages: Arc<Vec<Page>>,
-        texts: Arc<Vec<Vec<BlockText>>>,
+        texts: Vec<Vec<BlockText>>,
     },
     Drawn {
         generation: u64,
@@ -121,7 +121,7 @@ impl Book {
             status: Status::Loading,
             spine_index: None,
             pages: Arc::default(),
-            texts: Arc::default(),
+            texts: Vec::new(),
             current: 0,
             rasters: HashMap::new(),
             viewport: None,
@@ -329,7 +329,7 @@ fn worker(path: PathBuf, spine: Option<usize>, jobs: Receiver<Job>, updates: Sen
                     generation,
                 } => match engine.paginate(document, &book, &ReadingSettings::default(), viewport) {
                     Ok(pages) => {
-                        let texts = Arc::new(pages.iter().map(|p| block_texts(p, &headings)).collect());
+                        let texts = pages.iter().map(|p| block_texts(p, &headings)).collect();
                         let pages = Arc::new(pages);
                         laid = Some((generation, scale, pages.clone()));
                         send(Update::Laid {

@@ -134,17 +134,6 @@
           "states": [
             "read-only"
           ]
-        },
-        {
-          "bounds": [
-            0.0,
-            580.0,
-            800.0,
-            15.0
-          ],
-          "key": "page-label",
-          "name": "1 of 30",
-          "role": "label"
         }
       ],
       "key": "book",
