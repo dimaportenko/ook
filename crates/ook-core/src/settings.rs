@@ -20,6 +20,18 @@ impl Theme {
             Theme::Night => ([0x12, 0x12, 0x12], [0xcf, 0xcf, 0xcf]),
         }
     }
+
+    /// The text selection highlight, `(rgb, alpha)` in sRGB, drawn over the page. ook-reader
+    /// leaves it to WebKit, which draws macOS's selected-text blue (`#b3d7ff` on white): that
+    /// is system blue `#007aff` at 30% on white. It stays translucent, so the ink under it shows
+    /// through; dark Night paper needs more of it.
+    pub fn selection(self) -> ([u8; 3], f32) {
+        let blue = [0x00, 0x7a, 0xff];
+        match self {
+            Theme::Day | Theme::Sepia => (blue, 0.30),
+            Theme::Night => (blue, 0.45),
+        }
+    }
 }
 
 /// The book font. Publisher uses the book's embedded fonts, falling back to Literata when it

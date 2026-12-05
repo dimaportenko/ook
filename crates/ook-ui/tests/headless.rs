@@ -241,8 +241,65 @@ fn drag_selection_across_blocks_reads_source_text() {
     let start = &blocks[1][blocks[1].find("Holmes pulled").unwrap()..];
     let end = &blocks[4][..blocks[4].find("Very much").unwrap() + "Very much".len()];
     let expected = format!("{start}\n{}\n{}\n{end}", blocks[2], blocks[3]);
-    // Rune's copy string: blocks joined by one newline, the soft wraps dropped.
-    assert_eq!(rt.selected_text().as_deref(), Some(expected.as_str()));
+    // Cmd-C through the app's key handlers, as the window sends it, copies Rune's selection
+    // string: blocks joined by one newline, the soft wraps dropped.
+    rt.key(KeyEvent {
+        key: Key::Command('c'),
+        mods: Mods {
+            cmd: true,
+            ..Mods::default()
+        },
+    });
+    rt.frame(0.0);
+    assert_eq!(
+        rt.copy_request
+            .as_ref()
+            .map(|w| w.content().text().to_owned())
+            .as_deref(),
+        Some(expected.as_str())
+    );
+}
+
+/// The mean colour of a rect (window points) of the current page as drawn: its raster with any
+/// selection highlight over it.
+fn mean_rgb(rt: &mut Runtime<ook_ui::State>, [x, y, rw, rh]: [f32; 4]) -> [f32; 3] {
+    let page = format!("page-{}", rt.state.book().unwrap().current());
+    let pixels = rt.capture_subtree_pixels(&page).expect("the page draws");
+    let (w, _, rgba) = pixels.to_rgba().expect("CPU pixels");
+    // The window's scale is 2.
+    let (mut sum, mut n) = ([0.0f32; 3], 0.0);
+    for py in (y * 2.0) as usize..((y + rh) * 2.0) as usize {
+        for px in (x * 2.0) as usize..((x + rw) * 2.0) as usize {
+            let i = (py * w as usize + px) * 4;
+            for c in 0..3 {
+                sum[c] += rgba[i + c] as f32;
+            }
+            n += 1.0;
+        }
+    }
+    sum.map(|s| s / n)
+}
+
+/// A selection shows on the page: the theme's highlight, over the raster (#32: Rune's default,
+/// white at 20%, only faded the ink on white paper).
+#[test]
+fn selection_highlight_shows_on_the_page() {
+    let (mut rt, _) = league();
+    let text = rt.state.book().unwrap().pages()[0].text.clone();
+    let from = text.find("Holmes pulled").unwrap();
+    let to = from + "Holmes pulled".len() - 1;
+    let ((x0, y0), (x1, y1)) = (char_centre(&rt, from), char_centre(&rt, to));
+    drag(&mut rt, (x0 - 3.0, y0), (x1 + 3.0, y1));
+    assert_eq!(rt.selected_text().as_deref(), Some("Holmes pulled"));
+
+    // The selected words' line box, inset from the ends of the drag.
+    let [_, top, _, height] = rt.state.book().unwrap().pages()[0].rects[text[..from].chars().count()];
+    let [r, g, b] = mean_rgb(&mut rt, [x0 + 2.0, top + 1.0, x1 - x0 - 4.0, height - 2.0]);
+    // Paper and ink are greys: the highlight tints the words plainly blue.
+    assert!(
+        b - r > 40.0 && b - g > 10.0,
+        "selected words are rgb({r:.0}, {g:.0}, {b:.0})"
+    );
 }
 
 #[test]
