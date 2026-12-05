@@ -100,6 +100,8 @@ enum Job {
         /// gone by the time it gets to them.
         mounted: RangeInclusive<usize>,
     },
+    /// Drop the glyph cache (a memory warning).
+    Trim,
 }
 
 enum Update {
@@ -230,6 +232,13 @@ impl Book {
         let due = now + RESIZE_DEBOUNCE;
         self.resizing = Some((viewport, scale, due));
         Some(due)
+    }
+
+    /// Gives back memory the book view can do without (a memory warning). The UI side already
+    /// keeps rasters for the mounted pages only, and those stay, so what goes is the worker's
+    /// glyph cache, which it builds again on the next page it draws.
+    pub fn trim_memory(&self) {
+        let _ = self.jobs.send(Job::Trim);
     }
 
     /// Moves the reading position: only opening the chapter and turns call this.
@@ -382,11 +391,18 @@ fn worker(source: Source, spine: Option<usize>, jobs: Receiver<Job>, updates: Se
         // Latest wins: a newer viewport makes the older ones, and their rasters, moot.
         let mut batch = vec![first];
         batch.extend(jobs.try_iter());
+        // A memory warning anywhere in the batch frees the glyph cache before anything is drawn;
+        // the next raster builds it again.
+        let jobs_in = batch.len();
+        batch.retain(|j| !matches!(j, Job::Trim));
+        if batch.len() != jobs_in {
+            cx = RasterContext::new();
+        }
         let newest_layout = batch.iter().rposition(|j| matches!(j, Job::Layout { .. }));
         // Turns that went by while the worker was busy unmounted some pages: skip those.
         let still_mounted = batch.iter().rev().find_map(|j| match j {
             Job::Raster { mounted, .. } => Some(mounted.clone()),
-            Job::Layout { .. } => None,
+            Job::Layout { .. } | Job::Trim => None,
         });
         for job in batch.into_iter().skip(newest_layout.unwrap_or(0)) {
             match job {
@@ -407,6 +423,8 @@ fn worker(source: Source, spine: Option<usize>, jobs: Receiver<Job>, updates: Se
                     }
                     Err(e) => send(Update::Failed(format!("{href}: {e}"))),
                 },
+                // Taken out of the batch above.
+                Job::Trim => {}
                 Job::Raster { page, generation, .. } => {
                     if still_mounted.as_ref().is_some_and(|m| !m.contains(&page)) {
                         continue;

@@ -5,7 +5,8 @@
 //! Slice 1 so far: the book view opens one chapter, lays it out on a worker thread, shows its
 //! pages as `Pixels` under one selectable text layer per block, and turns them by key and edge
 //! click, with an "N of M" label. The current page is the accessible document (#23). A resize
-//! lays the chapter out again once it pauses, on the page holding the reading position.
+//! lays the chapter out again once it pauses, on the page holding the reading position. A
+//! memory warning (iOS) gives back the layout worker's glyph cache and keeps the mounted pages.
 
 use std::path::PathBuf;
 
@@ -116,6 +117,7 @@ pub fn app(services: impl Into<Option<Services>>) -> App<State> {
         )
     };
     App::new(spec)
+        .on_memory_warning(on_memory_warning)
         .init(move || State { services, book: None })
         // `--snap --settle` waits for the layout worker before capturing.
         .settle_ready(std::time::Duration::from_secs(10), |s: &State| {
@@ -128,6 +130,17 @@ fn setup(s: &mut State, wake: Waker) {
     if let Some(services) = s.services.clone() {
         s.book = Some(Book::open(services, wake));
     }
+}
+
+/// What a memory warning runs (`RuneView` calls it on iOS, after trimming Rune's own caches;
+/// nothing calls it elsewhere): the book view gives back its caches without changing what's on
+/// screen. The mounted pages keep their rasters and nothing is laid out or drawn again. Returns
+/// false: nothing the view reads changed.
+pub fn on_memory_warning(s: &mut State, _tx: &mut Tx) -> bool {
+    if let Some(book) = &s.book {
+        book.trim_memory();
+    }
+    false
 }
 
 /// The wake for the end of a resize's debounce.
