@@ -1,0 +1,415 @@
+//! The pure EPUB functions ported from ook-reader's `src/epub.rs`, and [`Publication`], the one
+//! way the rest of the app reads a book: layout never touches rbook or the zip.
+//!
+//! ook-reader served the book to a webview, so its links arrived as rewritten
+//! `dioxus://index.html/epub/<zip path>` URLs. Here nothing is rewritten: an `href` reaches
+//! [`resolve_internal_link`] as the book wrote it, relative to the content document it's in.
+
+use std::path::Path;
+
+use percent_encoding::percent_decode_str;
+use rbook::Epub;
+
+const XHTML: &str = "application/xhtml+xml";
+
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    #[error("spine entry with a dangling idref")]
+    DanglingIdref,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum OpenError {
+    #[error("could not read the EPUB: {0}")]
+    Ebook(#[from] rbook::ebook::errors::EbookError),
+
+    #[error("could not read the EPUB's spine: {0}")]
+    Spine(#[from] Error),
+}
+
+/// Where an internal link points: a spine item and, maybe, a fragment in it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LinkTarget {
+    pub spine_index: usize,
+    pub fragment: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CoverImage {
+    pub media_type: String,
+    pub bytes: Vec<u8>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BookMeta {
+    pub title: String,
+    pub author: Option<String>,
+    pub cover: Option<CoverImage>,
+}
+
+/// A file inside the publication, typed by its manifest entry (or its extension when the
+/// manifest doesn't list it).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Resource {
+    pub media_type: String,
+    pub bytes: Vec<u8>,
+}
+
+/// An open EPUB: its metadata, its spine (reading order) and its files.
+pub struct Publication {
+    epub: Epub,
+    spine: Vec<String>,
+}
+
+impl std::fmt::Debug for Publication {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Publication")
+            .field("spine", &self.spine)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Publication {
+    pub fn open(path: impl AsRef<Path>) -> Result<Publication, OpenError> {
+        let (epub, spine) = open_with_spine(path.as_ref())?;
+        Ok(Publication { epub, spine })
+    }
+
+    pub fn metadata(&self) -> BookMeta {
+        read_metadata(&self.epub)
+    }
+
+    /// The content documents in reading order, as zip paths (no leading `/`).
+    pub fn spine(&self) -> &[String] {
+        &self.spine
+    }
+
+    /// The bytes of the content document at `spine_index`.
+    pub fn content_document(&self, spine_index: usize) -> Option<Vec<u8>> {
+        let href = self.spine.get(spine_index)?;
+        self.epub.read_resource_bytes(format!("/{href}")).ok()
+    }
+
+    /// The file at zip path `href` (with or without a leading `/`). The manifest's declared
+    /// media type beats a guess from the extension.
+    pub fn resource(&self, href: &str) -> Option<Resource> {
+        let path = format!("/{}", href.trim_start_matches('/'));
+        let media_type = self
+            .epub
+            .manifest()
+            .by_href(&path)
+            .map(|entry| entry.media_type().to_owned())
+            .unwrap_or_else(|| content_type_for(&path).to_owned());
+        let bytes = self.epub.read_resource_bytes(path).ok()?;
+        Some(Resource { media_type, bytes })
+    }
+}
+
+pub fn extension_for(media_type: &str) -> Option<&'static str> {
+    let media_type = media_type.to_ascii_lowercase();
+    match media_type.as_str() {
+        "image/jpeg" => Some("jpg"),
+        "image/png" => Some("png"),
+        "image/gif" => Some("gif"),
+        "image/svg+xml" => Some("svg"),
+        _ => None,
+    }
+}
+
+pub fn content_type_for(path: &str) -> &'static str {
+    let ext = path.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+    match ext.as_str() {
+        "css" => "text/css",
+        "jpg" | "jpeg" => "image/jpeg",
+        "png" => "image/png",
+        "gif" => "image/gif",
+        "svg" => "image/svg+xml",
+        "xhtml" | "htm" | "html" | "xml" => XHTML,
+        _ => "application/octet-stream",
+    }
+}
+
+fn percent_decode(raw: &str) -> String {
+    percent_decode_str(raw).decode_utf8_lossy().into_owned()
+}
+
+/// The spine item at zip path `path` (percent-encoded or not, with or without a leading `/`).
+pub fn link_target(hrefs: &[String], path: &str, fragment: Option<&str>) -> Option<LinkTarget> {
+    let path = percent_decode(path);
+
+    Some(LinkTarget {
+        spine_index: hrefs.iter().position(|href| href == path.trim_start_matches('/'))?,
+        fragment: fragment.map(percent_decode),
+    })
+}
+
+/// Where `href`, written in the content document at `current_index`, points inside the book.
+/// `None` for external links and for paths outside the spine.
+pub fn resolve_internal_link(hrefs: &[String], current_index: usize, href: &str) -> Option<LinkTarget> {
+    let (path, fragment) = match href.split_once('#') {
+        Some((path, fragment)) => (path, Some(fragment)),
+        None => (href, None),
+    };
+
+    if path.is_empty() {
+        return Some(LinkTarget {
+            spine_index: current_index,
+            fragment: fragment.map(percent_decode),
+        });
+    }
+    if has_scheme(path) {
+        return None;
+    }
+
+    let base = hrefs
+        .get(current_index)
+        .map_or("", |h| h.rsplit_once('/').map_or("", |(dir, _)| dir));
+    link_target(hrefs, &join(base, path), fragment)
+}
+
+/// `https:`, `mailto:` and the like: a scheme is letters, digits, `+`, `-` and `.` before a `:`
+/// that comes before any `/`.
+fn has_scheme(path: &str) -> bool {
+    let Some((scheme, _)) = path.split_once(':') else {
+        return false;
+    };
+    !scheme.is_empty()
+        && !scheme.contains('/')
+        && scheme.chars().all(|c| c.is_ascii_alphanumeric() || "+-.".contains(c))
+}
+
+/// `path` resolved against the directory `base`, with `.` and `..` folded. A path starting with
+/// `/` is already from the zip root.
+fn join(base: &str, path: &str) -> String {
+    let mut parts: Vec<&str> = if path.starts_with('/') {
+        Vec::new()
+    } else {
+        base.split('/').filter(|p| !p.is_empty()).collect()
+    };
+    for part in path.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => {
+                parts.pop();
+            }
+            part => parts.push(part),
+        }
+    }
+    parts.join("/")
+}
+
+pub fn read_metadata(epub: &Epub) -> BookMeta {
+    let metadata = epub.metadata();
+
+    let title = metadata
+        .title()
+        .map(|t| t.value().to_string())
+        .unwrap_or_else(|| "Untitled".to_string());
+
+    let author = metadata.creators().next().map(|c| c.value().to_string());
+
+    let cover = epub.manifest().cover_image().and_then(|entry| {
+        let bytes = entry.read_bytes().ok()?;
+        Some(CoverImage {
+            media_type: entry.media_type().to_string(),
+            bytes,
+        })
+    });
+
+    BookMeta { title, author, cover }
+}
+
+pub fn spine_hrefs(epub: &Epub) -> Result<Vec<String>, Error> {
+    epub.spine()
+        .into_iter()
+        .map(|entry| {
+            let manifest_entry = entry.manifest_entry().ok_or(Error::DanglingIdref)?;
+            Ok(manifest_entry.href().decode().trim_start_matches('/').to_string())
+        })
+        .collect()
+}
+
+pub fn open_with_spine(path: &Path) -> Result<(Epub, Vec<String>), OpenError> {
+    let epub = Epub::open(path)?;
+    let docs = spine_hrefs(&epub)?;
+    Ok((epub, docs))
+}
+
+#[cfg(test)]
+mod test {
+    use super::*;
+
+    fn book() -> std::path::PathBuf {
+        ook_testkit::fixture("pg1661.epub")
+    }
+
+    fn is_image(bytes: &[u8]) -> bool {
+        // JPEG → FF D8 FF; PNG → 89 50 4E 47.
+        bytes.starts_with(&[0xFF, 0xD8, 0xFF]) || bytes.starts_with(&[0x89, 0x50, 0x4E, 0x47])
+    }
+
+    #[test]
+    fn ignores_external_links() {
+        let epub = Epub::open(book()).expect("open fixture book");
+        let docs = spine_hrefs(&epub).expect("should open the bundled epub");
+
+        assert_eq!(resolve_internal_link(&docs, 1, "https://www.gutenberg.org"), None);
+    }
+
+    #[test]
+    fn resolves_contents_link_to_doc_and_fragment() {
+        let epub = Epub::open(book()).expect("open fixture book");
+        let docs = spine_hrefs(&epub).expect("should open the bundled epub");
+
+        // The contents page links to the stories relative to itself, as the book wrote it.
+        let target = resolve_internal_link(&docs, 1, "5186027266282590649_1661-h-1.htm.xhtml#chap01")
+            .expect("contents link should point at another spine item");
+
+        assert_eq!(target.spine_index, 2);
+        assert_eq!(target.fragment.as_deref(), Some("chap01"));
+    }
+
+    #[test]
+    fn a_link_target_decodes_and_trims_before_matching_the_spine() {
+        let hrefs = vec!["OEBPS/Chapter 1.xhtml".to_string()];
+
+        assert_eq!(
+            link_target(&hrefs, "/OEBPS/Chapter%201.xhtml", Some("s%20a")),
+            Some(LinkTarget {
+                spine_index: 0,
+                fragment: Some("s a".to_string()),
+            })
+        );
+
+        assert_eq!(link_target(&hrefs, "OEBPS/missing.xhtml", None), None);
+    }
+
+    #[test]
+    fn reads_title_and_author_from_metadata() {
+        let epub = Epub::open(book()).expect("open fixture book");
+        let meta = read_metadata(&epub);
+
+        assert!(
+            meta.title.contains("Sherlock Holmes"),
+            "expected the book's title, got {:#?}",
+            meta.title,
+        );
+
+        assert!(
+            meta.author.as_deref().unwrap_or("").contains("Doyle"),
+            "expected Conan Doyle as the author, got {:#?}",
+            meta.author,
+        );
+    }
+
+    #[test]
+    fn read_metadata_extracts_the_cover_image() {
+        let epub = Epub::open(book()).expect("open fixture book");
+        let meta = read_metadata(&epub);
+
+        let cover = meta.cover.expect("the bundled book declares a cover image");
+        assert!(cover.media_type.starts_with("image/"));
+        assert!(
+            is_image(&cover.bytes),
+            "expected JPEG or PNG bytes, got {} bytes",
+            cover.bytes.len()
+        );
+    }
+
+    #[test]
+    fn resolves_a_percent_encoded_href_to_a_decoded_target() {
+        let docs = vec!["OEBPS/cover.xhtml".into(), "OEBPS/Chapter 1.xhtml".into()];
+
+        let target = resolve_internal_link(&docs, 0, "Chapter%201.xhtml#s%20a")
+            .expect("an encoded href should still match its decoded spine entry");
+
+        assert_eq!(target.spine_index, 1);
+        assert_eq!(target.fragment.as_deref(), Some("s a"));
+    }
+
+    #[test]
+    fn resolves_a_bare_fragment_against_the_current_chapter() {
+        let docs = vec!["OEBPS/c1.xhtml".into()];
+
+        let target = resolve_internal_link(&docs, 0, "#note%201").expect("bare fragments resolve");
+
+        assert_eq!(target.spine_index, 0);
+        assert_eq!(target.fragment.as_deref(), Some("note 1"));
+    }
+
+    #[test]
+    fn resolves_a_link_relative_to_the_current_document() {
+        let docs = vec!["OEBPS/text/c1.xhtml".into(), "OEBPS/notes.xhtml".into()];
+
+        let target = resolve_internal_link(&docs, 0, "../notes.xhtml#n1").expect("a parent-relative link resolves");
+
+        assert_eq!(target.spine_index, 1);
+        assert_eq!(resolve_internal_link(&docs, 0, "mailto:someone@example.org"), None);
+    }
+
+    #[test]
+    fn serves_an_image_resource_as_raw_bytes() {
+        let book = Publication::open(book()).expect("open fixture book");
+
+        let served = book
+            .resource("/OEBPS/374963762688302552_cover.jpg")
+            .expect("the fixture's cover is reachable by path");
+
+        assert!(served.media_type.starts_with("image/"));
+        assert!(is_image(&served.bytes));
+    }
+
+    #[test]
+    fn the_manifest_declaration_beats_the_extension_guess() {
+        let book = Publication::open(book()).expect("open fixture book");
+
+        let served = book.resource("OEBPS/toc.ncx").expect("the fixture declares a toc.ncx");
+
+        assert_eq!(served.media_type, "application/x-dtbncx+xml");
+        assert_eq!(content_type_for("/OEBPS/toc.ncx"), "application/octet-stream");
+    }
+
+    #[test]
+    fn extension_lookup_ignores_media_type_case() {
+        assert_eq!(extension_for("image/jpeg"), Some("jpg"));
+        assert_eq!(extension_for("IMAGE/JPEG"), Some("jpg"));
+        assert_eq!(extension_for("Image/SVG+XML"), Some("svg"));
+        assert_eq!(extension_for("application/pdf"), None);
+    }
+
+    #[test]
+    fn content_type_ignores_extension_case() {
+        assert_eq!(content_type_for("OEBPS/cover.jpg"), "image/jpeg");
+        assert_eq!(content_type_for("OEBPS/COVER.JPG"), "image/jpeg");
+        assert_eq!(content_type_for("OEBPS/Styles/Main.CSS"), "text/css");
+        assert_eq!(content_type_for("OEBPS/ch01.XHTML"), XHTML);
+    }
+
+    #[test]
+    fn serving_an_unknown_path_is_a_miss() {
+        let book = Publication::open(book()).expect("open fixture book");
+        assert!(book.resource("/OEBPS/nope.xhtml").is_none());
+    }
+
+    #[test]
+    fn spine_hrefs_are_relative_zip_paths_in_reading_order() {
+        let epub = Epub::open(book()).expect("open fixture book");
+        let hrefs = spine_hrefs(&epub).expect("fixture spine");
+
+        assert_eq!(hrefs.len(), 15); // same count load_spine produced
+        assert!(hrefs[2].ends_with(".xhtml"));
+        assert!(hrefs.iter().all(|h| !h.starts_with('/'))); // relative to the zip root, as before
+    }
+
+    #[test]
+    fn open_with_spine_pairs_the_book_with_its_own_reading_order() {
+        let (epub, docs) = open_with_spine(&book()).expect("the bundled fixture opens");
+
+        assert_eq!(docs, spine_hrefs(&epub).expect("fixture spine"));
+        assert!(
+            docs.iter()
+                .all(|href| epub.read_resource_bytes(format!("/{href}")).is_ok()),
+            "every returned href must be readable from the epub it was returned with",
+        );
+    }
+}
