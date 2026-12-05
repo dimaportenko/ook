@@ -1,0 +1,12 @@
+[package]
+name = "ook-ui"
+description = "The Rune app: every screen, and the book view."
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+ook-core.workspace = true
+ook-layout.workspace = true
+rune.workspace = true

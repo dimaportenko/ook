@@ -1,0 +1,15 @@
+[package]
+name = "ook-macos"
+description = "The macOS app: a thin binary over ook_ui::app."
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "ook-macos"
+path = "src/main.rs"
+
+[dependencies]
+ook-ui.workspace = true
+rune.workspace = true

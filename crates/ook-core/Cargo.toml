@@ -1,0 +1,9 @@
+[package]
+name = "ook-core"
+description = "The reader's domain: publications, positions and settings. Synchronous, no UI."
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]

@@ -1,0 +1,50 @@
+# CI from #21 (Q7). `just check` is the local gate; these two jobs guard what it can't:
+# `linux` proves the platform-free crates build and pass off Apple platforms, and `macos` runs
+# the whole workspace (including ook-ui's headless Rune tests) and the iOS-simulator build.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - name: Rust toolchain (rust-toolchain.toml)
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - name: fmt
+        run: cargo fmt --all --check
+      # Only the platform-free crates: Rune is never built on Linux (#21).
+      - name: clippy
+        run: cargo clippy -p ook-core -p ook-layout -p ook-testkit --all-targets -- -D warnings
+      - name: test
+        run: cargo test -p ook-core -p ook-layout -p ook-testkit
+
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - name: Rust toolchain (rust-toolchain.toml, with the iOS targets)
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - name: test
+        run: cargo test --workspace
+      - name: iOS simulator build
+        run: cargo build -p ook-ios --target aarch64-apple-ios-sim
