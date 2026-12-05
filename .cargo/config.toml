@@ -1,0 +1,5 @@
+[env]
+# The iOS app's minimum (apps/ios/project.yml). Xcode exports the same value to its cargo phase;
+# setting it here too makes `just check` build the C parts of iOS dependencies (cc) for it, so
+# both builds share one cache and the app's link sees no newer-than-deployment-target objects.
+IPHONEOS_DEPLOYMENT_TARGET = "17.0"

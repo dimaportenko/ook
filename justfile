@@ -12,6 +12,12 @@ check:
     cargo test --workspace
     cargo build -p ook-ios --target aarch64-apple-ios-sim
 
+# The iOS app for a generic simulator, signing off (#45). Local only: needs Xcode 27 and XcodeGen.
+# `config` is Debug or Release. Derived data goes to target/xcode.
+check-ios config="Debug":
+    xcodegen generate --quiet --spec apps/ios/project.yml
+    xcodebuild build -quiet -project apps/ios/Ook.xcodeproj -scheme Ook -configuration {{config}} -destination 'generic/platform=iOS Simulator' -derivedDataPath target/xcode CODE_SIGNING_ALLOWED=NO
+
 # Timing tests (ignored, release): they print their numbers and gate nothing.
 perf:
     cargo test --workspace --release -- --ignored --nocapture --skip corpus_
