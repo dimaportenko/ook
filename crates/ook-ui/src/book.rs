@@ -69,11 +69,14 @@ pub struct Book {
 }
 
 /// One block's lines on a page, as a text layer over the raster: the page's chars and rects
-/// for that block, without the block's final line end.
+/// for that block, without the block's final line end. The layers tile the page in full-width
+/// bands, so a press anywhere on it selects from the nearest block's nearest char (#47).
 pub struct BlockText {
     /// The heading level (1–6) for an `h1`–`h6`, `None` for any other block.
     pub heading: Option<u32>,
-    /// Where the layer sits, in page points.
+    /// Where the layer sits, in page points: the page's full width, from the midpoint of the gap
+    /// to the block above (or the page top) to the midpoint of the gap to the block below (or
+    /// the page bottom).
     pub rect: [f32; 4],
     /// The block's text and char boxes, relative to `rect`.
     pub text: PositionedText,
@@ -487,45 +490,59 @@ fn block_texts(page: &Page, headings: &[Option<u32>]) -> Vec<BlockText> {
             _ => spans.push((segment.block, segment.text.clone())),
         }
     }
-    spans
+    // Each block's char boxes and their tight vertical extent (a block with no drawn char sits
+    // where the one before it ends).
+    let mut end = 0.0f32;
+    let laid: Vec<_> = spans
         .into_iter()
         .map(|(block, range)| {
             let first = page.text[..range.start].chars().count();
             let rects = &page.rects[first..first + page.text[range.clone()].chars().count()];
-            let drawn = rects.iter().filter(|r| r[2] > 0.0 || r[3] > 0.0);
-            let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
-            for r in drawn {
-                x0 = x0.min(r[0]);
+            let (mut y0, mut y1) = (f32::MAX, f32::MIN);
+            for r in rects.iter().filter(|r| r[2] > 0.0 || r[3] > 0.0) {
                 y0 = y0.min(r[1]);
-                x1 = x1.max(r[0] + r[2]);
                 y1 = y1.max(r[1] + r[3]);
             }
-            if x0 > x1 {
-                (x0, y0, x1, y1) = (0.0, 0.0, 0.0, 0.0);
+            if y0 > y1 {
+                (y0, y1) = (end, end);
             }
-            let rect = [x0, y0, (x1 - x0).max(1.0), (y1 - y0).max(1.0)];
-            let shifted: Vec<[f32; 4]> = rects
-                .iter()
-                .map(|r| {
-                    if r[2] > 0.0 || r[3] > 0.0 {
-                        [r[0] - x0, r[1] - y0, r[2], r[3]]
-                    } else {
-                        *r
-                    }
-                })
-                .collect();
-            let soft_breaks = page
-                .soft_breaks
-                .iter()
-                .filter(|&&b| range.contains(&b))
-                .map(|&b| b - range.start..b - range.start + 1)
-                .collect();
-            BlockText {
-                heading: headings.get(block).copied().flatten(),
-                rect,
-                text: PositionedText::new(&page.text[range], shifted).view_box(rect[2], rect[3]),
-                soft_breaks,
-            }
+            end = y1;
+            (block, range, rects, [y0, y1])
         })
-        .collect()
+        .collect();
+    // The layers tile the page in full-width bands split at the gaps' midpoints, so a press in
+    // a margin or between two blocks lands on the nearest block's layer, which maps it to its
+    // nearest char (#47). Highlights still paint on the char boxes only.
+    let mut texts = Vec::with_capacity(laid.len());
+    let mut top = 0.0;
+    for (k, (block, range, rects, [_, y1])) in laid.iter().enumerate() {
+        let bottom = laid
+            .get(k + 1)
+            .map_or(page.height, |&(_, _, _, [next_top, _])| (y1 + next_top) * 0.5);
+        let rect = [0.0, top, page.width.max(1.0), (bottom - top).max(1.0)];
+        top = bottom;
+        let shifted: Vec<[f32; 4]> = rects
+            .iter()
+            .map(|r| {
+                if r[2] > 0.0 || r[3] > 0.0 {
+                    [r[0] - rect[0], r[1] - rect[1], r[2], r[3]]
+                } else {
+                    *r
+                }
+            })
+            .collect();
+        let soft_breaks = page
+            .soft_breaks
+            .iter()
+            .filter(|&&b| range.contains(&b))
+            .map(|&b| b - range.start..b - range.start + 1)
+            .collect();
+        texts.push(BlockText {
+            heading: headings.get(*block).copied().flatten(),
+            rect,
+            text: PositionedText::new(&page.text[range.clone()], shifted).view_box(rect[2], rect[3]),
+            soft_breaks,
+        });
+    }
+    texts
 }

@@ -29,10 +29,10 @@
           "children": [
             {
               "bounds": [
-                244.1,
-                24.0,
-                311.9,
-                62.7
+                0.0,
+                0.0,
+                800.0,
+                97.9
               ],
               "key": "text-0-0",
               "level": 2,
@@ -41,10 +41,10 @@
             },
             {
               "bounds": [
-                76.3,
-                109.1,
-                650.6,
-                112.0
+                0.0,
+                97.9,
+                800.0,
+                123.2
               ],
               "key": "text-0-1",
               "name": "I had called upon my friend, Mr. Sherlock Holmes, one day in the autumn of last year and found him in deep conversation with a very stout, florid-faced, elderly gentleman with fiery red hair. With an apology for my intrusion, I was about to withdraw when Holmes pulled me abruptly into the room and closed the door behind me.",
@@ -52,9 +52,9 @@
             },
             {
               "bounds": [
-                76.3,
+                0.0,
                 221.1,
-                650.6,
+                800.0,
                 44.8
               ],
               "key": "text-0-2",
@@ -63,9 +63,9 @@
             },
             {
               "bounds": [
-                100.3,
+                0.0,
                 265.9,
-                281.9,
+                800.0,
                 22.4
               ],
               "key": "text-0-3",
@@ -74,9 +74,9 @@
             },
             {
               "bounds": [
-                100.3,
+                0.0,
                 288.3,
-                186.7,
+                800.0,
                 22.4
               ],
               "key": "text-0-4",
@@ -85,9 +85,9 @@
             },
             {
               "bounds": [
-                100.3,
+                0.0,
                 310.7,
-                265.3,
+                800.0,
                 22.4
               ],
               "key": "text-0-5",
@@ -96,9 +96,9 @@
             },
             {
               "bounds": [
-                76.3,
+                0.0,
                 333.1,
-                650.6,
+                800.0,
                 67.2
               ],
               "key": "text-0-6",
@@ -107,9 +107,9 @@
             },
             {
               "bounds": [
-                76.3,
+                0.0,
                 400.3,
-                650.6,
+                800.0,
                 44.8
               ],
               "key": "text-0-7",
@@ -118,10 +118,10 @@
             },
             {
               "bounds": [
-                76.3,
+                0.0,
                 445.1,
-                650.6,
-                112.0
+                800.0,
+                154.9
               ],
               "key": "text-0-8",
               "name": "“Try the settee,” said Holmes, relapsing into his armchair and putting his fingertips together, as was his custom when in judicial moods. “I know, my dear Watson, that you share my love of all that is bizarre and outside the conventions and humdrum routine of everyday life. You have shown your relish for it by the enthusiasm which has prompted you to chronicle, and, if you will excuse my saying ",

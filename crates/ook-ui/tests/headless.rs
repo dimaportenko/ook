@@ -271,8 +271,13 @@ fn drag_selection_across_blocks_reads_source_text() {
     let start = &blocks[1][blocks[1].find("Holmes pulled").unwrap()..];
     let end = &blocks[4][..blocks[4].find("Very much").unwrap() + "Very much".len()];
     let expected = format!("{start}\n{}\n{}\n{end}", blocks[2], blocks[3]);
-    // Cmd-C through the app's key handlers, as the window sends it, copies Rune's selection
-    // string: blocks joined by one newline, the soft wraps dropped.
+    // Rune's selection string: blocks joined by one newline, the soft wraps dropped.
+    assert_eq!(copy(&mut rt).as_deref(), Some(expected.as_str()));
+}
+
+/// Cmd-C through the app's key handlers, as the window sends it: the clipboard write it asks
+/// for, if any.
+fn copy(rt: &mut Runtime<ook_ui::State>) -> Option<String> {
     rt.key(KeyEvent {
         key: Key::Command('c'),
         mods: Mods {
@@ -281,13 +286,59 @@ fn drag_selection_across_blocks_reads_source_text() {
         },
     });
     rt.frame(0.0);
-    assert_eq!(
-        rt.copy_request
-            .as_ref()
-            .map(|w| w.content().text().to_owned())
-            .as_deref(),
-        Some(expected.as_str())
+    rt.copy_request.as_ref().map(|w| w.content().text().to_owned())
+}
+
+/// As in a browser, a drag that starts in the page margin selects from the nearest text (#47:
+/// a press even 1.3 pt off the first glyph landed on the page and selected nothing).
+#[test]
+fn drag_from_margin_selects_from_nearest_text() {
+    let (mut rt, _) = league();
+    let blocks = league_blocks();
+    let text = rt.state.book().unwrap().pages()[0].text.clone();
+    // Paragraph 1's first line, from halfway into the left margin.
+    let (x0, y0) = char_centre(&rt, text.find("I had called").unwrap());
+    let to = text.find("Very much").unwrap() + "Very much".len() - 1;
+    let (x1, y1) = char_centre(&rt, to);
+    drag(&mut rt, (x0 * 0.5, y0), (x1 + 3.0, y1));
+
+    let end = &blocks[4][..blocks[4].find("Very much").unwrap() + "Very much".len()];
+    let expected = format!("{}\n{}\n{}\n{end}", blocks[1], blocks[2], blocks[3]);
+    assert_eq!(copy(&mut rt).as_deref(), Some(expected.as_str()));
+}
+
+/// A drag that starts in the gap between two blocks selects from the nearer one.
+#[test]
+fn drag_from_block_gap_selects_from_nearer_block() {
+    let (mut rt, _) = league();
+    let book = rt.state.book().unwrap();
+    let page = &book.pages()[0];
+    let text = page.text.clone();
+    let rect = |at: usize| page.rects[text[..at].chars().count()];
+    // The gap between the heading's last line and paragraph 1's first.
+    let heading_end = text.find("LEAGUE").unwrap();
+    let [_, top, _, height] = rect(heading_end);
+    let below_heading = top + height;
+    let paragraph = text.find("I had called").unwrap();
+    let [left, above_paragraph, ..] = rect(paragraph);
+    assert!(
+        above_paragraph - below_heading > 8.0,
+        "a gap of {}",
+        above_paragraph - below_heading
     );
+
+    // Just below the heading, right of it, back to the start of "LEAGUE".
+    let (x, y) = char_centre(&rt, heading_end);
+    drag(&mut rt, (600.0, below_heading + 2.0), (x - 3.0, y));
+    assert_eq!(rt.selected_text().as_deref(), Some("LEAGUE"));
+
+    // Just above paragraph 1, a little left of its indented first glyph, to the end of "I had
+    // called". (Far out in the margin, Rune takes the nearest line by distance, which is the
+    // unindented second line.)
+    let to = paragraph + "I had called".len() - 1;
+    let (x, y) = char_centre(&rt, to);
+    drag(&mut rt, (left - 4.0, above_paragraph - 2.0), (x + 3.0, y));
+    assert_eq!(rt.selected_text().as_deref(), Some("I had called"));
 }
 
 /// The mean colour of a rect (window points) of the current page as drawn: its raster with any
