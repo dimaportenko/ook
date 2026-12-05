@@ -111,6 +111,17 @@ fn paper() -> rune::Color {
 fn ink() -> rune::Color {
     oklch(0.18, 0.0, 0.0)
 }
+/// The selection highlight: the theme's (Day until the settings slice).
+fn selection() -> rune::Color {
+    let ([r, g, b], alpha) = ook_core::Theme::Day.selection();
+    let c = |v: u8| rune::color::srgb_decode(v as f32 / 255.0);
+    rune::Color {
+        r: c(r),
+        g: c(g),
+        b: c(b),
+        a: alpha,
+    }
+}
 /// The "N of M" label's colour: quieter than the text.
 fn folio() -> rune::Color {
     oklch(0.55, 0.0, 0.0)
@@ -246,7 +257,9 @@ fn page_el(book: &Book, i: usize) -> El {
         let mut layer = positioned_text(&block.text)
             .key(format!("text-{i}-{k}"))
             .absolute(x, y)
-            .size(w, h);
+            .size(w, h)
+            // Rune's default, white at 20%, only fades the ink on light paper.
+            .selection_color(selection());
         for wrap in &block.soft_breaks {
             layer = layer.uncopied(wrap.clone());
         }
