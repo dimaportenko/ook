@@ -62,7 +62,13 @@ mod tests {
     #[test]
     fn spine_picks_the_document() {
         let s = parse(&args(&["--spine", "3", "book.epub"])).unwrap();
-        assert_eq!((s.publication.to_str(), s.spine), (Some("book.epub"), Some(3)));
+        assert_eq!(
+            s,
+            Services {
+                spine: Some(3),
+                ..Services::new("book.epub")
+            }
+        );
     }
 
     #[test]

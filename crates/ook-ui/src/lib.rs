@@ -25,16 +25,53 @@ pub use book::{Book, Status};
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Services {
     /// The publication to open.
-    pub publication: PathBuf,
+    pub publication: Source,
     /// The spine index to open, or `None` for the first content document with text.
     pub spine: Option<usize>,
 }
 
 impl Services {
-    pub fn new(publication: impl Into<PathBuf>) -> Services {
+    /// The EPUB at `path`.
+    pub fn new(path: impl Into<PathBuf>) -> Services {
         Services {
-            publication: publication.into(),
+            publication: Source::Path(path.into()),
             spine: None,
+        }
+    }
+
+    /// The EPUB whose zip is `bytes`, compiled into the app (the iPhone app's `dev-fixture`
+    /// until the library, slice 4).
+    pub fn compiled_in(bytes: &'static [u8]) -> Services {
+        Services {
+            publication: Source::CompiledIn(bytes),
+            spine: None,
+        }
+    }
+}
+
+/// Where the publication comes from. The layout worker opens it.
+#[derive(Clone, PartialEq, Eq)]
+pub enum Source {
+    /// A file (macOS, tests).
+    Path(PathBuf),
+    /// An EPUB's bytes compiled into the app.
+    CompiledIn(&'static [u8]),
+}
+
+impl std::fmt::Debug for Source {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Source::Path(path) => f.debug_tuple("Path").field(path).finish(),
+            Source::CompiledIn(bytes) => write!(f, "CompiledIn({} bytes)", bytes.len()),
+        }
+    }
+}
+
+impl std::fmt::Display for Source {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Source::Path(path) => path.display().fmt(f),
+            Source::CompiledIn(_) => f.write_str("the compiled-in book"),
         }
     }
 }
@@ -59,8 +96,10 @@ type Scene = (&'static str, fn(&mut State));
 /// scene is the app as it opens.
 const SCENES: &[Scene] = &[("book", |_| {})];
 
-/// The whole app over `services`, ready to `run()`, embed, or run headless.
-pub fn app(services: Services) -> App<State> {
+/// The whole app over `services`, ready to `run()`, embed, or run headless. Without services
+/// (no book to open) it shows "No book".
+pub fn app(services: impl Into<Option<Services>>) -> App<State> {
+    let services = services.into();
     let spec = AppSpec {
         scenes: SCENES,
         setup: Some(setup),
@@ -77,10 +116,7 @@ pub fn app(services: Services) -> App<State> {
         )
     };
     App::new(spec)
-        .init(move || State {
-            services: Some(services),
-            book: None,
-        })
+        .init(move || State { services, book: None })
         // `--snap --settle` waits for the layout worker before capturing.
         .settle_ready(std::time::Duration::from_secs(10), |s: &State| {
             !s.book().is_some_and(Book::busy)
