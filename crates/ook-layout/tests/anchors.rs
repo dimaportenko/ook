@@ -9,11 +9,11 @@ mod support;
 
 use std::cell::RefCell;
 
-use ook_core::{ReadingSettings, TextAnchor};
+use ook_core::ReadingSettings;
 use ook_layout::{BookEngine, Chapter, NoResources, ReaderEngine, Viewport};
 use proptest::prelude::*;
-use proptest::test_runner::{Config, RngSeed};
-use support::{doc, fixture};
+use proptest::test_runner::{Config, RngSeed, TestCaseError};
+use support::{doc, fixture, invariants};
 
 /// Cases per property in a plain `cargo test`.
 const CASES: u32 = 16;
@@ -86,13 +86,9 @@ fn lay_out(name: &str, layout: &Layout) -> Chapter {
     })
 }
 
-/// Whether page `page` holds the char `anchor` names: one of its lines comes from that
-/// element and covers that offset.
-fn holds(chapter: &Chapter, page: usize, anchor: &TextAnchor) -> bool {
-    chapter.pages()[page]
-        .segments
-        .iter()
-        .any(|s| *s.path == *anchor.path && s.source.contains(&anchor.offset))
+/// An invariant's verdict, as a property-test result.
+fn verdict(check: Result<(), String>) -> Result<(), TestCaseError> {
+    check.map_err(TestCaseError::fail)
 }
 
 proptest! {
@@ -100,58 +96,23 @@ proptest! {
 
     #[test]
     fn page_of_anchor_of_is_identity(name in fixture_name(), layout in layout()) {
-        let chapter = lay_out(name, &layout);
-        for page in 0..chapter.pages().len() {
-            let anchor = chapter.anchor_of(page);
-            prop_assert_eq!(chapter.page_of(&anchor), page, "anchor {}", anchor);
-        }
+        verdict(invariants::page_of_anchor_of_is_identity(&lay_out(name, &layout)))?;
     }
 
     #[test]
     fn anchor_survives_relayout(name in fixture_name(), before in layout(), after in layout()) {
-        let (before, after) = (lay_out(name, &before), lay_out(name, &after));
-        for page in 0..before.pages().len() {
-            let anchor = before.anchor_of(page);
-            let landed = after.page_of(&anchor);
-            prop_assert!(holds(&after, landed, &anchor), "{} landed on page {} without it", anchor, landed);
-        }
+        verdict(invariants::anchor_survives_relayout(&lay_out(name, &before), &lay_out(name, &after)))?;
     }
 
     #[test]
     fn pages_tile_the_chapter(name in fixture_name(), layout in layout()) {
-        // Every page has text, and the pages' lines, in order, run through every text block's
-        // source and text exactly once: nothing skipped, nothing shown twice.
         let chapter = lay_out(name, &layout);
         let blocks = ENGINE.with_borrow(|e| e.blocks(doc(&fixture(name)), &layout.settings)).unwrap();
-        let blocks = blocks.text_blocks();
-        let mut segments = Vec::new();
-        for (i, page) in chapter.pages().iter().enumerate() {
-            prop_assert!(!page.segments.is_empty(), "page {} is empty", i);
-            segments.extend(page.segments.iter().map(|s| (page, s)));
-        }
-        let mut next = 0;
-        for (i, block) in blocks.iter().enumerate() {
-            let mut source = block.source[0];
-            let mut text = String::new();
-            for &(page, s) in segments[next..].iter().take_while(|(_, s)| s.block == i) {
-                prop_assert_eq!(&*s.path, &*block.path);
-                prop_assert_eq!(s.source.start, source, "block {} skips or repeats source", i);
-                source = s.source.end;
-                text.push_str(&page.text[s.text.clone()]);
-                next += 1;
-            }
-            prop_assert_eq!(source, *block.source.last().unwrap(), "block {} ends early", i);
-            prop_assert_eq!(text, block.text.replace('\n', ""), "block {}", i);
-        }
-        prop_assert_eq!(next, segments.len(), "lines from no block");
+        verdict(invariants::pages_tile_the_chapter(&chapter, &blocks))?;
     }
 
     #[test]
     fn anchor_serialization_round_trips(name in fixture_name(), layout in layout()) {
-        let chapter = lay_out(name, &layout);
-        for page in 0..chapter.pages().len() {
-            let anchor = chapter.anchor_of(page);
-            prop_assert_eq!(anchor.to_string().parse::<TextAnchor>(), Ok(anchor.clone()));
-        }
+        verdict(invariants::anchor_serialization_round_trips(&lay_out(name, &layout)))?;
     }
 }

@@ -24,8 +24,8 @@ soak:
 bless:
     OOK_BLESS=1 cargo test --workspace
 
-# The 56-EPUB corpus sweep (#14): downloads the corpus into ./corpus (gitignored) and runs the
-# ignored `corpus_*` tests. Lands with the slice-1 corpus-sweep ticket.
+# The corpus sweep (#14, #31): downloads the corpus into ./corpus (gitignored, kept between runs)
+# and runs the ignored `corpus_*` tests in release, which print a line per book.
 corpus:
-    @echo "just corpus: not implemented yet (the slice-1 corpus-sweep ticket adds it)" >&2
-    @exit 1
+    scripts/fetch-corpus.sh corpus
+    cargo test --release -p ook-layout --test corpus -- --ignored --nocapture corpus_
