@@ -5,6 +5,8 @@ import UIKit
 final class ReaderViewController: UIViewController {
     /// The screen's scale. A Metal-backed view's `contentScaleFactor` starts at 1, and RuneView
     /// reads it for its drawable size when it joins the window, so the host sets it first (#46).
+    /// A workaround for https://github.com/anomalyco/rune/issues/3890: remove it, and this
+    /// property, once that is fixed and the pinned Rune rev includes the fix.
     private let scale: CGFloat
 
     init(scale: CGFloat) {

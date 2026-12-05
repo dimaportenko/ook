@@ -7,6 +7,7 @@
 //! click, with an "N of M" label. The current page is the accessible document (#23). A resize
 //! lays the chapter out again once it pauses, on the page holding the reading position. A
 //! memory warning (iOS) gives back the layout worker's glyph cache and keeps the mounted pages.
+//! On iOS the page sits inside the safe area, with the paper filling the view to its edges.
 
 use std::path::PathBuf;
 
@@ -176,8 +177,8 @@ fn folio() -> rune::Color {
     oklch(0.55, 0.0, 0.0)
 }
 
-/// How far the top of the "N of M" label sits above the view's bottom edge, inside the page
-/// gutter.
+/// How far the top of the "N of M" label sits above the page's bottom edge (the safe area's),
+/// inside the page gutter.
 const LABEL_RISE: f32 = 20.0;
 
 /// The share of the view's width at either edge where a click turns the page (ook-reader's
@@ -228,12 +229,16 @@ fn turn(s: &mut State, delta: isize, tx: &mut Tx) {
     }
 }
 
-fn view(s: &State, _cx: &mut Cx<State>) -> El {
-    let stage = el()
-        .key("book")
-        .w_full()
-        .h_full()
-        .fill(paper())
+/// The book view: the paper fills the whole view, and the page sits inside the safe area (#63),
+/// clear of the status bar, the Dynamic Island or notch, the home indicator and, in landscape,
+/// the sensor housing. On macOS the insets are 0 and the page fills the view.
+fn view(s: &State, cx: &mut Cx<State>) -> El {
+    let [top, right, bottom, left] = cx.safe_area();
+    // The page's viewport: its size is what the chapter is laid out at, so a change of insets
+    // (a rotation, the status bar appearing) is a resize. It clips, so the mounted neighbours
+    // either side never show in the inset strips.
+    let safe = el()
+        .pin(Some(left), Some(top), Some(right), Some(bottom))
         .clip_soft(0.0)
         .on_layout_tx(|s: &mut State, [_, _, width, height], tx| {
             let scale = tx.scale();
@@ -243,21 +248,22 @@ fn view(s: &State, _cx: &mut Cx<State>) -> El {
                 tx.wake_at_key(RESIZE_SETTLED, due);
             }
         });
+    let stage = el().key("book").w_full().h_full().fill(paper()).clip_soft(0.0);
     let Some(book) = &s.book else {
-        return stage.center().child(text("No book").color(ink()));
+        return stage.child(safe.center().child(text("No book").color(ink())));
     };
-    match book.status() {
-        Status::Loading => stage,
-        Status::Failed(e) => stage.center().child(text(e.clone()).color(ink())),
+    let safe = match book.status() {
+        Status::Loading => safe,
+        Status::Failed(e) => safe.center().child(text(e.clone()).color(ink())),
         Status::Ready => {
-            let mut stage = stage;
-            // The mounted pages side by side, the current one over the view. A turn snaps
+            let mut safe = safe;
+            // The mounted pages side by side, the current one over the viewport. A turn snaps
             // (slice 5 animates it).
             for i in book.mounted() {
-                stage = stage.child(page_el(book, i));
+                safe = safe.child(page_el(book, i));
             }
             let page = &book.pages()[book.current()];
-            stage.child(
+            safe.child(
                 text(page_label(book.current(), book.pages().len()))
                     .key("page-label")
                     // The page's document label says it already.
@@ -269,7 +275,8 @@ fn view(s: &State, _cx: &mut Cx<State>) -> El {
                     .align(Align::Center),
             )
         }
-    }
+    };
+    stage.child(safe)
 }
 
 /// Page `i` (#23): its raster, hidden from accessibility, under one text layer per block, all
