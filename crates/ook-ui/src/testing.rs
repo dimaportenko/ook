@@ -14,8 +14,8 @@ pub fn services() -> Services {
 }
 
 /// Runs frames until the layout worker has finished the chapter and the mounted pages' rasters
-/// (or failed), waiting on the
-/// worker's channel rather than the clock, so what a test sees never depends on timing.
+/// (or failed), waiting on the worker's channel rather than the clock, so what a test sees never
+/// depends on timing.
 ///
 /// Panics if the worker sends nothing for 30 s.
 pub fn settle(rt: &mut Runtime<State>) {

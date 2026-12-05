@@ -140,7 +140,11 @@ impl Book {
 
     /// Whether the worker still owes the UI anything: the layout, or a mounted page's raster.
     pub fn busy(&self) -> bool {
-        matches!(self.status, Status::Loading) || self.rasters.values().any(|r| !r.drawn)
+        match self.status {
+            Status::Loading => true,
+            Status::Ready => self.rasters.values().any(|r| !r.drawn),
+            Status::Failed(_) => false,
+        }
     }
 
     /// A page turn: `delta` pages forward (or back, if negative). At the chapter's first or last
