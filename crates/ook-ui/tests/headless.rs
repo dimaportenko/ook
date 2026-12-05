@@ -493,3 +493,61 @@ fn rotation_keeps_anchor() {
     assert_eq!(label(&rt), format!("11 of {portrait_pages}"));
     assert_eq!(rt.state.book().unwrap().position(), Some(&position));
 }
+
+/// What iOS's memory warning runs (#43): the hook `app()` registers, through the runtime the
+/// way `RuneView` calls it.
+fn memory_warning(rt: &mut Runtime<ook_ui::State>) {
+    rt.update_if(ook_ui::on_memory_warning);
+}
+
+/// Each mounted page's raster bytes, by page index.
+fn mounted_rasters(rt: &Runtime<ook_ui::State>) -> Vec<(usize, Vec<u8>)> {
+    let book = rt.state.book().expect("a book");
+    book.mounted()
+        .map(|i| {
+            let pixels = book.pixels(i).unwrap_or_else(|| panic!("page {} is drawn", i + 1));
+            (i, pixels.to_rgba().expect("rgba").2)
+        })
+        .collect()
+}
+
+#[test]
+fn memory_warning_keeps_mounted_pages() {
+    let (mut rt, count) = league();
+    for _ in 0..4 {
+        press(&mut rt, Key::Right, false);
+    }
+    let before = mounted_rasters(&rt);
+    assert_eq!(before.len(), 5, "pages 3 to 7 are mounted");
+    let laid_out = rt.state.book().unwrap().pages().as_ptr();
+
+    memory_warning(&mut rt);
+    rt.frame(0.0);
+
+    let book = rt.state.book().unwrap();
+    // Nothing to lay out or draw again: the pages on screen are the ones already drawn.
+    assert!(!book.busy(), "a memory warning asked the worker for pages");
+    assert_eq!(book.pages().as_ptr(), laid_out, "the chapter was laid out again");
+    assert_eq!(mounted_rasters(&rt), before);
+    assert_eq!((shown(&rt), label(&rt)), (4, format!("5 of {count}")));
+    assert_still_for(&mut rt, 1.0);
+}
+
+#[test]
+fn turn_after_memory_warning_draws_its_pages() {
+    let (mut rt, _) = league();
+    let first = mounted_rasters(&rt);
+    // Pages 1 to 3 leave the mounted five, then the warning drops the worker's glyph cache.
+    for _ in 0..5 {
+        press(&mut rt, Key::Right, false);
+    }
+    memory_warning(&mut rt);
+
+    // Back to page 3: pages 1 and 2 are drawn again, on a rebuilt cache, as they were before.
+    for _ in 0..3 {
+        press(&mut rt, Key::Left, false);
+    }
+    assert_eq!(shown(&rt), 2);
+    let again = mounted_rasters(&rt);
+    assert_eq!(again[..3], first[..], "pages 1 to 3 drawn after the warning");
+}
