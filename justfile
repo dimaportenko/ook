@@ -26,6 +26,11 @@ perf:
 soak:
     PROPTEST_CASES=4096 cargo test --release -p ook-core -p ook-layout
 
+# Reproduce a flake: run one test `runs` times, `jobs` at a time, beside a CPU burner per core.
+# e.g. `just stress ook-ui headless no_turn_past_chapter_ends`. Fails if any run failed.
+stress package target test runs="1000" jobs="16":
+    scripts/stress.sh {{package}} {{target}} {{test}} {{runs}} {{jobs}}
+
 # Rewrite every PNG and JSON golden from the current output. Review the diff before committing.
 bless:
     OOK_BLESS=1 cargo test --workspace

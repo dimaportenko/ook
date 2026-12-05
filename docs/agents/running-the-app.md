@@ -1,0 +1,40 @@
+# Running and driving the app
+
+How an agent sees and drives the real app, beyond the headless tests. Headless `ook_ui` tests run the app under Rune's virtual clock on the macOS host: they never touch the pasteboard, a real window, UIKit's run loop or a real screen. Slices 1 and 2 shipped bugs in exactly those places (#32: a near-invisible selection colour; #46: an iOS display link that never ticked and drew at 1×). Check them here before handing a by-hand walk to the human.
+
+Wrap every command below in `timeout`: several of them can wait forever.
+
+## Rune at the pinned rev
+
+Rune's source and its own docs (`AGENTS.md`, `IOS.md`, `CHANGELOG.md`) sit in cargo's git checkout:
+
+```sh
+dirname "$(cargo metadata --format-version 1 | jq -r '.packages[] | select(.name == "rune") | .manifest_path')"
+# → ~/.cargo/git/checkouts/rune-<hash>/<rev>/crates/rune ; the repo root is two levels up
+```
+
+`cargo run -p ook-macos -- --help` lists Rune's tooling flags. Search `CHANGELOG.md` for a flag to learn its script format.
+
+## macOS
+
+- **Look:** `cargo run -p ook-macos -- --snap out.png --scene book --settle fixtures/pg1661.epub [--spine 3]` renders headless to a PNG and prints Rune's frame stats (`at-rest frames 0`).
+- **Drive a real window:** `--window-script input.json` replays a `--script` input file (presses, drags, keys, `Command` chords) in a real window on the wall clock, and prints `rune-script-done` or `rune-script-error`. Slice 1's #28–#30 deferred their key, click and drag checks to the human; PR #39 later drove them this way and found the copy path working and the margin-drag gap.
+- **Clipboard:** after a scripted drag and ⌘C, read it with `pbpaste`.
+
+## iOS simulator
+
+- Build with `just check-ios`; the app lands in `target/xcode/Build/Products/Debug-iphonesimulator/Ook.app`.
+- `xcrun simctl install booted <app>`, then a plain `xcrun simctl launch booted com.dimaportenko.ook`. `--console-pty` never returns: it hung a run for 15 minutes.
+- Screenshot with `xcrun simctl io booted screenshot out.png`.
+- Rotate with a throwaway, uncommitted `windowScene.requestGeometryUpdate(.iOS(interfaceOrientations: .landscapeRight))`: `simctl` has no rotate command and `osascript` can't send keystrokes here.
+- Leave Simulator's preferences alone (`defaults write com.apple.iphonesimulator …`): a run that edited them had to restore from a backup.
+- **The simulator is not the device.** Rune's simulator builds fall back to timer ticks when the display link stays silent, so a link that never fires still draws there. Anything touching the iOS host (Swift, `ook-ios`, display link, scale, safe areas) gets a by-hand device check in its PR's by-hand list.
+
+## iPhone (device)
+
+- Build for `-destination id=<device>`, install with `xcrun devicectl device install app`, and run with `timeout 12 xcrun devicectl device process launch --console …`: it streams `eprintln!` output until the timeout.
+- Temporary `[DEBUG]`-tagged `eprintln!`s are the quickest trace; remove them before committing.
+
+## Long runs
+
+A cold `just check-ios` takes ~9 min and a cold workspace build several more. A laptop restart kills background runs, so after one, rerun in the foreground and read the result rather than waiting on a background notification.
