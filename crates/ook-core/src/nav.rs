@@ -29,7 +29,9 @@ pub enum Move {
     Stay,
     /// The reader is now on `spot`. `target` is the awaited target when the spot is exactly it,
     /// with no turns on top, so the caller can commit the target's anchor (a fragment's, say)
-    /// rather than the page's first char.
+    /// rather than the page's first char. So the same spot can come with `None` (a turn into a
+    /// laid-out neighbour) or `Some(Target::Start)` (the same turn, awaited): commit the page's
+    /// anchor for the first, and the awaited target's for the second, as #58 says.
     Land { spot: Spot, target: Option<Target> },
     /// The landing waits for this spine item to be laid out. The old spot stays current.
     Await { spine_index: usize },
@@ -79,16 +81,18 @@ impl Navigator {
 
     /// A page turn of `delta` pages (negative goes back). A turn made while a landing is
     /// awaited adds to that landing's offset, so no turn is dropped or repeated. Turns never go
-    /// past the book's first or last page.
+    /// past the book's first or last page. While the last chapter is awaited its page count is
+    /// unknown, so forward turns past its end are clamped only once it's laid out: a back turn
+    /// after them counts from the unclamped offset.
     pub fn turn(&mut self, delta: isize) -> Move {
         let (before_spot, before_awaited) = (self.spot, self.awaited.clone());
         let (spine_index, from, offset) = match (self.awaited.take(), self.spot) {
             (Some(awaited), _) => (
                 awaited.spine_index,
-                From::Target(awaited.target),
+                Origin::Target(awaited.target),
                 awaited.offset + delta,
             ),
-            (None, Some(spot)) => (spot.spine_index, From::Page(spot.page), delta),
+            (None, Some(spot)) => (spot.spine_index, Origin::Page(spot.page), delta),
             (None, None) => return Move::Stay,
         };
         let next = self.settle(spine_index, from, offset, None::<fn(&Target) -> usize>);
@@ -108,7 +112,7 @@ impl Navigator {
             return Move::Stay;
         }
         self.awaited = None;
-        self.settle(spine_index, From::Target(target), 0, Some(resolve))
+        self.settle(spine_index, Origin::Target(target), 0, Some(resolve))
     }
 
     /// Chapter `spine_index` is laid out into `page_count` pages (an empty or broken document is
@@ -116,21 +120,40 @@ impl Navigator {
     /// clamped to the strip, or carries on to await a further chapter. `resolve` gives the page
     /// of an [`Target::Anchor`] or [`Target::Fragment`] target (a missing fragment's is 0).
     ///
-    /// Laying a chapter out again replaces its count. The caller re-lands the current spot
-    /// (with [`Navigator::jump`] to its anchor) when the chapter it's in is laid out again.
+    /// Laying a chapter out again replaces its count, and keeps the current spot inside it. The
+    /// caller re-lands the current spot (with [`Navigator::jump`] to its anchor) when the
+    /// chapter it's in is laid out again. `resolve` is only called for an awaited landing in
+    /// this chapter.
     pub fn laid_out(&mut self, spine_index: usize, page_count: usize, resolve: impl FnOnce(&Target) -> usize) -> Move {
         let Some(count) = self.page_counts.get_mut(spine_index) else {
             return Move::Stay;
         };
-        *count = Some(page_count.max(1));
+        let page_count = page_count.max(1);
+        *count = Some(page_count);
+        if let Some(spot) = self.spot.as_mut().filter(|spot| spot.spine_index == spine_index) {
+            spot.page = spot.page.min(page_count - 1);
+        }
         match self.awaited.take() {
-            Some(awaited) if awaited.spine_index == spine_index => {
-                self.settle(spine_index, From::Target(awaited.target), awaited.offset, Some(resolve))
-            }
+            Some(awaited) if awaited.spine_index == spine_index => self.settle(
+                spine_index,
+                Origin::Target(awaited.target),
+                awaited.offset,
+                Some(resolve),
+            ),
             other => {
                 self.awaited = other;
                 Move::Stay
             }
+        }
+    }
+
+    /// Forgets chapter `spine_index`'s page count.
+    /// A turn into it (or within it, if it's the current chapter) then awaits it, like a
+    /// chapter never laid out: the caller forgets every chapter the cache evicts, and every
+    /// chapter laid out under an old layout key until it's laid out again.
+    pub fn forget(&mut self, spine_index: usize) {
+        if let Some(count) = self.page_counts.get_mut(spine_index) {
+            *count = None;
         }
     }
 
@@ -150,7 +173,7 @@ impl Navigator {
     fn settle<F: FnOnce(&Target) -> usize>(
         &mut self,
         mut spine_index: usize,
-        mut from: From,
+        mut from: Origin,
         mut offset: isize,
         mut resolve: Option<F>,
     ) -> Move {
@@ -161,29 +184,31 @@ impl Navigator {
             let count = self.page_counts[spine_index];
             // The page `from` names, or wait for the chapter if that needs its page count.
             let base = match (&from, count) {
-                (From::Page(page), _) => *page,
-                (From::Target(Target::Start), _) => 0,
-                (From::Target(Target::End), Some(count)) => count - 1,
+                (Origin::Page(page), _) => *page,
+                (Origin::Target(Target::Start), _) => 0,
+                (Origin::Target(Target::End), Some(count)) => count - 1,
                 // Past the end of an unknown chapter is the next chapter's start.
-                (From::Target(Target::End), None) if offset > 0 => {
+                (Origin::Target(Target::End), None) if offset > 0 => {
                     if spine_index == last_spine {
                         // Clamped at the book's last page, whatever its number turns out to be.
-                        return self.wait(spine_index, from, 0);
+                        return self.wait(spine_index, Target::End, 0);
                     }
-                    (spine_index, from, offset) = (spine_index + 1, From::Target(Target::Start), offset - 1);
+                    (spine_index, from, offset) = (spine_index + 1, Origin::Target(Target::Start), offset - 1);
                     carried = true;
                     continue;
                 }
-                (From::Target(target), Some(_)) => match resolve.take() {
-                    Some(resolve) => resolve(target),
-                    None => unreachable!("an anchor or fragment target is only awaited in an unknown chapter"),
+                (Origin::Target(target), Some(count)) => match resolve.take() {
+                    Some(resolve) => resolve(target).min(count - 1),
+                    // A turn has nothing to resolve with: the landing waits for the chapter's
+                    // next `laid_out`, which does.
+                    None => return self.wait(spine_index, target.clone(), offset),
                 },
-                (From::Target(_), None) => return self.wait(spine_index, from, offset),
+                (Origin::Target(target), None) => return self.wait(spine_index, target.clone(), offset),
             };
             let mut page = base as isize + offset;
             if page < 0 {
                 if spine_index > 0 {
-                    (spine_index, from, offset) = (spine_index - 1, From::Target(Target::End), page + 1);
+                    (spine_index, from, offset) = (spine_index - 1, Origin::Target(Target::End), page + 1);
                     carried = true;
                     continue;
                 }
@@ -191,11 +216,17 @@ impl Navigator {
                 (page, offset) = (0, -(base as isize));
             }
             let Some(count) = count else {
-                return self.wait(spine_index, from, offset);
+                // A forgotten chapter: a page in it is that many pages from its start.
+                let (target, offset) = match from {
+                    Origin::Page(_) => (Target::Start, page),
+                    Origin::Target(target) => (target, offset),
+                };
+                return self.wait(spine_index, target, offset);
             };
             if page as usize >= count {
                 if spine_index < last_spine {
-                    (spine_index, from, offset) = (spine_index + 1, From::Target(Target::Start), page - count as isize);
+                    (spine_index, from, offset) =
+                        (spine_index + 1, Origin::Target(Target::Start), page - count as isize);
                     carried = true;
                     continue;
                 }
@@ -209,17 +240,14 @@ impl Navigator {
             self.spot = Some(spot);
             self.awaited = None;
             let target = match from {
-                From::Target(target) if offset == 0 && !carried => Some(target),
+                Origin::Target(target) if offset == 0 && !carried => Some(target),
                 _ => None,
             };
             return Move::Land { spot, target };
         }
     }
 
-    fn wait(&mut self, spine_index: usize, from: From, offset: isize) -> Move {
-        let From::Target(target) = from else {
-            unreachable!("a page is only named in a laid-out chapter")
-        };
+    fn wait(&mut self, spine_index: usize, target: Target, offset: isize) -> Move {
         self.awaited = Some(Awaited {
             spine_index,
             target,
@@ -230,7 +258,7 @@ impl Navigator {
 }
 
 /// Where a walk starts in a chapter: a known page, or a target that may need the page count.
-enum From {
+enum Origin {
     Page(usize),
     Target(Target),
 }
@@ -296,6 +324,34 @@ mod tests {
         let mut nav = on(15, &[(4, 3)], spot(4, 0));
         assert_eq!(nav.turn(-1), Move::Await { spine_index: 3 });
         assert_eq!(nav.laid_out(3, 6, no_fragment), land(3, 5).with_target(Target::End));
+
+        // Laid out again into fewer pages, the current chapter keeps the spot inside it, so a
+        // back turn still goes back.
+        let mut nav = on(15, &[(0, 10), (1, 4)], spot(0, 9));
+        assert_eq!(nav.laid_out(0, 4, no_fragment), Move::Stay);
+        assert_eq!(nav.turn(-1), land(0, 2));
+    }
+
+    // A chapter the cache evicts (or lays out again under a new layout key) is awaited again,
+    // like one never laid out, so no turn lands on a page count that no longer holds.
+    #[test]
+    fn a_forgotten_chapter_is_awaited_again() {
+        let mut nav = on(15, &[(3, 6), (4, 3), (5, 7)], spot(4, 0));
+        nav.forget(3);
+        nav.forget(5);
+        assert_eq!(nav.turn(-1), Move::Await { spine_index: 3 });
+        assert_eq!(nav.laid_out(3, 2, no_fragment), land(3, 1).with_target(Target::End));
+
+        let mut nav = on(15, &[(4, 3), (5, 7)], spot(4, 2));
+        nav.forget(5);
+        assert_eq!(nav.turn(1), Move::Await { spine_index: 5 });
+        assert_eq!(nav.laid_out(5, 7, no_fragment), land(5, 0).with_target(Target::Start));
+
+        // The current chapter forgotten: a turn inside it waits for it, from the same page.
+        let mut nav = on(15, &[(4, 5)], spot(4, 2));
+        nav.forget(4);
+        assert_eq!(nav.turn(1), Move::Await { spine_index: 4 });
+        assert_eq!(nav.laid_out(4, 5, no_fragment), land(4, 3));
     }
 
     // New (#58): fast tapping while a chapter is being laid out neither drops nor repeats a turn.
@@ -395,7 +451,14 @@ mod tests {
 
         // Into a chapter that's laid out, it lands at once.
         let mut nav = on(15, &[(1, 3), (9, 10)], spot(1, 0));
-        assert_eq!(nav.jump(9, fragment.clone(), resolve), land(9, 6).with_target(fragment));
+        assert_eq!(
+            nav.jump(9, fragment.clone(), resolve),
+            land(9, 6).with_target(fragment.clone())
+        );
+
+        // A resolved page past the chapter's end is its last page, still on the target.
+        let mut nav = on(15, &[(1, 3), (9, 4)], spot(1, 0));
+        assert_eq!(nav.jump(9, fragment.clone(), resolve), land(9, 3).with_target(fragment));
     }
 
     // Ported from ook-reader's `a_stored_position_seeds_the_chapter_and_a_selector_fragment`:
