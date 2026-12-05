@@ -1,0 +1,174 @@
+//! The book's table of contents, ported from ook-reader's `src/toc.rs`.
+
+use rbook::Epub;
+
+use crate::epub::{self, LinkTarget};
+
+/// One ToC entry, flattened: its label, how deep it's nested (0 at the top) and where it points.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct TocEntry {
+    pub label: String,
+    pub depth: usize,
+    pub target: LinkTarget,
+}
+
+/// The ToC of `epub` flattened in reading order. An entry whose href names no document in
+/// `docs` (the spine) is dropped.
+pub(crate) fn toc_entries(epub: &Epub, docs: &[String]) -> Vec<TocEntry> {
+    let Some(root) = epub.toc().contents() else {
+        return Vec::new();
+    };
+
+    root.flatten()
+        .filter_map(|entry| {
+            let href = entry.href()?;
+
+            Some(TocEntry {
+                label: entry.label().to_string(),
+                depth: entry.depth().saturating_sub(1),
+                target: epub::link_target(docs, href.path().as_str(), href.fragment())?,
+            })
+        })
+        .collect()
+}
+
+/// The entry that names the chapter at `spine_index`: the first entry naming that document, or
+/// else the last entry naming an earlier one. `None` before the first entry (the cover, often).
+pub fn entry_index_for_spine(entries: &[TocEntry], spine_index: usize) -> Option<usize> {
+    entries
+        .iter()
+        .position(|entry| entry.target.spine_index == spine_index)
+        .or_else(|| entries.iter().rposition(|entry| entry.target.spine_index < spine_index))
+}
+
+/// The label of [`entry_index_for_spine`]'s entry.
+pub fn label_for_spine(entries: &[TocEntry], spine_index: usize) -> Option<&str> {
+    entry_index_for_spine(entries, spine_index).map(|index| entries[index].label.as_str())
+}
+
+#[cfg(test)]
+mod test {
+    use super::*;
+
+    fn open() -> (Epub, Vec<String>) {
+        epub::open_with_spine(&ook_testkit::fixture("pg1661.epub")).expect("open fixture book")
+    }
+
+    #[test]
+    fn the_toc_flattens_to_a_depth_tagged_list_in_reading_order() {
+        let (epub, docs) = open();
+
+        let entries = toc_entries(&epub, &docs);
+
+        assert_eq!(entries.len(), 18);
+
+        assert_eq!(entries[0].label, "The Adventures of Sherlock Holmes");
+        assert_eq!(entries[0].depth, 0);
+
+        assert_eq!(entries[2].label, "I. A SCANDAL IN BOHEMIA");
+        assert_eq!(entries[2].depth, 0);
+        assert_eq!(entries[3].label, "I.");
+        assert_eq!(entries[3].depth, 1);
+        assert_eq!(entries[5].label, "III.");
+        assert_eq!(entries[5].depth, 1);
+        assert_eq!(entries[6].label, "II. THE RED-HEADED LEAGUE");
+        assert_eq!(entries[6].depth, 0);
+
+        assert_eq!(entries[17].label, "THE FULL PROJECT GUTENBERG™ LICENSE");
+    }
+
+    #[test]
+    fn many_entries_can_name_one_spine_item() {
+        let (epub, docs) = open();
+
+        let entries = toc_entries(&epub, &docs);
+
+        assert_eq!(docs.len(), 15);
+        assert_eq!(entries.len(), 18);
+
+        assert_eq!(entries[0].target.spine_index, 1);
+        assert_eq!(entries[0].target.fragment.as_deref(), Some("pgepubid00000"));
+        assert_eq!(entries[1].label, "Contents");
+        assert_eq!(entries[1].target.spine_index, 1);
+
+        for entry in &entries[2..=5] {
+            assert_eq!(
+                entry.target.spine_index, 2,
+                "{:?} is in the same document as its siblings",
+                entry.label
+            );
+        }
+
+        assert!(
+            !entries.iter().any(|entry| entry.target.spine_index == 0),
+            "the cover is in the spine but in no toc entry"
+        );
+
+        assert_eq!(entries[17].target.spine_index, 14);
+    }
+
+    #[test]
+    fn the_current_chapter_is_the_first_entry_naming_its_document() {
+        let (epub, docs) = open();
+
+        let entries = toc_entries(&epub, &docs);
+        let label = |spine_index| label_for_spine(&entries, spine_index);
+
+        assert_eq!(label(1), Some("The Adventures of Sherlock Holmes"));
+        assert_eq!(label(2), Some("I. A SCANDAL IN BOHEMIA"));
+        assert_eq!(label(14), Some("THE FULL PROJECT GUTENBERG™ LICENSE"));
+
+        assert_eq!(label(0), None);
+    }
+
+    #[test]
+    fn a_document_the_toc_skips_keeps_the_preceding_entry() {
+        let entry = |label: &str, spine_index| TocEntry {
+            label: label.to_string(),
+            depth: 0,
+            target: LinkTarget {
+                spine_index,
+                fragment: None,
+            },
+        };
+        let entries = vec![entry("One", 1), entry("Two", 4)];
+        let label = |spine_index| label_for_spine(&entries, spine_index);
+
+        assert_eq!(label(2), Some("One"));
+        assert_eq!(label(3), Some("One"));
+        assert_eq!(label(4), Some("Two"));
+        assert_eq!(label(5), Some("Two"));
+
+        assert_eq!(label(0), None);
+    }
+
+    #[test]
+    fn an_entry_carries_the_link_target_its_href_would_have() {
+        let (epub, docs) = open();
+
+        let entries = toc_entries(&epub, &docs);
+        let target = &entries[2].target;
+
+        assert_eq!(target.spine_index, 2);
+        assert_eq!(target.fragment.as_deref(), Some("pgepubid00002"));
+
+        // The contents page (spine 1) links to the story as the book wrote it, relative to itself.
+        let file = docs[2].rsplit('/').next().expect("a file name");
+        let href = format!("{file}#pgepubid00002");
+        assert_eq!(
+            epub::resolve_internal_link(&docs, 1, &href).as_ref(),
+            Some(target),
+            "a picked entry and a followed link land the same way"
+        );
+    }
+
+    #[test]
+    fn an_entry_naming_no_spine_item_is_dropped() {
+        let (epub, docs) = open();
+
+        let entries = toc_entries(&epub, &docs[..3]);
+
+        assert_eq!(entries.len(), 6);
+        assert_eq!(entries[5].label, "III.");
+    }
+}
