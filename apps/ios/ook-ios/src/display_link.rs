@@ -12,6 +12,9 @@
 //! addToRunLoop:forMode:]` with a version that swaps any mode equal to the common modes for
 //! Foundation's `NSRunLoopCommonModes`, then calls the original method. Every other mode goes
 //! through unchanged.
+//!
+//! A workaround for https://github.com/anomalyco/rune/issues/3889: remove this module (and its
+//! call in `lib.rs`) once that is fixed and the pinned Rune rev includes the fix.
 
 use std::ffi::{c_char, c_void};
 use std::sync::{Once, OnceLock};
