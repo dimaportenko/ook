@@ -11,6 +11,7 @@ ook-core.workspace = true
 ook-layout.workspace = true
 log.workspace = true
 rune.workspace = true
+rune-kit.workspace = true
 
 [dev-dependencies]
 ook-testkit.workspace = true
