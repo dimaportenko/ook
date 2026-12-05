@@ -75,6 +75,13 @@ impl Publication {
         Ok(Publication { epub, spine })
     }
 
+    /// The EPUB whose zip is `bytes`, such as one compiled into the app.
+    pub fn from_bytes(bytes: &'static [u8]) -> Result<Publication, OpenError> {
+        let epub = Epub::read(std::io::Cursor::new(bytes))?;
+        let spine = spine_hrefs(&epub)?;
+        Ok(Publication { epub, spine })
+    }
+
     pub fn metadata(&self) -> BookMeta {
         read_metadata(&self.epub)
     }

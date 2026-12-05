@@ -15,7 +15,6 @@
 
 use std::collections::HashMap;
 use std::ops::{Range, RangeInclusive};
-use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Duration;
@@ -24,7 +23,7 @@ use ook_core::{Position, Publication, ReadingSettings, TextAnchor};
 use ook_layout::{BookEngine, Chapter, ContentDocument, Page, RasterContext, ReaderEngine, Viewport, raster};
 use rune::{Pixels, PositionedText, Waker};
 
-use crate::Services;
+use crate::{Services, Source};
 
 /// How many pages either side of the current one stay mounted, and rasterized (#25).
 const MOUNTED: usize = 2;
@@ -352,13 +351,13 @@ impl Book {
     }
 }
 
-fn worker(path: PathBuf, spine: Option<usize>, jobs: Receiver<Job>, updates: Sender<Update>, wake: Waker) {
+fn worker(source: Source, spine: Option<usize>, jobs: Receiver<Job>, updates: Sender<Update>, wake: Waker) {
     let send = |update: Update| {
         let _ = updates.send(update);
         wake();
     };
     let mut engine = ReaderEngine::new();
-    let (book, spine_index) = match open(&path, spine, &engine) {
+    let (book, spine_index) = match open(&source, spine, &engine) {
         Ok(opened) => opened,
         Err(e) => return send(Update::Failed(e)),
     };
@@ -430,8 +429,12 @@ fn worker(path: PathBuf, spine: Option<usize>, jobs: Receiver<Job>, updates: Sen
 
 /// Opens the publication and picks the content document: `spine`, or the first one whose body
 /// has text.
-fn open(path: &std::path::Path, spine: Option<usize>, engine: &ReaderEngine) -> Result<(Publication, usize), String> {
-    let book = Publication::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
+fn open(source: &Source, spine: Option<usize>, engine: &ReaderEngine) -> Result<(Publication, usize), String> {
+    let book = match source {
+        Source::Path(path) => Publication::open(path),
+        Source::CompiledIn(bytes) => Publication::from_bytes(bytes),
+    }
+    .map_err(|e| format!("{source}: {e}"))?;
     let count = book.spine().len();
     let index = match spine {
         Some(i) if i < count => i,
@@ -444,7 +447,7 @@ fn open(path: &std::path::Path, spine: Option<usize>, engine: &ReaderEngine) -> 
                     bytes: &bytes,
                 })
             })
-            .ok_or_else(|| format!("{}: no content document has text", path.display()))?,
+            .ok_or_else(|| format!("{source}: no content document has text"))?,
     };
     Ok((book, index))
 }
