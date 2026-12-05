@@ -1,0 +1,69 @@
+/* RS defaults (ADR-0002): the reader's baseline styles for every element, cascaded at the
+   lowest origin. Element semantics live here, not in code: what is a block, what is italic,
+   how much a heading is enlarged. Only intrinsic behaviour is coded (replaced elements, br,
+   dropping head/script/style).
+
+   Reader-owned properties (font family, line height, colours, page margins, body font size)
+   are set by ReadingSettings after the cascade, so they don't appear here. Font sizes are kept
+   only on h1-h6, sub, sup and small. */
+
+html, body, div, p, section, article, header, footer, nav, aside, main, hgroup, address,
+blockquote, figure, figcaption, center, h1, h2, h3, h4, h5, h6, ul, ol, li, dl, dt, dd,
+pre, hr, table, thead, tbody, tfoot, tr, caption, details, summary, legend, fieldset, form {
+  display: block;
+}
+
+head, script, style, title, template, noscript {
+  display: none;
+}
+
+p {
+  text-indent: 1.5em;
+  text-align: justify;
+}
+
+h1, h2, h3, h4, h5, h6 {
+  font-weight: bold;
+  text-align: center;
+  text-indent: 0;
+}
+h1 { font-size: 1.6em; margin-top: 1.5em; margin-bottom: 1em; }
+h2 { font-size: 1.4em; margin-top: 1.5em; margin-bottom: 1em; }
+h3 { font-size: 1.2em; margin-top: 1.25em; margin-bottom: 0.75em; }
+h4 { font-size: 1.1em; margin-top: 1em; margin-bottom: 0.5em; }
+h5, h6 { font-size: 1em; margin-top: 1em; margin-bottom: 0.5em; }
+
+blockquote {
+  margin: 1em 2em;
+}
+figure {
+  margin: 1em 0;
+}
+pre {
+  white-space: pre;
+  text-align: start;
+  text-indent: 0;
+  margin: 1em 0;
+}
+hr {
+  margin: 1em 0;
+}
+ul, ol, dl {
+  margin: 1em 0;
+}
+ul, ol {
+  margin-left: 2em;
+}
+dd {
+  margin-left: 2em;
+}
+
+i, em, cite, var, dfn, address {
+  font-style: italic;
+}
+b, strong, th {
+  font-weight: bold;
+}
+small, sub, sup {
+  font-size: 0.83em;
+}

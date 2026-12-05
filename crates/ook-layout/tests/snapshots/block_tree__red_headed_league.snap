@@ -1,0 +1,447 @@
+---
+source: crates/ook-layout/tests/block_tree.rs
+expression: tree.to_string()
+---
+container <body> body · 16.0pt/1.40
+  container <div> 0 · 16.0pt/1.40
+    text <h2> 0/0 · 22.4pt/1.40 w700 center margin 33.6 0.0 22.4 0.0
+      "II.⏎THE RED-HEADED LEAGUE"
+    text <p> 0/1 · 16.0pt/1.40 justify indent 24.0
+      "I had called upon my friend, Mr. Sherlock Holmes, one day in the autumn of last "… (325 chars)
+    text <p> 0/2 · 16.0pt/1.40 justify indent 24.0
+      "“You could not possibly have come at a better time, my dear Watson,” he said cor"… (87 chars)
+    text <p> 0/3 · 16.0pt/1.40 justify indent 24.0
+      "“I was afraid that you were engaged.”"
+    text <p> 0/4 · 16.0pt/1.40 justify indent 24.0
+      "“So I am. Very much so.”"
+    text <p> 0/5 · 16.0pt/1.40 justify indent 24.0
+      "“Then I can wait in the next room.”"
+    text <p> 0/6 · 16.0pt/1.40 justify indent 24.0
+      "“Not at all. This gentleman, Mr. Wilson, has been my partner and helper in many "… (184 chars)
+    text <p> 0/7 · 16.0pt/1.40 justify indent 24.0
+      "The stout gentleman half rose from his chair and gave a bob of greeting, with a "… (146 chars)
+    text <p> 0/8 · 16.0pt/1.40 justify indent 24.0
+      "“Try the settee,” said Holmes, relapsing into his armchair and putting his finge"… (461 chars)
+    text <p> 0/9 · 16.0pt/1.40 justify indent 24.0
+      "“Your cases have indeed been of the greatest interest to me,” I observed."
+    text <p> 0/10 · 16.0pt/1.40 justify indent 24.0
+      "“You will remember that I remarked the other day, just before we went into the v"… (285 chars)
+    text <p> 0/11 · 16.0pt/1.40 justify indent 24.0
+      "“A proposition which I took the liberty of doubting.”"
+    text <p> 0/12 · 16.0pt/1.40 justify indent 24.0
+      "“You did, Doctor, but none the less you must come round to my view, for otherwis"… (1385 chars)
+    text <p> 0/13 · 16.0pt/1.40 justify indent 24.0
+      "The portly client puffed out his chest with an appearance of some little pride a"… (437 chars)
+    text <p> 0/14 · 16.0pt/1.40 justify indent 24.0
+      "I did not gain very much, however, by my inspection. Our visitor bore every mark"… (663 chars)
+    text <p> 0/15 · 16.0pt/1.40 justify indent 24.0
+      "Sherlock Holmes’ quick eye took in my occupation, and he shook his head with a s"… (355 chars)
+    text <p> 0/16 · 16.0pt/1.40 justify indent 24.0
+      "Mr. Jabez Wilson started up in his chair, with his forefinger upon the paper, bu"… (109 chars)
+    text <p> 0/17 · 16.0pt/1.40 justify indent 24.0
+      "“How, in the name of good-fortune, did you know all that, Mr. Holmes?” he asked."… (198 chars)
+    text <p> 0/18 · 16.0pt/1.40 justify indent 24.0
+      "“Your hands, my dear sir. Your right hand is quite a size larger than your left."… (142 chars)
+    text <p> 0/19 · 16.0pt/1.40 justify indent 24.0
+      "“Well, the snuff, then, and the Freemasonry?”"
+    text <p> 0/20 · 16.0pt/1.40 justify indent 24.0
+      "“I won’t insult your intelligence by telling you how I read that, especially as,"… (166 chars)
+    text <p> 0/21 · 16.0pt/1.40 justify indent 24.0
+      "“Ah, of course, I forgot that. But the writing?”"
+    text <p> 0/22 · 16.0pt/1.40 justify indent 24.0
+      "“What else can be indicated by that right cuff so very shiny for five inches, an"… (165 chars)
+    text <p> 0/23 · 16.0pt/1.40 justify indent 24.0
+      "“Well, but China?”"
+    text <p> 0/24 · 16.0pt/1.40 justify indent 24.0
+      "“The fish that you have tattooed immediately above your right wrist could only h"… (403 chars)
+    text <p> 0/25 · 16.0pt/1.40 justify indent 24.0
+      "Mr. Jabez Wilson laughed heavily. “Well, I never!” said he. “I thought at first "… (166 chars)
+    text <p> 0/26 · 16.0pt/1.40 justify indent 24.0
+      "“I begin to think, Watson,” said Holmes, “that I make a mistake in explaining. ‘"… (254 chars)
+      · 16.0pt w400 italic "Omne ignotum pro magnifico"
+    text <p> 0/27 · 16.0pt/1.40 justify indent 24.0
+      "“Yes, I have got it now,” he answered with his thick red finger planted halfway "… (173 chars)
+    text <p> 0/28 · 16.0pt/1.40 justify indent 24.0
+      "I took the paper from him and read as follows:"
+    text <p> 0/29 · 16.0pt/1.40 justify indent 24.0
+      "“TO THE RED-HEADED LEAGUE: On account of the bequest of the late Ezekiah Hopkins"… (468 chars)
+    text <p> 0/30 · 16.0pt/1.40 justify indent 24.0
+      "“What on earth does this mean?” I ejaculated after I had twice read over the ext"… (104 chars)
+    text <p> 0/31 · 16.0pt/1.40 justify indent 24.0
+      "Holmes chuckled and wriggled in his chair, as was his habit when in high spirits"… (359 chars)
+    text <p> 0/32 · 16.0pt/1.40 justify indent 24.0
+      "“It is The Morning Chronicle of April 27, 1890. Just two months ago.”"
+      · 16.0pt w400 italic "The Morning Chronicle"
+    text <p> 0/33 · 16.0pt/1.40 justify indent 24.0
+      "“Very good. Now, Mr. Wilson?”"
+    text <p> 0/34 · 16.0pt/1.40 justify indent 24.0
+      "“Well, it is just as I have been telling you, Mr. Sherlock Holmes,” said Jabez W"… (453 chars)
+    text <p> 0/35 · 16.0pt/1.40 justify indent 24.0
+      "“What is the name of this obliging youth?” asked Sherlock Holmes."
+    text <p> 0/36 · 16.0pt/1.40 justify indent 24.0
+      "“His name is Vincent Spaulding, and he’s not such a youth, either. It’s hard to "… (309 chars)
+    text <p> 0/37 · 16.0pt/1.40 justify indent 24.0
+      "“Why, indeed? You seem most fortunate in having an employé who comes under the f"… (234 chars)
+      · 16.0pt w400 italic "employé"
+    text <p> 0/38 · 16.0pt/1.40 justify indent 24.0
+      "“Oh, he has his faults, too,” said Mr. Wilson. “Never was such a fellow for phot"… (332 chars)
+    text <p> 0/39 · 16.0pt/1.40 justify indent 24.0
+      "“He is still with you, I presume?”"
+    text <p> 0/40 · 16.0pt/1.40 justify indent 24.0
+      "“Yes, sir. He and a girl of fourteen, who does a bit of simple cooking and keeps"… (293 chars)
+    text <p> 0/41 · 16.0pt/1.40 justify indent 24.0
+      "“The first thing that put us out was that advertisement. Spaulding, he came down"… (170 chars)
+    text <p> 0/42 · 16.0pt/1.40 justify indent 24.0
+      "“‘I wish to the Lord, Mr. Wilson, that I was a red-headed man.’"
+    text <p> 0/43 · 16.0pt/1.40 justify indent 24.0
+      "“‘Why that?’ I asks."
+    text <p> 0/44 · 16.0pt/1.40 justify indent 24.0
+      "“‘Why,’ says he, ‘here’s another vacancy on the League of the Red-headed Men. It"… (368 chars)
+    text <p> 0/45 · 16.0pt/1.40 justify indent 24.0
+      "“‘Why, what is it, then?’ I asked. You see, Mr. Holmes, I am a very stay-at-home"… (318 chars)
+    text <p> 0/46 · 16.0pt/1.40 justify indent 24.0
+      "“‘Have you never heard of the League of the Red-headed Men?’ he asked with his e"… (89 chars)
+    text <p> 0/47 · 16.0pt/1.40 justify indent 24.0
+      "“‘Never.’"
+    text <p> 0/48 · 16.0pt/1.40 justify indent 24.0
+      "“‘Why, I wonder at that, for you are eligible yourself for one of the vacancies."… (81 chars)
+    text <p> 0/49 · 16.0pt/1.40 justify indent 24.0
+      "“‘And what are they worth?’ I asked."
+    text <p> 0/50 · 16.0pt/1.40 justify indent 24.0
+      "“‘Oh, merely a couple of hundred a year, but the work is slight, and it need not"… (131 chars)
+    text <p> 0/51 · 16.0pt/1.40 justify indent 24.0
+      "“Well, you can easily think that that made me prick up my ears, for the business"… (178 chars)
+    text <p> 0/52 · 16.0pt/1.40 justify indent 24.0
+      "“‘Tell me all about it,’ said I."
+    text <p> 0/53 · 16.0pt/1.40 justify indent 24.0
+      "“‘Well,’ said he, showing me the advertisement, ‘you can see for yourself that t"… (640 chars)
+    text <p> 0/54 · 16.0pt/1.40 justify indent 24.0
+      "“‘But,’ said I, ‘there would be millions of red-headed men who would apply.’"
+    text <p> 0/55 · 16.0pt/1.40 justify indent 24.0
+      "“‘Not so many as you might think,’ he answered. ‘You see it is really confined t"… (537 chars)
+    text <p> 0/56 · 16.0pt/1.40 justify indent 24.0
+      "“Now, it is a fact, gentlemen, as you may see for yourselves, that my hair is of"… (557 chars)
+    text <p> 0/57 · 16.0pt/1.40 justify indent 24.0
+      "“I never hope to see such a sight as that again, Mr. Holmes. From north, south, "… (1030 chars)
+    text <p> 0/58 · 16.0pt/1.40 justify indent 24.0
+      "“Your experience has been a most entertaining one,” remarked Holmes as his clien"… (190 chars)
+    text <p> 0/59 · 16.0pt/1.40 justify indent 24.0
+      "“There was nothing in the office but a couple of wooden chairs and a deal table,"… (547 chars)
+    text <p> 0/60 · 16.0pt/1.40 justify indent 24.0
+      "“‘This is Mr. Jabez Wilson,’ said my assistant, ‘and he is willing to fill a vac"… (100 chars)
+    text <p> 0/61 · 16.0pt/1.40 justify indent 24.0
+      "“‘And he is admirably suited for it,’ the other answered. ‘He has every requirem"… (331 chars)
+    text <p> 0/62 · 16.0pt/1.40 justify indent 24.0
+      "“‘It would be injustice to hesitate,’ said he. ‘You will, however, I am sure, ex"… (766 chars)
+    text <p> 0/63 · 16.0pt/1.40 justify indent 24.0
+      "“‘My name,’ said he, ‘is Mr. Duncan Ross, and I am myself one of the pensioners "… (178 chars)
+    text <p> 0/64 · 16.0pt/1.40 justify indent 24.0
+      "“I answered that I had not."
+    text <p> 0/65 · 16.0pt/1.40 justify indent 24.0
+      "“His face fell immediately."
+    text <p> 0/66 · 16.0pt/1.40 justify indent 24.0
+      "“‘Dear me!’ he said gravely, ‘that is very serious indeed! I am sorry to hear yo"… (260 chars)
+    text <p> 0/67 · 16.0pt/1.40 justify indent 24.0
+      "“My face lengthened at this, Mr. Holmes, for I thought that I was not to have th"… (181 chars)
+    text <p> 0/68 · 16.0pt/1.40 justify indent 24.0
+      "“‘In the case of another,’ said he, ‘the objection might be fatal, but we must s"… (203 chars)
+    text <p> 0/69 · 16.0pt/1.40 justify indent 24.0
+      "“‘Well, it is a little awkward, for I have a business already,’ said I."
+    text <p> 0/70 · 16.0pt/1.40 justify indent 24.0
+      "“‘Oh, never mind about that, Mr. Wilson!’ said Vincent Spaulding. ‘I should be a"… (112 chars)
+    text <p> 0/71 · 16.0pt/1.40 justify indent 24.0
+      "“‘What would be the hours?’ I asked."
+    text <p> 0/72 · 16.0pt/1.40 justify indent 24.0
+      "“‘Ten to two.’"
+    text <p> 0/73 · 16.0pt/1.40 justify indent 24.0
+      "“Now a pawnbroker’s business is mostly done of an evening, Mr. Holmes, especiall"… (304 chars)
+    text <p> 0/74 · 16.0pt/1.40 justify indent 24.0
+      "“‘That would suit me very well,’ said I. ‘And the pay?’"
+    text <p> 0/75 · 16.0pt/1.40 justify indent 24.0
+      "“‘Is £ 4 a week.’"
+    text <p> 0/76 · 16.0pt/1.40 justify indent 24.0
+      "“‘And the work?’"
+    text <p> 0/77 · 16.0pt/1.40 justify indent 24.0
+      "“‘Is purely nominal.’"
+    text <p> 0/78 · 16.0pt/1.40 justify indent 24.0
+      "“‘What do you call purely nominal?’"
+    text <p> 0/79 · 16.0pt/1.40 justify indent 24.0
+      "“‘Well, you have to be in the office, or at least in the building, the whole tim"… (262 chars)
+    text <p> 0/80 · 16.0pt/1.40 justify indent 24.0
+      "“‘It’s only four hours a day, and I should not think of leaving,’ said I."
+    text <p> 0/81 · 16.0pt/1.40 justify indent 24.0
+      "“‘No excuse will avail,’ said Mr. Duncan Ross; ‘neither sickness nor business no"… (143 chars)
+    text <p> 0/82 · 16.0pt/1.40 justify indent 24.0
+      "“‘And the work?’"
+    text <p> 0/83 · 16.0pt/1.40 justify indent 24.0
+      "“‘Is to copy out the Encyclopædia Britannica. There is the first volume of it in"… (213 chars)
+      · 16.0pt w400 italic "Encyclopædia Britannica"
+    text <p> 0/84 · 16.0pt/1.40 justify indent 24.0
+      "“‘Certainly,’ I answered."
+    text <p> 0/85 · 16.0pt/1.40 justify indent 24.0
+      "“‘Then, good-bye, Mr. Jabez Wilson, and let me congratulate you once more on the"… (284 chars)
+    text <p> 0/86 · 16.0pt/1.40 justify indent 24.0
+      "“Well, I thought over the matter all day, and by evening I was in low spirits ag"… (706 chars)
+      · 16.0pt w400 italic "Encyclopædia Britannica"
+    text <p> 0/87 · 16.0pt/1.40 justify indent 24.0
+      "“Well, to my surprise and delight, everything was as right as possible. The tabl"… (435 chars)
+    text <p> 0/88 · 16.0pt/1.40 justify indent 24.0
+      "“This went on day after day, Mr. Holmes, and on Saturday the manager came in and"… (583 chars)
+    text <p> 0/89 · 16.0pt/1.40 justify indent 24.0
+      "“Eight weeks passed away like this, and I had written about Abbots and Archery a"… (337 chars)
+    text <p> 0/90 · 16.0pt/1.40 justify indent 24.0
+      "“To an end?”"
+    text <p> 0/91 · 16.0pt/1.40 justify indent 24.0
+      "“Yes, sir. And no later than this morning. I went to my work as usual at ten o’c"… (249 chars)
+    text <p> 0/92 · 16.0pt/1.40 justify indent 24.0
+      "He held up a piece of white cardboard about the size of a sheet of note-paper. I"… (103 chars)
+    text <p> 0/93 · 16.0pt/1.40 justify indent 24.0
+      "“THE RED-HEADED LEAGUE IS DISSOLVED. October 9, 1890.”"
+    text <p> 0/94 · 16.0pt/1.40 justify indent 24.0
+      "Sherlock Holmes and I surveyed this curt announcement and the rueful face behind"… (220 chars)
+    text <p> 0/95 · 16.0pt/1.40 justify indent 24.0
+      "“I cannot see that there is anything very funny,” cried our client, flushing up "… (182 chars)
+    text <p> 0/96 · 16.0pt/1.40 justify indent 24.0
+      "“No, no,” cried Holmes, shoving him back into the chair from which he had half r"… (323 chars)
+    text <p> 0/97 · 16.0pt/1.40 justify indent 24.0
+      "“I was staggered, sir. I did not know what to do. Then I called at the offices r"… (430 chars)
+    text <p> 0/98 · 16.0pt/1.40 justify indent 24.0
+      "“‘Well,’ said I, ‘the gentleman at No. 4.’"
+    text <p> 0/99 · 16.0pt/1.40 justify indent 24.0
+      "“‘What, the red-headed man?’"
+    text <p> 0/100 · 16.0pt/1.40 justify indent 24.0
+      "“‘Yes.’"
+    text <p> 0/101 · 16.0pt/1.40 justify indent 24.0
+      "“‘Oh,’ said he, ‘his name was William Morris. He was a solicitor and was using m"… (173 chars)
+    text <p> 0/102 · 16.0pt/1.40 justify indent 24.0
+      "“‘Where could I find him?’"
+    text <p> 0/103 · 16.0pt/1.40 justify indent 24.0
+      "“‘Oh, at his new offices. He did tell me the address. Yes, 17 King Edward Street"… (99 chars)
+    text <p> 0/104 · 16.0pt/1.40 justify indent 24.0
+      "“I started off, Mr. Holmes, but when I got to that address it was a manufactory "… (186 chars)
+    text <p> 0/105 · 16.0pt/1.40 justify indent 24.0
+      "“And what did you do then?” asked Holmes."
+    text <p> 0/106 · 16.0pt/1.40 justify indent 24.0
+      "“I went home to Saxe-Coburg Square, and I took the advice of my assistant. But h"… (397 chars)
+    text <p> 0/107 · 16.0pt/1.40 justify indent 24.0
+      "“And you did very wisely,” said Holmes. “Your case is an exceedingly remarkable "… (244 chars)
+    text <p> 0/108 · 16.0pt/1.40 justify indent 24.0
+      "“Grave enough!” said Mr. Jabez Wilson. “Why, I have lost four pound a week.”"
+    text <p> 0/109 · 16.0pt/1.40 justify indent 24.0
+      "“As far as you are personally concerned,” remarked Holmes, “I do not see that yo"… (341 chars)
+    text <p> 0/110 · 16.0pt/1.40 justify indent 24.0
+      "“No, sir. But I want to find out about them, and who they are, and what their ob"… (219 chars)
+    text <p> 0/111 · 16.0pt/1.40 justify indent 24.0
+      "“We shall endeavour to clear up these points for you. And, first, one or two que"… (208 chars)
+    text <p> 0/112 · 16.0pt/1.40 justify indent 24.0
+      "“About a month then.”"
+    text <p> 0/113 · 16.0pt/1.40 justify indent 24.0
+      "“How did he come?”"
+    text <p> 0/114 · 16.0pt/1.40 justify indent 24.0
+      "“In answer to an advertisement.”"
+    text <p> 0/115 · 16.0pt/1.40 justify indent 24.0
+      "“Was he the only applicant?”"
+    text <p> 0/116 · 16.0pt/1.40 justify indent 24.0
+      "“No, I had a dozen.”"
+    text <p> 0/117 · 16.0pt/1.40 justify indent 24.0
+      "“Why did you pick him?”"
+    text <p> 0/118 · 16.0pt/1.40 justify indent 24.0
+      "“Because he was handy and would come cheap.”"
+    text <p> 0/119 · 16.0pt/1.40 justify indent 24.0
+      "“At half wages, in fact.”"
+    text <p> 0/120 · 16.0pt/1.40 justify indent 24.0
+      "“Yes.”"
+    text <p> 0/121 · 16.0pt/1.40 justify indent 24.0
+      "“What is he like, this Vincent Spaulding?”"
+    text <p> 0/122 · 16.0pt/1.40 justify indent 24.0
+      "“Small, stout-built, very quick in his ways, no hair on his face, though he’s no"… (145 chars)
+    text <p> 0/123 · 16.0pt/1.40 justify indent 24.0
+      "Holmes sat up in his chair in considerable excitement. “I thought as much,” said"… (149 chars)
+    text <p> 0/124 · 16.0pt/1.40 justify indent 24.0
+      "“Yes, sir. He told me that a gipsy had done it for him when he was a lad.”"
+    text <p> 0/125 · 16.0pt/1.40 justify indent 24.0
+      "“Hum!” said Holmes, sinking back in deep thought. “He is still with you?”"
+    text <p> 0/126 · 16.0pt/1.40 justify indent 24.0
+      "“Oh, yes, sir; I have only just left him.”"
+    text <p> 0/127 · 16.0pt/1.40 justify indent 24.0
+      "“And has your business been attended to in your absence?”"
+    text <p> 0/128 · 16.0pt/1.40 justify indent 24.0
+      "“Nothing to complain of, sir. There’s never very much to do of a morning.”"
+    text <p> 0/129 · 16.0pt/1.40 justify indent 24.0
+      "“That will do, Mr. Wilson. I shall be happy to give you an opinion upon the subj"… (190 chars)
+    text <p> 0/130 · 16.0pt/1.40 justify indent 24.0
+      "“Well, Watson,” said Holmes when our visitor had left us, “what do you make of i"… (87 chars)
+    text <p> 0/131 · 16.0pt/1.40 justify indent 24.0
+      "“I make nothing of it,” I answered frankly. “It is a most mysterious business.”"
+    text <p> 0/132 · 16.0pt/1.40 justify indent 24.0
+      "“As a rule,” said Holmes, “the more bizarre a thing is the less mysterious it pr"… (263 chars)
+    text <p> 0/133 · 16.0pt/1.40 justify indent 24.0
+      "“What are you going to do, then?” I asked."
+    text <p> 0/134 · 16.0pt/1.40 justify indent 24.0
+      "“To smoke,” he answered. “It is quite a three pipe problem, and I beg that you w"… (539 chars)
+    text <p> 0/135 · 16.0pt/1.40 justify indent 24.0
+      "“Sarasate plays at the St. James’s Hall this afternoon,” he remarked. “What do y"… (145 chars)
+    text <p> 0/136 · 16.0pt/1.40 justify indent 24.0
+      "“I have nothing to do to-day. My practice is never very absorbing.”"
+    text <p> 0/137 · 16.0pt/1.40 justify indent 24.0
+      "“Then put on your hat and come. I am going through the City first, and we can ha"… (292 chars)
+    text <p> 0/138 · 16.0pt/1.40 justify indent 24.0
+      "We travelled by the Underground as far as Aldersgate; and a short walk took us t"… (1128 chars)
+    text <p> 0/139 · 16.0pt/1.40 justify indent 24.0
+      "“Thank you,” said Holmes, “I only wished to ask you how you would go from here t"… (94 chars)
+    text <p> 0/140 · 16.0pt/1.40 justify indent 24.0
+      "“Third right, fourth left,” answered the assistant promptly, closing the door."
+    text <p> 0/141 · 16.0pt/1.40 justify indent 24.0
+      "“Smart fellow, that,” observed Holmes as we walked away. “He is, in my judgment,"… (220 chars)
+    text <p> 0/142 · 16.0pt/1.40 justify indent 24.0
+      "“Evidently,” said I, “Mr. Wilson’s assistant counts for a good deal in this myst"… (187 chars)
+    text <p> 0/143 · 16.0pt/1.40 justify indent 24.0
+      "“Not him.”"
+    text <p> 0/144 · 16.0pt/1.40 justify indent 24.0
+      "“What then?”"
+    text <p> 0/145 · 16.0pt/1.40 justify indent 24.0
+      "“The knees of his trousers.”"
+    text <p> 0/146 · 16.0pt/1.40 justify indent 24.0
+      "“And what did you see?”"
+    text <p> 0/147 · 16.0pt/1.40 justify indent 24.0
+      "“What I expected to see.”"
+    text <p> 0/148 · 16.0pt/1.40 justify indent 24.0
+      "“Why did you beat the pavement?”"
+    text <p> 0/149 · 16.0pt/1.40 justify indent 24.0
+      "“My dear doctor, this is a time for observation, not for talk. We are spies in a"… (190 chars)
+    text <p> 0/150 · 16.0pt/1.40 justify indent 24.0
+      "The road in which we found ourselves as we turned round the corner from the reti"… (654 chars)
+    text <p> 0/151 · 16.0pt/1.40 justify indent 24.0
+      "“Let me see,” said Holmes, standing at the corner and glancing along the line, “"… (676 chars)
+    text <p> 0/152 · 16.0pt/1.40 justify indent 24.0
+      "My friend was an enthusiastic musician, being himself not only a very capable pe"… (1406 chars)
+    text <p> 0/153 · 16.0pt/1.40 justify indent 24.0
+      "“You want to go home, no doubt, Doctor,” he remarked as we emerged."
+    text <p> 0/154 · 16.0pt/1.40 justify indent 24.0
+      "“Yes, it would be as well.”"
+    text <p> 0/155 · 16.0pt/1.40 justify indent 24.0
+      "“And I have some business to do which will take some hours. This business at Cob"… (103 chars)
+    text <p> 0/156 · 16.0pt/1.40 justify indent 24.0
+      "“Why serious?”"
+    text <p> 0/157 · 16.0pt/1.40 justify indent 24.0
+      "“A considerable crime is in contemplation. I have every reason to believe that w"… (198 chars)
+    text <p> 0/158 · 16.0pt/1.40 justify indent 24.0
+      "“At what time?”"
+    text <p> 0/159 · 16.0pt/1.40 justify indent 24.0
+      "“Ten will be early enough.”"
+    text <p> 0/160 · 16.0pt/1.40 justify indent 24.0
+      "“I shall be at Baker Street at ten.”"
+    text <p> 0/161 · 16.0pt/1.40 justify indent 24.0
+      "“Very well. And, I say, Doctor, there may be some little danger, so kindly put y"… (200 chars)
+    text <p> 0/162 · 16.0pt/1.40 justify indent 24.0
+      "I trust that I am not more dense than my neighbours, but I was always oppressed "… (984 chars)
+      · 16.0pt w400 italic "Encyclopædia"
+    text <p> 0/163 · 16.0pt/1.40 justify indent 24.0
+      "It was a quarter-past nine when I started from home and made my way across the P"… (494 chars)
+    text <p> 0/164 · 16.0pt/1.40 justify indent 24.0
+      "“Ha! Our party is complete,” said Holmes, buttoning up his pea-jacket and taking"… (268 chars)
+    text <p> 0/165 · 16.0pt/1.40 justify indent 24.0
+      "“We’re hunting in couples again, Doctor, you see,” said Jones in his consequenti"… (209 chars)
+    text <p> 0/166 · 16.0pt/1.40 justify indent 24.0
+      "“I hope a wild goose may not prove to be the end of our chase,” observed Mr. Mer"… (99 chars)
+    text <p> 0/167 · 16.0pt/1.40 justify indent 24.0
+      "“You may place considerable confidence in Mr. Holmes, sir,” said the police agen"… (423 chars)
+    text <p> 0/168 · 16.0pt/1.40 justify indent 24.0
+      "“Oh, if you say so, Mr. Jones, it is all right,” said the stranger with deferenc"… (213 chars)
+    text <p> 0/169 · 16.0pt/1.40 justify indent 24.0
+      "“I think you will find,” said Sherlock Holmes, “that you will play for a higher "… (302 chars)
+    text <p> 0/170 · 16.0pt/1.40 justify indent 24.0
+      "“John Clay, the murderer, thief, smasher, and forger. He’s a young man, Mr. Merr"… (635 chars)
+    text <p> 0/171 · 16.0pt/1.40 justify indent 24.0
+      "“I hope that I may have the pleasure of introducing you to-night. I’ve had one o"… (323 chars)
+    text <p> 0/172 · 16.0pt/1.40 justify indent 24.0
+      "Sherlock Holmes was not very communicative during the long drive and lay back in"… (243 chars)
+    text <p> 0/173 · 16.0pt/1.40 justify indent 24.0
+      "“We are close there now,” my friend remarked. “This fellow Merryweather is a ban"… (415 chars)
+    text <p> 0/174 · 16.0pt/1.40 justify indent 24.0
+      "We had reached the same crowded thoroughfare in which we had found ourselves in "… (662 chars)
+    text <p> 0/175 · 16.0pt/1.40 justify indent 24.0
+      "“You are not very vulnerable from above,” Holmes remarked as he held up the lant"… (104 chars)
+    text <p> 0/176 · 16.0pt/1.40 justify indent 24.0
+      "“Nor from below,” said Mr. Merryweather, striking his stick upon the flags which"… (174 chars)
+    text <p> 0/177 · 16.0pt/1.40 justify indent 24.0
+      "“I must really ask you to be a little more quiet!” said Holmes severely. “You ha"… (243 chars)
+    text <p> 0/178 · 16.0pt/1.40 justify indent 24.0
+      "The solemn Mr. Merryweather perched himself upon a crate, with a very injured ex"… (357 chars)
+    text <p> 0/179 · 16.0pt/1.40 justify indent 24.0
+      "“We have at least an hour before us,” he remarked, “for they can hardly take any"… (574 chars)
+    text <p> 0/180 · 16.0pt/1.40 justify indent 24.0
+      "“It is our French gold,” whispered the director. “We have had several warnings t"… (118 chars)
+    text <p> 0/181 · 16.0pt/1.40 justify indent 24.0
+      "“Your French gold?”"
+    text <p> 0/182 · 16.0pt/1.40 justify indent 24.0
+      "“Yes. We had occasion some months ago to strengthen our resources and borrowed f"… (494 chars)
+    text <p> 0/183 · 16.0pt/1.40 justify indent 24.0
+      "“Which were very well justified,” observed Holmes. “And now it is time that we a"… (245 chars)
+    text <p> 0/184 · 16.0pt/1.40 justify indent 24.0
+      "“And sit in the dark?”"
+    text <p> 0/185 · 16.0pt/1.40 justify indent 24.0
+      "“I am afraid so. I had brought a pack of cards in my pocket, and I thought that,"… (618 chars)
+      · 16.0pt w400 italic "partie carrée"
+    text <p> 0/186 · 16.0pt/1.40 justify indent 24.0
+      "I placed my revolver, cocked, upon the top of the wooden case behind which I cro"… (512 chars)
+    text <p> 0/187 · 16.0pt/1.40 justify indent 24.0
+      "“They have but one retreat,” whispered Holmes. “That is back through the house i"… (155 chars)
+    text <p> 0/188 · 16.0pt/1.40 justify indent 24.0
+      "“I have an inspector and two officers waiting at the front door.”"
+    text <p> 0/189 · 16.0pt/1.40 justify indent 24.0
+      "“Then we have stopped all the holes. And now we must be silent and wait.”"
+    text <p> 0/190 · 16.0pt/1.40 justify indent 24.0
+      "What a time it seemed! From comparing notes afterwards it was but an hour and a "… (650 chars)
+    text <p> 0/191 · 16.0pt/1.40 justify indent 24.0
+      "At first it was but a lurid spark upon the stone pavement. Then it lengthened ou"… (513 chars)
+    text <p> 0/192 · 16.0pt/1.40 justify indent 24.0
+      "Its disappearance, however, was but momentary. With a rending, tearing sound, on"… (597 chars)
+    text <p> 0/193 · 16.0pt/1.40 justify indent 24.0
+      "“It’s all clear,” he whispered. “Have you the chisel and the bags? Great Scott! "… (123 chars)
+    text <p> 0/194 · 16.0pt/1.40 justify indent 24.0
+      "Sherlock Holmes had sprung out and seized the intruder by the collar. The other "… (321 chars)
+    text <p> 0/195 · 16.0pt/1.40 justify indent 24.0
+      "“It’s no use, John Clay,” said Holmes blandly. “You have no chance at all.”"
+    text <p> 0/196 · 16.0pt/1.40 justify indent 24.0
+      "“So I see,” the other answered with the utmost coolness. “I fancy that my pal is"… (134 chars)
+    text <p> 0/197 · 16.0pt/1.40 justify indent 24.0
+      "“There are three men waiting for him at the door,” said Holmes."
+    text <p> 0/198 · 16.0pt/1.40 justify indent 24.0
+      "“Oh, indeed! You seem to have done the thing very completely. I must compliment "… (85 chars)
+    text <p> 0/199 · 16.0pt/1.40 justify indent 24.0
+      "“And I you,” Holmes answered. “Your red-headed idea was very new and effective.”"
+    text <p> 0/200 · 16.0pt/1.40 justify indent 24.0
+      "“You’ll see your pal again presently,” said Jones. “He’s quicker at climbing dow"… (138 chars)
+    text <p> 0/201 · 16.0pt/1.40 justify indent 24.0
+      "“I beg that you will not touch me with your filthy hands,” remarked our prisoner"… (263 chars)
+    text <p> 0/202 · 16.0pt/1.40 justify indent 24.0
+      "“All right,” said Jones with a stare and a snigger. “Well, would you please, sir"… (167 chars)
+    text <p> 0/203 · 16.0pt/1.40 justify indent 24.0
+      "“That is better,” said John Clay serenely. He made a sweeping bow to the three o"… (140 chars)
+    text <p> 0/204 · 16.0pt/1.40 justify indent 24.0
+      "“Really, Mr. Holmes,” said Mr. Merryweather as we followed them from the cellar,"… (313 chars)
+    text <p> 0/205 · 16.0pt/1.40 justify indent 24.0
+      "“I have had one or two little scores of my own to settle with Mr. John Clay,” sa"… (348 chars)
+    text <p> 0/206 · 16.0pt/1.40 justify indent 24.0
+      "“You see, Watson,” he explained in the early hours of the morning as we sat over"… (1036 chars)
+      · 16.0pt w400 italic "Encyclopædia"
+    text <p> 0/207 · 16.0pt/1.40 justify indent 24.0
+      "“But how could you guess what the motive was?”"
+    text <p> 0/208 · 16.0pt/1.40 justify indent 24.0
+      "“Had there been women in the house, I should have suspected a mere vulgar intrig"… (853 chars)
+    text <p> 0/209 · 16.0pt/1.40 justify indent 24.0
+      "“So far I had got when we went to visit the scene of action. I surprised you by "… (877 chars)
+    text <p> 0/210 · 16.0pt/1.40 justify indent 24.0
+      "“And how could you tell that they would make their attempt to-night?” I asked."
+    text <p> 0/211 · 16.0pt/1.40 justify indent 24.0
+      "“Well, when they closed their League offices that was a sign that they cared no "… (443 chars)
+    text <p> 0/212 · 16.0pt/1.40 justify indent 24.0
+      "“You reasoned it out beautifully,” I exclaimed in unfeigned admiration. “It is s"… (127 chars)
+    text <p> 0/213 · 16.0pt/1.40 justify indent 24.0
+      "“It saved me from ennui,” he answered, yawning. “Alas! I already feel it closing"… (215 chars)
+    text <p> 0/214 · 16.0pt/1.40 justify indent 24.0
+      "“And you are a benefactor of the race,” said I."
+    text <p> 0/215 · 16.0pt/1.40 justify indent 24.0
+      "He shrugged his shoulders. “Well, perhaps, after all, it is of some little use,”"… (178 chars)
+      · 16.0pt w400 italic "L’homme c’est rien—l’œuvre c’est tout"

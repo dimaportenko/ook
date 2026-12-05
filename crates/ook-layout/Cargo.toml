@@ -8,3 +8,14 @@ license.workspace = true
 
 [dependencies]
 ook-core.workspace = true
+parley.workspace = true
+swash.workspace = true
+roxmltree.workspace = true
+simplecss.workspace = true
+html-escape = "0.2"
+log.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+ook-testkit.workspace = true
+insta.workspace = true
