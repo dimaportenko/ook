@@ -1,6 +1,8 @@
-//! Fake services for driving [`app`](crate::app) in tests (#21 Q4). Slice 1 needs only a
-//! publication backed by a committed fixture.
+//! Fake services for driving [`app`](crate::app) in tests (#21 Q4): a publication backed by a
+//! committed fixture, and a gate that holds the layout worker back from neighbour chapters.
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use rune::Runtime;
@@ -13,8 +15,71 @@ pub fn services() -> Services {
     Services::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/pg1661.epub"))
 }
 
-/// Runs frames until the layout worker has finished the chapter and the mounted pages' rasters
-/// (or failed), waiting on the worker's channel rather than the clock, so what a test sees never
+/// The committed fixture with the worker's neighbour layouts held back: it lays out only the
+/// chapter the book opens at until [`open_gate`]. For "a turn into a chapter that isn't laid out
+/// yet", without racing the worker.
+pub fn gated_services() -> Services {
+    Services {
+        neighbour_gate: Some(Gate::default()),
+        ..services()
+    }
+}
+
+/// Lets the worker lay out every chapter it's asked for from now on (see [`gated_services`]).
+/// Its layouts are then owed, so [`settle`] waits for them.
+pub fn open_gate(rt: &mut Runtime<State>) {
+    rt.update(|s, _| {
+        if let Some(book) = &s.book {
+            book.open_gate();
+        }
+    });
+}
+
+/// Holds the worker back from neighbour chapters again (see [`gated_services`]). Call it while
+/// the worker is idle (after [`settle`]), so what it holds back never depends on timing.
+pub fn close_gate(rt: &mut Runtime<State>) {
+    rt.update(|s, _| {
+        if let Some(gate) = s.book.as_ref().and_then(|b| b.gate()) {
+            gate.close();
+        }
+    });
+}
+
+/// The tests' hold on the layout worker: while closed, it lays out only the chapter the book
+/// opened at. Production code never sets one.
+#[derive(Clone, Default)]
+pub struct Gate(Arc<AtomicBool>);
+
+impl Gate {
+    pub(crate) fn is_open(&self) -> bool {
+        self.0.load(Ordering::SeqCst)
+    }
+
+    pub(crate) fn open(&self) {
+        self.0.store(true, Ordering::SeqCst);
+    }
+
+    fn close(&self) {
+        self.0.store(false, Ordering::SeqCst);
+    }
+}
+
+impl PartialEq for Gate {
+    fn eq(&self, other: &Gate) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl Eq for Gate {}
+
+impl std::fmt::Debug for Gate {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Gate({})", if self.is_open() { "open" } else { "closed" })
+    }
+}
+
+/// Runs frames until the layout worker has finished the chapters of the focus window and the
+/// mounted pages' rasters (or failed), waiting on the worker's channel rather than the clock, so what a test sees never
 /// depends on timing.
 ///
 /// While the book is busy but the worker owes nothing, the next move is the app's (#52): the
@@ -61,6 +126,6 @@ mod tests {
         settle(&mut rt);
         let book = rt.state.book().unwrap();
         assert!(matches!(book.status(), Status::Ready), "{:?}", book.status());
-        assert!(book.pixels(book.current()).is_some());
+        assert!(book.pixels(book.spot().unwrap()).is_some());
     }
 }
