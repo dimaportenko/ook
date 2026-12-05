@@ -19,8 +19,20 @@ A place in a **content document** that doesn't depend on layout: an element and 
 _Avoid_: Selector, locator, CFI, bookmark
 
 **Reading position**:
-Where the reader is in a **publication**: a spine item plus the **text anchor** of the first character of the **page** they're on. Only navigation moves it; re-pagination never does. The page number is always derived from it, never stored.
+Where the reader is in a **publication**: a spine item plus the **text anchor** of the first character of the **page** they're on. Only navigation moves it; re-pagination never does. The page number is always derived from it, never stored. A **landing** that waited for its chapter commits the place it aimed at instead: the chapter's start for a turn onto its first page, or the target's own anchor for a jump.
 _Avoid_: Progress, location, current page
+
+**Page strip**:
+The pages of the whole **publication** in spine order, one after another, as the reader turns through them. Only the current chapter and its two neighbours are laid out at any time; the rest of the strip is laid out as the reader nears it.
+_Avoid_: Scroller, carousel, book-wide pagination
+
+**Spot**:
+A **page** in the **page strip**: a spine item and the page's index in that **content document**'s pages. It's what's on screen, derived from layout, unlike the **reading position**.
+_Avoid_: Page number, location
+
+**Landing**:
+Where a **page turn** or a jump ends up. When its chapter isn't laid out yet the landing is *awaited*: the old page stays on screen (a page newly mounted while a resize's re-layout is in flight may be blank for that moment, #76), turns made meanwhile add to it, and it lands once the chapter is laid out.
+_Avoid_: Pending navigation, seek
 
 **Page turn**:
 Moving the **reading position** one **page** forward or back. A turn that crosses into the next or previous **content document** is the same kind of turn as one inside a chapter; there is no separate chapter transition.

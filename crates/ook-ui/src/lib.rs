@@ -2,15 +2,17 @@
 //! shell hands it (#10). `apps/macos` runs it in a window; `apps/ios/ook-ios` hands it to Rune's
 //! `RuneView` (ADR-0004). Tests run it headless with [`testing`]'s services.
 //!
-//! Slice 1 so far: the book view opens one chapter, lays it out on a worker thread, shows its
-//! pages as `Pixels` under one selectable text layer per block, and turns them by key and edge
-//! click, with an "N of M" label. The current page is the accessible document (#23). A resize
-//! lays the chapter out again once it pauses, on the page holding the reading position. A
-//! memory warning (iOS) gives back the layout worker's glyph cache and keeps the mounted pages.
+//! The book view is one page strip across chapters (#12): the current chapter and its
+//! neighbours are laid out on a worker thread and shown as `Pixels` under one selectable text
+//! layer per block, turned by key, edge click and edge tap across chapter boundaries, with an
+//! "N of M" label for the current chapter. The current page is the accessible document (#23). A
+//! resize lays the chapters out again once it pauses, on the page holding the reading position.
+//! A memory warning (iOS) gives back the layout worker's glyph cache and keeps the mounted pages.
 //! On iOS the page sits inside the safe area, with the paper filling the view to its edges.
 
 use std::path::PathBuf;
 
+use ook_core::Spot;
 use ook_core::page_label;
 use ook_layout::Viewport;
 use rune::{
@@ -30,6 +32,10 @@ pub struct Services {
     pub publication: Source,
     /// The spine index to open, or `None` for the first content document with text.
     pub spine: Option<usize>,
+    /// Tests only ([`testing::gated_services`]): holds the layout worker back from neighbour
+    /// chapters. Always `None` in the apps.
+    #[doc(hidden)]
+    pub neighbour_gate: Option<testing::Gate>,
 }
 
 impl Services {
@@ -38,6 +44,7 @@ impl Services {
         Services {
             publication: Source::Path(path.into()),
             spine: None,
+            neighbour_gate: None,
         }
     }
 
@@ -47,6 +54,7 @@ impl Services {
         Services {
             publication: Source::CompiledIn(bytes),
             spine: None,
+            neighbour_gate: None,
         }
     }
 }
@@ -256,15 +264,20 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         Status::Loading => safe,
         Status::Failed(e) => safe.center().child(text(e.clone()).color(ink())),
         Status::Ready => {
+            let (Some(current), Some(page)) = (book.spot(), book.spot().and_then(|s| book.page(s))) else {
+                return stage.child(safe);
+            };
             let mut safe = safe;
-            // The mounted pages side by side, the current one over the viewport. A turn snaps
-            // (slice 5 animates it).
-            for i in book.mounted() {
-                safe = safe.child(page_el(book, i));
+            // The mounted pages side by side along the strip, the current one over the viewport.
+            // A turn snaps (slice 5 animates it).
+            let mounted = book.mounted();
+            let here = mounted.iter().position(|&s| s == current).unwrap_or_default();
+            for (k, &spot) in mounted.iter().enumerate() {
+                let dx = (k as f32 - here as f32) * page.width;
+                safe = safe.child(page_el(book, current, spot, dx));
             }
-            let page = &book.pages()[book.current()];
             safe.child(
-                text(page_label(book.current(), book.pages().len()))
+                text(page_label(current.page, book.pages().len()))
                     .key("page-label")
                     // The page's document label says it already.
                     .a11y_hidden()
@@ -279,18 +292,25 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     stage.child(safe)
 }
 
-/// Page `i` (#23): its raster, hidden from accessibility, under one text layer per block, all
-/// one selection. The current page is the document a screen reader reads; the other mounted
-/// pages are hidden from it.
-fn page_el(book: &Book, i: usize) -> El {
-    let page = &book.pages()[i];
-    let dx = (i as f32 - book.current() as f32) * page.width;
+/// The page at `spot` (#23), `dx` from the viewport's left edge: its raster, hidden from
+/// accessibility, under one text layer per block, all one selection. The current page is the
+/// document a screen reader reads; the other mounted pages are hidden from it.
+///
+/// The current chapter's pages keep slice 1's keys (`page-{i}`, `text-{i}-{k}`); a neighbour's
+/// carry its spine index too (`page-{spine}-{i}`).
+fn page_el(book: &Book, current: Spot, spot: Spot, dx: f32) -> El {
+    let Some(page) = book.page(spot) else { return el() };
+    let id = if spot.spine_index == current.spine_index {
+        spot.page.to_string()
+    } else {
+        format!("{}-{}", spot.spine_index, spot.page)
+    };
     let mut raster = el().absolute(0.0, 0.0).size(page.width, page.height).a11y_hidden();
-    if let Some(pixels) = book.pixels(i) {
+    if let Some(pixels) = book.pixels(spot) {
         raster = raster.pixels(pixels);
     }
     let mut el = el()
-        .key(format!("page-{i}"))
+        .key(format!("page-{id}"))
         .absolute(dx, 0.0)
         .size(page.width, page.height)
         .selection_group(true)
@@ -302,16 +322,16 @@ fn page_el(book: &Book, i: usize) -> El {
         .focusable(true)
         .on_key_preview(on_key)
         .child(raster);
-    el = if i == book.current() {
+    el = if spot == current {
         el.role("document")
-            .label(format!("Page {} of {}", i + 1, book.pages().len()))
+            .label(format!("Page {} of {}", spot.page + 1, book.pages().len()))
     } else {
         el.a11y_hidden()
     };
-    for (k, block) in book.texts(i).iter().enumerate() {
+    for (k, block) in book.texts(spot).iter().enumerate() {
         let [x, y, w, h] = block.rect;
         let mut layer = positioned_text(&block.text)
-            .key(format!("text-{i}-{k}"))
+            .key(format!("text-{id}-{k}"))
             .absolute(x, y)
             .size(w, h)
             // Rune's default, white at 20%, only fades the ink on light paper.

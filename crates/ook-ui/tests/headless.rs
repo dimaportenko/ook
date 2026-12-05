@@ -31,7 +31,8 @@ fn opens_the_first_document_with_text_on_its_first_page() {
     // The page fills the view and its raster is at the window's scale.
     let ([_, _, w, h], _) = rt.presented("page-0").expect("the first page is on screen");
     assert_eq!((w, h), (800.0, 600.0));
-    assert_eq!(book.pixels(0).expect("page 1 is drawn").size(), (1600, 1200));
+    let first = book.spot().expect("a page landed");
+    assert_eq!(book.pixels(first).expect("page 1 is drawn").size(), (1600, 1200));
 }
 
 #[test]
@@ -158,8 +159,6 @@ fn edge_tap_turns() {
         tap(&mut rt, x, 300.0);
     }
     assert_eq!((shown(&rt), label(&rt)), (1, format!("2 of {count}")));
-    // The chapter's first page: nothing before it.
-    tap(&mut rt, 10.0, 300.0);
     tap(&mut rt, 10.0, 300.0);
     assert_eq!((shown(&rt), label(&rt)), (0, format!("1 of {count}")));
     assert!(!rt.animating, "a tap turn snaps");
@@ -175,14 +174,155 @@ fn centre_click_does_not_turn() {
     assert_eq!((shown(&rt), label(&rt)), (1, format!("2 of {count}")));
 }
 
+/// Opens spine item `spine` and settles: the chapter, its neighbours and the mounted rasters.
+fn at_spine(spine: usize) -> Runtime<ook_ui::State> {
+    runtime(Services {
+        spine: Some(spine),
+        ..testing::services()
+    })
+}
+
+/// Turns forward to the current chapter's last page, one settled key press at a time.
+fn to_last_page(rt: &mut Runtime<ook_ui::State>) {
+    let count = rt.state.book().expect("a book").pages().len();
+    for _ in 1..count {
+        press(rt, Key::Right, false);
+    }
+    assert_eq!(rt.state.book().unwrap().current(), count - 1);
+}
+
+/// The text anchor of the current page's first char: what a turn onto it commits. It restates
+/// `Chapter::anchor_of` on purpose, from the page's own segments, as the spec's definition.
+fn first_char(book: &ook_ui::Book) -> ook_core::TextAnchor {
+    let s = &book.pages()[book.current()].segments[0];
+    ook_core::TextAnchor {
+        path: s.path.to_vec(),
+        offset: s.source.start,
+    }
+}
+
 #[test]
-fn no_turn_past_chapter_ends() {
-    let (mut rt, count) = league();
+fn turn_forward_across_chapter_lands_on_first_page() {
+    // A Scandal in Bohemia's last page, then on: The Red-Headed League's first.
+    let mut rt = at_spine(2);
+    to_last_page(&mut rt);
+    press(&mut rt, Key::Right, false);
+
+    let book = rt.state.book().unwrap();
+    let count = book.pages().len();
+    assert_eq!((book.spine_index(), shown(&rt)), (Some(3), 0));
+    assert!(first_page_text(&rt).contains("THE RED-HEADED LEAGUE"));
+    assert_eq!(label(&rt), format!("1 of {count}"));
+    let position = book.position().expect("a turn commits the reading position");
+    assert_eq!((position.spine_index, &position.anchor), (3, &first_char(book)));
+}
+
+#[test]
+fn turn_back_across_chapter_lands_on_last_page() {
+    let mut rt = at_spine(3);
+    click(&mut rt, 10.0, 300.0);
+
+    // The end of A Scandal in Bohemia.
+    let book = rt.state.book().unwrap();
+    let count = book.pages().len();
+    assert_eq!((book.spine_index(), shown(&rt)), (Some(2), count - 1));
+    assert!(book.pages()[count - 1].text.contains("honourable title of the woman"));
+    assert_eq!(label(&rt), format!("{count} of {count}"));
+    let position = book.position().unwrap();
+    assert_eq!((position.spine_index, &position.anchor), (2, &first_char(book)));
+}
+
+#[test]
+fn turn_into_unlaid_neighbour_completes() {
+    let mut rt = ook_ui::app(Services {
+        spine: Some(3),
+        ..testing::gated_services()
+    })
+    .headless_runtime((800.0, 600.0), Env::new(false, 2.0));
+    settle(&mut rt);
+    to_last_page(&mut rt);
+    let last = shown(&rt);
+    let before = rt.state.book().unwrap().position().cloned();
+
+    // The turns are taken, but the next chapter isn't laid out: the old page stays.
+    press(&mut rt, Key::Right, false);
+    press(&mut rt, Key::Right, false);
+    let book = rt.state.book().unwrap();
+    assert_eq!((book.spine_index(), shown(&rt)), (Some(3), last));
+    assert_eq!(book.position().cloned(), before);
+
+    // Once it is, they add up: the second page of the next chapter, its first char committed.
+    testing::open_gate(&mut rt);
+    settle(&mut rt);
+    let book = rt.state.book().unwrap();
+    assert_eq!((book.spine_index(), shown(&rt)), (Some(4), 1));
+    let position = book.position().unwrap();
+    assert_eq!((position.spine_index, &position.anchor), (4, &first_char(book)));
+    assert!(!rt.animating);
+
+    // One turn alone lands on the chapter's first page and commits the chapter start.
+    let mut rt = ook_ui::app(Services {
+        spine: Some(3),
+        ..testing::gated_services()
+    })
+    .headless_runtime((800.0, 600.0), Env::new(false, 2.0));
+    settle(&mut rt);
+    to_last_page(&mut rt);
+    press(&mut rt, Key::Right, false);
+    testing::open_gate(&mut rt);
+    settle(&mut rt);
+    let book = rt.state.book().unwrap();
+    assert_eq!((book.spine_index(), shown(&rt)), (Some(4), 0));
+    assert!(first_page_text(&rt).contains("A CASE OF IDENTITY"));
+    let position = book.position().unwrap();
+    assert_eq!(
+        (position.spine_index, &position.anchor),
+        (4, &ook_core::TextAnchor::default())
+    );
+}
+
+#[test]
+fn mounted_pages_span_the_boundary() {
+    let mut rt = at_spine(2);
+    to_last_page(&mut rt);
+    let book = rt.state.book().unwrap();
+    let last = book.current();
+    let spot = |spine_index, page| ook_core::Spot { spine_index, page };
+    assert_eq!(
+        book.mounted(),
+        [
+            spot(2, last - 2),
+            spot(2, last - 1),
+            spot(2, last),
+            spot(3, 0),
+            spot(3, 1)
+        ]
+    );
+    // The next chapter's first pages are drawn before any turn reaches them, one page to the
+    // right of the current one.
+    for page in [0, 1] {
+        assert_eq!(book.pixels(spot(3, page)).map(|p| p.size()), Some((1600, 1200)));
+    }
+    assert_eq!(rt.presented("page-3-0").map(|(r, _)| r[0]), Some(800.0));
+}
+
+// #12 changed slice 1's `no_turn_past_chapter_ends`: a chapter's ends are turned across now, and
+// only the book's stop a turn.
+#[test]
+fn no_turn_past_book_ends() {
+    // The cover: one blank page, with nothing before it.
+    let mut rt = at_spine(0);
+    assert_eq!(rt.state.book().unwrap().pages().len(), 1);
     press(&mut rt, Key::Left, false);
     click(&mut rt, 10.0, 300.0);
-    assert_eq!((shown(&rt), label(&rt)), (0, format!("1 of {count}")));
+    assert_eq!(
+        (rt.state.book().unwrap().spine_index(), label(&rt)),
+        (Some(0), "1 of 1".into())
+    );
 
-    // Past the last page, in one burst of keys.
+    // The licence: past its last page, in one burst of keys.
+    let mut rt = at_spine(14);
+    let count = rt.state.book().unwrap().pages().len();
     for _ in 0..count + 3 {
         rt.key(KeyEvent {
             key: Key::Right,
@@ -191,9 +331,12 @@ fn no_turn_past_chapter_ends() {
         rt.frame(0.0);
     }
     settle(&mut rt);
-    assert_eq!((shown(&rt), label(&rt)), (count - 1, format!("{count} of {count}")));
+    let at_end = (Some(14), count - 1, format!("{count} of {count}"));
+    let book = rt.state.book().unwrap();
+    assert_eq!((book.spine_index(), shown(&rt), label(&rt)), at_end);
     click(&mut rt, 790.0, 300.0);
-    assert_eq!((shown(&rt), label(&rt)), (count - 1, format!("{count} of {count}")));
+    let book = rt.state.book().unwrap();
+    assert_eq!((book.spine_index(), shown(&rt), label(&rt)), at_end);
 }
 
 /// Runs `seconds` of virtual time at 60 Hz, asserting the app asks for no frame on any of them:
@@ -434,7 +577,16 @@ fn assert_holds(book: &ook_ui::Book, page: usize, anchor: &ook_core::TextAnchor)
 
 #[test]
 fn resize_keeps_anchor() {
-    let (mut rt, _) = league();
+    // The Red-Headed League with its neighbours laid out, and the gate closed again so that the
+    // resize lays out only this chapter until the test says.
+    let mut rt = ook_ui::app(Services {
+        spine: Some(3),
+        ..testing::gated_services()
+    })
+    .headless_runtime((800.0, 600.0), Env::new(false, 2.0));
+    testing::open_gate(&mut rt);
+    settle(&mut rt);
+    testing::close_gate(&mut rt);
     for _ in 0..5 {
         rt.key(KeyEvent {
             key: Key::Right,
@@ -487,6 +639,70 @@ fn resize_keeps_anchor() {
     assert_eq!(label(&rt), format!("{} of {count}", page + 1));
     // Re-pagination never rewrites the reading position.
     assert_eq!(book.position(), Some(&position));
+
+    // A turn back across the boundary before the previous chapter is laid out at the new size
+    // waits for it, rather than landing on the page count it had before; then it lands on its
+    // last page, at the new size.
+    for _ in 0..page {
+        press(&mut rt, Key::Left, false);
+    }
+    assert_eq!((rt.state.book().unwrap().spine_index(), shown(&rt)), (Some(3), 0));
+    press(&mut rt, Key::Left, false);
+    assert_eq!((rt.state.book().unwrap().spine_index(), shown(&rt)), (Some(3), 0));
+    testing::open_gate(&mut rt);
+    settle(&mut rt);
+    let book = rt.state.book().unwrap();
+    let count = book.pages().len();
+    assert_eq!((book.spine_index(), shown(&rt)), (Some(2), count - 1));
+    assert!(book.pages()[count - 1].text.contains("honourable title of the woman"));
+    assert_eq!(
+        rt.presented(&format!("page-{}", count - 1)).map(|(r, _)| (r[2], r[3])),
+        Some((420.0, 520.0))
+    );
+}
+
+/// A re-layout that reaches the next chapter before the one it left: a turn back across the
+/// boundary waits for the previous chapter at the new size, rather than landing on the page count
+/// it had at the old size.
+#[test]
+fn turn_after_relayout_awaits_stale_neighbour() {
+    let mut rt = ook_ui::app(Services {
+        spine: Some(4),
+        ..testing::gated_services()
+    })
+    .headless_runtime((800.0, 600.0), Env::new(false, 2.0));
+    testing::open_gate(&mut rt);
+    settle(&mut rt);
+    press(&mut rt, Key::Left, false);
+    assert_eq!(rt.state.book().unwrap().spine_index(), Some(3));
+
+    // The resize lays out only chapter 4 again (the gate holds the rest back).
+    testing::close_gate(&mut rt);
+    rt.set_viewport((420.0, 520.0), 2.0);
+    rt.frame(1.0 / 60.0);
+    rt.frame(1.0 / 60.0);
+    rt.frame(0.2);
+    settle(&mut rt);
+
+    press(&mut rt, Key::Right, false);
+    assert_eq!((rt.state.book().unwrap().spine_index(), shown(&rt)), (Some(4), 0));
+    press(&mut rt, Key::Left, false);
+    assert_eq!((rt.state.book().unwrap().spine_index(), shown(&rt)), (Some(4), 0));
+
+    testing::open_gate(&mut rt);
+    settle(&mut rt);
+    let book = rt.state.book().unwrap();
+    let count = book.pages().len();
+    assert_eq!((book.spine_index(), shown(&rt)), (Some(3), count - 1));
+    assert!(
+        book.pages()[count - 1].text.contains("Gustave Flaubert"),
+        "{}",
+        book.pages()[count - 1].text
+    );
+    assert_eq!(
+        rt.presented(&format!("page-{}", count - 1)).map(|(r, _)| (r[2], r[3])),
+        Some((420.0, 520.0))
+    );
 }
 
 /// An iPhone's view in portrait and landscape, in points, at its scale of 3.
@@ -653,13 +869,14 @@ fn memory_warning(rt: &mut Runtime<ook_ui::State>) {
     rt.update_if(ook_ui::on_memory_warning);
 }
 
-/// Each mounted page's raster bytes, by page index.
-fn mounted_rasters(rt: &Runtime<ook_ui::State>) -> Vec<(usize, Vec<u8>)> {
+/// Each mounted page's raster bytes, by spot.
+fn mounted_rasters(rt: &Runtime<ook_ui::State>) -> Vec<(ook_core::Spot, Vec<u8>)> {
     let book = rt.state.book().expect("a book");
     book.mounted()
-        .map(|i| {
-            let pixels = book.pixels(i).unwrap_or_else(|| panic!("page {} is drawn", i + 1));
-            (i, pixels.to_rgba().expect("rgba").2)
+        .into_iter()
+        .map(|spot| {
+            let pixels = book.pixels(spot).unwrap_or_else(|| panic!("{spot:?} is drawn"));
+            (spot, pixels.to_rgba().expect("rgba").2)
         })
         .collect()
 }
@@ -689,7 +906,11 @@ fn memory_warning_keeps_mounted_pages() {
 #[test]
 fn turn_after_memory_warning_draws_its_pages() {
     let (mut rt, _) = league();
-    let first = mounted_rasters(&rt);
+    // The chapter's first three pages (the previous chapter's last two are mounted too).
+    let first: Vec<_> = (mounted_rasters(&rt).into_iter())
+        .filter(|(spot, _)| spot.spine_index == 3)
+        .take(3)
+        .collect();
     // Pages 1 to 3 leave the mounted five, then the warning drops the worker's glyph cache.
     for _ in 0..5 {
         press(&mut rt, Key::Right, false);

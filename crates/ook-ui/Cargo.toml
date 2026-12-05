@@ -9,6 +9,7 @@ license.workspace = true
 [dependencies]
 ook-core.workspace = true
 ook-layout.workspace = true
+log.workspace = true
 rune.workspace = true
 
 [dev-dependencies]

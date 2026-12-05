@@ -10,7 +10,7 @@ A **text anchor** is the path of element-child indices from `<body>` plus a char
 
 ## Consequences
 
-- Only navigation sets the stored anchor: a page turn, ToC, a link, opening a book. It marks the first character of the page. Re-pagination maps anchor → page and never rewrites the anchor. This closes ook-reader's anchor ratchet by design.
+- Only navigation sets the stored anchor: a page turn, ToC, a link, opening a book. It marks the first character of the page. (Amended by #58: a landing that waits for its chapter to be laid out commits what it aimed at instead, so opening a book or turning into a chapter not yet laid out commits the chapter start, `TextAnchor::default()`, and a jump commits its fragment's anchor. It's on the same page; see **Landing** in GLOSSARY.md.) Re-pagination maps anchor → page and never rewrites the anchor. This closes ook-reader's anchor ratchet by design.
 - `ook-layout` must keep, for every laid-out run, its source element path and source-text range, including the characters that collapsing removes. Only then can both directions of the mapping be exact.
 - The required property test: for every page `p`, under varied viewports and reading settings, `page_of(anchor_of(p)) == p`.
 - An anchor that no longer resolves, after a book is re-imported or edited, falls back to the start of its chapter. It never blocks opening the book.
