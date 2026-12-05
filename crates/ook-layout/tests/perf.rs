@@ -18,15 +18,18 @@ fn layout_red_headed_league_under_200ms() {
 
     // The first layout warms parley's caches; report it and the steady state.
     let mut times = Vec::new();
-    let mut pages = Vec::new();
+    let mut chapter = None;
     for _ in 0..5 {
         let t = Instant::now();
-        pages = engine
-            .paginate(doc(&bytes), &NoResources, &ReadingSettings::default(), VIEWPORT)
-            .unwrap();
+        chapter = Some(
+            engine
+                .paginate(doc(&bytes), &NoResources, &ReadingSettings::default(), VIEWPORT)
+                .unwrap(),
+        );
         times.push(t.elapsed());
     }
 
+    let pages = chapter.expect("laid out").pages().to_vec();
     let mut cx = RasterContext::new();
     let raster_ms: Vec<f64> = pages
         .iter()

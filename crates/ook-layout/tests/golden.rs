@@ -6,11 +6,11 @@ mod support;
 use ook_core::Theme;
 use ook_layout::{RasterContext, raster};
 use ook_testkit::{Image, Tolerance, assert_png_golden};
-use support::{VIEWPORT, fixture, pages};
+use support::{VIEWPORT, chapter, fixture};
 
 fn check(fixture_name: &str, page: usize, golden: &str) {
-    let pages = pages(&fixture(fixture_name), VIEWPORT);
-    let r = raster(&pages[page - 1], 2.0, Theme::Day, &mut RasterContext::new());
+    let chapter = chapter(&fixture(fixture_name), VIEWPORT);
+    let r = raster(&chapter.pages()[page - 1], 2.0, Theme::Day, &mut RasterContext::new());
     let path = format!("{}/tests/golden/{golden}", env!("CARGO_MANIFEST_DIR"));
     assert_png_golden(path, &Image::new(r.width, r.height, r.rgba), Tolerance::default());
 }
