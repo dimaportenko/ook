@@ -570,7 +570,7 @@ fn focused(rt: &Runtime<ook_ui::State>, key: &str) -> bool {
 
 /// ADR-0005 rule 6: Shift with an arrow extends the selection and never turns; a plain arrow
 /// turns. That holds after a mouse drag, with nothing focused (a press never focuses the page,
-/// #84), and with the page focused as VoiceOver focuses it (#23), which keeps the selection.
+/// #84), and with the page focused by Tab (#86), which keeps the selection.
 #[test]
 fn shift_arrows_extend_the_selection_and_plain_arrows_turn() {
     let (mut rt, count) = league();
@@ -584,15 +584,74 @@ fn shift_arrows_extend_the_selection_and_plain_arrows_turn() {
     assert!(!focused(&rt, "page-0"), "the drag focused the page");
     assert_eq!(shown(&rt), 0, "Shift+→ turned");
 
-    assert!(rt.accessibility_action("page-0", rune::accesskit::Action::Focus, None));
-    settle(&mut rt);
-    assert!(focused(&rt, "page-0"), "VoiceOver focuses the page");
+    press(&mut rt, Key::Tab, false);
+    assert!(focused(&rt, "page-0"), "Tab focuses the page");
     press(&mut rt, Key::Right, true);
     press(&mut rt, Key::Right, true);
     assert_eq!(copy(&mut rt).as_deref(), Some("Holmes pulled me"));
     assert_eq!(shown(&rt), 0, "Shift+→ turned");
     press(&mut rt, Key::Right, false);
     assert_eq!((shown(&rt), label(&rt)), (1, format!("2 of {count}")));
+}
+
+/// The element holding keyboard focus.
+fn focus(rt: &Runtime<ook_ui::State>) -> Option<&str> {
+    rt.presented_focus_key()
+}
+
+/// The way into the page is Tab (a press never focuses it, #84), so Tab and Shift+Tab reach the
+/// page on screen and never the hidden neighbours the strip keeps either side of it (#86).
+#[test]
+fn tab_reaches_only_the_page_on_screen() {
+    // The Red-Headed League's first page: the previous chapter's last pages are mounted before
+    // it in the strip, and its next pages after it.
+    for shift in [false, true] {
+        let (mut rt, _) = league();
+        for _ in 0..3 {
+            press(&mut rt, Key::Tab, shift);
+            assert_eq!(focus(&rt), Some("page-0"), "Tab with shift {shift}");
+        }
+    }
+}
+
+/// A turn moves the focused page's focus to the page now on screen, inside a chapter and across
+/// a boundary, so Tab and the caret keys stay on the page the reader sees (#86).
+#[test]
+fn focus_follows_the_current_page_across_turns() {
+    // A Scandal in Bohemia, turned to its last page and on into The Red-Headed League.
+    let mut rt = at_spine(2);
+    press(&mut rt, Key::Tab, false);
+    assert_eq!(focus(&rt), Some("page-0"));
+    press(&mut rt, Key::Right, false);
+    assert_eq!(focus(&rt), Some("page-1"), "after a turn forward");
+    press(&mut rt, Key::Left, false);
+    assert_eq!(focus(&rt), Some("page-0"), "after a turn back");
+    to_last_page(&mut rt);
+    let last = rt.state.book().unwrap().current();
+    assert_eq!(focus(&rt), Some(format!("page-{last}").as_str()));
+    press(&mut rt, Key::Right, false);
+    assert_eq!(rt.state.book().unwrap().spine_index(), Some(3));
+    assert_eq!(focus(&rt), Some("page-0"), "after a turn across the boundary");
+    press(&mut rt, Key::Tab, false);
+    assert_eq!(focus(&rt), Some("page-0"), "Tab after the turns");
+
+    // A turn into a chapter not laid out yet: the focus moves once it lands.
+    let mut rt = testing::headless(
+        Services {
+            spine: Some(3),
+            ..testing::gated_services()
+        },
+        (800.0, 600.0),
+        2.0,
+    );
+    settle(&mut rt);
+    press(&mut rt, Key::Tab, false);
+    to_last_page(&mut rt);
+    press(&mut rt, Key::Right, false);
+    testing::open_gate(&mut rt);
+    settle(&mut rt);
+    assert_eq!(rt.state.book().unwrap().spine_index(), Some(4));
+    assert_eq!(focus(&rt), Some("page-0"), "after an awaited landing");
 }
 
 /// The accessibility shape of a page (#23): the current page is a document "Page n of m" holding
