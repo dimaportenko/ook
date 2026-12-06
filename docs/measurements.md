@@ -206,7 +206,6 @@ No mounted neighbour page shows in the list. Every element's frame lies inside t
 
 **Not measured:** a real finger. Synthetic taps skip UIKit's hit-testing and gesture handling, as before. This time a synthetic centre tap on text left no selection.
 
-
 ## Rune bump to `abfa9db` (#114)
 
 Measured by an agent on 2026-12-06 for [#114](https://github.com/dimaportenko/ook/issues/114), after the bump removed the host workarounds for rune#3889 (the display-link swizzle) and rune#3890 (the host setting `contentScaleFactor`).

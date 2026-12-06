@@ -197,18 +197,21 @@ fn click_that_moved_the_window_does_nothing() {
         "a still click turns"
     );
 
-    for (x, y) in [(10.0, 12.0), (790.0, 12.0), (400.0, 12.0), (10.0, 300.0)] {
-        click_while_window_moves(&mut rt, (x, y), [400.0, 200.0], [700.0, 360.0]);
-        assert_eq!(
-            (shown(&rt), label(&rt)),
-            (1, format!("2 of {count}")),
-            "a window move from ({x}, {y}) turned"
-        );
-        assert_eq!(
-            chapter_label(&rt),
-            None,
-            "a window move from ({x}, {y}) showed the chrome"
-        );
+    // Along x only, along y only, and along both: a move on either axis is a move.
+    for up in [[700.0, 200.0], [400.0, 360.0], [700.0, 360.0]] {
+        for (x, y) in [(10.0, 12.0), (790.0, 12.0), (400.0, 12.0), (10.0, 300.0)] {
+            click_while_window_moves(&mut rt, (x, y), [400.0, 200.0], up);
+            assert_eq!(
+                (shown(&rt), label(&rt)),
+                (1, format!("2 of {count}")),
+                "a window move to {up:?} from ({x}, {y}) turned"
+            );
+            assert_eq!(
+                chapter_label(&rt),
+                None,
+                "a window move to {up:?} from ({x}, {y}) showed the chrome"
+            );
+        }
     }
 
     // The next still click turns again: nothing of the move is left over.
