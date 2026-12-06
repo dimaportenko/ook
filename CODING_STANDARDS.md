@@ -21,11 +21,16 @@ Keep the loop **tight**: quick enough to run on every change, reliable enough th
 - Each test pins down one of three things: a behaviour a user notices, a behaviour a later slice builds on, or a decided invariant from an ADR or a ticket. Its name says which (`commit_on_40pt`, `page_of_anchor_of_is_identity`). Why: those are what break silently.
 - Tests sit at the seams the slice spec names (the `ook-layout` snapshots and properties, the headless `ook-ui` runtime, pure-logic units) and assert through public interfaces. Why: one test at a high seam covers many internals and survives refactors.
 - A test of a user action drives it the way the platform does (⌘C as `Key::Command('c')`, a phone tap as touch, not mouse) and asserts what the platform receives (`copy_request`, pixels), not internal state (`selected_text()`). A user-visible look (a colour, a highlight, a scale) gets a pixel assertion, and one Rune picks by default counts as a decision to make. Why: #32's copy test read `selected_text()` while the real path went untested, and Rune's default 20 % white highlight was invisible on white paper.
+- A fix's regression test goes red when any line of the fix is removed. Review checks this by deleting the fix's lines one at a time (wiring included) and reports which tests went red. A line no headless test can reach (Rune keeps the API crate-private) is named in the PR and in the comment beside the test seam, with the by-hand check that covers it. Why: #81's test fed the window position straight into `State`, so deleting the `on_screen_layout` wiring left it green.
 - Don't write tests for trivial getters, constructors, derive output, or behaviour Rust, Rune or a dependency already guarantees. Don't write tests that restate the implementation. Why: they cost run time and upkeep and never catch a bug.
 - When a test overlaps another one, merge or delete it. That includes ported ook-reader tests: port the ones that still pin a behaviour, and when you drop one, say why in the commit message. Why: every test is code someone has to read and run.
 
 **Fast CI**
 - CI caches cargo and builds each target once per job. Run checks in parallel jobs, not one after another, and add a job only when it catches something the existing jobs miss. Why: slow CI makes merges pile up and weakens the gate.
+
+## Input on the page
+
+- Page input goes through ADR-0005's gesture arbiter: a change adds a row (a rule and its unit test) and leaves the page's Rune handlers translating only. The PR names every existing input the new one overlaps (tap, edge zone, drag selection, window move, keys with a surface open) and the rule that decides each. Why: #78's window drag and the margin-drag turn were each found alone, by hand, because each handler checked only what it knew about.
 
 ## Hosts and upstream workarounds
 
