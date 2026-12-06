@@ -11,7 +11,8 @@
 //! On iOS the page sits inside the safe area, with the paper filling the view to its edges.
 //! A tap or click in the centre toggles the chrome: a bar over the top of the page with a close
 //! button, the chapter label and a ToC button. That opens the ToC in a popover, and picking an
-//! entry jumps to it, `#fragment` included.
+//! entry jumps to it, `#fragment` included. Dragging the macOS window by its title bar neither
+//! turns the page nor toggles the chrome.
 
 use std::path::PathBuf;
 
@@ -26,8 +27,10 @@ use rune_kit::{ControlSize, IconButton, IconButtonVariant, Kit, PaletteSeed, Pla
 
 mod book;
 pub mod testing;
+mod window_drag;
 
 pub use book::{Book, Status};
+use window_drag::WindowDrag;
 
 /// What the app is given by its platform shell. Later slices add one field each (the library,
 /// the platform services, the AI provider).
@@ -99,12 +102,20 @@ pub struct State {
     chrome_shown: bool,
     /// Whether the ToC popover is open (over the chrome).
     toc_open: bool,
+    /// Whether a press on the page was a drag of the window (#78).
+    window_drag: WindowDrag,
 }
 
 impl State {
     /// The open book, once the app has started.
     pub fn book(&self) -> Option<&Book> {
         self.book.as_ref()
+    }
+
+    /// The window's content is now at `origin` on screen (its top-left, in global screen
+    /// points), as `on_screen_layout` reports it.
+    fn window_at(&mut self, origin: [f32; 2]) {
+        self.window_drag.window_at(origin);
     }
 }
 
@@ -137,6 +148,7 @@ pub fn app(services: impl Into<Option<Services>>) -> App<State> {
                 book: None,
                 chrome_shown: false,
                 toc_open: false,
+                window_drag: WindowDrag::default(),
             },
             view,
         )
@@ -148,6 +160,7 @@ pub fn app(services: impl Into<Option<Services>>) -> App<State> {
             book: None,
             chrome_shown: false,
             toc_open: false,
+            window_drag: WindowDrag::default(),
         })
         // `--snap --settle` waits for the layout worker before capturing.
         .settle_ready(std::time::Duration::from_secs(10), |s: &State| {
@@ -247,8 +260,12 @@ fn turn_delta(ev: &KeyEvent) -> Option<isize> {
 }
 
 /// A click in an edge zone turns the page that way; a click in the centre shows or hides the
-/// chrome, at once (fades are motion, slice 5).
+/// chrome, at once (fades are motion, slice 5). Both run on the release, and neither for a press
+/// that was a drag of the window ([`window_drag`], #78).
 fn on_page_press(s: &mut State, tx: &mut Tx) {
+    if s.window_drag.was_window_drag() {
+        return;
+    }
     let Some(p) = tx.press_point() else { return };
     let delta = if p.x < p.w * EDGE_ZONE {
         -1
@@ -289,7 +306,17 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
                 tx.wake_at_key(RESIZE_SETTLED, due);
             }
         });
-    let stage = el().key("book").w_full().h_full().fill(paper()).clip_soft(0.0);
+    let stage = el()
+        .key("book")
+        .w_full()
+        .h_full()
+        .fill(paper())
+        .clip_soft(0.0)
+        // The stage fills the window, so its screen rect's top-left is the window's (#78). It's
+        // reported again whenever the window moves.
+        .on_screen_layout(|s: &mut State, [x, y, _, _]| s.window_at([x, y]))
+        // Passive: the press still goes to whatever is under it.
+        .on_any_press(|s: &mut State, _, _, _| s.window_drag.mouse_down());
     // What overlays the view (the ToC popover and its outside-press scrim), over everything.
     let mut layer = Vec::new();
     let Some(book) = &s.book else {

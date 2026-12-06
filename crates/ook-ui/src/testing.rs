@@ -45,6 +45,14 @@ pub fn close_gate(rt: &mut Runtime<State>) {
     });
 }
 
+/// Puts the window's content at `origin` on screen (its top-left, in global screen points), as
+/// the stage's `on_screen_layout` reports a window move. Headless runs have no public way to
+/// move the window (`Runtime::set_window_pixels` moves only `Drag::screen_point`), so this stands
+/// in for that report (#78).
+pub fn move_window(rt: &mut Runtime<State>, origin: [f32; 2]) {
+    rt.update(|s, _| s.window_at(origin));
+}
+
 /// The tests' hold on the layout worker: while closed, it lays out only the chapter the book
 /// opened at. Production code never sets one: [`gated_services`] is the only way to get one.
 #[derive(Clone)]
