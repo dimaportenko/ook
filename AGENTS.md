@@ -16,11 +16,11 @@ Single-context: `GLOSSARY.md` and `docs/adr/` at the repo root, created lazily. 
 
 ### Running the app
 
-Checking behaviour in a real window, the iOS simulator or a device, or reading Rune's source at the pinned rev: see `docs/agents/running-the-app.md`.
+Checking behaviour in a real window, the iOS simulator or a device, measuring on the iPhone, or reading Rune's source at the pinned rev: see `docs/agents/running-the-app.md`.
 
 ### Delegating
 
-Handing a ticket to a subagent, where code review runs, and cleaning up worktrees (`just tidy`): see `docs/agents/delegating.md`.
+Handing a ticket to a subagent or a check to the user, where code review runs, and cleaning up worktrees (`just tidy`): see `docs/agents/delegating.md`.
 
 ### Coding standards
 

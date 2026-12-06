@@ -20,6 +20,8 @@ dirname "$(cargo metadata --format-version 1 | jq -r '.packages[] | select(.name
 - **Look:** `cargo run -p ook-macos -- --snap out.png --scene book --settle fixtures/pg1661.epub [--spine 3]` renders headless to a PNG and prints Rune's frame stats (`at-rest frames 0`).
 - **Drive a real window:** `--window-script input.json` replays a `--script` input file (presses, drags, keys, `Command` chords) in a real window on the wall clock, and prints `rune-script-done` or `rune-script-error`. Slice 1's #28–#30 deferred their key, click and drag checks to the human; PR #39 later drove them this way and found the copy path working and the margin-drag gap.
 - **Clipboard:** after a scripted drag and ⌘C, read it with `pbpaste`.
+- **Moving the window from code isn't a title-bar drag.** `AppHandle::set_position` moves the window synchronously, between events; a real drag runs AppKit's drag loop, whose move reports can arrive after the mouse-up. #78 was found by the user's drag, and PR #81's probe could only move the window from code, so its ordering risk stays unchecked. A window-move check stays in the user's walk until Rune lets tests move the window.
+- **The window script can't replay a resize** (`a window does not replay Resize`), and pointer input in a scripted window does nothing until the first key arrives (#67). Send a key first.
 
 ## iOS simulator
 
@@ -34,6 +36,7 @@ dirname "$(cargo metadata --format-version 1 | jq -r '.packages[] | select(.name
 
 - Build for `-destination id=<device>`, install with `xcrun devicectl device install app`, and run with `timeout 12 xcrun devicectl device process launch --console …`: it streams `eprintln!` output until the timeout.
 - Temporary `[DEBUG]`-tagged `eprintln!`s are the quickest trace; remove them before committing.
+- **Device numbers** (frames at rest, frames stopping, launch, power) are an agent's job, not the user's: see `measuring-on-device.md`.
 
 ## Long runs
 

@@ -14,7 +14,21 @@ The `code-review` skill spawns two parallel reviewer subagents, and implementer 
 - The ticket number, and `docs/agents/running-the-app.md` for anything that needs the real app (window, clipboard, simulator, device).
 - Wrap long or interactive commands in `timeout`.
 - Leave machine-wide settings alone (`defaults`, Simulator and Xcode preferences, global git config). If a check seems to need one, report it instead.
+- Commit (a WIP commit is fine) before any git command that rewrites the working tree: `checkout`, `restore`, `reset`, `stash`, `rebase`. A #87 implementer wiped its own uncommitted tests with `git checkout` and rewrote them.
+- Build in your worktree's own `target/`. To start warm, clone the main checkout's (`cp -c -R <main>/target .`); never point `CARGO_TARGET_DIR` at another checkout's. Cargo reuses a crate built from another checkout without rebuilding it, so `env!("CARGO_MANIFEST_DIR")` keeps that checkout's path: in #67, 15 tests failed looking for fixtures in a removed worktree until `cargo clean -p ook-testkit`.
 - Once your PR is open and CI is green, remove your worktree (`git worktree remove`) and with it its `target/`. Fix-ups after review get a fresh worktree.
+
+## Handing a check to the user
+
+The user does only what needs a person: a finger on the phone, rotating it, a real title-bar drag, judging by eye. Everything else is a subagent's first: the check recipes, the window script (`running-the-app.md`), and every device number (`measuring-on-device.md`). In slices 2 and 3 the user skipped the Instruments half of the walks, and an agent measured it all afterwards.
+
+Every hand-off (a walk checklist, a "merge gate, by hand", a question in chat) carries:
+
+1. **The build:** the commit, and the exact commands that build and run it (for `main`: `git pull --ff-only`, then `git rev-parse --short HEAD` prints `<commit>`, then `cargo run --release -p ook-macos -- fixtures/pg1661.epub`; for iOS, the Xcode scheme and configuration too). A binary built before the fix under test once sent the user through a whole check on the old code, so ask them to confirm the commit they ran.
+2. **The steps,** numbered, each one action.
+3. **What pass looks like** for each step, and what to send back if it fails (a screenshot, the page number shown).
+
+Done when the user can do it without asking what's expected: "what's expected from me exactly?" means the hand-off is missing one of the three.
 
 ## Worktrees eat disk
 
