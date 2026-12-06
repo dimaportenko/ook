@@ -45,7 +45,7 @@ fn resolve(cwd: Option<&Path>, manifest_env: Option<&Path>, compile_time: &Path)
     (compile_time.to_path_buf(), Found::CompileTime)
 }
 
-/// The workspace root and how it was found. Resolved at run time, so a build of this crate that
+/// The workspace root and how it was found. Public only so `tests/runtime_root.rs` can reach it. Resolved at run time, so a build of this crate that
 /// cargo reused from another checkout can't point tests at that checkout (#90).
 pub fn workspace_root_and_how() -> (PathBuf, Found) {
     let cwd = std::env::current_dir().ok();
@@ -100,6 +100,29 @@ mod tests {
         std::fs::create_dir_all(dir.path().join("fixtures")).unwrap();
         std::fs::create_dir_all(dir.path().join("crates/pkg")).unwrap();
         dir
+    }
+
+    /// `walk_up` needs `Cargo.toml` as well as `fixtures/`: a directory with only `fixtures/`
+    /// (a package's own test data) is not the workspace root.
+    #[test]
+    fn walk_up_skips_a_dir_with_fixtures_but_no_cargo_toml() {
+        let ws = fake_workspace();
+        let pkg = ws.path().join("crates/pkg");
+        std::fs::create_dir_all(pkg.join("fixtures")).unwrap();
+        assert_eq!(walk_up(&pkg).as_deref(), Some(ws.path()));
+    }
+
+    /// The order is a decided invariant (#90): with two valid roots, the working dir wins.
+    #[test]
+    fn the_working_dir_wins_over_the_manifest_env_when_both_are_valid_roots() {
+        let a = fake_workspace();
+        let b = fake_workspace();
+        let (root, how) = resolve(
+            Some(&a.path().join("crates/pkg")),
+            Some(&b.path().join("crates/pkg")),
+            Path::new("/gone"),
+        );
+        assert_eq!((root.as_path(), how), (a.path(), Found::WorkingDir));
     }
 
     /// The decided invariant of #90: a path baked in at compile time (here one that no longer

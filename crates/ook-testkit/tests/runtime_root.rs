@@ -2,7 +2,8 @@
 //!
 //! The working directory is process-global, so the test re-runs this binary as a child with its
 //! own cwd and `CARGO_MANIFEST_DIR`, and the child checks what `workspace_root_and_how()` says.
-//! That covers the wiring (`current_dir`, the env var read) that the unit tests of `resolve` skip.
+//! `child_checks_…` is that helper, not a test of its own; it is a no-op in a normal run. The
+//! "nowhere" dir assumes `TMPDIR` is not under a checkout. That covers the wiring (`current_dir`, the env var read) that the unit tests of `resolve` skip.
 
 use std::path::Path;
 use std::process::Command;

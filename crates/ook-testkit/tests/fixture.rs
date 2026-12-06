@@ -8,7 +8,15 @@ fn fixture_resolves_a_committed_fixture() {
 }
 
 #[test]
-#[should_panic(expected = "no fixture named \"no-such-book.epub\"")]
-fn fixture_panics_on_an_unknown_name() {
-    fixture("no-such-book.epub");
+fn fixture_panics_naming_the_root_and_how_it_was_found() {
+    // The message names the fixture, the root and how it was found (#90). Under `cargo test`
+    // the working dir resolves it.
+    let msg = std::panic::catch_unwind(|| fixture("no-such-book.epub")).unwrap_err();
+    let msg = msg.downcast_ref::<String>().unwrap();
+    assert!(msg.contains("no fixture named \"no-such-book.epub\""), "{msg}");
+    assert!(
+        msg.contains(&ook_testkit::workspace_root().display().to_string()),
+        "{msg}"
+    );
+    assert!(msg.contains("found via WorkingDir"), "{msg}");
 }
