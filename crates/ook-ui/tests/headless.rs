@@ -3,10 +3,10 @@
 
 use ook_ui::Services;
 use ook_ui::testing::{self, settle};
-use rune::{Env, Key, KeyEvent, Mods, Runtime, TouchPhase};
+use rune::{Key, KeyEvent, Mods, Runtime, TouchPhase};
 
 fn runtime(services: Services) -> Runtime<ook_ui::State> {
-    let mut rt = ook_ui::app(services).headless_runtime((800.0, 600.0), Env::new(false, 2.0));
+    let mut rt = testing::headless(services, (800.0, 600.0), 2.0);
     settle(&mut rt);
     rt
 }
@@ -236,11 +236,14 @@ fn turn_back_across_chapter_lands_on_last_page() {
 
 #[test]
 fn turn_into_unlaid_neighbour_completes() {
-    let mut rt = ook_ui::app(Services {
-        spine: Some(3),
-        ..testing::gated_services()
-    })
-    .headless_runtime((800.0, 600.0), Env::new(false, 2.0));
+    let mut rt = testing::headless(
+        Services {
+            spine: Some(3),
+            ..testing::gated_services()
+        },
+        (800.0, 600.0),
+        2.0,
+    );
     settle(&mut rt);
     to_last_page(&mut rt);
     let last = shown(&rt);
@@ -263,11 +266,14 @@ fn turn_into_unlaid_neighbour_completes() {
     assert!(!rt.animating);
 
     // One turn alone lands on the chapter's first page and commits the chapter start.
-    let mut rt = ook_ui::app(Services {
-        spine: Some(3),
-        ..testing::gated_services()
-    })
-    .headless_runtime((800.0, 600.0), Env::new(false, 2.0));
+    let mut rt = testing::headless(
+        Services {
+            spine: Some(3),
+            ..testing::gated_services()
+        },
+        (800.0, 600.0),
+        2.0,
+    );
     settle(&mut rt);
     to_last_page(&mut rt);
     press(&mut rt, Key::Right, false);
@@ -546,11 +552,46 @@ fn edge_drag_selects_and_keys_still_turn() {
     assert_eq!(rt.selected_text().as_deref(), Some("last"));
     assert_eq!(shown(&rt), 0, "a drag in an edge zone selects; it doesn't turn");
 
-    // The drag focused the page, whose caret would take the arrows: they still turn.
+    // With a selection on the page, the arrows still turn.
     press(&mut rt, Key::Right, false);
     press(&mut rt, Key::Text(" ".into()), false);
     assert_eq!((shown(&rt), label(&rt)), (2, format!("3 of {count}")));
     press(&mut rt, Key::Left, false);
+    assert_eq!((shown(&rt), label(&rt)), (1, format!("2 of {count}")));
+}
+
+/// Whether the element keyed `key` holds focus, as accessibility reports it.
+fn focused(rt: &Runtime<ook_ui::State>, key: &str) -> bool {
+    let tree = rt.accessibility_json();
+    a11y_node(&tree, key)
+        .and_then(|n| n["states"].as_array())
+        .is_some_and(|s| s.iter().any(|v| v == "focused"))
+}
+
+/// ADR-0005 rule 6: Shift with an arrow extends the selection and never turns; a plain arrow
+/// turns. That holds after a mouse drag, with nothing focused (a press never focuses the page,
+/// #84), and with the page focused as VoiceOver focuses it (#23), which keeps the selection.
+#[test]
+fn shift_arrows_extend_the_selection_and_plain_arrows_turn() {
+    let (mut rt, count) = league();
+    let text = rt.state.book().unwrap().pages()[0].text.clone();
+    let from = text.find("Holmes pulled").unwrap();
+    let to = from + "Holmes pulled".len() - 1;
+    let ((x0, y0), (x1, y1)) = (char_centre(&rt, from), char_centre(&rt, to));
+    drag(&mut rt, (x0 - 3.0, y0), (x1 + 3.0, y1));
+    press(&mut rt, Key::Right, true);
+    assert_eq!(copy(&mut rt).as_deref(), Some("Holmes pulled "));
+    assert!(!focused(&rt, "page-0"), "the drag focused the page");
+    assert_eq!(shown(&rt), 0, "Shift+→ turned");
+
+    assert!(rt.accessibility_action("page-0", rune::accesskit::Action::Focus, None));
+    settle(&mut rt);
+    assert!(focused(&rt, "page-0"), "VoiceOver focuses the page");
+    press(&mut rt, Key::Right, true);
+    press(&mut rt, Key::Right, true);
+    assert_eq!(copy(&mut rt).as_deref(), Some("Holmes pulled me"));
+    assert_eq!(shown(&rt), 0, "Shift+→ turned");
+    press(&mut rt, Key::Right, false);
     assert_eq!((shown(&rt), label(&rt)), (1, format!("2 of {count}")));
 }
 
@@ -581,11 +622,14 @@ fn assert_holds(book: &ook_ui::Book, page: usize, anchor: &ook_core::TextAnchor)
 fn resize_keeps_anchor() {
     // The Red-Headed League with its neighbours laid out, and the gate closed again so that the
     // resize lays out only this chapter until the test says.
-    let mut rt = ook_ui::app(Services {
-        spine: Some(3),
-        ..testing::gated_services()
-    })
-    .headless_runtime((800.0, 600.0), Env::new(false, 2.0));
+    let mut rt = testing::headless(
+        Services {
+            spine: Some(3),
+            ..testing::gated_services()
+        },
+        (800.0, 600.0),
+        2.0,
+    );
     testing::open_gate(&mut rt);
     settle(&mut rt);
     testing::close_gate(&mut rt);
@@ -668,11 +712,14 @@ fn resize_keeps_anchor() {
 /// it had at the old size.
 #[test]
 fn turn_after_relayout_awaits_stale_neighbour() {
-    let mut rt = ook_ui::app(Services {
-        spine: Some(4),
-        ..testing::gated_services()
-    })
-    .headless_runtime((800.0, 600.0), Env::new(false, 2.0));
+    let mut rt = testing::headless(
+        Services {
+            spine: Some(4),
+            ..testing::gated_services()
+        },
+        (800.0, 600.0),
+        2.0,
+    );
     testing::open_gate(&mut rt);
     settle(&mut rt);
     press(&mut rt, Key::Left, false);
@@ -757,11 +804,14 @@ fn safe_rect((w, h): (f32, f32), [top, right, bottom, left]: [f32; 4]) -> [f32; 
 
 #[test]
 fn rotation_keeps_anchor() {
-    let mut rt = ook_ui::app(Services {
-        spine: Some(3),
-        ..testing::services()
-    })
-    .headless_runtime(PORTRAIT, Env::new(false, 3.0));
+    let mut rt = testing::headless(
+        Services {
+            spine: Some(3),
+            ..testing::services()
+        },
+        PORTRAIT,
+        3.0,
+    );
     settle(&mut rt);
     for _ in 0..10 {
         tap(&mut rt, 380.0, 400.0);
@@ -811,11 +861,14 @@ fn darkest(rt: &mut Runtime<ook_ui::State>, [x, y, rw, rh]: [f32; 4]) -> u8 {
 /// and a change of insets is a resize that keeps the reading position.
 #[test]
 fn safe_area_insets_the_page() {
-    let mut rt = ook_ui::app(Services {
-        spine: Some(3),
-        ..testing::services()
-    })
-    .headless_runtime(PORTRAIT, Env::new(false, 3.0));
+    let mut rt = testing::headless(
+        Services {
+            spine: Some(3),
+            ..testing::services()
+        },
+        PORTRAIT,
+        3.0,
+    );
     rt.set_safe_area(PORTRAIT_INSETS);
     settle(&mut rt);
     let safe = safe_rect(PORTRAIT, PORTRAIT_INSETS);
@@ -979,11 +1032,14 @@ fn centre_tap_toggles_chrome() {
 /// colours are decided, not Rune's (CODING_STANDARDS.md).
 #[test]
 fn chrome_bar_is_paper_with_ink() {
-    let mut rt = ook_ui::app(Services {
-        spine: Some(3),
-        ..testing::services()
-    })
-    .headless_runtime(PORTRAIT, Env::new(false, 3.0));
+    let mut rt = testing::headless(
+        Services {
+            spine: Some(3),
+            ..testing::services()
+        },
+        PORTRAIT,
+        3.0,
+    );
     rt.set_safe_area(PORTRAIT_INSETS);
     settle(&mut rt);
     tap(&mut rt, 195.0, 400.0);
@@ -1141,6 +1197,101 @@ fn not_animating_with_chrome_and_toc() {
     assert_still_for(&mut rt, 10.0);
 }
 
+/// The current page as drawn is exactly its raster: no caret and no selection over it.
+fn assert_page_is_its_raster(rt: &mut Runtime<ook_ui::State>, after: &str) {
+    let book = rt.state.book().unwrap();
+    let raster = book.pixels(book.spot().unwrap()).expect("the page is drawn");
+    let (_, _, raster) = raster.to_rgba().expect("CPU pixels");
+    let page = format!("page-{}", book.current());
+    let drawn = rt.capture_subtree_pixels(&page).expect("the page draws");
+    let (_, _, drawn) = drawn.to_rgba().expect("CPU pixels");
+    if drawn != raster {
+        let differ = raster.chunks(4).zip(drawn.chunks(4)).filter(|(a, b)| a != b).count();
+        panic!("after {after}, {differ} pixels of the page aren't its raster (a caret?)");
+    }
+}
+
+/// A tap or click on the page, in the centre or an edge zone, leaves no caret on it, and the app
+/// draws nothing more once it lands (#84: a centre tap focused the page, whose caret blinked at
+/// 2 Hz, 20 frames per 10 s on the iPhone).
+#[test]
+fn page_press_leaves_no_caret() {
+    let (mut rt, _) = league();
+    type Press = fn(&mut Runtime<ook_ui::State>, f32, f32);
+    let presses: [(&str, Press, f32, f32); 6] = [
+        ("a centre tap on the text", tap, 400.0, 300.0),
+        ("a centre tap in the top margin", tap, 400.0, 10.0),
+        ("a centre click on the text", click, 400.0, 300.0),
+        ("a centre click in the top margin", click, 400.0, 10.0),
+        ("an edge tap", tap, 790.0, 300.0),
+        ("an edge click", click, 10.0, 300.0),
+    ];
+    for (after, press, x, y) in presses {
+        press(&mut rt, x, y);
+        assert_page_is_its_raster(&mut rt, after);
+        assert_still_for(&mut rt, 1.0);
+    }
+}
+
+/// Closing the ToC, whichever way, leaves no caret on the page and nothing drawing.
+#[test]
+fn closing_toc_leaves_no_caret() {
+    let mut rt = tall(Services {
+        spine: Some(3),
+        ..testing::services()
+    });
+    type Close = fn(&mut Runtime<ook_ui::State>);
+    let closes: [(&str, Close); 3] = [
+        ("Escape", |rt| press(rt, Key::Escape, false)),
+        ("a tap outside", |rt| tap(rt, 790.0, 900.0)),
+        ("picking an entry", |rt| {
+            let current = entry(rt, "II. THE RED-HEADED LEAGUE", None);
+            let (x, y) = centre_of(rt, &format!("toc-{current}"));
+            tap(rt, x, y);
+        }),
+    ];
+    for (after, close) in closes {
+        open_toc(&mut rt);
+        close(&mut rt);
+        assert!(rt.presented("toc-list").is_none(), "{after} closes the ToC");
+        // The ToC button's press feedback runs out first.
+        for _ in 0..PRESS_FEEDBACK_FRAMES {
+            rt.frame(1.0 / 60.0);
+        }
+        assert_page_is_its_raster(&mut rt, after);
+        assert_still_for(&mut rt, 1.0);
+    }
+}
+
+/// A selection, made by a mouse drag or a long press, shows no blinking caret: once it's made
+/// the app draws nothing. Clearing it with a click leaves no caret either.
+#[test]
+fn selection_draws_no_blinking_caret() {
+    let (mut rt, _) = league();
+    let text = rt.state.book().unwrap().pages()[0].text.clone();
+    let from = text.find("Holmes pulled").unwrap();
+    let to = from + "Holmes pulled".len() - 1;
+    let ((x0, y0), (x1, y1)) = (char_centre(&rt, from), char_centre(&rt, to));
+    drag(&mut rt, (x0 - 3.0, y0), (x1 + 3.0, y1));
+    assert_eq!(copy(&mut rt).as_deref(), Some("Holmes pulled"));
+    assert_still_for(&mut rt, 1.0);
+
+    click(&mut rt, 400.0, 590.0);
+    assert_page_is_its_raster(&mut rt, "a click clearing the selection");
+    assert_still_for(&mut rt, 1.0);
+
+    // A long press on a word selects it (Rune's 0.5 s), as on the phone.
+    let (x, y) = char_centre(&rt, text.find("pulled").unwrap() + 2);
+    rt.touch(1, TouchPhase::Started, x, y, 0.0);
+    for _ in 0..45 {
+        rt.frame(1.0 / 60.0);
+    }
+    rt.touch(1, TouchPhase::Ended, x, y, 0.75);
+    settle(&mut rt);
+    assert_eq!(copy(&mut rt).as_deref(), Some("pulled"));
+    assert_still_for(&mut rt, 1.0);
+}
+
 /// The centre of the element keyed `key` as presented, in window points.
 fn centre_of(rt: &Runtime<ook_ui::State>, key: &str) -> (f32, f32) {
     let ([x, y, w, h], _) = rt.presented(key).unwrap_or_else(|| panic!("{key} is on screen"));
@@ -1177,7 +1328,7 @@ fn pick(rt: &mut Runtime<ook_ui::State>, index: usize) {
 
 /// A runtime as tall as the macOS window, so the ToC's entries all fit without scrolling.
 fn tall(services: Services) -> Runtime<ook_ui::State> {
-    let mut rt = ook_ui::app(services).headless_runtime((800.0, 1100.0), Env::new(false, 2.0));
+    let mut rt = testing::headless(services, (800.0, 1100.0), 2.0);
     settle(&mut rt);
     rt
 }
@@ -1320,11 +1471,14 @@ fn toc_keys_go_to_the_list() {
 #[test]
 fn toc_opens_on_current_entry() {
     // The licence, whose entry is the ToC's last: the list is taller than the safe area.
-    let mut rt = ook_ui::app(Services {
-        spine: Some(14),
-        ..testing::services()
-    })
-    .headless_runtime(PORTRAIT, Env::new(false, 3.0));
+    let mut rt = testing::headless(
+        Services {
+            spine: Some(14),
+            ..testing::services()
+        },
+        PORTRAIT,
+        3.0,
+    );
     rt.set_safe_area(PORTRAIT_INSETS);
     settle(&mut rt);
     tap(&mut rt, 195.0, 400.0);

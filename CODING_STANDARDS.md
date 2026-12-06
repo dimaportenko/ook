@@ -13,6 +13,7 @@ Keep the loop **tight**: quick enough to run on every change, reliable enough th
 **Reliable**
 - Tests are deterministic. Time comes from Rune's virtual clock (`frame(dt)`, `settle_all()`), services are the fakes in `ook_ui::testing`, the database is a tempfile, AI replays recorded transcripts, fonts are bundled, and any randomness uses a fixed seed. Why: a flaky test teaches everyone to ignore red.
 - Tests never call `sleep`, read the wall clock, use the real network, depend on system fonts, or rely on another test's state. Live smoke tests stay `#[ignore]` and read their keys from the environment.
+- Headless runtimes start with the window focused, as the app's is (`ook_ui::testing::headless`): Rune blinks carets and runs some focus-only work only in a focused window. A test of an unfocused window says so in its name. Why: #84's blinking caret passed every headless test because a headless window starts unfocused.
 - If a test flakes, fix it or delete it in the same change. Reproduce it first with `just stress` (one test, many parallel runs, under CPU load) and show the before/after failure counts. Why: a retry just hides the flake, and a fix nobody saw fail is a guess.
 - A test helper that waits on another thread (like `settle`) waits only for what that thread owes, and on a timeout panics with the state it saw. Why: #52's `settle` waited on a worker that owed nothing, and only under load.
 

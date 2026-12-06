@@ -129,7 +129,7 @@ The device, build, Rune pin and method are the same as in slice 2 above. The pro
 |---|---|---|---|
 | Frames over 10 s at rest, chrome hidden | 0 / 0 / 0 | 0 | Animation Hitches |
 | Frames over 10 s at rest, chrome shown | 0 / 0 / 0 (chrome shown, then an edge turn; see the caret below) | 0 | Animation Hitches |
-| Frames over 10 s at rest, chrome shown by the centre tap just before | **20 / 20 / 20**, one every 0.5 s: a blinking caret, see below | 0 | Animation Hitches |
+| Frames over 10 s at rest, chrome shown by the centre tap just before | **20 / 20 / 20**, one every 0.5 s: a blinking caret, see below. Fixed by #85 (#84); device re-measure pending | 0 | Animation Hitches |
 | Frames over 10 s at rest, ToC open | 0 / 0 / 0 | 0 | Animation Hitches |
 | Display-link ticks at rest | 0 main-thread wakeups with the chrome hidden, with the chrome shown and with the ToC open. 896 run-loop passes in 10 s, and 502 in 5.5 s, while the caret blinks. | 0 | Animation Hitches |
 | Frames stop after a turn across a chapter boundary | 46 / 59 / 59 ms after the tap's release (128 / 143 / 143 ms after touch-down), 3–4 frames | ≤ ~800 ms | Animation Hitches |
@@ -138,7 +138,7 @@ The device, build, Rune pin and method are the same as in slice 2 above. The pro
 | Power Profiler, 60 s at rest | The slice 2 traces (same build, spine 3, chrome hidden): 0.0 and 3.0 ms of CPU, CPU and GPU impact 0.0 | ~0 | Power Profiler |
 | Background for 10 s after a ToC jump, then foreground | No GPU work while away (three runs). The same page comes back: screenshots before and after are identical below the status bar. | none; same page | Animation Hitches; `devicectl` screenshots |
 
-**A caret blinks after a centre tap.** The centre tap that shows the chrome also focuses the page (`page-0`), and on the device Rune blinks a caret there at its default 500 ms on and 500 ms off. So the app draws two frames a second for as long as the page holds focus. That was 12.6 s in each run, until the ToC opened. The probe tapped the page's top margin, so the caret sat on the "II." heading under the bar, and only a 2 px stub of it shows below the bar (two screenshots 0.25 s apart differ only there). Two things stop it: a turn, which unmounts the focused text, and opening the ToC, which moves focus to the list.
+**A caret blinks after a centre tap.** The centre tap that shows the chrome also focuses the page (`page-0`), and on the device Rune blinks a caret there at its default 500 ms on and 500 ms off. So the app draws two frames a second for as long as the page holds focus. That was 12.6 s in each run, until the ToC opened. The probe tapped the page's top margin, so the caret sat on the "II." heading under the bar, and only a 2 px stub of it shows below the bar (two screenshots 0.25 s apart differ only there). Two things stop it: a turn, which unmounts the focused text, and opening the ToC, which moves focus to the list. **Fixed by #85 (#84):** a press no longer focuses the page, so no caret shows; the device re-measure of this row is pending.
 
 A throwaway headless test (not committed) shows that a centre touch tap focuses `page-0` whether it lands on text or in the margin, so a real finger probably does the same. That isn't confirmed with a finger.
 

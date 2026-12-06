@@ -15,6 +15,16 @@ pub fn services() -> Services {
     Services::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/pg1661.epub"))
 }
 
+/// The app over `services` in a headless window of `size` points at `scale`, not yet settled.
+/// Its window is focused, as the app's real window is: Rune blinks a caret and runs other
+/// focus-only work only in a focused window, and a headless one starts unfocused (#84: a caret
+/// blinking at 2 Hz passed every headless test).
+pub fn headless(services: Services, size: (f32, f32), scale: f32) -> Runtime<State> {
+    let mut rt = crate::app(services).headless_runtime(size, rune::Env::new(false, scale));
+    rt.window_focus(true);
+    rt
+}
+
 /// The committed fixture with the worker's neighbour layouts held back: it lays out only the
 /// chapter the book opens at until [`open_gate`]. For "a turn into a chapter that isn't laid out
 /// yet", without racing the worker.
@@ -122,8 +132,6 @@ pub fn settle(rt: &mut Runtime<State>) {
 
 #[cfg(test)]
 mod tests {
-    use rune::Env;
-
     use super::{services, settle};
     use crate::Status;
 
@@ -131,7 +139,7 @@ mod tests {
     /// in before the app has asked it for a layout. `settle` still ends on a laid-out chapter.
     #[test]
     fn settle_lays_out_when_the_worker_opened_before_the_first_frame() {
-        let mut rt = crate::app(services()).headless_runtime((800.0, 600.0), Env::new(false, 2.0));
+        let mut rt = super::headless(services(), (800.0, 600.0), 2.0);
         // Take the worker's first update (the publication opened) before any frame runs.
         rt.update(|s, _| assert!(s.book.as_mut().unwrap().wait(std::time::Duration::from_secs(30))));
         settle(&mut rt);

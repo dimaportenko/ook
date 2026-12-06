@@ -131,14 +131,7 @@
           "key": "page-0",
           "name": "Page 1 of 30",
           "role": "document",
-          "selection": [
-            1,
-            24,
-            1,
-            24
-          ],
           "states": [
-            "focused",
             "read-only"
           ]
         },
