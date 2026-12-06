@@ -1171,6 +1171,55 @@ fn chrome_bar_is_paper_with_ink() {
     assert!(darkest(&mut rt, toc) < 120, "the ToC glyph");
 }
 
+/// A dev build shows the commit it was built from, small and muted, in the chrome (#89): the
+/// user reads it in the running app, not in a terminal. Drawn in grey, not the label's ink; the
+/// ToC button keeps its place beside it; a release build (no stamp) draws none.
+#[test]
+fn chrome_shows_the_build_stamp_in_dev_builds_only() {
+    let open = |services: Services| {
+        let mut rt = testing::headless(
+            Services {
+                spine: Some(3),
+                ..services
+            },
+            PORTRAIT,
+            3.0,
+        );
+        rt.set_safe_area(PORTRAIT_INSETS);
+        settle(&mut rt);
+        rt
+    };
+    let stamp_text = |rt: &Runtime<ook_ui::State>| {
+        rt.elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some("build-stamp"))
+            .and_then(|e| e.text)
+    };
+
+    let mut rt = open(testing::services());
+    assert_eq!(stamp_text(&rt), None, "the chrome is hidden");
+    tap(&mut rt, 195.0, 400.0);
+    assert_eq!(stamp_text(&rt).as_deref(), Some(testing::STAMP));
+    let (rect, _) = rt.presented("build-stamp").expect("the stamp is on screen");
+    let (bar, _) = rt.presented("chrome").expect("the chrome");
+    let (toc, _) = rt.presented("chrome-toc").expect("the ToC button");
+    assert!(
+        rect[1] >= bar[1] && rect[1] + rect[3] <= bar[1] + bar[3],
+        "inside the bar"
+    );
+    assert!(rect[0] + rect[2] <= toc[0], "left of the ToC button");
+    let ink = darkest(&mut rt, rect);
+    assert!((100..220).contains(&ink), "drawn muted, not in the label's ink: {ink}");
+
+    let mut rt = open(Services {
+        build_stamp: None,
+        ..testing::services()
+    });
+    tap(&mut rt, 195.0, 400.0);
+    assert!(chapter_label(&rt).is_some());
+    assert_eq!(stamp_text(&rt), None, "a release build shows no stamp");
+}
+
 /// The chrome's label is the ToC's for the chapter on screen, else "Chapter N of M" (#59), and
 /// it follows every landing: a turn across a boundary and a ToC jump.
 #[test]

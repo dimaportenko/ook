@@ -165,11 +165,22 @@
               "bounds": [
                 44.0,
                 12.6,
-                712.0,
+                668.1,
                 18.8
               ],
               "key": "chapter-label",
               "name": "II. THE RED-HEADED LEAGUE",
+              "role": "label"
+            },
+            {
+              "bounds": [
+                716.1,
+                15.8,
+                39.9,
+                12.5
+              ],
+              "key": "build-stamp",
+              "name": "abc1234",
               "role": "label"
             },
             {

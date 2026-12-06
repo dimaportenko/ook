@@ -11,9 +11,17 @@ use crate::{Book, Services, State};
 
 /// The committed Sherlock Holmes EPUB (`fixtures/pg1661.epub`). The path points into the source
 /// tree, so this is for tests run from a checkout.
+///
+/// Its build stamp is pinned to [`STAMP`], so the chrome's goldens don't change with every commit.
 pub fn services() -> Services {
-    Services::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/pg1661.epub"))
+    Services {
+        build_stamp: Some(STAMP),
+        ..Services::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/pg1661.epub"))
+    }
 }
+
+/// The build stamp tests see in the chrome (#89), in place of the real commit.
+pub const STAMP: &str = "abc1234";
 
 /// The app over `services` in a headless window of `size` points at `scale`, not yet settled.
 /// Its window is focused, as the app's real window is: Rune blinks a caret and runs other
