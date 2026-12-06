@@ -176,6 +176,53 @@ fn centre_click_does_not_turn() {
     assert_eq!((shown(&rt), label(&rt)), (1, format!("2 of {count}")));
 }
 
+/// A mouse press and release at the same point in the window, with the window at `down` (its
+/// top-left in screen points) on the press and at `up` on the release: a drag of the macOS
+/// title bar, where the pointer moves with the window (#78).
+fn click_while_window_moves(rt: &mut Runtime<ook_ui::State>, (x, y): (f32, f32), down: [f32; 2], up: [f32; 2]) {
+    testing::move_window(rt, down);
+    rt.pointer_move(x, y);
+    rt.pointer_down(x, y);
+    rt.frame(0.05);
+    testing::move_window(rt, up);
+    rt.pointer_move(x, y);
+    rt.frame(0.05);
+    rt.pointer_up(x, y);
+    settle(rt);
+}
+
+/// #78: dragging the window by its title bar sends the page a press and a release at the same
+/// window point. The window moved between them, so it's a move, not a click: no turn and no
+/// chrome toggle. The same click with the window still turns.
+#[test]
+fn click_that_moved_the_window_does_nothing() {
+    let (mut rt, count) = league();
+    click_while_window_moves(&mut rt, (790.0, 12.0), [400.0, 200.0], [400.0, 200.0]);
+    assert_eq!(
+        (shown(&rt), label(&rt)),
+        (1, format!("2 of {count}")),
+        "a still click turns"
+    );
+
+    for (x, y) in [(10.0, 12.0), (790.0, 12.0), (400.0, 12.0), (10.0, 300.0)] {
+        click_while_window_moves(&mut rt, (x, y), [400.0, 200.0], [700.0, 360.0]);
+        assert_eq!(
+            (shown(&rt), label(&rt)),
+            (1, format!("2 of {count}")),
+            "a window move from ({x}, {y}) turned"
+        );
+        assert_eq!(
+            chapter_label(&rt),
+            None,
+            "a window move from ({x}, {y}) showed the chrome"
+        );
+    }
+
+    // The next still click turns again: nothing of the move is left over.
+    click_while_window_moves(&mut rt, (10.0, 12.0), [700.0, 360.0], [700.0, 360.0]);
+    assert_eq!((shown(&rt), label(&rt)), (0, format!("1 of {count}")));
+}
+
 /// Opens spine item `spine` and settles: the chapter, its neighbours and the mounted rasters.
 fn at_spine(spine: usize) -> Runtime<ook_ui::State> {
     runtime(Services {
