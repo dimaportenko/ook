@@ -3,9 +3,11 @@
 //! tell which commit they are looking at; the rules are in `stamp_rules.rs`, which has the tests.
 //!
 //! The script reruns when HEAD moves (HEAD, its branch ref, packed-refs: `--git-path` resolves
-//! them in a worktree) and when the index changes (a commit or `git add`), so `-dirty` is as of
-//! the last of those, not live: an unstaged edit doesn't rebuild the world. Only existing paths
-//! are watched (a missing one reruns the script on every build).
+//! them in a worktree) or `OOK_DEV_BUILD` changes. `-dirty` is as of then, not live: watching the
+//! sources rebuilt ook-ui and both apps on every edit, and watching the index does it after any
+//! `git status` that refreshes it. `just walk` builds a clean checkout, so its stamp is exact; in
+//! a dev tree, `-dirty` can be stale. Only existing paths are watched (a missing one reruns the
+//! script on every build).
 
 use std::path::Path;
 use std::process::Command;
@@ -37,7 +39,6 @@ fn main() {
     let mut watch = vec![
         git(&["rev-parse", "--git-path", "HEAD"]),
         git(&["rev-parse", "--git-path", "packed-refs"]),
-        git(&["rev-parse", "--git-path", "index"]),
     ];
     if let Some(r) = git(&["symbolic-ref", "-q", "HEAD"]) {
         watch.push(git(&["rev-parse", "--git-path", &r]));
