@@ -14,8 +14,9 @@
 //! 2. **A cancelled sequence means nothing.** Rune never runs the page's press for a sequence it
 //!    cancelled (a touch the system took, Escape, focus loss), so the arbiter hears no
 //!    [`Input::Up`] for it, and the next [`Input::Down`] starts afresh. A window move between the
-//!    press and the release cancels too, [`Input::WindowMoved`] (#78: dragging the macOS window by
-//!    its title bar sends the page a press and a release at the same window point).
+//!    press and the release cancels too: a new origin in [`Input::WindowAt`] (#78: dragging the
+//!    macOS window by its title bar sends the page a press and a release at the same window
+//!    point, and only the window's position tells that from a click).
 //! 3. **Selection beats page gestures.** A mouse press that travels past [`MOUSE_SLOP`] is
 //!    Rune's selection drag and is never a tap, even where Rune still runs the page's press on its
 //!    release (beyond a line's end, where it selects nothing). Rune decides the long press; a
@@ -27,14 +28,16 @@
 //!
 //! Rule 5 (the swipe) and the wheel are slice 5's rows.
 
-/// Rune's mouse click slop (`CLICK_SLOP`, 4 pt at `2e4cf2c`): a mouse press that travels further
-/// is a drag, never a tap. Change it with Rune's.
-pub(crate) const MOUSE_SLOP: f32 = 4.0;
-/// Rune's touch slop (`TOUCH_SLOP`, 8 pt at `2e4cf2c`). Change it with Rune's.
-pub(crate) const TOUCH_SLOP: f32 = 8.0;
+/// Rune's mouse click slop (`CLICK_SLOP`, 4 pt along each axis at `2e4cf2c`,
+/// `runtime/input/press_run.rs`): a mouse press that travels further is a drag, never a tap.
+/// Change it with Rune's.
+const MOUSE_SLOP: f32 = 4.0;
+/// Rune's touch slop (`TOUCH_SLOP`, 8 pt in any direction at `2e4cf2c`,
+/// `runtime/input/touch_machine.rs`). Change it with Rune's.
+const TOUCH_SLOP: f32 = 8.0;
 /// The share of the page's width at either edge where a tap turns the page (ook-reader's turn
 /// zones). The centre between them toggles the chrome.
-pub(crate) const EDGE_ZONE: f32 = 0.2;
+const EDGE_ZONE: f32 = 0.2;
 
 /// What the primary pointer is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -52,8 +55,11 @@ pub(crate) enum Input {
     Move { at: [f32; 2] },
     /// The pointer went up on the page, and Rune counted it as a press there.
     Up { at: [f32; 2] },
-    /// The window moved on screen.
-    WindowMoved,
+    /// The window's content is at this origin on screen (its top-left, in global points), as
+    /// the system reports it. A change from the last report is a window move; the first report
+    /// isn't. The system reports a position only once it has moved by its own threshold, so any
+    /// change is a real move.
+    WindowAt([f32; 2]),
     /// A page-turn key: a page forward (1) or back (-1).
     TurnKey(isize),
 }
@@ -85,6 +91,8 @@ pub(crate) enum Verdict {
 #[derive(Debug, Default)]
 pub(crate) struct Arbiter {
     pending: Option<Pending>,
+    /// Where the window's content was last reported on screen.
+    window: Option<[f32; 2]>,
 }
 
 /// A sequence still within its slop, so still a tap if it lifts now.
@@ -98,12 +106,13 @@ struct Pending {
 }
 
 impl Pending {
+    /// Rune's slop: a square for the mouse, a disc for a finger.
     fn within_slop(&self, [x, y]: [f32; 2]) -> bool {
-        let slop = match self.pointer {
-            Pointer::Mouse => MOUSE_SLOP,
-            Pointer::Touch => TOUCH_SLOP,
-        };
-        (x - self.from[0]).hypot(y - self.from[1]) <= slop
+        let (dx, dy) = (x - self.from[0], y - self.from[1]);
+        match self.pointer {
+            Pointer::Mouse => dx.abs() <= MOUSE_SLOP && dy.abs() <= MOUSE_SLOP,
+            Pointer::Touch => dx.hypot(dy) <= TOUCH_SLOP,
+        }
     }
 }
 
@@ -129,8 +138,10 @@ impl Arbiter {
                 Some(p) if p.within_slop(at) => tap(at, p.selection, scene),
                 _ => Verdict::Nothing,
             },
-            Input::WindowMoved => {
-                self.pending = None;
+            Input::WindowAt(origin) => {
+                if self.window.replace(origin).is_some_and(|was| was != origin) {
+                    self.pending = None;
+                }
                 Verdict::Nothing
             }
             Input::TurnKey(delta) if !scene.surface_holds_keys => Verdict::Turn(delta),
@@ -195,6 +206,10 @@ mod tests {
             verdict(&tap(Pointer::Touch, 115.0, 300.0), &inset),
             Verdict::ToggleChrome
         );
+        assert_eq!(
+            verdict(&tap(Pointer::Touch, 285.0, 300.0), &inset),
+            Verdict::ToggleChrome
+        );
         assert_eq!(verdict(&tap(Pointer::Touch, 295.0, 300.0), &inset), Verdict::Turn(1));
     }
 
@@ -221,6 +236,12 @@ mod tests {
         let wobble = Input::Move { at: [783.0, 592.0] };
         let near = Input::Up { at: [782.0, 591.0] };
         assert_eq!(verdict(&[down, wobble, near], &scene()), Verdict::Turn(1));
+        // Rune's click slop is 4 pt along each axis, not a disc: a (3.5, 3.5) drift is a click.
+        let drift = Input::Up { at: [783.5, 593.5] };
+        assert_eq!(verdict(&[down, drift], &scene()), Verdict::Turn(1));
+        for at in [[784.5, 590.0], [780.0, 594.5]] {
+            assert_eq!(verdict(&[down, Input::Up { at }], &scene()), Verdict::Nothing, "{at:?}");
+        }
     }
 
     /// A finger has Rune's 8 pt slop: 6 pt of wobble is still a tap, 10 pt is not.
@@ -237,18 +258,37 @@ mod tests {
     }
 
     /// #78: a press and release at the same window point with the window moved between them is a
-    /// drag of the window, not a tap. A move before the press doesn't count, and the next
-    /// sequence starts afresh.
+    /// drag of the window, not a tap. The window's first report and a report of where it already
+    /// was aren't moves, a move before the press doesn't count, and the next sequence starts
+    /// afresh.
     #[test]
     fn window_moved_cancels_tap() {
         let [down, up] = tap(Pointer::Mouse, 400.0, 12.0);
-        assert_eq!(verdict(&[down, Input::WindowMoved, up], &scene()), Verdict::Nothing);
-        let again = [down, Input::WindowMoved, up, down, up];
+        let (here, there) = (Input::WindowAt([400.0, 200.0]), Input::WindowAt([700.0, 360.0]));
+        assert_eq!(verdict(&[here, down, there, up], &scene()), Verdict::Nothing);
+        let again = [here, down, there, up, down, up];
         assert_eq!(verdict(&again, &scene()), Verdict::ToggleChrome);
+        assert_eq!(verdict(&[here, there, down, up], &scene()), Verdict::ToggleChrome);
         assert_eq!(
-            verdict(&[Input::WindowMoved, down, up], &scene()),
-            Verdict::ToggleChrome
+            verdict(&[down, here, up], &scene()),
+            Verdict::ToggleChrome,
+            "first report"
         );
+        assert_eq!(
+            verdict(&[here, down, here, up], &scene()),
+            Verdict::ToggleChrome,
+            "same origin"
+        );
+    }
+
+    /// A sequence whose release never reached the page (Rune cancelled it, or it was let go off
+    /// the page) doesn't stick: the next press starts afresh, so a tap elsewhere means what it
+    /// means there.
+    #[test]
+    fn missed_release_does_not_stick() {
+        let [a, _] = tap(Pointer::Touch, 400.0, 300.0);
+        let [b, up] = tap(Pointer::Touch, 790.0, 300.0);
+        assert_eq!(verdict(&[a, b, up], &scene()), Verdict::Turn(1));
     }
 
     /// Rule 1: a press on a surface reaches the arbiter as a `Down` only (Rune gives the page

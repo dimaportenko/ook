@@ -65,7 +65,7 @@ pub fn close_gate(rt: &mut Runtime<State>) {
 
 /// Puts the window's content at `origin` on screen (its top-left, in global screen points), as
 /// the stage's `on_screen_layout` reports a window move (#78): a change from the last origin is
-/// the gesture arbiter's `WindowMoved`.
+/// the gesture arbiter's `WindowAt`.
 ///
 /// A workaround: Rune (at `2e4cf2c`) keeps `Runtime::set_window_origin` crate-private, and the
 /// public `Runtime::set_window_pixels` moves only `Drag::screen_point`, so a headless run can't

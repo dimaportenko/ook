@@ -232,8 +232,8 @@ fn cancelled_sequence_is_nothing() {
     settle(&mut rt);
     assert_eq!(shown(&rt), 0, "a click Escape cancelled turned");
 
-    // The next tap turns: nothing of the cancelled ones is left over.
-    tap(&mut rt, 790.0, 300.0);
+    // The next tap, somewhere else, turns: nothing of the cancelled ones is left over.
+    tap(&mut rt, 700.0, 500.0);
     assert_eq!((shown(&rt), label(&rt)), (1, format!("2 of {count}")));
 }
 
@@ -1043,6 +1043,14 @@ fn safe_area_insets_the_page() {
     );
     assert_eq!(darkest(&mut rt, [0.0, 0.0, 59.0, 390.0]), 255);
     assert_eq!(darkest(&mut rt, [844.0 - 59.0, 0.0, 59.0, 390.0]), 255);
+    // The edge zones are the page's, inside the insets: 620 pt is in the centre of a page that
+    // spans 59 to 785 pt, so a tap there shows the chrome and doesn't turn.
+    tap(&mut rt, 620.0, 200.0);
+    assert!(
+        chapter_label(&rt).is_some(),
+        "a centre tap in landscape didn't show the chrome"
+    );
+    assert_eq!(rt.state.book().unwrap().position(), Some(&position), "it turned");
 
     // Back to portrait: the same layout as before, so the same page.
     assert_eq!(rotate(&mut rt, PORTRAIT, PORTRAIT_INSETS), 4);
@@ -1831,6 +1839,15 @@ fn mouse_drag_from_edge_margin_does_not_turn() {
         assert_eq!(shown(&rt), 0, "a drag from {from:?} to {to:?} and back turned");
     }
     assert_eq!(chapter_label(&rt), None, "a drag showed the chrome");
+
+    // 6 pt out and back: past the mouse's 4 pt, within a finger's 8 pt.
+    rt.pointer_move(790.0, 590.0);
+    rt.pointer_down(790.0, 590.0);
+    travel(&mut rt, (790.0, 590.0), (784.0, 590.0));
+    travel(&mut rt, (784.0, 590.0), (790.0, 590.0));
+    rt.pointer_up(790.0, 590.0);
+    settle(&mut rt);
+    assert_eq!(shown(&rt), 0, "a 6 pt mouse drag and back turned");
 
     rt.pointer_move(790.0, 300.0);
     rt.pointer_down(790.0, 300.0);

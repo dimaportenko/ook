@@ -124,8 +124,6 @@ pub struct State {
     gesture: Arbiter,
     /// The page's rect in window points (the safe area's), as last laid out.
     page_rect: [f32; 4],
-    /// The window's content's top-left on screen (global points), once the system has said.
-    window_at: Option<[f32; 2]>,
 }
 
 impl State {
@@ -137,7 +135,6 @@ impl State {
             toc_open: false,
             gesture: Arbiter::default(),
             page_rect: [0.0; 4],
-            window_at: None,
         }
     }
 
@@ -273,9 +270,9 @@ fn turn_delta(ev: &KeyEvent) -> Option<isize> {
 fn scene(s: &State) -> gesture::Scene {
     gesture::Scene {
         page: s.page_rect,
-        // Not fed until slice 9's edge-tap deferral (ADR-0005 rule 4): Rune takes the second of
-        // two quick taps at one point as a double tap and selects a word, so rule 4 (a) would
-        // turn the third of three quick edge taps into a clear instead of a turn.
+        // Not fed until slice 9's edge-tap deferral (docs/slices-to-parity.md, ADR-0005 rule 4):
+        // Rune takes the second of two quick taps at one point as a double tap and selects a
+        // word, so rule 4 (a) would turn the third of three quick edge taps into a clear.
         selection: false,
         // A backstop no headless test reaches: while the ToC is open its list's key layer hears
         // the turn keys before the page and the window do (`toc_key`), even in the frame it opens.
@@ -284,10 +281,11 @@ fn scene(s: &State) -> gesture::Scene {
     }
 }
 
-/// Hands the gesture arbiter one input and does what it says.
-fn step(s: &mut State, input: Input, tx: &mut Tx) {
+/// Hands the gesture arbiter one input, does what it says, and returns what it said.
+fn step(s: &mut State, input: Input, tx: &mut Tx) -> Verdict {
     let scene = scene(s);
-    match s.gesture.step(input, &scene) {
+    let verdict = s.gesture.step(input, &scene);
+    match verdict {
         Verdict::Nothing => {}
         Verdict::Turn(delta) => turn(s, delta, tx),
         // At once: fades are motion (slice 5).
@@ -298,6 +296,7 @@ fn step(s: &mut State, input: Input, tx: &mut Tx) {
         // Not reached until the scene's `selection` is fed (slice 9, see `scene`).
         Verdict::ClearSelection => tx.clear_text_selection(),
     }
+    verdict
 }
 
 /// A pointer went down anywhere in the window, starting a sequence (Rune ignores a button or
@@ -312,9 +311,10 @@ fn on_pointer_down(s: &mut State, _: PointerButton, p: rune::PointerEvent, tx: &
 /// The pointer moved over the window (the arbiter ignores a move with no sequence under way).
 fn on_pointer_move(s: &mut State, p: rune::PointerEvent, tx: &mut Tx) {
     let at = [p.window_x, p.window_y];
-    step(s, Input::Move { at }, tx);
-    // A move asks for nothing, so the view doesn't run again for every move of the mouse.
-    tx.live_only();
+    // A move that asks for nothing doesn't run the view again: every move of the mouse lands here.
+    if step(s, Input::Move { at }, tx) == Verdict::Nothing {
+        tx.live_only();
+    }
 }
 
 /// Rune counted a press on the page: it runs on the release over the page, at the release point.
@@ -327,10 +327,8 @@ fn on_page_press(s: &mut State, tx: &mut Tx) {
 }
 
 /// The window's content is now at `origin` on screen (its top-left, in global points), as the
-/// stage's `on_screen_layout` reports it. A change from the last report is a window move (#78):
-/// dragging the macOS window by its title bar sends the page a press and a release at the same
-/// window point, and only the window's position tells that from a click. Rune reports a screen
-/// rect only once it has moved by its own threshold, so any change is a real move.
+/// stage's `on_screen_layout` reports it: the arbiter's `WindowAt`, which cancels a sequence the
+/// window moved during (#78).
 ///
 /// **Ordering risk** (from #78/PR #81, still open): the report arrives as an `on_screen_layout`
 /// action in the same frame queue as the page's press. Rune moves the latest screen-layout report
@@ -338,14 +336,13 @@ fn on_page_press(s: &mut State, tx: &mut Tx) {
 /// (winit's last `Moved` batched after the mouse-up, or AppKit reporting the move only when its
 /// drag loop ends) is arbitrated before the move arrives, and the click goes through. A real
 /// window moved from code can't reproduce that; a by-hand trackpad drag is the check. Closing it
-/// needs the window's position at the release from Rune (on the press's event, say).
+/// needs the window's position at the release from Rune: the upstream issue drafted in PR #100
+/// (not yet posted) asks for the window's screen origin on the press's event. Once Rune gives it,
+/// `Up` carries the origin at the release and this report-ordering race goes.
 fn window_at(s: &mut State, origin: [f32; 2]) {
-    if s.window_at.is_some_and(|was| was != origin) {
-        let scene = scene(s);
-        let verdict = s.gesture.step(Input::WindowMoved, &scene);
-        debug_assert_eq!(verdict, Verdict::Nothing, "a window move asks for nothing");
-    }
-    s.window_at = Some(origin);
+    let scene = scene(s);
+    let verdict = s.gesture.step(Input::WindowAt(origin), &scene);
+    debug_assert_eq!(verdict, Verdict::Nothing, "a window report asks for nothing");
 }
 
 /// A page turn. It snaps: the pages land in place and the one leaving the mounted five goes at
