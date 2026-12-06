@@ -5,10 +5,13 @@
 //! `dioxus://index.html/epub/<zip path>` URLs. Here nothing is rewritten: an `href` reaches
 //! [`resolve_internal_link`] as the book wrote it, relative to the content document it's in.
 
-use std::path::Path;
+use std::io;
+use std::path::{Path, PathBuf};
 
 use percent_encoding::percent_decode_str;
 use rbook::Epub;
+use rbook::ebook::errors::{ArchiveError, EbookError, FormatError};
+use rbook::epub::errors::EpubError;
 
 use crate::toc::{TocEntry, toc_entries};
 
@@ -20,13 +23,80 @@ pub enum Error {
     DanglingIdref,
 }
 
-#[derive(Debug, thiserror::Error)]
-pub enum OpenError {
-    #[error("could not read the EPUB: {0}")]
-    Ebook(#[from] rbook::ebook::errors::EbookError),
+/// Why an EPUB didn't open. `Display` is plain words: `couldn't open /abs/book.epub: no such
+/// file` for a file, the bare reason for a book opened from bytes (the caller names the book).
+#[derive(Debug)]
+pub struct OpenError {
+    path: Option<PathBuf>,
+    reason: String,
+}
 
-    #[error("could not read the EPUB's spine: {0}")]
-    Spine(#[from] Error),
+impl std::fmt::Display for OpenError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match &self.path {
+            Some(path) => write!(f, "couldn't open {}: {}", path.display(), self.reason),
+            None => f.write_str(&self.reason),
+        }
+    }
+}
+
+impl std::error::Error for OpenError {}
+
+impl OpenError {
+    fn at(path: &Path, error: impl Into<OpenError>) -> OpenError {
+        OpenError {
+            path: Some(path.to_owned()),
+            ..error.into()
+        }
+    }
+}
+
+impl From<EbookError> for OpenError {
+    fn from(error: EbookError) -> OpenError {
+        OpenError {
+            path: None,
+            reason: reason(&error),
+        }
+    }
+}
+
+impl From<Error> for OpenError {
+    fn from(error: Error) -> OpenError {
+        let reason = match error {
+            Error::DanglingIdref => "the spine lists a file the manifest doesn't",
+        };
+        OpenError {
+            path: None,
+            reason: reason.to_owned(),
+        }
+    }
+}
+
+/// rbook's error in plain words. What it has no words for keeps rbook's own text.
+fn reason(error: &EbookError) -> String {
+    match error {
+        EbookError::Archive(ArchiveError::UnreadableArchive { source, .. }) => match source.kind() {
+            io::ErrorKind::NotFound => "no such file".to_owned(),
+            io::ErrorKind::PermissionDenied => "permission denied".to_owned(),
+            io::ErrorKind::InvalidData => "not a zip archive, so not an EPUB".to_owned(),
+            _ => source.to_string(),
+        },
+        EbookError::Archive(ArchiveError::InvalidResource { source, resource })
+            if source.kind() == io::ErrorKind::NotFound =>
+        {
+            match resource.key().value() {
+                Some(name) => format!("the EPUB has no {}", name.trim_start_matches('/')),
+                None => error.to_string(),
+            }
+        }
+        EbookError::Format(FormatError::Epub(EpubError::NoOpfReference)) => {
+            "META-INF/container.xml names no .opf file".to_owned()
+        }
+        EbookError::Format(FormatError::Epub(EpubError::NoPackageFound)) => {
+            "the .opf file has no package element".to_owned()
+        }
+        _ => error.to_string(),
+    }
 }
 
 /// Where an internal link points: a spine item and, maybe, a fragment in it.
@@ -250,8 +320,8 @@ pub fn spine_hrefs(epub: &Epub) -> Result<Vec<String>, Error> {
 }
 
 pub fn open_with_spine(path: &Path) -> Result<(Epub, Vec<String>), OpenError> {
-    let epub = Epub::open(path)?;
-    let docs = spine_hrefs(&epub)?;
+    let epub = Epub::open(path).map_err(|e| OpenError::at(path, e))?;
+    let docs = spine_hrefs(&epub).map_err(|e| OpenError::at(path, e))?;
     Ok((epub, docs))
 }
 
@@ -430,6 +500,109 @@ mod test {
             docs.iter()
                 .all(|href| epub.read_resource_bytes(format!("/{href}")).is_ok()),
             "every returned href must be readable from the epub it was returned with",
+        );
+    }
+
+    /// An EPUB with only `files` in it, written to the target directory (a fixed name per
+    /// test, so nothing depends on time or another test).
+    fn epub_with(name: &str, files: &[(&str, &str)]) -> std::path::PathBuf {
+        use std::io::Write;
+        let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        let stored = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+        for (path, body) in files {
+            zip.start_file(*path, stored).unwrap();
+            zip.write_all(body.as_bytes()).unwrap();
+        }
+        let dir = ook_testkit::target_dir().join("ook-core-open-errors");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(name);
+        std::fs::write(&path, zip.finish().unwrap().into_inner()).unwrap();
+        path
+    }
+
+    const CONTAINER: &str = r#"<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"#;
+
+    /// The message `Publication::open(path)` fails with.
+    fn open_error(path: &Path) -> String {
+        Publication::open(path)
+            .expect_err("this file shouldn't open")
+            .to_string()
+    }
+
+    /// #97: one path, plain words, no Debug output, for the file that isn't there.
+    #[test]
+    fn a_missing_file_says_no_such_file_after_one_path() {
+        let path = std::env::temp_dir().join("ook-97-no-such-dir").join("book.epub");
+
+        assert_eq!(
+            open_error(&path),
+            format!("couldn't open {}: no such file", path.display())
+        );
+    }
+
+    /// #97: a file that isn't a zip at all (here an XHTML fixture).
+    #[test]
+    fn a_file_that_is_not_a_zip_says_so() {
+        let path = ook_testkit::fixture("giant-paragraph.xhtml");
+
+        assert_eq!(
+            open_error(&path),
+            format!("couldn't open {}: not a zip archive, so not an EPUB", path.display())
+        );
+    }
+
+    /// #97: a zip that's missing the container, or whose container points at nothing.
+    #[test]
+    fn a_zip_without_the_container_or_the_opf_names_the_missing_file() {
+        let no_container = epub_with("no-container.epub", &[("a.txt", "x")]);
+        assert_eq!(
+            open_error(&no_container),
+            format!(
+                "couldn't open {}: the EPUB has no META-INF/container.xml",
+                no_container.display()
+            )
+        );
+
+        let no_opf = epub_with("no-opf.epub", &[("META-INF/container.xml", CONTAINER)]);
+        assert_eq!(
+            open_error(&no_opf),
+            format!("couldn't open {}: the EPUB has no content.opf", no_opf.display())
+        );
+    }
+
+    /// #97: a container that names no `.opf`, and an `.opf` that holds no package.
+    #[test]
+    fn a_malformed_container_or_opf_says_what_is_missing() {
+        let no_rootfile = epub_with("no-rootfile.epub", &[("META-INF/container.xml", "<container/>")]);
+        assert_eq!(
+            open_error(&no_rootfile),
+            format!(
+                "couldn't open {}: META-INF/container.xml names no .opf file",
+                no_rootfile.display()
+            )
+        );
+
+        let no_package = epub_with(
+            "no-package.epub",
+            &[("META-INF/container.xml", CONTAINER), ("content.opf", "<a/>")],
+        );
+        assert_eq!(
+            open_error(&no_package),
+            format!(
+                "couldn't open {}: the .opf file has no package element",
+                no_package.display()
+            )
+        );
+    }
+
+    /// #97: a book opened from bytes has no path to name; the caller names the book.
+    #[test]
+    fn a_book_from_bytes_gives_the_reason_alone() {
+        let bytes: &'static [u8] = b"not a zip";
+
+        assert_eq!(
+            Publication::from_bytes(bytes).unwrap_err().to_string(),
+            "not a zip archive, so not an EPUB"
         );
     }
 }

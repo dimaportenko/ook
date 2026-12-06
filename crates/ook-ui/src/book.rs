@@ -948,11 +948,13 @@ fn failed_page(error: &str) -> String {
 /// Opens the publication and picks the content document: `spine`, or the first one whose body
 /// has text.
 fn open(source: &Source, spine: Option<usize>, engine: &ReaderEngine) -> Result<(Publication, usize), String> {
+    // A file's open error names its own path; bytes have none, so the book is named here.
     let book = match source {
-        Source::Path(path) => Publication::open(path),
-        Source::CompiledIn(bytes) => Publication::from_bytes(bytes),
-    }
-    .map_err(|e| format!("couldn't open {source}: {e}"))?;
+        Source::Path(path) => Publication::open(path).map_err(|e| e.to_string())?,
+        Source::CompiledIn(bytes) => {
+            Publication::from_bytes(bytes).map_err(|e| format!("couldn't open {source}: {e}"))?
+        }
+    };
     let count = book.spine().len();
     let index = match spine {
         Some(i) if i < count => i,
