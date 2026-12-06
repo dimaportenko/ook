@@ -689,6 +689,9 @@ mod test {
             "dangling-source.epub",
             &[("META-INF/container.xml", CONTAINER), ("content.opf", DANGLING_OPF)],
         );
-        assert!(Publication::open(&path).unwrap_err().source().is_some());
+        assert_eq!(
+            Publication::open(&path).unwrap_err().source().unwrap().to_string(),
+            Error::DanglingIdref.to_string()
+        );
     }
 }
