@@ -340,7 +340,8 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         // Wraps: a full path is wider than a phone.
         Status::Failed(e) => safe
             .center()
-            .child(text(e.clone()).color(ink()).wrap().shrink().px(24.0)),
+            .px(24.0)
+            .child(text(e.clone()).color(ink()).wrap().shrink()),
         Status::Ready => {
             let (Some(current), Some(page)) = (book.spot(), book.spot().and_then(|s| book.page(s))) else {
                 return stage.child(safe);
