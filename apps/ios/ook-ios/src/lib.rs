@@ -2,7 +2,7 @@
 //!
 //! [`app`] builds the app the iPhone gets, and runs on any host, so `cargo test` covers it
 //! without a simulator. Only [`ook_ios_new_view`](ffi) is iOS-only: it hands that app to
-//! `rune::ios::view_app`, after [`display_link`] makes sure the view's display link ticks.
+//! `rune::ios::view_app`.
 
 use ook_ui::{Services, State};
 use rune::{App, GpuBackend};
@@ -21,17 +21,12 @@ pub fn app() -> App<State> {
 }
 
 #[cfg(target_os = "ios")]
-mod display_link;
-
-#[cfg(target_os = "ios")]
 mod ffi {
     use std::ffi::c_void;
 
     /// The `RuneView` (`UIView *`, +1 retained) showing the reader. Call on the main thread.
     #[unsafe(no_mangle)]
     pub extern "C" fn ook_ios_new_view() -> *mut c_void {
-        // Before the view starts its display link, so the link ticks.
-        super::display_link::install();
         if let Some(stamp) = ook_ui::dev_stamp() {
             eprintln!("ook: {stamp}");
         }
