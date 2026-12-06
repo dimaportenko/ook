@@ -337,7 +337,8 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     };
     let safe = match book.status() {
         Status::Loading => safe,
-        Status::Failed(e) => safe.center().child(text(e.clone()).color(ink())),
+        // Wraps: a full path is wider than a phone.
+        Status::Failed(e) => safe.center().child(text(e.clone()).color(ink()).wrap().shrink()),
         Status::Ready => {
             let (Some(current), Some(page)) = (book.spot(), book.spot().and_then(|s| book.page(s))) else {
                 return stage.child(safe);

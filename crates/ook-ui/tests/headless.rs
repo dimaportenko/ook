@@ -1684,3 +1684,21 @@ fn a11y_book_chrome() {
         &rt.accessibility_json(),
     );
 }
+
+/// #92: an EPUB that won't open puts the path Ook tried and the reason on the page, where
+/// accessibility reads them.
+#[test]
+fn open_failure_names_the_path_tried_and_why() {
+    let path = std::env::temp_dir().join("ook-92-no-such-dir").join("book.epub");
+    let mut rt = testing::headless(Services::new(&path), (800.0, 600.0), 2.0);
+    settle(&mut rt);
+    let tree = rt.accessibility_json().to_string();
+    let shown = path.display().to_string();
+    assert!(tree.contains(&format!("couldn't open {shown}")), "{tree}");
+    assert!(tree.contains("No such file"), "{tree}");
+    // A full path is long: the message wraps inside the window instead of running off it.
+    let a11y = rt.accessibility_json();
+    let label = a11y_node(&a11y, "book").expect("the book view")["children"][0]["bounds"].clone();
+    let [x, _, w, _]: [f64; 4] = serde_json::from_value(label).expect("bounds");
+    assert!(x >= 0.0 && x + w <= 800.0, "the message spans {x}..{}", x + w);
+}

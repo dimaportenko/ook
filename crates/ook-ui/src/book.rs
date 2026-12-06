@@ -745,7 +745,11 @@ fn worker(services: Services, jobs: Receiver<Job>, updates: Sender<Update>, wake
     let engine = ReaderEngine::new();
     let (book, start) = match open(&services.publication, services.spine, &engine) {
         Ok(opened) => opened,
-        Err(e) => return send(Update::Failed(e)),
+        Err(e) => {
+            // The page shows it too; stderr is where a terminal user looks first (#92).
+            eprintln!("ook: {e}");
+            return send(Update::Failed(e));
+        }
     };
     let spine_count = book.spine().len();
     send(Update::Opened {
@@ -948,7 +952,7 @@ fn open(source: &Source, spine: Option<usize>, engine: &ReaderEngine) -> Result<
         Source::Path(path) => Publication::open(path),
         Source::CompiledIn(bytes) => Publication::from_bytes(bytes),
     }
-    .map_err(|e| format!("{source}: {e}"))?;
+    .map_err(|e| format!("couldn't open {source}: {e}"))?;
     let count = book.spine().len();
     let index = match spine {
         Some(i) if i < count => i,
