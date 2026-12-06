@@ -73,7 +73,7 @@ The macOS **gesture** that moves the window from its top band. It is never also 
 _Avoid_: Titlebar drag
 
 **Surface**:
-Anything drawn over the **page** that takes every press on its own area: the **chrome** bar, the ToC popover, selection handles, a panel or sheet, and the window's move band. A press on a surface is never a page **gesture**.
+Anything drawn over the **page** that takes every press on its own area: the **chrome** bar, the ToC popover, selection handles, and a panel or sheet. (The macOS window move band is not a surface: it stays the native titlebar drag, and a press during which the window moved is cancelled.) A press on a surface is never a page **gesture**.
 _Avoid_: Overlay, layer, modal
 
 **Chrome**:
