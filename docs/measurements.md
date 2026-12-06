@@ -206,3 +206,34 @@ No mounted neighbour page shows in the list. Every element's frame lies inside t
 
 **Not measured:** a real finger. Synthetic taps skip UIKit's hit-testing and gesture handling, as before. This time a synthetic centre tap on text left no selection.
 
+
+## Rune bump to `abfa9db` (#114)
+
+Measured by an agent on 2026-12-06 for [#114](https://github.com/dimaportenko/ook/issues/114), after the bump removed the host workarounds for rune#3889 (the display-link swizzle) and rune#3890 (the host setting `contentScaleFactor`).
+
+- **Device:** iPhone 13 Pro (iPhone14,2), iOS 27.2.1 (24B156), on USB power and charging
+- **Build:** release, branch `rune-dev-bump` @ `c800ea8` plus the temporary probe, Xcode 27.2, installed with `xcrun devicectl`
+- **Rune pin:** `abfa9dbb48d3654453f2eef44dc3a12bb22eae55`
+
+**Method.** The same as slice 3's re-measure: Animation Hitches plus Points of Interest, `OOK_SPINE=3`, synthetic `UITouch` taps held 80 ms from `.strict` timers, the same frame definition. Each trace is 50 s, so every signpost survives. Each rest window starts 1 s after the tap's release and lasts 10 s, or runs to the next tap or the trace's end. The probe also printed the scale `on_layout` gets. The taps, in seconds after the view loads:
+
+1. 6 s: a centre tap in the top margin at (195, 70) pt, which shows the chrome.
+2. 18 s: the same tap again, which hides it.
+3. 30 s: → at (375, 422) pt, a turn inside spine 3.
+4. 42 s: a centre tap, which shows the chrome. 44 s: the ToC button at (369, 69) pt.
+
+| Measurement | Value | Before (slice 2 or 3, pin `2e4cf2c` with the workarounds) | Budget |
+|---|---|---|---|
+| Scale `on_layout` reports | 3 (viewport 390 × 763 pt), with no host code setting the scale | 3, with the host setting `contentScaleFactor` | 3 |
+| Frames over 10 s at rest after a centre tap (chrome shown) | 0 / 0 / 0 | 0 / 0 / 0 | 0 |
+| Frames over 10 s at rest after a centre tap (chrome hidden) | 0 / 0 / 0 | 0 / 0 / 0 | 0 |
+| Frames over 10 s at rest after a turn | 0 / 0 / 0 | 0 / 0 / 0 | 0 |
+| Frames at rest with the ToC open | 0 / 0 / 0 over the ~3.4 s to the trace's end | 0 / 0 / 0 over 10 s | 0 |
+| Main-thread run-loop passes in each rest window above | 0 in every window, in each run | 0 | 0 |
+| Frames stop after a centre tap | 18 / 10 / 11 ms after the release (99 / 92 / 93 ms after touch-down), 2 frames | 16 / 25 / 27 ms, 2 frames | ≤ ~800 ms |
+| Frames stop after a turn | 54 / 47 / 46 ms after the release (134 / 127 / 127 ms after touch-down), 3 frames | 50 / 47 / 43 ms, 3 frames | ≤ ~800 ms |
+| ToC button press feedback | Frames end 416 / 417 / 416 ms after the release (502 / 504 / 504 ms after touch-down), 55 / 57 / 56 frames, a median of 8.3 ms apart | 410 / 408 / 408 ms, 56 / 55 / 55 frames | ~0.35 s |
+
+The frames 8.3 ms apart come from the native 120 Hz `CADisplayLink`: Rune's fallback pacer runs at 60 Hz (16.7 ms). Rune's `Pacer` state wasn't read directly.
+
+**Not measured:** launch and power (nothing in the bump targets them), and a real finger.
