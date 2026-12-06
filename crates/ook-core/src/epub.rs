@@ -646,8 +646,7 @@ mod test {
         let path = epub_with("bad-container-xml.epub", &files);
         let bytes: &'static [u8] = Box::leak(zip_bytes(&files).into_boxed_slice());
         let rbook_text = Epub::read(std::io::Cursor::new(bytes))
-            .err()
-            .expect("rbook rejects it")
+            .expect_err("rbook rejects it")
             .to_string();
 
         assert_eq!(
