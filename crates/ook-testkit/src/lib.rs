@@ -14,10 +14,50 @@ pub use golden::{GoldenError, Goldens, Image, Mode, Tolerance, assert_json_golde
 
 use std::path::{Path, PathBuf};
 
+/// How [`workspace_root`] found the root, for the panic message of [`fixture`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Found {
+    /// Walked up from the process's working directory (`cargo test` sets it to the package dir).
+    WorkingDir,
+    /// Walked up from the run-time `CARGO_MANIFEST_DIR` env var.
+    ManifestEnv,
+    /// The path baked in when `ook-testkit` was compiled. Last resort: cargo reuses a build from
+    /// another checkout, so this can name a removed worktree (#90).
+    CompileTime,
+}
+
+/// The first directory at or above `start` holding both `Cargo.toml` and `fixtures/`.
+fn walk_up(start: &Path) -> Option<PathBuf> {
+    start
+        .ancestors()
+        .find(|dir| dir.join("Cargo.toml").is_file() && dir.join("fixtures").is_dir())
+        .map(Path::to_path_buf)
+}
+
+/// Resolution order of [`workspace_root`], with its inputs passed in so it can be tested.
+fn resolve(cwd: Option<&Path>, manifest_env: Option<&Path>, compile_time: &Path) -> (PathBuf, Found) {
+    if let Some(root) = cwd.and_then(walk_up) {
+        return (root, Found::WorkingDir);
+    }
+    if let Some(root) = manifest_env.and_then(walk_up) {
+        return (root, Found::ManifestEnv);
+    }
+    (compile_time.to_path_buf(), Found::CompileTime)
+}
+
+/// The workspace root and how it was found. Resolved at run time, so a build of this crate that
+/// cargo reused from another checkout can't point tests at that checkout (#90).
+pub fn workspace_root_and_how() -> (PathBuf, Found) {
+    let cwd = std::env::current_dir().ok();
+    let manifest_env = std::env::var_os("CARGO_MANIFEST_DIR").map(PathBuf::from);
+    let compile_time = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let (root, how) = resolve(cwd.as_deref(), manifest_env.as_deref(), &compile_time);
+    (root.canonicalize().unwrap_or(root), how)
+}
+
 /// The workspace root (the directory holding the top `Cargo.toml` and `fixtures/`).
 pub fn workspace_root() -> PathBuf {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    root.canonicalize().unwrap_or(root)
+    workspace_root_and_how().0
 }
 
 /// Cargo's target directory: `CARGO_TARGET_DIR` when set, else `<workspace>/target`.
@@ -39,11 +79,62 @@ pub fn target_dir() -> PathBuf {
 ///
 /// Panics when there's no such file, so a typo fails the test that made it.
 pub fn fixture(name: &str) -> PathBuf {
-    let path = workspace_root().join("fixtures").join(name);
+    let (root, how) = workspace_root_and_how();
+    let path = root.join("fixtures").join(name);
     assert!(
         path.is_file(),
-        "no fixture named {name:?} (looked for {})",
-        path.display()
+        "no fixture named {name:?} (looked for {}; workspace root {} found via {how:?})",
+        path.display(),
+        root.display()
     );
     path
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn fake_workspace() -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("Cargo.toml"), "").unwrap();
+        std::fs::create_dir_all(dir.path().join("fixtures")).unwrap();
+        std::fs::create_dir_all(dir.path().join("crates/pkg")).unwrap();
+        dir
+    }
+
+    /// The decided invariant of #90: a path baked in at compile time (here one that no longer
+    /// exists, like a removed worktree) loses to where the process runs.
+    #[test]
+    fn the_working_dir_beats_the_compile_time_path() {
+        let ws = fake_workspace();
+        let (root, how) = resolve(
+            Some(&ws.path().join("crates/pkg")),
+            None,
+            Path::new("/removed-worktree/crates/ook-testkit/../.."),
+        );
+        assert_eq!((root.as_path(), how), (ws.path(), Found::WorkingDir));
+    }
+
+    #[test]
+    fn the_manifest_env_is_next_and_the_compile_time_path_last() {
+        let ws = fake_workspace();
+        let gone = Path::new("/removed-worktree");
+        let (root, how) = resolve(Some(Path::new("/")), Some(&ws.path().join("crates/pkg")), gone);
+        assert_eq!((root.as_path(), how), (ws.path(), Found::ManifestEnv));
+        let (root, how) = resolve(Some(Path::new("/")), None, gone);
+        assert_eq!((root.as_path(), how), (gone, Found::CompileTime));
+    }
+
+    #[test]
+    fn workspace_root_holds_the_fixtures_and_is_above_the_working_dir() {
+        let root = workspace_root();
+        assert!(root.join("fixtures/pg1661.epub").is_file());
+        assert!(
+            std::env::current_dir()
+                .unwrap()
+                .canonicalize()
+                .unwrap()
+                .starts_with(&root)
+        );
+    }
 }
