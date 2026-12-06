@@ -1686,19 +1686,29 @@ fn a11y_book_chrome() {
 }
 
 /// #92: an EPUB that won't open puts the path Ook tried and the reason on the page, where
-/// accessibility reads them.
+/// accessibility reads them, wrapped inside the window with a margin. The stderr line (the
+/// `eprintln!` in `book.rs`'s worker) can't be seen headless: checked by hand in PR #95.
 #[test]
 fn open_failure_names_the_path_tried_and_why() {
     let path = std::env::temp_dir().join("ook-92-no-such-dir").join("book.epub");
     let mut rt = testing::headless(Services::new(&path), (800.0, 600.0), 2.0);
     settle(&mut rt);
-    let tree = rt.accessibility_json().to_string();
-    let shown = path.display().to_string();
-    assert!(tree.contains(&format!("couldn't open {shown}")), "{tree}");
-    assert!(tree.contains("No such file"), "{tree}");
-    // A full path is long: the message wraps inside the window instead of running off it.
-    let a11y = rt.accessibility_json();
-    let label = a11y_node(&a11y, "book").expect("the book view")["children"][0]["bounds"].clone();
-    let [x, _, w, _]: [f64; 4] = serde_json::from_value(label).expect("bounds");
-    assert!(x >= 0.0 && x + w <= 800.0, "the message spans {x}..{}", x + w);
+    let tree = rt.accessibility_json();
+    let message = format!("couldn't open {}", path.display());
+    let label = a11y_label_containing(&tree, &message).unwrap_or_else(|| panic!("no label says {message}: {tree}"));
+    assert!(label["name"].as_str().unwrap().contains("No such file"), "{label}");
+    // A full path is long: the message wraps (more than one ~16 pt line) and keeps off both
+    // window edges, instead of running off them.
+    let [x, _, w, h]: [f64; 4] = serde_json::from_value(label["bounds"].clone()).expect("bounds");
+    assert!(h > 24.0, "the message is a single line, {h} pt tall");
+    assert!(x >= 16.0 && x + w <= 800.0 - 16.0, "the message spans {x}..{}", x + w);
+}
+
+/// The label in an accessibility tree whose text contains `needle`.
+fn a11y_label_containing<'a>(tree: &'a serde_json::Value, needle: &str) -> Option<&'a serde_json::Value> {
+    if tree["role"] == "label" && tree["name"].as_str().is_some_and(|n| n.contains(needle)) {
+        return Some(tree);
+    }
+    let children = tree.as_array().or(tree["children"].as_array()).into_iter().flatten();
+    children.into_iter().find_map(|c| a11y_label_containing(c, needle))
 }
