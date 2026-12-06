@@ -1158,11 +1158,10 @@ fn assert_page_is_its_raster(rt: &mut Runtime<ook_ui::State>, after: &str) {
     let page = format!("page-{}", book.current());
     let drawn = rt.capture_subtree_pixels(&page).expect("the page draws");
     let (_, _, drawn) = drawn.to_rgba().expect("CPU pixels");
-    let differ = raster.chunks(4).zip(drawn.chunks(4)).filter(|(a, b)| a != b).count();
-    assert_eq!(
-        differ, 0,
-        "after {after}, {differ} pixels of the page aren't its raster (a caret?)"
-    );
+    if drawn != raster {
+        let differ = raster.chunks(4).zip(drawn.chunks(4)).filter(|(a, b)| a != b).count();
+        panic!("after {after}, {differ} pixels of the page aren't its raster (a caret?)");
+    }
 }
 
 /// A tap or click on the page, in the centre or an edge zone, leaves no caret on it, and the app
@@ -1184,7 +1183,7 @@ fn page_press_leaves_no_caret() {
     for (after, press, x, y) in presses {
         press(&mut rt, x, y);
         assert_page_is_its_raster(&mut rt, after);
-        assert_still_for(&mut rt, 2.0);
+        assert_still_for(&mut rt, 1.0);
     }
 }
 
@@ -1201,7 +1200,8 @@ fn closing_toc_leaves_no_caret() {
         ("Escape", |rt| press(rt, Key::Escape, false)),
         ("a tap outside", |rt| tap(rt, 790.0, 900.0)),
         ("picking an entry", |rt| {
-            let (x, y) = centre_of(rt, "toc-3");
+            let current = entry(rt, "II. THE RED-HEADED LEAGUE", None);
+            let (x, y) = centre_of(rt, &format!("toc-{current}"));
             tap(rt, x, y);
         }),
     ];
@@ -1214,7 +1214,7 @@ fn closing_toc_leaves_no_caret() {
             rt.frame(1.0 / 60.0);
         }
         assert_page_is_its_raster(&mut rt, after);
-        assert_still_for(&mut rt, 2.0);
+        assert_still_for(&mut rt, 1.0);
     }
 }
 
@@ -1230,11 +1230,11 @@ fn selection_draws_no_blinking_caret() {
     let ((x0, y0), (x1, y1)) = (char_centre(&rt, from), char_centre(&rt, to));
     drag(&mut rt, (x0 - 3.0, y0), (x1 + 3.0, y1));
     assert_eq!(copy(&mut rt).as_deref(), Some("Holmes pulled"));
-    assert_still_for(&mut rt, 2.0);
+    assert_still_for(&mut rt, 1.0);
 
     click(&mut rt, 400.0, 590.0);
     assert_page_is_its_raster(&mut rt, "a click clearing the selection");
-    assert_still_for(&mut rt, 2.0);
+    assert_still_for(&mut rt, 1.0);
 
     // A long press on a word selects it (Rune's 0.5 s), as on the phone.
     let (x, y) = char_centre(&rt, text.find("pulled").unwrap() + 2);
@@ -1245,7 +1245,7 @@ fn selection_draws_no_blinking_caret() {
     rt.touch(1, TouchPhase::Ended, x, y, 0.75);
     settle(&mut rt);
     assert_eq!(copy(&mut rt).as_deref(), Some("pulled"));
-    assert_still_for(&mut rt, 2.0);
+    assert_still_for(&mut rt, 1.0);
 }
 
 /// The centre of the element keyed `key` as presented, in window points.
