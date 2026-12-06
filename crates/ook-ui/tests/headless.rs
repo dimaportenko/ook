@@ -1739,18 +1739,39 @@ fn a11y_book_chrome() {
 /// `eprintln!` in `book.rs`'s worker) can't be seen headless: checked by hand in PR #95.
 #[test]
 fn open_failure_names_the_path_tried_and_why() {
-    let path = std::env::temp_dir().join("ook-92-no-such-dir").join("book.epub");
+    let path = std::env::temp_dir()
+        .join("ook-92-no-such-dir")
+        .join("a-folder-with-a-long-name")
+        .join("another-long-folder-name-to-fill-the-line")
+        .join("book.epub");
     let mut rt = testing::headless(Services::new(&path), (800.0, 600.0), 2.0);
     settle(&mut rt);
     let tree = rt.accessibility_json();
-    let message = format!("couldn't open {}", path.display());
+    let message = format!("couldn't open {}: no such file", path.display());
     let label = a11y_label_containing(&tree, &message).unwrap_or_else(|| panic!("no label says {message}: {tree}"));
-    assert!(label["name"].as_str().unwrap().contains("No such file"), "{label}");
+    assert_eq!(
+        label["name"].as_str().unwrap().matches("ook-92-no-such-dir").count(),
+        1,
+        "{label}"
+    );
     // A full path is long: the message wraps (more than one ~16 pt line) and keeps off both
     // window edges, instead of running off them.
     let [x, _, w, h]: [f64; 4] = serde_json::from_value(label["bounds"].clone()).expect("bounds");
     assert!(h > 24.0, "the message is a single line, {h} pt tall");
     assert!(x >= 16.0 && x + w <= 800.0 - 16.0, "the message spans {x}..{}", x + w);
+}
+
+/// #97: bytes have no path, so the page names the compiled-in book and gives the reason once.
+#[test]
+fn open_failure_of_the_compiled_in_book_names_the_book() {
+    let mut rt = testing::headless(Services::compiled_in(b"not a zip"), (800.0, 600.0), 2.0);
+    settle(&mut rt);
+    let tree = rt.accessibility_json();
+    let message = "couldn't open the compiled-in book: not a zip archive, so not an EPUB";
+    assert!(
+        a11y_label_containing(&tree, message).is_some(),
+        "no label says {message}: {tree}"
+    );
 }
 
 /// The label in an accessibility tree whose text contains `needle`.
