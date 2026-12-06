@@ -46,11 +46,17 @@ pub fn close_gate(rt: &mut Runtime<State>) {
 }
 
 /// Puts the window's content at `origin` on screen (its top-left, in global screen points), as
-/// the stage's `on_screen_layout` reports a window move. Headless runs have no public way to
-/// move the window (`Runtime::set_window_pixels` moves only `Drag::screen_point`), so this stands
-/// in for that report (#78).
+/// the stage's `on_screen_layout` reports a window move (#78).
+///
+/// A workaround: Rune (at `2e4cf2c`) keeps `Runtime::set_window_origin` crate-private, and the
+/// public `Runtime::set_window_pixels` moves only `Drag::screen_point`, so a headless run can't
+/// move the window. This hands [`State`] the report directly, so it skips the stage's
+/// `on_screen_layout` wiring (`view` in `lib.rs`): that wiring is checked only in a real window
+/// and by hand. Remove it once Rune makes the window origin settable in tests (upstream issue:
+/// link to be added once posted): call that instead, so the test goes through
+/// `on_screen_layout`.
 pub fn move_window(rt: &mut Runtime<State>, origin: [f32; 2]) {
-    rt.update(|s, _| s.window_at(origin));
+    rt.update(|s, _| s.window_drag.window_at(origin));
 }
 
 /// The tests' hold on the layout worker: while closed, it lays out only the chapter the book

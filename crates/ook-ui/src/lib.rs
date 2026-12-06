@@ -111,12 +111,6 @@ impl State {
     pub fn book(&self) -> Option<&Book> {
         self.book.as_ref()
     }
-
-    /// The window's content is now at `origin` on screen (its top-left, in global screen
-    /// points), as `on_screen_layout` reports it.
-    fn window_at(&mut self, origin: [f32; 2]) {
-        self.window_drag.window_at(origin);
-    }
 }
 
 /// A named state `--snap --scene <name>` renders: a change to the initial state.
@@ -314,7 +308,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         .clip_soft(0.0)
         // The stage fills the window, so its screen rect's top-left is the window's (#78). It's
         // reported again whenever the window moves.
-        .on_screen_layout(|s: &mut State, [x, y, _, _]| s.window_at([x, y]))
+        .on_screen_layout(|s: &mut State, [x, y, _, _]| s.window_drag.window_at([x, y]))
         // Passive: the press still goes to whatever is under it.
         .on_any_press(|s: &mut State, _, _, _| s.window_drag.mouse_down());
     // What overlays the view (the ToC popover and its outside-press scrim), over everything.
