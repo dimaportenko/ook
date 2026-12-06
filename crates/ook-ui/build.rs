@@ -1,10 +1,17 @@
-//! The build stamp (#89): the short commit this build was made from, `-dirty` when the tree had
-//! changes, `unknown` outside git (a tarball). Dev builds show it in the app, so the user can
-//! tell which commit they are looking at. A dev build is a debug build, or any build made with
-//! `OOK_DEV_BUILD` set (`just walk` sets it, to build `--release` and still show the commit).
+//! The build stamp (#89): the short commit this build was made from, `-dirty` when tracked files
+//! had changes, `unknown` outside git (a tarball). Dev builds show it in the app, so the user can
+//! tell which commit they are looking at; the rules are in `stamp_rules.rs`, which has the tests.
+//!
+//! The script reruns when HEAD moves (HEAD, its branch ref, packed-refs: `--git-path` resolves
+//! them in a worktree) and when the index changes (a commit or `git add`), so `-dirty` is as of
+//! the last of those, not live: an unstaged edit doesn't rebuild the world. Only existing paths
+//! are watched (a missing one reruns the script on every build).
 
 use std::path::Path;
 use std::process::Command;
+
+#[path = "stamp_rules.rs"]
+mod stamp_rules;
 
 fn git(args: &[&str]) -> Option<String> {
     let out = Command::new("git").args(args).output().ok()?;
@@ -14,36 +21,28 @@ fn git(args: &[&str]) -> Option<String> {
 }
 
 fn main() {
-    let commit = git(&["rev-parse", "--short=7", "HEAD"]).filter(|c| !c.is_empty());
-    let stamp = match commit {
-        // `--short` can run longer than 7 digits when 7 is ambiguous; it is always hex.
-        Some(c) if git(&["status", "--porcelain"]).is_some_and(|s| !s.is_empty()) => format!("{c}-dirty"),
-        Some(c) => c,
-        None => "unknown".to_string(),
-    };
-    let dev = std::env::var("PROFILE").is_ok_and(|p| p == "debug") || std::env::var_os("OOK_DEV_BUILD").is_some();
+    let commit = git(&["rev-parse", "--short=7", "HEAD"]);
+    // `--no-optional-locks`: don't refresh the index we watch. Tracked files only.
+    let dirty =
+        git(&["--no-optional-locks", "status", "--porcelain", "--untracked-files=no"]).is_some_and(|s| !s.is_empty());
+    let stamp = stamp_rules::stamp(commit.as_deref(), dirty);
+    let profile = std::env::var("PROFILE").ok();
+    let dev_env = std::env::var("OOK_DEV_BUILD").ok();
+    let dev = stamp_rules::is_dev_build(profile.as_deref(), dev_env.as_deref());
     println!("cargo:rustc-env=OOK_BUILD_STAMP={stamp}");
     println!("cargo:rustc-env=OOK_DEV_BUILD_SHOWN={}", u8::from(dev));
+    println!("cargo:rustc-env=OOK_GIT={}", u8::from(commit.is_some()));
     println!("cargo:rerun-if-env-changed=OOK_DEV_BUILD");
 
-    // Rebuild when HEAD moves: HEAD itself, the branch ref it points to, and packed refs. In a
-    // worktree these live under the main `.git`, which `--git-path` resolves.
     let mut watch = vec![
         git(&["rev-parse", "--git-path", "HEAD"]),
         git(&["rev-parse", "--git-path", "packed-refs"]),
+        git(&["rev-parse", "--git-path", "index"]),
     ];
     if let Some(r) = git(&["symbolic-ref", "-q", "HEAD"]) {
         watch.push(git(&["rev-parse", "--git-path", &r]));
     }
-    // Not the index: `git checkout` and `git status` refresh it without changing anything, and
-    // that rebuilt the world on every `just walk`. The source dirs below catch an edit to the tree.
-    // A path that doesn't exist (no packed-refs, a ref that is packed) makes cargo rerun the
-    // script on every build, so only watch the ones that do.
     for path in watch.into_iter().flatten().filter(|p| Path::new(p).exists()) {
         println!("cargo:rerun-if-changed={path}");
-    }
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    for dir in ["crates", "apps", "Cargo.toml", "Cargo.lock"] {
-        println!("cargo:rerun-if-changed={}", root.join(dir).display());
     }
 }

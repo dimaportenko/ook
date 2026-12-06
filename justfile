@@ -45,7 +45,7 @@ corpus:
 # or give a branch, tag or commit. One persistent worktree, `ook-walk`, so rebuilds stay warm; the
 # window shows the commit (tap the centre for the chrome). See docs/agents/delegating.md.
 walk ref="origin/main":
-    scripts/walk.sh {{ref}}
+    scripts/walk.sh "{{ref}}"
 
 # Each worktree's target/ is 3-27 GB; see docs/agents/delegating.md. `just tidy --help` for flags.
 # Remove finished worktrees and their target/. Dry run unless --yes; keeps dirty, unpushed, in use.

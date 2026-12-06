@@ -681,16 +681,25 @@ fn page_el(book: &Book, current: Spot, spot: Spot, dx: f32) -> El {
 }
 
 #[cfg(test)]
+#[path = "../stamp_rules.rs"]
+mod stamp_rules;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
-    /// The stamp is `<hex commit>[-dirty]`, or `unknown` outside git (#89).
+    /// The stamp is `<hex commit>[-dirty]` whenever the build was made in a git checkout, and
+    /// `unknown` only without git (`OOK_GIT` is 0).
     #[test]
-    fn the_build_stamp_is_a_commit_or_unknown() {
+    fn the_build_stamp_is_a_commit_when_built_in_git() {
         let stamp = build_stamp();
+        if env!("OOK_GIT") == "0" {
+            assert_eq!(stamp, "unknown");
+            return;
+        }
         let commit = stamp.strip_suffix("-dirty").unwrap_or(stamp);
         let hex = commit.len() >= 7 && commit.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
-        assert!(hex || stamp == "unknown", "{stamp:?}");
+        assert!(hex, "{stamp:?}");
     }
 
     /// The apps get the stamp from `Services::new`, in debug builds and in builds made with

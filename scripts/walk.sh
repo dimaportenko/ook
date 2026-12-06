@@ -18,15 +18,23 @@ main=$(git worktree list --porcelain | sed -n '1s/^worktree //p')
 wt="$(dirname "$main")/ook-walk"
 
 git -C "$main" fetch --quiet --prune origin
-if [[ $ref =~ ^[0-9]+$ ]]; then
+# A PR number is at most six digits; a longer all-digit ref is a commit.
+if [[ $ref =~ ^[0-9]{1,6}$ ]]; then
     git -C "$main" fetch --quiet origin "pull/$ref/head"
     sha=$(git -C "$main" rev-parse FETCH_HEAD)
-elif git -C "$main" rev-parse --verify --quiet "origin/$ref^{commit}" >/dev/null; then
-    sha=$(git -C "$main" rev-parse "origin/$ref^{commit}")
 else
-    sha=$(git -C "$main" rev-parse --verify "$ref^{commit}")
+    # A local ref (branch, tag, commit, origin/main) wins over `origin/<ref>`, which may be stale.
+    sha=$(git -C "$main" rev-parse --verify --quiet "$ref^{commit}" || true)
+    remote=$(git -C "$main" rev-parse --verify --quiet "origin/$ref^{commit}" || true)
+    if [ -z "$sha" ]; then
+        sha=${remote:?walk: no such ref: $ref}
+    elif [ -n "$remote" ] && [ "$remote" != "$sha" ]; then
+        echo "walk: warning: local $ref and origin/$ref differ; using local ($ref)" >&2
+    fi
 fi
 
+# Someone may have deleted ../ook-walk by hand: forget a registered but missing worktree.
+git -C "$main" worktree prune
 if [ ! -e "$wt/.git" ]; then
     git -C "$main" worktree add --quiet --detach "$wt" "$sha"
     if [ -d "$main/target" ]; then
