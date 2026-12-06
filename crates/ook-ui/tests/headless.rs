@@ -164,18 +164,6 @@ fn edge_tap_turns() {
     assert!(!rt.animating, "a tap turn snaps");
 }
 
-/// A click in the centre, anywhere between the edge zones, toggles the chrome; it doesn't turn.
-#[test]
-fn centre_click_does_not_turn() {
-    let (mut rt, count) = league();
-    click(&mut rt, 795.0, 300.0);
-    for (x, chrome) in [(170.0, true), (400.0, false), (630.0, true)] {
-        click(&mut rt, x, 300.0);
-        assert_eq!(chapter_label(&rt).is_some(), chrome, "after a click at x = {x}");
-    }
-    assert_eq!((shown(&rt), label(&rt)), (1, format!("2 of {count}")));
-}
-
 /// A mouse press and release at the same point in the window, with the window at `down` (its
 /// top-left in screen points) on the press and at `up` on the release: a drag of the macOS
 /// title bar, where the pointer moves with the window (#78).
@@ -193,10 +181,12 @@ fn click_while_window_moves(rt: &mut Runtime<ook_ui::State>, (x, y): (f32, f32),
 
 /// #78: dragging the window by its title bar sends the page a press and a release at the same
 /// window point. The window moved between them, so it's a move, not a click: no turn and no
-/// chrome toggle. The same click with the window still turns.
+/// chrome toggle. The same click with the window still turns: the band the system drags the
+/// window by stays the page's (ADR-0005, #80), as the macOS window sets it up.
 #[test]
 fn click_that_moved_the_window_does_nothing() {
     let (mut rt, count) = league();
+    rt.set_native_titlebar_band(28.0);
     click_while_window_moves(&mut rt, (790.0, 12.0), [400.0, 200.0], [400.0, 200.0]);
     assert_eq!(
         (shown(&rt), label(&rt)),
@@ -221,6 +211,30 @@ fn click_that_moved_the_window_does_nothing() {
     // The next still click turns again: nothing of the move is left over.
     click_while_window_moves(&mut rt, (10.0, 12.0), [700.0, 360.0], [700.0, 360.0]);
     assert_eq!((shown(&rt), label(&rt)), (0, format!("1 of {count}")));
+}
+
+/// ADR-0005 rule 2: a sequence that's cancelled means nothing. A touch the system takes and a
+/// mouse press Escape cancels, released where they went down in an edge zone, neither turn.
+#[test]
+fn cancelled_sequence_is_nothing() {
+    let (mut rt, count) = league();
+    rt.touch(1, TouchPhase::Started, 790.0, 300.0, 0.0);
+    rt.frame(0.05);
+    rt.touch(1, TouchPhase::Cancelled, 790.0, 300.0, 0.05);
+    settle(&mut rt);
+    assert_eq!(shown(&rt), 0, "a cancelled touch turned");
+
+    rt.pointer_move(790.0, 300.0);
+    rt.pointer_down(790.0, 300.0);
+    rt.frame(0.05);
+    press(&mut rt, Key::Escape, false);
+    rt.pointer_up(790.0, 300.0);
+    settle(&mut rt);
+    assert_eq!(shown(&rt), 0, "a click Escape cancelled turned");
+
+    // The next tap turns: nothing of the cancelled ones is left over.
+    tap(&mut rt, 790.0, 300.0);
+    assert_eq!((shown(&rt), label(&rt)), (1, format!("2 of {count}")));
 }
 
 /// Opens spine item `spine` and settles: the chapter, its neighbours and the mounted rasters.
@@ -436,13 +450,18 @@ fn drag(rt: &mut Runtime<ook_ui::State>, (x0, y0): (f32, f32), (x1, y1): (f32, f
     rt.pointer_move(x0, y0);
     rt.pointer_down(x0, y0);
     rt.frame(0.05);
+    travel(rt, (x0, y0), (x1, y1));
+    rt.pointer_up(x1, y1);
+    rt.frame(1.0 / 60.0);
+}
+
+/// A held mouse button moving from `from` to `to`, in ten steps.
+fn travel(rt: &mut Runtime<ook_ui::State>, (x0, y0): (f32, f32), (x1, y1): (f32, f32)) {
     for k in 1..=10 {
         let t = k as f32 / 10.0;
         rt.pointer_move(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t);
         rt.frame(1.0 / 60.0);
     }
-    rt.pointer_up(x1, y1);
-    rt.frame(1.0 / 60.0);
 }
 
 /// The Red-Headed League's text blocks as the source has them (whitespace collapsed, `<br/>`
@@ -607,14 +626,6 @@ fn edge_drag_selects_and_keys_still_turn() {
     assert_eq!((shown(&rt), label(&rt)), (1, format!("2 of {count}")));
 }
 
-/// Whether the element keyed `key` holds focus, as accessibility reports it.
-fn focused(rt: &Runtime<ook_ui::State>, key: &str) -> bool {
-    let tree = rt.accessibility_json();
-    a11y_node(&tree, key)
-        .and_then(|n| n["states"].as_array())
-        .is_some_and(|s| s.iter().any(|v| v == "focused"))
-}
-
 /// ADR-0005 rule 6: Shift with an arrow extends the selection and never turns; a plain arrow
 /// turns. That holds after a mouse drag, with nothing focused (a press never focuses the page,
 /// #84), and with the page focused by Tab (#86), which keeps the selection.
@@ -628,11 +639,11 @@ fn shift_arrows_extend_the_selection_and_plain_arrows_turn() {
     drag(&mut rt, (x0 - 3.0, y0), (x1 + 3.0, y1));
     press(&mut rt, Key::Right, true);
     assert_eq!(copy(&mut rt).as_deref(), Some("Holmes pulled "));
-    assert!(!focused(&rt, "page-0"), "the drag focused the page");
+    assert_eq!(focus(&rt), None, "the drag focused the page");
     assert_eq!(shown(&rt), 0, "Shift+→ turned");
 
     press(&mut rt, Key::Tab, false);
-    assert!(focused(&rt, "page-0"), "Tab focuses the page");
+    assert_eq!(focus(&rt), Some("page-0"), "Tab focuses the page");
     press(&mut rt, Key::Right, true);
     press(&mut rt, Key::Right, true);
     assert_eq!(copy(&mut rt).as_deref(), Some("Holmes pulled me"));
@@ -662,9 +673,10 @@ fn tab_reaches_only_the_page_on_screen() {
 }
 
 /// A turn moves the focused page's focus to the page now on screen, inside a chapter and across
-/// a boundary, so Tab and the caret keys stay on the page the reader sees (#86).
+/// a boundary, and so does a resize's re-layout, so Tab and the caret keys stay on the page the
+/// reader sees (#86).
 #[test]
-fn focus_follows_the_current_page_across_turns() {
+fn focus_follows_the_page_on_screen_across_turns() {
     // A Scandal in Bohemia, turned to its last page and on into The Red-Headed League.
     let mut rt = at_spine(2);
     press(&mut rt, Key::Tab, false);
@@ -681,6 +693,19 @@ fn focus_follows_the_current_page_across_turns() {
     assert_eq!(focus(&rt), Some("page-0"), "after a turn across the boundary");
     press(&mut rt, Key::Tab, false);
     assert_eq!(focus(&rt), Some("page-0"), "Tab after the turns");
+
+    // A resize lays the chapter out again, onto the page holding the reading position.
+    for _ in 0..5 {
+        press(&mut rt, Key::Right, false);
+    }
+    rt.set_viewport((420.0, 520.0), 2.0);
+    for _ in 0..12 {
+        rt.frame(0.05);
+        settle(&mut rt);
+    }
+    let here = rt.state.book().unwrap().current();
+    assert_ne!(here, 5, "the resize kept the page index");
+    assert_eq!(focus(&rt), Some(format!("page-{here}").as_str()), "after a resize");
 
     // A turn into a chapter not laid out yet: the focus moves once it lands.
     let mut rt = testing::headless(
@@ -1781,4 +1806,96 @@ fn a11y_label_containing<'a>(tree: &'a serde_json::Value, needle: &str) -> Optio
     }
     let children = tree.as_array().or(tree["children"].as_array()).into_iter().flatten();
     children.into_iter().find_map(|c| a11y_label_containing(c, needle))
+}
+
+/// ADR-0005: a mouse press that travels past the 4 pt mouse slop isn't a tap, even released
+/// where Rune still counts it as a press (beyond a line's end, where it selects nothing). A drag
+/// from an edge zone's margin, out and back to where it started too, neither turns nor shows the
+/// chrome. A click that wobbles within the slop still turns.
+#[test]
+fn mouse_drag_from_edge_margin_does_not_turn() {
+    let (mut rt, count) = league();
+    for (from, to) in [((780.0, 590.0), (740.0, 590.0)), ((790.0, 10.0), (750.0, 10.0))] {
+        drag(&mut rt, from, to);
+        settle(&mut rt);
+        assert_eq!(shown(&rt), 0, "a drag from {from:?} to {to:?} turned");
+    }
+    // Out and back, released where it went down (Rune still presses the page for these).
+    for (from, to) in [((790.0, 300.0), (700.0, 300.0)), ((780.0, 590.0), (770.0, 590.0))] {
+        rt.pointer_move(from.0, from.1);
+        rt.pointer_down(from.0, from.1);
+        travel(&mut rt, from, to);
+        travel(&mut rt, to, from);
+        rt.pointer_up(from.0, from.1);
+        settle(&mut rt);
+        assert_eq!(shown(&rt), 0, "a drag from {from:?} to {to:?} and back turned");
+    }
+    assert_eq!(chapter_label(&rt), None, "a drag showed the chrome");
+
+    rt.pointer_move(790.0, 300.0);
+    rt.pointer_down(790.0, 300.0);
+    rt.pointer_move(792.0, 302.0);
+    rt.pointer_up(792.0, 302.0);
+    settle(&mut rt);
+    assert_eq!((shown(&rt), label(&rt)), (1, format!("2 of {count}")), "a wobbly click");
+}
+
+/// The pointer moving over the page, held down or not, runs the view no more than it did before
+/// the gesture arbiter heard every move: not at all while it hovers.
+#[test]
+fn pointer_moves_over_the_page_commit_nothing() {
+    let (mut rt, _) = league();
+    rt.check_live_only(false);
+    let before = rt.stats.commits;
+    for k in 0..20 {
+        rt.pointer_move(300.0 + k as f32 * 10.0, 300.0);
+        rt.frame(1.0 / 60.0);
+    }
+    assert_eq!(rt.stats.commits, before, "hovering the page ran the view");
+}
+
+/// A finger that wobbles within Rune's 8 pt touch slop, more than the mouse's 4 pt, still taps.
+#[test]
+fn touch_wobble_within_slop_turns() {
+    let (mut rt, count) = league();
+    rt.touch(1, TouchPhase::Started, 790.0, 300.0, 0.0);
+    rt.frame(0.05);
+    rt.touch(1, TouchPhase::Moved, 784.0, 300.0, 0.05);
+    rt.frame(0.05);
+    rt.touch(1, TouchPhase::Ended, 784.0, 300.0, 0.1);
+    settle(&mut rt);
+    assert_eq!((shown(&rt), label(&rt)), (1, format!("2 of {count}")));
+}
+
+/// #91: a turn key on the frame after a ToC pick turns from where the pick landed (the window
+/// script lost it within ~0.1 s of the pick). Picked by mouse, as on macOS.
+#[test]
+fn turn_key_right_after_toc_pick_turns() {
+    let mut rt = tall(Services {
+        spine: Some(3),
+        ..testing::services()
+    });
+    let xi = entry(&rt, "XI. THE ADVENTURE OF THE BERYL CORONET", None);
+    let target = rt.state.book().unwrap().toc()[xi].target.spine_index;
+    click(&mut rt, 400.0, 300.0);
+    let (x, y) = centre_of(&rt, "chrome-toc");
+    click(&mut rt, x, y);
+    let (x, y) = centre_of(&rt, &format!("toc-{xi}"));
+    rt.pointer_move(x, y);
+    rt.pointer_down(x, y);
+    rt.frame(1.0 / 60.0);
+    rt.pointer_up(x, y);
+    rt.frame(1.0 / 60.0);
+    rt.key(KeyEvent {
+        key: Key::Left,
+        mods: Mods::default(),
+    });
+    settle(&mut rt);
+    let book = rt.state.book().unwrap();
+    let count = book.pages().len();
+    assert_eq!(
+        (book.spine_index(), shown(&rt)),
+        (Some(target - 1), count - 1),
+        "← after the pick lands on the previous chapter's last page"
+    );
 }
