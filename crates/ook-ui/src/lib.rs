@@ -217,8 +217,9 @@ const EDGE_ZONE: f32 = 0.2;
 /// Page turns from the keyboard: →, Space and PageDown forward; ←, Shift+Space and PageUp back.
 /// The window gets them when nothing has focus, and the page previews them before its caret
 /// (`caret_browsing`) can take them once Tab or VoiceOver has focused it (a press never does,
-/// #84). Shift with an arrow or a Page key is left to that caret, which extends the selection
-/// with it. While the ToC is open they're the list's (#58) and never turn.
+/// #84). Shift with an arrow or a Page key is left to the selection, which extends with it,
+/// whether or not the page is focused. While the ToC is open they're the list's (#58) and never
+/// turn.
 fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     let Some(delta) = turn_delta(ev) else { return false };
     if !s.toc_open {
@@ -546,14 +547,13 @@ fn page_el(book: &Book, current: Spot, spot: Spot, dx: f32) -> El {
         .selection_group(true)
         .caret_browsing(true)
         // Edge clicks land on the page, which sits over the stage. Taking a press would make
-        // the page unfocusable, and caret browsing needs focus (VoiceOver sets the selection
-        // through it, #23), so focus is asked for back.
+        // the page unfocusable, so it's made focusable again: Tab, VoiceOver (which sets the
+        // selection through caret browsing, #23) and `Tx::focus` reach its caret. But
+        // `keyboard_focus_only` means a press never does (#84): a focused page blinks its caret
+        // at 2 Hz for as long as it holds focus, so a centre tap kept the app drawing at rest.
+        // Selection doesn't need focus.
         .on_background_press_tx(on_page_press)
         .focusable(true)
-        // But a press never focuses it (#84): a focused page draws a caret, and Rune blinks it
-        // twice a second for as long as the page holds focus, so a centre tap kept the app
-        // drawing at rest. A reader's page shows no caret on a tap. Tab, VoiceOver and
-        // `Tx::focus` still focus it and its caret, and selection doesn't need focus.
         .keyboard_focus_only()
         .on_key_preview(on_key)
         .child(raster);
