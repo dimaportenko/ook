@@ -24,7 +24,7 @@ The user does only what needs a person: a finger on the phone, rotating it, a re
 
 Every hand-off (a walk checklist, a "merge gate, by hand", a question in chat) carries:
 
-1. **The build:** the commit, and the exact commands that build and run it (for `main`: `git pull --ff-only`, then `git rev-parse --short HEAD` prints `<commit>`, then `cargo run --release -p ook-macos -- fixtures/pg1661.epub`; for iOS, the Xcode scheme and configuration too). A binary built before the fix under test once sent the user through a whole check on the old code, so ask them to confirm the commit they ran.
+1. **The build:** the commit, and the exact commands that build and run it. On macOS that is `just walk <ref>` (`<ref>` is a PR number, a branch or a commit; none means `origin/main`). It fetches, builds that commit in its own persistent worktree (`ook-walk`, warm after the first run, so it never moves the main checkout's branch or touches its uncommitted work) and prints `walk: <commit> <subject>` before the window opens. Dev builds show the commit in the app: tap the centre of the page, and it sits small and grey in the bar at the top, beside the chapter label (`ook: <commit>` goes to stderr too). Release builds made for distribution don't. For iOS, name the Xcode scheme and configuration too (a Debug build shows the stamp). The hand-off says which commit to expect, and the user confirms the one in the window or on stderr matches: a binary built before the fix under test once sent the user through a whole check on the old code.
 2. **The steps,** numbered, each one action.
 3. **What pass looks like** for each step, and what to send back if it fails (a screenshot, the page number shown).
 

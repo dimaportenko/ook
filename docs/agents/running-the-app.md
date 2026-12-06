@@ -17,6 +17,7 @@ dirname "$(cargo metadata --format-version 1 | jq -r '.packages[] | select(.name
 
 ## macOS
 
+- **Run a commit by hand:** `just walk [ref]` builds and runs that commit in the `ook-walk` worktree (see `delegating.md`). Its window shows the commit in the chrome's bar (#89).
 - **Look:** `cargo run -p ook-macos -- --snap out.png --scene book --settle fixtures/pg1661.epub [--spine 3]` renders headless to a PNG and prints Rune's frame stats (`at-rest frames 0`).
 - **Drive a real window:** `--window-script input.json` replays a `--script` input file (presses, drags, keys, `Command` chords) in a real window on the wall clock, and prints `rune-script-done` or `rune-script-error`. Slice 1's #28–#30 deferred their key, click and drag checks to the human; PR #39 later drove them this way and found the copy path working and the margin-drag gap.
 - **Clipboard:** after a scripted drag and ⌘C, read it with `pbpaste`.
