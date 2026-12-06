@@ -129,7 +129,7 @@ The device, build, Rune pin and method are the same as in slice 2 above. The pro
 |---|---|---|---|
 | Frames over 10 s at rest, chrome hidden | 0 / 0 / 0 | 0 | Animation Hitches |
 | Frames over 10 s at rest, chrome shown | 0 / 0 / 0 (chrome shown, then an edge turn; see the caret below) | 0 | Animation Hitches |
-| Frames over 10 s at rest, chrome shown by the centre tap just before | **20 / 20 / 20**, one every 0.5 s: a blinking caret, see below. Fixed by #85 (#84); device re-measure pending | 0 | Animation Hitches |
+| Frames over 10 s at rest, chrome shown by the centre tap just before | **20 / 20 / 20** @ `08c9514`, one every 0.5 s: a blinking caret, see below. **0 / 0 / 0** @ `c664db3` after #85 (#84), on text and in the margin: see [the re-measure](#re-measure-after-85-87-and-81) | 0 | Animation Hitches |
 | Frames over 10 s at rest, ToC open | 0 / 0 / 0 | 0 | Animation Hitches |
 | Display-link ticks at rest | 0 main-thread wakeups with the chrome hidden, with the chrome shown and with the ToC open. 896 run-loop passes in 10 s, and 502 in 5.5 s, while the caret blinks. | 0 | Animation Hitches |
 | Frames stop after a turn across a chapter boundary | 46 / 59 / 59 ms after the tap's release (128 / 143 / 143 ms after touch-down), 3–4 frames | ≤ ~800 ms | Animation Hitches |
@@ -138,7 +138,7 @@ The device, build, Rune pin and method are the same as in slice 2 above. The pro
 | Power Profiler, 60 s at rest | The slice 2 traces (same build, spine 3, chrome hidden): 0.0 and 3.0 ms of CPU, CPU and GPU impact 0.0 | ~0 | Power Profiler |
 | Background for 10 s after a ToC jump, then foreground | No GPU work while away (three runs). The same page comes back: screenshots before and after are identical below the status bar. | none; same page | Animation Hitches; `devicectl` screenshots |
 
-**A caret blinks after a centre tap.** The centre tap that shows the chrome also focuses the page (`page-0`), and on the device Rune blinks a caret there at its default 500 ms on and 500 ms off. So the app draws two frames a second for as long as the page holds focus. That was 12.6 s in each run, until the ToC opened. The probe tapped the page's top margin, so the caret sat on the "II." heading under the bar, and only a 2 px stub of it shows below the bar (two screenshots 0.25 s apart differ only there). Two things stop it: a turn, which unmounts the focused text, and opening the ToC, which moves focus to the list. **Fixed by #85 (#84):** a press no longer focuses the page, so no caret shows; the device re-measure of this row is pending.
+**A caret blinks after a centre tap.** The centre tap that shows the chrome also focuses the page (`page-0`), and on the device Rune blinks a caret there at its default 500 ms on and 500 ms off. So the app draws two frames a second for as long as the page holds focus. That was 12.6 s in each run, until the ToC opened. The probe tapped the page's top margin, so the caret sat on the "II." heading under the bar, and only a 2 px stub of it shows below the bar (two screenshots 0.25 s apart differ only there). Two things stop it: a turn, which unmounts the focused text, and opening the ToC, which moves focus to the list. **Fixed by #85 (#84):** a press no longer focuses the page, so no caret shows. The re-measure below found 0 frames at rest after a centre tap.
 
 A throwaway headless test (not committed) shows that a centre touch tap focuses `page-0` whether it lands on text or in the margin, so a real finger probably does the same. That isn't confirmed with a finger.
 
@@ -152,3 +152,57 @@ A throwaway headless test (not committed) shows that a centre touch tap focuses 
 - A rotation and #76's blank page (no way to rotate the phone). The user's walk covered it: no blank page.
 - Finger scrolling of the ToC.
 - Absolute power. The phone was charging, so Power Profiler gives only impact scores.
+
+### Re-measure after #85, #87 and #81
+
+Measured by an agent on 2026-12-06 for [#67](https://github.com/dimaportenko/ook/issues/67), after #85 (#84: a press never focuses the page), #87 (#86: only the page on screen is focusable) and #81 (#78: macOS only, a no-op on iOS).
+
+- **Device:** iPhone 13 Pro (iPhone14,2), iOS 27.2.1 (24B156), on USB power
+- **Build:** release, `main` @ `c664db3`, Xcode 27.2, installed with `xcrun devicectl`
+- **Rune pin:** `2e4cf2cc26541ddd9a0d7895a20beae3adc338db`
+
+**Method.** The same as slice 2 and the run above: Animation Hitches plus Points of Interest, the same temporary probe (`OOK_SPINE=3`, synthetic `UITouch` taps into RuneView held 80 ms), and the same frame definition. Two changes:
+
+- **Strict timers.** Each tap fires from a `.strict` dispatch timer with no leeway. The first attempt used `asyncAfter`, whose leeway made two taps 2 s apart fire together, which made a drag selection. That run is discarded.
+- **Tap times.** In these 2-minute traces only the last ~45 s of the probe's signposts survive. The strict timers fire on schedule: the surviving signposts are within 0.5 ms of it. So the earlier taps' times come from the schedule, anchored on the surviving signposts.
+
+One trace per run, three runs. Each rest window starts 1 s after the tap's release (1.5 s for the long press) and lasts 10 s. The probe tapped in this order:
+
+1. A centre tap on text at (195, 422) pt, which shows the chrome. Then another, which hides it.
+2. A centre tap in the top margin at (195, 70) pt, which shows the chrome. Then a centre tap that hides it.
+3. ← at (20, 422) pt, from the chapter's first page to the last page of spine 2. Then → back.
+4. A centre tap that shows the chrome, then the ToC button.
+5. A press on the scrim at (12, 400) pt, which closes the ToC.
+6. The ToC button, then "VII." in the list, which jumps to spine 8.
+7. A long press on text, held 900 ms.
+
+| Measurement | Value | Budget | Tool |
+|---|---|---|---|
+| Frames over 10 s at rest, chrome hidden | 0 / 0 / 0 | 0 | Animation Hitches |
+| Frames over 10 s at rest after a centre tap on text (chrome shown) | 0 / 0 / 0 (was 20 / 20 / 20) | 0 | Animation Hitches |
+| Frames over 10 s at rest after a centre tap in the margin (chrome shown) | 0 / 0 / 0 | 0 | Animation Hitches |
+| Frames over 10 s at rest after an edge tap (a turn across a chapter boundary) | 0 / 0 / 0 | 0 | Animation Hitches |
+| Frames over 10 s at rest, ToC open | 0 / 0 / 0 | 0 | Animation Hitches |
+| Frames over 10 s at rest, ToC opened then closed (chrome shown) | 0 / 0 / 0 | 0 | Animation Hitches |
+| Frames over 10 s at rest after a ToC jump | 0 / 0 / 0 | 0 | Animation Hitches |
+| Frames at rest after a long press on text, once the edit menu is up | 0 / 0 / 0 from 1.5 s after the release to the end of the trace, about 19 s later. Ook's last frame came 6 / 15 / 7 ms after the release, 3 frames for the press. | 0 | Animation Hitches |
+| Display-link ticks at rest | 0 run-loop passes and 0 context switches on Ook's main thread in every window above, in each run. The one exception is the long-press window: 12 run-loop passes in a 10–20 ms burst when `devicectl` took the screenshot, with no frames. | 0 | Animation Hitches |
+| Frames stop after a centre tap | 16 / 25 / 27 ms after the tap's release (96 / 105 / 107 ms after touch-down), 2 frames | ≤ ~800 ms | Animation Hitches |
+| Frames stop after a turn across a chapter boundary | ←: 59 / 55 / 52 ms after the tap's release (139 / 135 / 132 ms after touch-down). →: 67 / 71 / 68 ms after the release. 4 frames each. | ≤ ~800 ms | Animation Hitches |
+| Frames stop after a ToC jump | 232 / 166 / 163 ms after the tap's release (313 / 247 / 244 ms after touch-down), 6 / 10 / 10 frames | ≤ ~800 ms | Animation Hitches |
+| ToC button press feedback | Frames end 410 / 408 / 408 ms after the release (490 / 495 / 492 ms after touch-down), 56 / 55 / 55 frames. The second press, in the same runs: 416 / 416 / 416 ms, 56 / 58 / 60 frames. | ~0.35 s | Animation Hitches |
+
+**Long press.** The long press selects the word under it, with native handles and an edit menu (Copy, Select All), and no caret shows. In run 1, the release fired 671 ms late (1571 ms after touch-down rather than 900 ms), so the main thread was busy for about that long during the press. Runs 2 and 3 released on time. The trace doesn't show why.
+
+**Accessibility tree.** VoiceOver stays off: this run doesn't change device settings. Instead, a separate untraced run of the probe build read RuneView's `accessibilityElements`, the flat list VoiceOver reads, at five points:
+
+1. On the first page of spine 3: its 9 text blocks (`text-0-0` to `text-0-8`), nothing else.
+2. After a turn: page 2's 5 blocks (`text-1-*`).
+3. After the turn across the chapter boundary: spine 2's last page's 1 block (`text-39-0`).
+4. With the chrome shown: that block, plus Close book, the chapter label, and Table of contents ("collapsed").
+5. With the ToC open: the same, with the ToC button "expanded", plus the 16 ToC entries in the list's view. "XII.", scrolled out of view at the bottom, isn't listed.
+
+No mounted neighbour page shows in the list. Every element's frame lies inside the 390 × 844 pt view, below the 47 pt safe-area top. The page element itself (`role("document")`, "Page N of M") isn't in the list, only its text blocks. Rune flattens the tree. Not checked: VoiceOver focus moving with a turn, and Tab focus. Both need VoiceOver or a keyboard on the device. #87's headless tests cover focus following a turn.
+
+**Not measured:** a real finger. Synthetic taps skip UIKit's hit-testing and gesture handling, as before. This time a synthetic centre tap on text left no selection.
+
