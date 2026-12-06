@@ -546,7 +546,7 @@ fn edge_drag_selects_and_keys_still_turn() {
     assert_eq!(rt.selected_text().as_deref(), Some("last"));
     assert_eq!(shown(&rt), 0, "a drag in an edge zone selects; it doesn't turn");
 
-    // The drag focused the page, whose caret would take the arrows: they still turn.
+    // With a selection on the page, the arrows still turn.
     press(&mut rt, Key::Right, false);
     press(&mut rt, Key::Text(" ".into()), false);
     assert_eq!((shown(&rt), label(&rt)), (2, format!("3 of {count}")));
@@ -1129,6 +1129,7 @@ const PRESS_FEEDBACK_FRAMES: usize = 30;
 #[test]
 fn not_animating_with_chrome_and_toc() {
     let (mut rt, _) = league();
+    focus_window(&mut rt);
     tap(&mut rt, 400.0, 300.0);
     assert!(chapter_label(&rt).is_some());
     assert_still_for(&mut rt, 10.0);
@@ -1139,6 +1140,112 @@ fn not_animating_with_chrome_and_toc() {
     }
     assert!(rt.presented("toc-list").is_some());
     assert_still_for(&mut rt, 10.0);
+}
+
+/// The window becomes key, as the app's real window is. A headless window starts with no focus,
+/// and Rune blinks a caret only in a focused window, so a test of frames at rest after a press
+/// needs this (#84: a caret blinking at 2 Hz passed every headless test).
+fn focus_window(rt: &mut Runtime<ook_ui::State>) {
+    rt.window_focus(true);
+    rt.frame(0.0);
+}
+
+/// The current page as drawn is exactly its raster: no caret and no selection over it.
+fn assert_page_is_its_raster(rt: &mut Runtime<ook_ui::State>, after: &str) {
+    let book = rt.state.book().unwrap();
+    let raster = book.pixels(book.spot().unwrap()).expect("the page is drawn");
+    let (_, _, raster) = raster.to_rgba().expect("CPU pixels");
+    let page = format!("page-{}", book.current());
+    let drawn = rt.capture_subtree_pixels(&page).expect("the page draws");
+    let (_, _, drawn) = drawn.to_rgba().expect("CPU pixels");
+    let differ = raster.chunks(4).zip(drawn.chunks(4)).filter(|(a, b)| a != b).count();
+    assert_eq!(
+        differ, 0,
+        "after {after}, {differ} pixels of the page aren't its raster (a caret?)"
+    );
+}
+
+/// A tap or click on the page, in the centre or an edge zone, leaves no caret on it, and the app
+/// draws nothing more once it lands (#84: a centre tap focused the page, whose caret blinked at
+/// 2 Hz, 20 frames per 10 s on the iPhone).
+#[test]
+fn page_press_leaves_no_caret() {
+    let (mut rt, _) = league();
+    focus_window(&mut rt);
+    type Press = fn(&mut Runtime<ook_ui::State>, f32, f32);
+    let presses: [(&str, Press, f32, f32); 6] = [
+        ("a centre tap on the text", tap, 400.0, 300.0),
+        ("a centre tap in the margin", tap, 400.0, 590.0),
+        ("a centre click on the text", click, 400.0, 300.0),
+        ("a centre click in the margin", click, 400.0, 590.0),
+        ("an edge tap", tap, 790.0, 300.0),
+        ("an edge click", click, 10.0, 300.0),
+    ];
+    for (after, press, x, y) in presses {
+        press(&mut rt, x, y);
+        assert_page_is_its_raster(&mut rt, after);
+        assert_still_for(&mut rt, 2.0);
+    }
+}
+
+/// Closing the ToC, whichever way, leaves no caret on the page and nothing drawing.
+#[test]
+fn closing_toc_leaves_no_caret() {
+    let mut rt = tall(Services {
+        spine: Some(3),
+        ..testing::services()
+    });
+    focus_window(&mut rt);
+    type Close = fn(&mut Runtime<ook_ui::State>);
+    let closes: [(&str, Close); 3] = [
+        ("Escape", |rt| press(rt, Key::Escape, false)),
+        ("a tap outside", |rt| tap(rt, 790.0, 900.0)),
+        ("picking an entry", |rt| {
+            let (x, y) = centre_of(rt, "toc-3");
+            tap(rt, x, y);
+        }),
+    ];
+    for (after, close) in closes {
+        open_toc(&mut rt);
+        close(&mut rt);
+        assert!(rt.presented("toc-list").is_none(), "{after} closes the ToC");
+        // The ToC button's press feedback runs out first.
+        for _ in 0..PRESS_FEEDBACK_FRAMES {
+            rt.frame(1.0 / 60.0);
+        }
+        assert_page_is_its_raster(&mut rt, after);
+        assert_still_for(&mut rt, 2.0);
+    }
+}
+
+/// A selection, made by a mouse drag or a long press, shows no blinking caret: once it's made
+/// the app draws nothing. Clearing it with a click leaves no caret either.
+#[test]
+fn selection_draws_no_blinking_caret() {
+    let (mut rt, _) = league();
+    focus_window(&mut rt);
+    let text = rt.state.book().unwrap().pages()[0].text.clone();
+    let from = text.find("Holmes pulled").unwrap();
+    let to = from + "Holmes pulled".len() - 1;
+    let ((x0, y0), (x1, y1)) = (char_centre(&rt, from), char_centre(&rt, to));
+    drag(&mut rt, (x0 - 3.0, y0), (x1 + 3.0, y1));
+    assert_eq!(copy(&mut rt).as_deref(), Some("Holmes pulled"));
+    assert_still_for(&mut rt, 2.0);
+
+    click(&mut rt, 400.0, 590.0);
+    assert_page_is_its_raster(&mut rt, "a click clearing the selection");
+    assert_still_for(&mut rt, 2.0);
+
+    // A long press on a word selects it (Rune's 0.5 s), as on the phone.
+    let (x, y) = char_centre(&rt, text.find("pulled").unwrap() + 2);
+    rt.touch(1, TouchPhase::Started, x, y, 0.0);
+    for _ in 0..45 {
+        rt.frame(1.0 / 60.0);
+    }
+    rt.touch(1, TouchPhase::Ended, x, y, 0.75);
+    settle(&mut rt);
+    assert_eq!(copy(&mut rt).as_deref(), Some("pulled"));
+    assert_still_for(&mut rt, 2.0);
 }
 
 /// The centre of the element keyed `key` as presented, in window points.
