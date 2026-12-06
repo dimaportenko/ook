@@ -1,10 +1,10 @@
 ---
-status: proposed
+status: accepted
 ---
 
 # One gesture arbiter decides what page input means; Rune recognises the raw input
 
-> **Proposed, approval delegated.** The user authorized the agent to answer "yes" to the skills' check-ins. The agent made the recommendations below and treated them as accepted. The user hasn't reviewed it yet.
+> **Accepted by the user.** The agent drafted it with approval delegated; the user reviewed and accepted it.
 
 Input that lands on the book view overlaps. A press that moves the window also counts as a page click (#78). A mouse drag that starts in an edge zone and travels 40 pt over the margin still turns the page, because Rune counts any release over the element as a press. On the phone, a swipe should turn the page, but a drag that extends a selection looks like one. Taps in the edge zones turn, a centre tap toggles the **chrome**, presses on the chrome bar must do nothing, and the ToC popover takes keys and taps. Each of these has so far been settled where it happened to come up: a `toc_open` check in `on_key`, an empty `on_background_press` on the bar, a probe for #78.
 
@@ -42,7 +42,7 @@ Slop is Rune's numbers, named once in the arbiter: 8 pt for touch, 4 pt for the 
 
 **Who wins, highest first:**
 
-1. **A surface over the page takes every press on it.** That means the chrome bar, the ToC popover and its scrim, the selection handles and edit menu, the reading-settings panel, the chat sheet, and on macOS the window's move band. Rune's hit-testing enforces this, so the arbiter never hears such a sequence. A surface that holds the keyboard (the ToC) also takes the turn keys. An empty part of a surface still takes presses: a near miss of a chrome button never turns the page.
+1. **A surface over the page takes every press on it.** That means the chrome bar, the ToC popover and its scrim, the selection handles and edit menu, the reading-settings panel, the chat sheet. Rune's hit-testing enforces this, so the arbiter never hears such a sequence. A surface that holds the keyboard (the ToC) also takes the turn keys. An empty part of a surface still takes presses: a near miss of a chrome button never turns the page.
 2. **A cancelled sequence means nothing.** That covers a touch the system took, Escape, focus loss, a surface appearing mid-press, and the window moving between press and release. It never becomes a tap or a turn.
 3. **Selection beats page gestures.** A long press, a mouse drag past the slop, and from slice 9 a double tap or double click all belong to selection. Once a sequence is a selection, it never becomes a swipe or a tap. Dragging a handle to the edge never turns the page.
 4. **A tap goes to the first that applies:** (a) an existing selection, which the tap clears; (b) a **link region**, which it follows; (c) an **edge zone**, which turns the page that way; (d) the centre, which toggles the chrome. Rule (a) above (b) follows #17 and slice 7's `tap_on_link_with_selection_clears_selection`, which supersede #12's order of link first. From slice 9 an edge-zone tap waits about 300 ms in case it becomes a double tap.
@@ -72,7 +72,7 @@ Which Rune callbacks feed `Down`, `Move` and `Up` is the first task of the ticke
 
 ## Per platform
 
-- **macOS:** mouse (a tap is a click; a drag selects and never swipes), trackpad and wheel (slice 5), turn keys, and the window's move band. Moving the window is the platform's gesture, decided above the page. #78 lands first as a narrow check that cancels the page click if the window moved. Whether the band becomes a Rune `.window_drag()` surface, with the chrome bar moved clear of the traffic lights, is still to be decided (#80).
+- **macOS:** mouse (a tap is a click; a drag selects and never swipes), trackpad and wheel (slice 5), turn keys, and the window's move band. Moving the window is the platform's gesture, decided above the page. #78 lands first as a narrow check that cancels the page click if the window moved. The band stays the native titlebar drag and does not become a Rune `.window_drag()` surface (the user decided, #80): the page keeps the whole window, and the window-moved cancel is the rule.
 - **iOS:** touch only. Tap, swipe (slice 5), long-press selection and handle drags (Rune and RuneView), and double tap (slice 9). The chat sheet's swipe to close (slice 11) belongs to the sheet, a surface. There's no window move.
 - **Both:** the tap order, the chrome, the ToC, and link regions (slice 7).
 
