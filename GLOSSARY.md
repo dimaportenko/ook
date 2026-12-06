@@ -19,7 +19,7 @@ A place in a **content document** that doesn't depend on layout: an element and 
 _Avoid_: Selector, locator, CFI, bookmark
 
 **Reading position**:
-Where the reader is in a **publication**: a spine item plus the **text anchor** of the first character of the **page** they're on. Only navigation moves it; re-pagination never does. The page number is always derived from it, never stored. A **landing** that waited for its chapter commits the place it aimed at instead: the chapter's start for a turn onto its first page, or the target's own anchor for a jump.
+Where the reader is in a **publication**: a spine item plus the **text anchor** of the first character of the **page** they're on. Only navigation moves it; re-pagination never does. The page number is always derived from it, never stored. A **landing** that waited for its chapter commits the place it aimed at instead: the chapter's start for a turn onto its first page, or the target's own anchor for a jump. For a book in the **library** it's saved each time it moves, and the book opens on it.
 _Avoid_: Progress, location, current page
 
 **Page strip**:
@@ -41,6 +41,24 @@ _Avoid_: Chapter transition, swipe (a swipe is one way to ask for a turn)
 **Link region**:
 The part of a **page** a link covers, with the link's target as the book wrote it. A link split across lines or pages has one region on each. Tapping a link region follows the link, and that wins over a **page turn** tap.
 _Avoid_: Hotspot, hit area
+
+## The library
+
+**Library**:
+The reader's own books: the **managed copies** in the app's data folder and what's known about each (title, author, cover, when it was added and last opened, its **reading position**). It's also the screen that shows them as a grid of covers, where the app opens.
+_Avoid_: Shelf, collection, bookshelf
+
+**Import**:
+Bringing a book picked in the system file picker into the **library** by copying it as a **managed copy**. Importing a file that's already there replaces its copy and keeps its place and **reading position**.
+_Avoid_: Add (the button's name, not the act), upload, open
+
+**Managed copy**:
+The EPUB file the app owns for a book in the **library**, made by **import**. The file the user picked is never read again, so moving or deleting it changes nothing.
+_Avoid_: Local copy, cached book, the book file
+
+**Screen**:
+What fills the window: the **library** or the book view, one at a time. A screen is not a **surface**: nothing is drawn over the other, and input on one never reaches the other.
+_Avoid_: Page (a **page** is laid-out text), view, route
 
 ## Gestures
 
@@ -77,7 +95,7 @@ Anything drawn over the **page** that takes every press on its own area: the **c
 _Avoid_: Overlay, layer, modal
 
 **Chrome**:
-The reader's controls over the top of the **page**: close, the chapter label and the ToC button. A centre **tap** shows or hides it, and it never moves the text.
+The reader's controls over the top of the **page**: close (back to the **library**), the chapter label and the ToC button. A centre **tap** shows or hides it, and it never moves the text.
 _Avoid_: Toolbar, controls, HUD
 
 ## Styling a content document
