@@ -1739,7 +1739,11 @@ fn a11y_book_chrome() {
 /// `eprintln!` in `book.rs`'s worker) can't be seen headless: checked by hand in PR #95.
 #[test]
 fn open_failure_names_the_path_tried_and_why() {
-    let path = std::env::temp_dir().join("ook-92-no-such-dir").join("book.epub");
+    let path = std::env::temp_dir()
+        .join("ook-92-no-such-dir")
+        .join("a-folder-with-a-long-name")
+        .join("another-long-folder-name-to-fill-the-line")
+        .join("book.epub");
     let mut rt = testing::headless(Services::new(&path), (800.0, 600.0), 2.0);
     settle(&mut rt);
     let tree = rt.accessibility_json();
