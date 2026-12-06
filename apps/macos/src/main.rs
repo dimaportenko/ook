@@ -40,6 +40,11 @@ fn parse(args: &[String]) -> Result<Services, String> {
         }
     }
     let path = path.ok_or("no EPUB given")?;
+    // Joined onto the current directory, symlinks left alone so a missing file still prints:
+    // an open error then says where Ook looked, wherever it was started from (#92).
+    let path = std::env::current_dir()
+        .map_err(|e| format!("can't tell the current directory: {e}"))?
+        .join(path);
     Ok(Services {
         spine,
         ..Services::new(path)
@@ -56,17 +61,27 @@ mod tests {
 
     #[test]
     fn a_path_alone_opens_the_first_text_document() {
-        assert_eq!(parse(&args(&["book.epub"])), Ok(Services::new("book.epub")));
+        assert_eq!(
+            parse(&args(&["/books/book.epub"])),
+            Ok(Services::new("/books/book.epub"))
+        );
+    }
+
+    #[test]
+    fn a_relative_path_is_reported_as_an_absolute_one() {
+        let s = parse(&args(&["books/nope.epub"])).unwrap();
+        let here = std::env::current_dir().unwrap();
+        assert_eq!(s, Services::new(here.join("books/nope.epub")));
     }
 
     #[test]
     fn spine_picks_the_document() {
-        let s = parse(&args(&["--spine", "3", "book.epub"])).unwrap();
+        let s = parse(&args(&["--spine", "3", "/books/book.epub"])).unwrap();
         assert_eq!(
             s,
             Services {
                 spine: Some(3),
-                ..Services::new("book.epub")
+                ..Services::new("/books/book.epub")
             }
         );
     }
