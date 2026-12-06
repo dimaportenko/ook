@@ -10,7 +10,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     ) {
         guard let windowScene = scene as? UIWindowScene else { return }
         let window = UIWindow(windowScene: windowScene)
-        window.rootViewController = ReaderViewController(scale: windowScene.screen.scale)
+        window.rootViewController = ReaderViewController()
         window.makeKeyAndVisible()
         self.window = window
     }
