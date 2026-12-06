@@ -1761,6 +1761,19 @@ fn open_failure_names_the_path_tried_and_why() {
     assert!(x >= 16.0 && x + w <= 800.0 - 16.0, "the message spans {x}..{}", x + w);
 }
 
+/// #97: bytes have no path, so the page names the compiled-in book and gives the reason once.
+#[test]
+fn open_failure_of_the_compiled_in_book_names_the_book() {
+    let mut rt = testing::headless(Services::compiled_in(b"not a zip"), (800.0, 600.0), 2.0);
+    settle(&mut rt);
+    let tree = rt.accessibility_json();
+    let message = "couldn't open the compiled-in book: not a zip archive, so not an EPUB";
+    assert!(
+        a11y_label_containing(&tree, message).is_some(),
+        "no label says {message}: {tree}"
+    );
+}
+
 /// The label in an accessibility tree whose text contains `needle`.
 fn a11y_label_containing<'a>(tree: &'a serde_json::Value, needle: &str) -> Option<&'a serde_json::Value> {
     if tree["role"] == "label" && tree["name"].as_str().is_some_and(|n| n.contains(needle)) {
