@@ -176,11 +176,15 @@ pub fn on_memory_warning(s: &mut State, _tx: &mut Tx) -> bool {
 /// The wake for the end of a resize's debounce.
 const RESIZE_SETTLED: WakeKey = WakeKey::new(1);
 
-fn poll(s: &mut State, clock: f64, _tx: &mut rune::Tx) -> bool {
-    s.book.as_mut().is_some_and(|book| {
+fn poll(s: &mut State, clock: f64, tx: &mut rune::Tx) -> bool {
+    let changed = s.book.as_mut().is_some_and(|book| {
         book.settle_resize(clock);
         book.poll()
-    })
+    });
+    // Rune polls again after every handler, before the view commits, so this sees a turn as
+    // well as a landing that waited for its chapter.
+    focus_follows(s, tx);
+    changed
 }
 
 /// The Day theme's page colours (ook-reader's `#ffffff` paper, `#121212` ink).
@@ -268,6 +272,20 @@ fn on_page_press(s: &mut State, tx: &mut Tx) {
 fn turn(s: &mut State, delta: isize, tx: &mut Tx) {
     if s.book.as_mut().is_some_and(|b| b.turn(delta)) {
         tx.instant();
+    }
+}
+
+/// If a page holds focus and isn't the page on screen any more, the page on screen takes it
+/// (#86): only that page is focusable, and a turn across a chapter boundary renames the page
+/// that held focus, which leaves nothing focused. Keys and VoiceOver stay on the page the reader
+/// sees.
+fn focus_follows(s: &State, tx: &mut Tx) {
+    let Some(book) = &s.book else { return };
+    let Some(current) = book.spot() else { return };
+    let here = page_key(current, current);
+    if tx.focused().is_some_and(|f| is_page_key(f) && f != here) {
+        let ring = tx.focus_visible();
+        tx.focus(here, ring);
     }
 }
 
@@ -523,6 +541,31 @@ fn toc_hover() -> rune::Color {
     oklch(0.96, 0.0, 0.0)
 }
 
+/// What names the page at `spot` in its keys while `current` is on screen: its index in the
+/// chapter for the current chapter's pages, the spine index too for a neighbour's.
+fn page_id(current: Spot, spot: Spot) -> String {
+    if spot.spine_index == current.spine_index {
+        spot.page.to_string()
+    } else {
+        format!("{}-{}", spot.spine_index, spot.page)
+    }
+}
+
+/// The key of the page at `spot` while `current` is on screen.
+fn page_key(current: Spot, spot: Spot) -> String {
+    format!("page-{}", page_id(current, spot))
+}
+
+/// Whether `key` is a page's (`page-3`, `page-2-28`), not another element's (`page-label`).
+fn is_page_key(key: &str) -> bool {
+    key.strip_prefix("page-").is_some_and(|id| {
+        !id.is_empty()
+            && id
+                .split('-')
+                .all(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+    })
+}
+
 /// The page at `spot` (#23), `dx` from the viewport's left edge: its raster, hidden from
 /// accessibility, under one text layer per block, all one selection. The current page is the
 /// document a screen reader reads; the other mounted pages are hidden from it.
@@ -531,17 +574,13 @@ fn toc_hover() -> rune::Color {
 /// carry its spine index too (`page-{spine}-{i}`).
 fn page_el(book: &Book, current: Spot, spot: Spot, dx: f32) -> El {
     let Some(page) = book.page(spot) else { return el() };
-    let id = if spot.spine_index == current.spine_index {
-        spot.page.to_string()
-    } else {
-        format!("{}-{}", spot.spine_index, spot.page)
-    };
+    let id = page_id(current, spot);
     let mut raster = el().absolute(0.0, 0.0).size(page.width, page.height).a11y_hidden();
     if let Some(pixels) = book.pixels(spot) {
         raster = raster.pixels(pixels);
     }
     let mut el = el()
-        .key(format!("page-{id}"))
+        .key(page_key(current, spot))
         .absolute(dx, 0.0)
         .size(page.width, page.height)
         .selection_group(true)
@@ -551,9 +590,10 @@ fn page_el(book: &Book, current: Spot, spot: Spot, dx: f32) -> El {
         // selection through caret browsing, #23) and `Tx::focus` reach its caret. But
         // `keyboard_focus_only` means a press never does (#84): a focused page blinks its caret
         // at 2 Hz for as long as it holds focus, so a centre tap kept the app drawing at rest.
-        // Selection doesn't need focus.
+        // Selection doesn't need focus. Only the page on screen is focusable: the hidden
+        // neighbours came first in the Tab order (#86).
         .on_background_press_tx(on_page_press)
-        .focusable(true)
+        .focusable(spot == current)
         .keyboard_focus_only()
         .on_key_preview(on_key)
         .child(raster);
