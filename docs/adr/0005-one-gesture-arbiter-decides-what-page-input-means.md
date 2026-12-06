@@ -1,0 +1,96 @@
+---
+status: proposed
+---
+
+# One gesture arbiter decides what page input means; Rune recognises the raw input
+
+> **Proposed, approval delegated.** The user authorized the agent to answer "yes" to the skills' check-ins. The agent made the recommendations below and treated them as accepted. The user hasn't reviewed it yet.
+
+Input that lands on the book view overlaps. A press that moves the window also counts as a page click (#78). A mouse drag that starts in an edge zone and travels 40 pt over the margin still turns the page, because Rune counts any release over the element as a press. On the phone, a swipe should turn the page, but a drag that extends a selection looks like one. Taps in the edge zones turn, a centre tap toggles the **chrome**, presses on the chrome bar must do nothing, and the ToC popover takes keys and taps. Each of these has so far been settled where it happened to come up: a `toc_open` check in `on_key`, an empty `on_background_press` on the bar, a probe for #78.
+
+We decided to split the work in two. **Rune recognises the raw input: the platform's own gestures and the thresholds that come with them. One Rune-free module in `ook-ui`, the gesture arbiter, decides what a pointer sequence on the page means to the reader.** Every input on the page goes through the arbiter: pointer, wheel and turn keys. It returns one verdict, such as turn, toggle the chrome, follow a link, clear the selection, move the strip, or nothing. Built in #79. The rules below are the arbiter's whole contract, and later slices add rows to them rather than adding handlers. This is the "Rune-free turn module … Rune handlers only translate" of #12, widened from turns to every page gesture.
+
+## What Rune gives, and what we build
+
+Read at the pinned rev `2e4cf2c`:
+
+| Rune already does (we use it, never rebuild it) | We build (the arbiter) |
+|---|---|
+| The touch state machine (`runtime/input/touch_machine.rs`): an 8 pt touch slop, then tap, drag, pan, window drag or a 0.5 s long press. A long press on selectable text selects. | What a tap means at a point: link, clearing the selection, edge zone, centre. Their order. |
+| Mouse click semantics: `on_press` runs on release over the element. Double-click counting (`Drag::clicks`, 4 pt). Mouse drag selection in a `selection_group`, from the margin too (#47). | Mouse travel: a press that travels past the 4 pt mouse slop isn't a tap. Rune still calls it a press (probe: a 40 pt drag in the margin turned). |
+| Hit-testing. A surface over the page takes the presses on it (`on_background_press`, the popover's scrim, modals). Key routing (focus, `key_layer`, `on_key_preview`). | Whether a turn key turns, given what's open (the ToC). |
+| `.window_drag()` regions, the native macOS titlebar band (`set_native_titlebar_band`), and `on_edge_drag`, `claims_drag_axis` and `touch_drag_axis`. iOS selection handles and the edit menu (RuneView, ADR-0004). | Cancelling a sequence when the window moved during it (#78), or when Rune cancelled it. |
+| `Drag` phases with `cancelled()`, and `rune_motion` velocity and springs. | The swipe commit rule (40 pt or a flick, mostly horizontal, not reversing), the rubber band, the selection veto, wheel accumulation, the double-tap deferral (#12, #19). |
+
+The one gap we know of: `Runtime::window_moved` is `pub(crate)`, so a headless test can't move the window during a press. Until Rune exposes it, the window-move rule is unit-tested through the arbiter and checked by hand.
+
+## How one pointer sequence is classified
+
+A **pointer sequence** is one primary pointer, the mouse button or the first finger, from press to release or cancel. Further fingers are Rune's business: nothing pinches the page. Only a sequence that starts on the page reaches the arbiter.
+
+```
+press ──► pending
+  │  released within slop, before the long press ─────► TAP  (rule 4)
+  │  past slop, touch, mostly horizontal, no selection ► SWIPE: moves the strip, release commits or cancels (slice 5)
+  │  past slop, touch, mostly vertical ────────────────► nothing
+  │  past slop, mouse ─────────────────────────────────► nothing (Rune's selection drag has it)
+  │  held 0.5 s still, touch (Rune's long press) ──────► SELECTION: the rest of the sequence is the selection's
+  └─ cancelled, or the window moved ───────────────────► nothing
+```
+
+Slop is Rune's numbers, named once in the arbiter: 8 pt for touch, 4 pt for the mouse (`DRAG_THRESHOLD` on macOS). The long-press time is Rune's 0.5 s. Rune decides the long press, and the arbiter only hears that it happened. A double tap is two taps within 300 ms and 4 pt of each other (slice 9).
+
+**Who wins, highest first:**
+
+1. **A surface over the page takes every press on it.** That means the chrome bar, the ToC popover and its scrim, the selection handles and edit menu, the reading-settings panel, the chat sheet, and on macOS the window's move band. Rune's hit-testing enforces this, so the arbiter never hears such a sequence. A surface that holds the keyboard (the ToC) also takes the turn keys. An empty part of a surface still takes presses: a near miss of a chrome button never turns the page.
+2. **A cancelled sequence means nothing.** That covers a touch the system took, Escape, focus loss, a surface appearing mid-press, and the window moving between press and release. It never becomes a tap or a turn.
+3. **Selection beats page gestures.** A long press, a mouse drag past the slop, and from slice 9 a double tap or double click all belong to selection. Once a sequence is a selection, it never becomes a swipe or a tap. Dragging a handle to the edge never turns the page.
+4. **A tap goes to the first that applies:** (a) an existing selection, which the tap clears; (b) a **link region**, which it follows; (c) an **edge zone**, which turns the page that way; (d) the centre, which toggles the chrome. Rule (a) above (b) follows #17 and slice 7's `tap_on_link_with_selection_clears_selection`, which supersede #12's order of link first. From slice 9 an edge-zone tap waits about 300 ms in case it becomes a double tap.
+5. **A swipe beats a tap and a link.** A horizontal drag past the slop is a turn drag even if it started on a link (#17). While a selection exists, a swipe does nothing (#12).
+6. **Wheel and trackpad (macOS)** follow #12: phased swipes drag the strip, momentum is ignored, a plain wheel accumulates to 40 pt with 160 ms of quiet before the next turn, and vertical deltas do nothing. **Turn keys** turn unless a surface holds the keyboard. Shift+arrows stay with the caret.
+
+## Where it lives
+
+`crates/ook-ui/src/gesture.rs`, which doesn't import `rune`. Its interface is one method. The names below are a sketch, and the final ones are fog:
+
+```rust
+impl Arbiter {
+    /// One input, what the page looks like now, and what the reader asked for.
+    pub fn step(&mut self, input: Input, scene: &Scene) -> Verdict;
+}
+// Input:   Down { at, t, pointer: Mouse | Touch } · Move { at, t } · Up { at, t } · Cancel
+//          · LongPress · WindowMoved · Wheel { dx, dy, phase, t } · TurnKey(±1) · Tick { t }
+// Scene:   the page rect, edge-zone share, whether a selection exists, whether a surface holds
+//          the keyboard, book start/end, and the link region at a point (slice 7)
+// Verdict: Nothing · Turn(±n) · ToggleChrome · ClearSelection · FollowLink(href)
+//          · Strip { offset } · Settle { to, velocity } · WakeAt(t)
+```
+
+The Rune handlers on the page only translate. Each turns a Rune callback into an `Input`, builds the `Scene` from `State`, and applies the `Verdict`, using the existing `Book::turn` and `jump` and the `chrome_shown` state. Surfaces keep their own handlers, because rule 1 is Rune's hit-testing, not the arbiter.
+
+Which Rune callbacks feed `Down`, `Move` and `Up` is the first task of the ticket that builds the arbiter. The likely source is the page's `on_drag` phases, with `Drag::cancelled` giving `Cancel` and `claims_drag_axis(true)` letting the strip take over a touch press that began on a text layer. Today's selection tests must stay green (`edge_drag_selects_and_keys_still_turn`, `drag_from_margin_selects_from_nearest_text`). If Rune can't hand the page the whole sequence without taking mouse selection away from the text, the adapter feeds Rune's own tap verdict (`on_background_press` with `press_point` and the recorded press point) as one `Down`/`Up` pair, and the gap goes upstream as a Rune issue (ADR-0004: never fork).
+
+## Per platform
+
+- **macOS:** mouse (a tap is a click; a drag selects and never swipes), trackpad and wheel (slice 5), turn keys, and the window's move band. Moving the window is the platform's gesture, decided above the page. #78 lands first as a narrow check that cancels the page click if the window moved. Whether the band becomes a Rune `.window_drag()` surface, with the chrome bar moved clear of the traffic lights, is still to be decided (#80).
+- **iOS:** touch only. Tap, swipe (slice 5), long-press selection and handle drags (Rune and RuneView), and double tap (slice 9). The chat sheet's swipe to close (slice 11) belongs to the sheet, a surface. There's no window move.
+- **Both:** the tap order, the chrome, the ToC, and link regions (slice 7).
+
+## Testing
+
+- **The rules, as units.** Each rule is a test that sends `step` a sequence and checks the verdict, named after the rule (`tap_after_mouse_travel_is_nothing`, `window_moved_cancels_tap`, `selection_clears_before_link`, `long_press_never_swipes`). These replace hand-reasoning about overlaps.
+- **The wiring, headless.** At `app(services)`, input goes in the way the platform sends it: a mouse as `pointer_down`/`move`/`up`, a finger as `touch`, a trackpad as phased wheel events, the native band as `set_native_titlebar_band`, and keys as `KeyEvent`. Tests assert what the reader notices: the page shown, the chrome, `copy_request`, `shell_request`, the titlebar action. Each overlap rule gets one headless test. Time comes from Rune's virtual clock (the long press, the double-tap wait), per CODING_STANDARDS.md.
+- **By hand.** Moving the window, real trackpad momentum, and RuneView's native handles stay in the slice walks.
+
+## Considered options
+
+- **Our own gesture arena over raw events** (Flutter's arena; UIKit recognizers with require-to-fail): capture every pointer event on the page and run competing recognizers ourselves. Rejected. It duplicates Rune's touch machine, its long press, and its mouse and native-handle selection, and two machines would disagree at the edges (0.5 s, 8 pt). We'd lose RuneView's native selection on iOS, which ADR-0004 says we use. We borrow the vocabulary instead: slop, pending, a single winner, cancel.
+- **Per-handler fixes** (today): each Rune handler checks the state it knows about. Rejected. Every new gesture means auditing every handler, and #78 and the margin-drag turn are what that produces.
+- **Rune recognisers only, with no arbiter:** map each meaning onto a Rune primitive (`on_edge_drag`, `on_double_press`, `window_drag`). Rejected as the whole answer. Rune's primitives don't know about link regions, edge zones, the selection veto or the turn commit rule. The arbiter uses them where they fit.
+
+## Consequences
+
+- Slices 5, 7, 9 and 11 add rows to the arbiter and tests to its table. They don't add new page handlers. The slice-5 "turn module" from #12 is this module.
+- A new surface over the page needs nothing in the arbiter. It just has to take its own presses.
+- Slop and timing numbers follow Rune's. If Rune changes them, the arbiter's named constants change in the same bump.
+- Window movement needs a Rune API to be tested headlessly (`Runtime::window_moved` is crate-private). Until then it is a unit test plus a by-hand check.

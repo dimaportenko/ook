@@ -42,6 +42,44 @@ _Avoid_: Chapter transition, swipe (a swipe is one way to ask for a turn)
 The part of a **page** a link covers, with the link's target as the book wrote it. A link split across lines or pages has one region on each. Tapping a link region follows the link, and that wins over a **page turn** tap.
 _Avoid_: Hotspot, hit area
 
+## Gestures
+
+**Pointer sequence**:
+One primary pointer (the mouse button or the first finger) from press to release or cancel. It means exactly one **gesture**, or nothing.
+_Avoid_: Touch, click, event
+
+**Gesture**:
+What a **pointer sequence** on the **page** means to the reader: a **tap**, a **swipe**, a **selection gesture**, or a **window move**. A sequence that's cancelled means nothing.
+_Avoid_: Interaction, input
+
+**Tap**:
+A **pointer sequence** that ends close to where it started, before it would become a long press. A mouse click is a tap. It goes to the first of: clearing a selection, a **link region**, an **edge zone**, the centre.
+_Avoid_: Click (a click is the mouse's tap), press
+
+**Edge zone**:
+The outer ~20% of the **page**'s width on each side, where a **tap** asks for a **page turn** that way. The centre between them toggles the **chrome**.
+_Avoid_: Turn zone, hotspot
+
+**Swipe**:
+A finger moving mostly sideways across the **page**, dragging the **page strip** with it. It asks for a **page turn** if it goes far or fast enough. A mouse drag is never a swipe.
+_Avoid_: Pan, fling, drag (a drag on text is a **selection gesture**)
+
+**Selection gesture**:
+A **gesture** that selects text: a long press, a mouse drag, a double tap or double click, or dragging a selection handle. Once a sequence is one, it never becomes a **tap** or a **swipe**.
+_Avoid_: Selection drag
+
+**Window move**:
+The macOS **gesture** that moves the window from its top band. It is never also a **tap** on the **page** under it.
+_Avoid_: Titlebar drag
+
+**Surface**:
+Anything drawn over the **page** that takes every press on its own area: the **chrome** bar, the ToC popover, selection handles, a panel or sheet, and the window's move band. A press on a surface is never a page **gesture**.
+_Avoid_: Overlay, layer, modal
+
+**Chrome**:
+The reader's controls over the top of the **page**: close, the chapter label and the ToC button. A centre **tap** shows or hides it, and it never moves the text.
+_Avoid_: Toolbar, controls, HUD
+
 ## Styling a content document
 
 **Style layer**:
