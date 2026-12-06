@@ -17,6 +17,9 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    if let Some(stamp) = services.build_stamp {
+        eprintln!("ook: {stamp}");
+    }
     ook_ui::app(services).run();
     ExitCode::SUCCESS
 }

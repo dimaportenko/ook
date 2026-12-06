@@ -44,6 +44,9 @@ pub struct Services {
     /// chapters. Always `None` in the apps.
     #[doc(hidden)]
     pub neighbour_gate: Option<testing::Gate>,
+    /// The commit this build was made from, shown small in the chrome: `Some` in dev builds
+    /// ([`dev_stamp`]), `None` in release builds (#89).
+    pub build_stamp: Option<&'static str>,
 }
 
 impl Services {
@@ -53,6 +56,7 @@ impl Services {
             publication: Source::Path(path.into()),
             spine: None,
             neighbour_gate: None,
+            build_stamp: dev_stamp(),
         }
     }
 
@@ -63,8 +67,21 @@ impl Services {
             publication: Source::CompiledIn(bytes),
             spine: None,
             neighbour_gate: None,
+            build_stamp: dev_stamp(),
         }
     }
+}
+
+/// The short commit this build was made from, `-dirty` if the tree had changes, `unknown`
+/// outside git (`build.rs`).
+pub fn build_stamp() -> &'static str {
+    env!("OOK_BUILD_STAMP")
+}
+
+/// [`build_stamp`] in a dev build (a debug build, or one made with `OOK_DEV_BUILD` set, as
+/// `just walk` does), `None` in a release build, which stays clean.
+pub fn dev_stamp() -> Option<&'static str> {
+    (env!("OOK_DEV_BUILD_SHOWN") == "1").then(build_stamp)
 }
 
 /// Where the publication comes from. The layout worker opens it.
@@ -356,7 +373,13 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
                 safe = safe.child(page_el(book, current, spot, dx));
             }
             if s.chrome_shown {
-                safe = safe.child(chrome_el(book, s.toc_open, page.height, &mut layer));
+                safe = safe.child(chrome_el(
+                    book,
+                    s.services.as_ref().and_then(|s| s.build_stamp),
+                    s.toc_open,
+                    page.height,
+                    &mut layer,
+                ));
             }
             safe.child(
                 text(page_label(current.page, book.pages().len()))
@@ -396,10 +419,11 @@ fn kit() -> Kit {
 
 /// The chrome (#65): a bar over the top of the page, its full width, on the paper: close
 /// (leading), the chapter label (one line, cut short to fit) and the ToC button (trailing; none
-/// when the book has no ToC). The bar takes presses between its controls, so a near miss of a
+/// when the book has no ToC). A dev build's `stamp` (#89) sits small and muted between the label
+/// and the ToC button. The bar takes presses between its controls, so a near miss of a
 /// button never turns the page. The ToC button opens the ToC popover (#66) into `layer`, below
 /// it, its list fitting the `page_height` of the safe area.
-fn chrome_el(book: &Book, toc_open: bool, page_height: f32, layer: &mut Vec<El>) -> El {
+fn chrome_el(book: &Book, stamp: Option<&str>, toc_open: bool, page_height: f32, layer: &mut Vec<El>) -> El {
     let kit = kit();
     let button = |icon: &'static Icon, label: &str| {
         IconButton::new(icon)
@@ -433,6 +457,14 @@ fn chrome_el(book: &Book, toc_open: bool, page_height: f32, layer: &mut Vec<El>)
         .on_background_press(|_: &mut State| {})
         .child(close)
         .child(label);
+    if let Some(stamp) = stamp {
+        bar = bar.child(
+            text(stamp)
+                .key("build-stamp")
+                .font(TextStyle::new(10.0, 400.0))
+                .color(folio()),
+        );
+    }
     if !book.toc().is_empty() {
         let current = book.toc_entry();
         let trigger = button(&TOC_ICON, "Table of contents")
@@ -646,4 +678,28 @@ fn page_el(book: &Book, current: Spot, spot: Spot, dx: f32) -> El {
         el = el.child(layer);
     }
     el
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The stamp is `<hex commit>[-dirty]`, or `unknown` outside git (#89).
+    #[test]
+    fn the_build_stamp_is_a_commit_or_unknown() {
+        let stamp = build_stamp();
+        let commit = stamp.strip_suffix("-dirty").unwrap_or(stamp);
+        let hex = commit.len() >= 7 && commit.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
+        assert!(hex || stamp == "unknown", "{stamp:?}");
+    }
+
+    /// The apps get the stamp from `Services::new`, in debug builds and in builds made with
+    /// `OOK_DEV_BUILD` (`just walk`); a plain release build gets none.
+    #[test]
+    fn services_carry_the_stamp_in_dev_builds_only() {
+        let dev = cfg!(debug_assertions) || option_env!("OOK_DEV_BUILD").is_some();
+        let expected = dev.then(build_stamp);
+        assert_eq!(Services::new("book.epub").build_stamp, expected);
+        assert_eq!(Services::compiled_in(&[]).build_stamp, expected);
+    }
 }

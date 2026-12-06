@@ -32,6 +32,9 @@ mod ffi {
     pub extern "C" fn ook_ios_new_view() -> *mut c_void {
         // Before the view starts its display link, so the link ticks.
         super::display_link::install();
+        if let Some(stamp) = ook_ui::dev_stamp() {
+            eprintln!("ook: {stamp}");
+        }
         rune::ios::view_app(super::app())
     }
 }
