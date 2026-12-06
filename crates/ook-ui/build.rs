@@ -35,8 +35,8 @@ fn main() {
     if let Some(r) = git(&["symbolic-ref", "-q", "HEAD"]) {
         watch.push(git(&["rev-parse", "--git-path", &r]));
     }
-    // The index changes on a commit or a `git add`; the sources catch an edit to the tree.
-    watch.push(git(&["rev-parse", "--git-path", "index"]));
+    // Not the index: `git checkout` and `git status` refresh it without changing anything, and
+    // that rebuilt the world on every `just walk`. The source dirs below catch an edit to the tree.
     for path in watch.into_iter().flatten() {
         println!("cargo:rerun-if-changed={path}");
     }
