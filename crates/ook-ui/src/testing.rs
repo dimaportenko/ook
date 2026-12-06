@@ -1,12 +1,14 @@
 //! Fake services for driving [`app`](crate::app) in tests (#21 Q4): a publication backed by a
 //! committed fixture, and a gate that holds the layout worker back from neighbour chapters.
+//!
+//! Only with the `testing` feature, which `ook-ui`'s and `ook-ios`'s tests turn on: the apps
+//! carry neither this module nor `ook-testkit`.
 
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use rune::Runtime;
 
+pub use crate::gate::Gate;
 use crate::{Book, Services, State};
 
 /// The committed Sherlock Holmes EPUB (`fixtures/pg1661.epub`). The path points into the source
@@ -39,7 +41,7 @@ pub fn headless(services: Services, size: (f32, f32), scale: f32) -> Runtime<Sta
 /// yet", without racing the worker.
 pub fn gated_services() -> Services {
     Services {
-        neighbour_gate: Some(Gate(Arc::default())),
+        neighbour_gate: Some(Gate::closed()),
         ..services()
     }
 }
@@ -77,46 +79,6 @@ pub fn close_gate(rt: &mut Runtime<State>) {
 /// `on_screen_layout`.
 pub fn move_window(rt: &mut Runtime<State>, origin: [f32; 2]) {
     rt.update(|s, _| crate::window_at(s, origin));
-}
-
-/// The tests' hold on the layout worker: while closed, it lays out only the chapter the book
-/// opened at. Production code never sets one: [`gated_services`] is the only way to get one.
-#[derive(Clone)]
-pub struct Gate(Arc<AtomicBool>);
-
-impl Gate {
-    /// Whether `gate` (none in production) lets chapter `spine_index` be laid out, for a book
-    /// opened at `opened_at`. The book view and its worker both ask this, so `settle` waits for
-    /// exactly the layouts the worker does.
-    pub(crate) fn lets(gate: Option<&Gate>, opened_at: usize, spine_index: usize) -> bool {
-        gate.is_none_or(Gate::is_open) || spine_index == opened_at
-    }
-
-    fn is_open(&self) -> bool {
-        self.0.load(Ordering::SeqCst)
-    }
-
-    pub(crate) fn open(&self) {
-        self.0.store(true, Ordering::SeqCst);
-    }
-
-    fn close(&self) {
-        self.0.store(false, Ordering::SeqCst);
-    }
-}
-
-impl PartialEq for Gate {
-    fn eq(&self, other: &Gate) -> bool {
-        Arc::ptr_eq(&self.0, &other.0)
-    }
-}
-
-impl Eq for Gate {}
-
-impl std::fmt::Debug for Gate {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "Gate({})", if self.is_open() { "open" } else { "closed" })
-    }
 }
 
 /// Runs frames until the layout worker has finished the chapters of the focus window and the

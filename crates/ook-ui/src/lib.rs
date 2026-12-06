@@ -27,10 +27,14 @@ use rune::{
 use rune_kit::{ControlSize, IconButton, IconButtonVariant, Kit, PaletteSeed, Placement, Popover, popover};
 
 mod book;
+mod gate;
 mod gesture;
+#[cfg(feature = "testing")]
 pub mod testing;
 
 pub use book::{Book, Status};
+#[doc(hidden)]
+pub use gate::Gate;
 use gesture::{Arbiter, Input, Pointer, Verdict};
 
 /// What the app is given by its platform shell. Later slices add one field each (the library,
@@ -41,10 +45,10 @@ pub struct Services {
     pub publication: Source,
     /// The spine index to open, or `None` for the first content document with text.
     pub spine: Option<usize>,
-    /// Tests only ([`testing::gated_services`]): holds the layout worker back from neighbour
+    /// Tests only (`testing::gated_services`): holds the layout worker back from neighbour
     /// chapters. Always `None` in the apps.
     #[doc(hidden)]
-    pub neighbour_gate: Option<testing::Gate>,
+    pub neighbour_gate: Option<Gate>,
     /// The commit this build was made from, shown small in the chrome: `Some` in dev builds
     /// ([`dev_stamp`]), `None` in release builds (#89).
     pub build_stamp: Option<&'static str>,
@@ -75,12 +79,14 @@ impl Services {
 
 /// The short commit this build was made from, `-dirty` if the tree had changes, `unknown`
 /// outside git (`build.rs`).
+#[allow(clippy::disallowed_macros, reason = "a build-stamp value from build.rs, not a path")]
 pub fn build_stamp() -> &'static str {
     env!("OOK_BUILD_STAMP")
 }
 
 /// [`build_stamp`] in a dev build (a debug build, or one made with `OOK_DEV_BUILD` set, as
 /// `just walk` does), `None` in a release build, which stays clean.
+#[allow(clippy::disallowed_macros, reason = "a build-stamp value from build.rs, not a path")]
 pub fn dev_stamp() -> Option<&'static str> {
     (env!("OOK_DEV_BUILD_SHOWN") == "1").then(build_stamp)
 }
@@ -752,6 +758,7 @@ mod tests {
     /// The stamp is `<hex commit>[-dirty]` whenever the build was made in a git checkout, and
     /// `unknown` only without git (`OOK_GIT` is 0).
     #[test]
+    #[allow(clippy::disallowed_macros, reason = "a build-stamp flag from build.rs, not a path")]
     fn the_build_stamp_is_a_commit_when_built_in_git() {
         let stamp = build_stamp();
         if env!("OOK_GIT") == "0" {
@@ -766,6 +773,7 @@ mod tests {
     /// The apps get the stamp from `Services::new`, in debug builds and in builds made with
     /// `OOK_DEV_BUILD` (`just walk`); a plain release build gets none.
     #[test]
+    #[allow(clippy::disallowed_macros, reason = "a build-stamp flag, not a path")]
     fn services_carry_the_stamp_in_dev_builds_only() {
         let profile = if cfg!(debug_assertions) { "debug" } else { "release" };
         let dev = stamp_rules::is_dev_build(Some(profile), option_env!("OOK_DEV_BUILD"));

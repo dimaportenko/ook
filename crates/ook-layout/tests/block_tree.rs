@@ -8,13 +8,13 @@ use std::process::Command;
 #[test]
 fn red_headed_league() {
     let tree = support::blocks(&support::fixture("red-headed-league.xhtml"));
-    support::snapshots().bind(|| insta::assert_snapshot!("red_headed_league", tree.to_string()));
+    support::snapshot!("red_headed_league", tree.to_string());
 }
 
 #[test]
 fn giant_paragraph() {
     let tree = support::blocks(&support::fixture("giant-paragraph.xhtml"));
-    support::snapshots().bind(|| insta::assert_snapshot!("giant_paragraph", tree.to_string()));
+    support::snapshot!("giant_paragraph", tree.to_string());
 }
 
 const CHILD: &str = "child_checks_a_snapshot_only_the_stand_in_checkout_has";
@@ -26,7 +26,7 @@ fn child_checks_a_snapshot_only_the_stand_in_checkout_has() {
     if std::env::var_os("OOK_SNAPSHOT_CHILD").is_none() {
         return;
     }
-    support::snapshots().bind(|| insta::assert_snapshot!("stand_in_only", "this checkout"));
+    support::snapshot!("stand_in_only", "this checkout");
 }
 
 /// #96: a test build cargo reused from another checkout's `target/` reads the snapshots of the

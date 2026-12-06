@@ -48,8 +48,13 @@ fn resolve(cwd: Option<&Path>, manifest_env: Option<&Path>, compile_time: &Path)
     (compile_time.to_path_buf(), Found::CompileTime)
 }
 
-/// The workspace root and how it was found. Public only so `tests/runtime_root.rs` can reach it. Resolved at run time, so a build of this crate that
-/// cargo reused from another checkout can't point tests at that checkout (#90).
+/// The workspace root and how it was found. Resolved at run time, so a build of this crate that
+/// cargo reused from another checkout can't point tests at that checkout (#90). Public only so
+/// `tests/runtime_root.rs` can reach it.
+#[allow(
+    clippy::disallowed_macros,
+    reason = "the compile-time path is the last resort, after the run-time lookups"
+)]
 pub fn workspace_root_and_how() -> (PathBuf, Found) {
     let cwd = std::env::current_dir().ok();
     let manifest_env = std::env::var_os("CARGO_MANIFEST_DIR").map(PathBuf::from);

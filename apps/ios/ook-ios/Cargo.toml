@@ -17,3 +17,7 @@ dev-fixture = []
 [dependencies]
 ook-ui.workspace = true
 rune.workspace = true
+
+[dev-dependencies]
+# The tests drive the app with `ook_ui::testing`.
+ook-ui = { workspace = true, features = ["testing"] }

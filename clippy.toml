@@ -1,0 +1,9 @@
+# A test build cargo reuses from another checkout's target/ keeps that checkout's compile-time
+# paths (#90, #96). Name files through ook_testkit (`fixture`, `workspace_root`, relative goldens);
+# a compile-time value that isn't a path takes an `#[allow]` with its reason.
+disallowed-macros = [
+    { path = "core::env", reason = "compile-time values go stale in a reused build: name files with ook_testkit::workspace_root() (#96)" },
+    { path = "core::option_env", reason = "compile-time values go stale in a reused build: name files with ook_testkit::workspace_root() (#96)" },
+    # rustc expands an `env!` inside `concat!` eagerly, out of the lint's sight.
+    { path = "core::concat", reason = "it hides an `env!` from the ban above (#96)" },
+]
