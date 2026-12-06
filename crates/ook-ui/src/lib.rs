@@ -405,9 +405,8 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         .fill(paper())
         .clip_soft(0.0)
         // The stage fills the window, so its screen rect's top-left is the window's (#78). It's
-        // reported again whenever the window moves. Headless tests can't move the window
-        // (`testing::move_window` calls `window_at` directly), so this line is checked by hand:
-        // drag the macOS window by its title bar from an edge zone, and the page doesn't turn.
+        // reported again whenever the window moves. `click_that_moved_the_window_does_nothing`
+        // moves the headless window with `Runtime::set_window_origin`, so it goes through here.
         .on_screen_layout(|s: &mut State, [x, y, _, _]| window_at(s, [x, y]))
         // The gesture arbiter's pointer sequence: passive, so the press still goes to whatever is
         // under it, and the moves reach the stage during a selection drag too. The release is the

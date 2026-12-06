@@ -166,13 +166,16 @@ fn edge_tap_turns() {
 
 /// A mouse press and release at the same point in the window, with the window at `down` (its
 /// top-left in screen points) on the press and at `up` on the release: a drag of the macOS
-/// title bar, where the pointer moves with the window (#78).
+/// title bar, where the pointer moves with the window (#78). The window moves the way a host
+/// moves it, so the app hears of it through the stage's `on_screen_layout`, a frame later.
 fn click_while_window_moves(rt: &mut Runtime<ook_ui::State>, (x, y): (f32, f32), down: [f32; 2], up: [f32; 2]) {
-    testing::move_window(rt, down);
+    rt.set_window_origin((down[0], down[1]));
+    rt.frame(0.05);
     rt.pointer_move(x, y);
     rt.pointer_down(x, y);
     rt.frame(0.05);
-    testing::move_window(rt, up);
+    rt.set_window_origin((up[0], up[1]));
+    rt.frame(0.05);
     rt.pointer_move(x, y);
     rt.frame(0.05);
     rt.pointer_up(x, y);
