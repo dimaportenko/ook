@@ -69,6 +69,10 @@ while IFS=$'\t' read -r wt branch; do
     wt=$(cd "$wt" 2>/dev/null && pwd -P) || continue
     [ "$wt" = "$main" ] && continue
     label=${branch:-detached}
+    # `just walk`'s persistent worktree (#89): its warm target/ is the point.
+    if [ "$(basename "$wt")" = ook-walk ]; then
+        echo "keep     $wt ($label): the \`just walk\` worktree"; continue
+    fi
     if [ -n "$paths" ]; then
         printf '%s' "$paths" | grep -qxF "$wt" || continue
     fi
