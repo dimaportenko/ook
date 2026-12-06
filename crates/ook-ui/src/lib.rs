@@ -706,7 +706,8 @@ mod tests {
     /// `OOK_DEV_BUILD` (`just walk`); a plain release build gets none.
     #[test]
     fn services_carry_the_stamp_in_dev_builds_only() {
-        let dev = cfg!(debug_assertions) || option_env!("OOK_DEV_BUILD").is_some();
+        let profile = if cfg!(debug_assertions) { "debug" } else { "release" };
+        let dev = stamp_rules::is_dev_build(Some(profile), option_env!("OOK_DEV_BUILD"));
         let expected = dev.then(build_stamp);
         assert_eq!(Services::new("book.epub").build_stamp, expected);
         assert_eq!(Services::compiled_in(&[]).build_stamp, expected);
