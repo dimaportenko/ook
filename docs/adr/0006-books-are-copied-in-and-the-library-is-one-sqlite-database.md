@@ -1,10 +1,10 @@
 ---
-status: proposed
+status: accepted
 ---
 
 # Books are copied into the app's data folder, and the library is one SQLite database with forward-only migrations
 
-> **Approval delegated.** The agent drafted this with the user's delegated approval while writing the slice-4 spec (#102). It stays `proposed` until the user reviews and accepts it, as ADR-0005 did.
+> **Accepted by the user.** The agent drafted it with approval delegated while writing the slice-4 spec (#102); the user reviewed and accepted it, and decided the dev-build data folder (below).
 
 Importing a book **copies** the picked EPUB into the app's own data folder as a **managed copy** (`books/<uuid>.epub`, with its cover beside it), and the app never reads the source again. The data folder is `<home>/Library/Application Support/com.dimaportenko.ook/` on both platforms; on iOS `<home>` is the app's container, so the folder is invisible in Files and kept out of Documents. Everything about the books lives in one SQLite database there, `library.sqlite3` (rusqlite, SQLite bundled, WAL, foreign keys on), whose rows hold bare file names, never paths. The schema moves only forward: numbered migrations, each in one transaction, with the version in `PRAGMA user_version`; a database newer than the app is refused and left untouched. The **reading position** is a row per book holding the spine index and the text anchor as ADR-0003 serializes it, written each time navigation moves it.
 
@@ -26,5 +26,5 @@ We chose copying because it makes file access a non-problem on both platforms. T
 - Because every change of position is written as it happens, killing the app loses nothing and no lifecycle hook is needed. A stored anchor that no longer resolves falls back to its chapter's start (ADR-0003).
 - The iOS container path changes on reinstall; bare file names make that harmless.
 - RuneView keeps at most 64 picked files' scopes open, so one pick of more than 64 files fails the oldest; they count as failed imports.
-- Dev builds use the real data folder until slice 12; `--data-dir` points agents, walks and snapshots elsewhere. Slice 12's import fills a freshly created database only.
+- Dev builds (debug and `just walk` builds, the same rule as the build stamp) default to a separate folder, `~/Library/Application Support/com.dimaportenko.ook.dev/`, so testing never touches the user's real library (decided by the user). Release builds use the real folder. `--data-dir` overrides either and points agents, walks and snapshots elsewhere. Slice 12's import fills a freshly created database only.
 - If the macOS app is ever sandboxed, the open panel still grants access for the session, which is all a copy needs.
