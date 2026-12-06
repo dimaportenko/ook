@@ -37,7 +37,9 @@ fn main() {
     }
     // Not the index: `git checkout` and `git status` refresh it without changing anything, and
     // that rebuilt the world on every `just walk`. The source dirs below catch an edit to the tree.
-    for path in watch.into_iter().flatten() {
+    // A path that doesn't exist (no packed-refs, a ref that is packed) makes cargo rerun the
+    // script on every build, so only watch the ones that do.
+    for path in watch.into_iter().flatten().filter(|p| Path::new(p).exists()) {
         println!("cargo:rerun-if-changed={path}");
     }
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
