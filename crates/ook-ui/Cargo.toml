@@ -9,11 +9,21 @@ license.workspace = true
 [dependencies]
 ook-core.workspace = true
 ook-layout.workspace = true
+# Only with `testing`: its fixture path, found at run time (#96).
+ook-testkit = { workspace = true, optional = true }
 log.workspace = true
 rune.workspace = true
 rune-kit.workspace = true
 
+[features]
+# `ook_ui::testing`: fake services and helpers for driving the app headless. Tests only; the apps
+# never turn it on.
+testing = ["dep:ook-testkit"]
+
 [dev-dependencies]
+# This crate's own tests use `testing`.
+ook-ui = { workspace = true, features = ["testing"] }
 ook-testkit.workspace = true
 serde_json.workspace = true
+tempfile.workspace = true
 zip.workspace = true

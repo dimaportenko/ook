@@ -132,28 +132,37 @@ fn verdict(check: Result<(), String>) -> Result<(), TestCaseError> {
     check.map_err(TestCaseError::fail)
 }
 
-proptest! {
-    #![proptest_config(config())]
+/// In a module only for the allow: a lint attribute on a macro call doesn't reach its expansion.
+#[allow(
+    clippy::disallowed_macros,
+    reason = "proptest! expands to concat!(file!(), ..), not to an env! path"
+)]
+mod properties {
+    use super::*;
 
-    #[test]
-    fn page_of_anchor_of_is_identity(document in document(), layout in layout()) {
-        verdict(invariants::page_of_anchor_of_is_identity(&lay_out(document, &layout)))?;
-    }
+    proptest! {
+        #![proptest_config(config())]
 
-    #[test]
-    fn anchor_survives_relayout(document in document(), before in layout(), after in layout()) {
-        verdict(invariants::anchor_survives_relayout(&lay_out(document, &before), &lay_out(document, &after)))?;
-    }
+        #[test]
+        fn page_of_anchor_of_is_identity(document in document(), layout in layout()) {
+            verdict(invariants::page_of_anchor_of_is_identity(&lay_out(document, &layout)))?;
+        }
 
-    #[test]
-    fn pages_tile_the_chapter(document in document(), layout in layout()) {
-        let chapter = lay_out(document, &layout);
-        let blocks = ENGINE.with_borrow(|e| e.blocks(doc(&document.bytes), &layout.settings)).unwrap();
-        verdict(invariants::pages_tile_the_chapter(&chapter, &blocks))?;
-    }
+        #[test]
+        fn anchor_survives_relayout(document in document(), before in layout(), after in layout()) {
+            verdict(invariants::anchor_survives_relayout(&lay_out(document, &before), &lay_out(document, &after)))?;
+        }
 
-    #[test]
-    fn anchor_serialization_round_trips(document in document(), layout in layout()) {
-        verdict(invariants::anchor_serialization_round_trips(&lay_out(document, &layout)))?;
+        #[test]
+        fn pages_tile_the_chapter(document in document(), layout in layout()) {
+            let chapter = lay_out(document, &layout);
+            let blocks = ENGINE.with_borrow(|e| e.blocks(doc(&document.bytes), &layout.settings)).unwrap();
+            verdict(invariants::pages_tile_the_chapter(&chapter, &blocks))?;
+        }
+
+        #[test]
+        fn anchor_serialization_round_trips(document in document(), layout in layout()) {
+            verdict(invariants::anchor_serialization_round_trips(&lay_out(document, &layout)))?;
+        }
     }
 }

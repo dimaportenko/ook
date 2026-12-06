@@ -3,7 +3,10 @@
 //! - [`fixture`]: the path of a committed file under `fixtures/`.
 //! - [`assert_png_golden`] and [`assert_json_golden`]: compare a result with a golden file, and
 //!   rewrite the golden instead when `OOK_BLESS=1` is set (`just bless`), as Rune's own goldens
-//!   do with `RUNE_BLESS`. A failing PNG compare writes a diff image under `target/`.
+//!   do with `RUNE_BLESS`. A failing PNG compare writes a diff image under `target/`. A relative
+//!   golden path is taken from the workspace root.
+//! - [`workspace_root`]: the checkout the tests run in, found at run time (#90). Name files with
+//!   it, not `env!("CARGO_MANIFEST_DIR")`: cargo can reuse a build from another checkout.
 //!
 //! [`Goldens`] is the same thing with the mode and the output directory passed in, so the
 //! helpers can be tested without touching the environment.
@@ -45,8 +48,13 @@ fn resolve(cwd: Option<&Path>, manifest_env: Option<&Path>, compile_time: &Path)
     (compile_time.to_path_buf(), Found::CompileTime)
 }
 
-/// The workspace root and how it was found. Public only so `tests/runtime_root.rs` can reach it. Resolved at run time, so a build of this crate that
-/// cargo reused from another checkout can't point tests at that checkout (#90).
+/// The workspace root and how it was found. Resolved at run time, so a build of this crate that
+/// cargo reused from another checkout can't point tests at that checkout (#90). Public only so
+/// `tests/runtime_root.rs` can reach it.
+#[allow(
+    clippy::disallowed_macros,
+    reason = "the compile-time path is the last resort, after the run-time lookups"
+)]
 pub fn workspace_root_and_how() -> (PathBuf, Found) {
     let cwd = std::env::current_dir().ok();
     let manifest_env = std::env::var_os("CARGO_MANIFEST_DIR").map(PathBuf::from);

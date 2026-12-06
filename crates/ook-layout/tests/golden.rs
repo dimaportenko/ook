@@ -11,7 +11,7 @@ use support::{VIEWPORT, chapter, fixture};
 fn check(fixture_name: &str, page: usize, golden: &str) {
     let chapter = chapter(&fixture(fixture_name), VIEWPORT);
     let r = raster(&chapter.pages()[page - 1], 2.0, Theme::Day, &mut RasterContext::new());
-    let path = format!("{}/tests/golden/{golden}", env!("CARGO_MANIFEST_DIR"));
+    let path = format!("crates/ook-layout/tests/golden/{golden}");
     assert_png_golden(path, &Image::new(r.width, r.height, r.rgba), Tolerance::default());
 }
 

@@ -2244,6 +2244,7 @@ dependencies = [
  "roxmltree 0.21.2",
  "simplecss",
  "swash",
+ "tempfile",
  "thiserror 2.0.21",
 ]
 
@@ -2272,9 +2273,11 @@ dependencies = [
  "ook-core",
  "ook-layout",
  "ook-testkit",
+ "ook-ui",
  "rune",
  "rune-kit",
  "serde_json",
+ "tempfile",
  "zip",
 ]
 

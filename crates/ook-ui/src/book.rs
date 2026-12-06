@@ -20,7 +20,6 @@ use std::collections::{HashMap, VecDeque};
 use std::ops::{Range, RangeInclusive};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
-use std::time::Duration;
 
 use ook_core::{
     Move, Navigator, Position, Publication, ReadingSettings, Spot, Target, TextAnchor, TocEntry, chapter_label,
@@ -31,7 +30,7 @@ use ook_layout::{
 };
 use rune::{Pixels, PositionedText, Waker};
 
-use crate::testing::Gate;
+use crate::gate::Gate;
 use crate::{Services, Source};
 
 /// How many pages either side of the current one stay mounted, and rasterized (#25), counted
@@ -139,6 +138,7 @@ enum Job {
     /// Drop the glyph cache (a memory warning).
     Trim,
     /// Look at the tests' gate again: it opened.
+    #[cfg(feature = "testing")]
     Nudge,
 }
 
@@ -322,6 +322,7 @@ impl Book {
     /// What the book view is waiting for, for a test helper's timeout message: the status, the
     /// focus and its window, the latest layout, each held chapter's layout, the undrawn rasters,
     /// the page on screen, the awaited landing and the gate.
+    #[cfg(feature = "testing")]
     pub(crate) fn debug_owed(&self) -> String {
         let mut held: Vec<(usize, u64)> = self.chapters.iter().map(|(i, h)| (*i, h.generation)).collect();
         held.sort_unstable();
@@ -515,6 +516,7 @@ impl Book {
     }
 
     /// Opens the tests' gate, if the book has one, and wakes the worker to see it.
+    #[cfg(feature = "testing")]
     pub(crate) fn open_gate(&self) {
         if let Some(gate) = &self.gate {
             gate.open();
@@ -523,6 +525,7 @@ impl Book {
     }
 
     /// The tests' gate, if the book has one.
+    #[cfg(feature = "testing")]
     pub(crate) fn gate(&self) -> Option<&Gate> {
         self.gate.as_ref()
     }
@@ -562,7 +565,8 @@ impl Book {
 
     /// Waits up to `timeout` for the worker's next update and applies it: for tests, which
     /// can't let wall-clock time decide what they see.
-    pub(crate) fn wait(&mut self, timeout: Duration) -> bool {
+    #[cfg(feature = "testing")]
+    pub(crate) fn wait(&mut self, timeout: std::time::Duration) -> bool {
         match self.updates.recv_timeout(timeout) {
             Ok(update) => {
                 self.apply(update);
@@ -819,6 +823,7 @@ impl Worker {
             }
             // A memory warning frees the glyph cache; the next raster builds it again.
             Job::Trim => self.cx = RasterContext::new(),
+            #[cfg(feature = "testing")]
             Job::Nudge => {}
         }
     }

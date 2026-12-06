@@ -20,3 +20,4 @@ thiserror.workspace = true
 ook-testkit.workspace = true
 insta.workspace = true
 proptest.workspace = true
+tempfile.workspace = true

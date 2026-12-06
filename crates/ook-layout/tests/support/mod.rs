@@ -15,6 +15,31 @@ pub fn fixture(name: &str) -> Vec<u8> {
     std::fs::read(ook_testkit::fixture(name)).unwrap()
 }
 
+/// Insta's settings with the snapshots of the checkout the tests run in, found at run time.
+/// Insta alone takes them from the compile-time `CARGO_MANIFEST_DIR`, and cargo can reuse a test
+/// build from another checkout's `target/`, maybe a removed worktree (#96). Use [`snapshot!`].
+pub fn snapshots() -> insta::Settings {
+    let mut settings = insta::Settings::clone_current();
+    settings.set_snapshot_path(ook_testkit::workspace_root().join("crates/ook-layout/tests/snapshots"));
+    settings
+}
+
+/// `insta::assert_snapshot!(name, value)` under [`snapshots`]. The workspace's clippy config
+/// bans `env!`, which insta's macro expands to, so a raw `insta::assert_snapshot!` fails
+/// `just check`; this is the one place it is allowed.
+#[allow(unused_macros, reason = "like the rest of support: not every test binary snapshots")]
+macro_rules! snapshot {
+    ($name:expr, $value:expr $(,)?) => {
+        #[allow(
+            clippy::disallowed_macros,
+            reason = "insta's compile-time path is overridden by `snapshots()`"
+        )]
+        $crate::support::snapshots().bind(|| insta::assert_snapshot!($name, $value));
+    };
+}
+#[allow(unused_imports, reason = "as above")]
+pub(crate) use snapshot;
+
 pub fn doc(bytes: &[u8]) -> ContentDocument<'_> {
     ContentDocument {
         href: "test.xhtml",

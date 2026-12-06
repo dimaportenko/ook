@@ -43,6 +43,7 @@ log = "0.4"
 png = "0.18"
 serde_json = "1"
 insta = "1"
+tempfile = "3"
 proptest = { version = "1", default-features = false, features = ["std"] }
 
 # Rune's own [patch.crates-io] block at the pinned rev: Rune patches these crates in-tree and

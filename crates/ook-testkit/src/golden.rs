@@ -328,20 +328,29 @@ impl Goldens {
 }
 
 /// Panics unless `actual` matches the PNG golden at `golden` within `tolerance`. With
-/// `OOK_BLESS=1` it writes `actual` there instead. A relative `golden` is taken from the calling
-/// crate's directory, as `cargo test` runs it.
+/// `OOK_BLESS=1` it writes `actual` there instead. A relative `golden` is taken from the
+/// workspace root, found at run time (see [`in_workspace`]).
 pub fn assert_png_golden(golden: impl AsRef<Path>, actual: &Image, tolerance: Tolerance) {
-    if let Err(e) = Goldens::from_env().check_png(golden.as_ref(), actual, tolerance) {
+    if let Err(e) = Goldens::from_env().check_png(&in_workspace(golden.as_ref()), actual, tolerance) {
         panic!("{e}");
     }
 }
 
 /// Panics unless `actual` equals the JSON golden at `golden`. With `OOK_BLESS=1` it writes
-/// `actual` there instead, pretty-printed.
+/// `actual` there instead, pretty-printed. A relative `golden` is taken from the workspace root,
+/// as in [`assert_png_golden`].
 pub fn assert_json_golden(golden: impl AsRef<Path>, actual: &Value) {
-    if let Err(e) = Goldens::from_env().check_json(golden.as_ref(), actual) {
+    if let Err(e) = Goldens::from_env().check_json(&in_workspace(golden.as_ref()), actual) {
         panic!("{e}");
     }
+}
+
+/// `path` under the [`workspace_root`](crate::workspace_root) of the checkout the tests run in
+/// (unchanged when absolute). Goldens are named this way, not with `env!("CARGO_MANIFEST_DIR")`:
+/// cargo can reuse a test build from another checkout's `target/`, and the compile-time path
+/// then names that checkout, maybe a removed worktree (#96).
+fn in_workspace(path: &Path) -> PathBuf {
+    crate::workspace_root().join(path)
 }
 
 fn pretty_json(value: &Value) -> String {
