@@ -10,13 +10,14 @@ use rune::Runtime;
 use crate::{Book, Services, State};
 
 /// The committed Sherlock Holmes EPUB (`fixtures/pg1661.epub`). The path points into the source
-/// tree, so this is for tests run from a checkout.
+/// tree, so this is for tests run from a checkout. It is the checkout the tests run in, found at
+/// run time: cargo can reuse a build from another checkout's `target/` (#96).
 ///
 /// Its build stamp is pinned to [`STAMP`], so the chrome's goldens don't change with every commit.
 pub fn services() -> Services {
     Services {
         build_stamp: Some(STAMP),
-        ..Services::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/pg1661.epub"))
+        ..Services::new(ook_testkit::fixture("pg1661.epub"))
     }
 }
 
@@ -155,8 +156,57 @@ pub fn settle(rt: &mut Runtime<State>) {
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+    use std::process::Command;
+
     use super::{services, settle};
-    use crate::Status;
+    use crate::{Source, Status};
+
+    const CHILD: &str = "testing::tests::child_checks_the_fixture_it_was_told_to_expect";
+
+    /// Does nothing unless a parent set `OOK_EXPECT_FIXTURE`; then checks that `services()`
+    /// opens that file. The helper of the test below, not a test of its own.
+    #[test]
+    fn child_checks_the_fixture_it_was_told_to_expect() {
+        let Some(expected) = std::env::var_os("OOK_EXPECT_FIXTURE") else {
+            return;
+        };
+        let expected = Path::new(&expected).canonicalize().unwrap();
+        assert_eq!(services().publication, Source::Path(expected));
+    }
+
+    /// #96: a test build cargo reused from another checkout's `target/` opens the fixture of the
+    /// checkout it runs in, not the one baked in at compile time. In one checkout the two are the
+    /// same, so this re-runs its own binary as a child from a stand-in checkout (a tempdir with
+    /// `Cargo.toml` and `fixtures/`; `TMPDIR` is assumed not to be under a checkout).
+    #[test]
+    fn services_open_the_fixture_of_the_checkout_the_tests_run_in() {
+        let checkout = tempfile::tempdir().unwrap();
+        std::fs::write(checkout.path().join("Cargo.toml"), "").unwrap();
+        std::fs::create_dir_all(checkout.path().join("fixtures")).unwrap();
+        std::fs::write(checkout.path().join("fixtures/pg1661.epub"), "").unwrap();
+        let package = checkout.path().join("crates/ook-ui");
+        std::fs::create_dir_all(&package).unwrap();
+
+        let out = Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", CHILD, "--test-threads=1"])
+            .current_dir(&package)
+            .env("CARGO_MANIFEST_DIR", &package)
+            .env("OOK_EXPECT_FIXTURE", checkout.path().join("fixtures/pg1661.epub"))
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "child failed:\n{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        // A misspelt `CHILD` runs no test and passes.
+        assert!(
+            String::from_utf8_lossy(&out.stdout).contains("1 passed"),
+            "the child ran no test"
+        );
+    }
 
     /// #52: the worker can open the publication before the first frame, so its first update is
     /// in before the app has asked it for a layout. `settle` still ends on a laid-out chapter.

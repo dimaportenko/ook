@@ -46,7 +46,7 @@ struct BookReport {
 fn corpus_every_document_lays_out_and_keeps_its_anchors() {
     let dir = std::env::var_os("OOK_CORPUS")
         .map(PathBuf::from)
-        .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../corpus"));
+        .unwrap_or_else(|| ook_testkit::workspace_root().join("corpus"));
     let mut books: Vec<PathBuf> = std::fs::read_dir(&dir)
         .unwrap_or_else(|e| panic!("no corpus at {}: {e} (run `just corpus`)", dir.display()))
         .map(|entry| entry.unwrap().path())

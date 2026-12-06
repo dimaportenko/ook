@@ -2244,6 +2244,7 @@ dependencies = [
  "roxmltree 0.21.2",
  "simplecss",
  "swash",
+ "tempfile",
  "thiserror 2.0.21",
 ]
 
@@ -2275,6 +2276,7 @@ dependencies = [
  "rune",
  "rune-kit",
  "serde_json",
+ "tempfile",
  "zip",
 ]
 

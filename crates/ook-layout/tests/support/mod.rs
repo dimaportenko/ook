@@ -15,6 +15,16 @@ pub fn fixture(name: &str) -> Vec<u8> {
     std::fs::read(ook_testkit::fixture(name)).unwrap()
 }
 
+/// Insta's settings with the snapshots of the checkout the tests run in, found at run time.
+/// Assert snapshots inside `snapshots().bind(..)`: insta alone takes them from the compile-time
+/// `CARGO_MANIFEST_DIR`, and cargo can reuse a test build from another checkout's `target/`,
+/// maybe a removed worktree (#96).
+pub fn snapshots() -> insta::Settings {
+    let mut settings = insta::Settings::clone_current();
+    settings.set_snapshot_path(ook_testkit::workspace_root().join("crates/ook-layout/tests/snapshots"));
+    settings
+}
+
 pub fn doc(bytes: &[u8]) -> ContentDocument<'_> {
     ContentDocument {
         href: "test.xhtml",

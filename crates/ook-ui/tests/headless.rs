@@ -732,7 +732,7 @@ fn focus_follows_the_page_on_screen_across_turns() {
 fn a11y_book_page() {
     let (rt, _) = league();
     ook_testkit::assert_json_golden(
-        concat!(env!("CARGO_MANIFEST_DIR"), "/tests/golden/a11y/book_page.json"),
+        "crates/ook-ui/tests/golden/a11y/book_page.json",
         &rt.accessibility_json(),
     );
 }
@@ -1762,7 +1762,7 @@ fn a11y_book_chrome() {
     let (mut rt, _) = league();
     tap(&mut rt, 400.0, 300.0);
     ook_testkit::assert_json_golden(
-        concat!(env!("CARGO_MANIFEST_DIR"), "/tests/golden/a11y/book_chrome.json"),
+        "crates/ook-ui/tests/golden/a11y/book_chrome.json",
         &rt.accessibility_json(),
     );
 }
