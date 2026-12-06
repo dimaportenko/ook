@@ -11,8 +11,9 @@
 //! On iOS the page sits inside the safe area, with the paper filling the view to its edges.
 //! A tap or click in the centre toggles the chrome: a bar over the top of the page with a close
 //! button, the chapter label and a ToC button. That opens the ToC in a popover, and picking an
-//! entry jumps to it, `#fragment` included. Dragging the macOS window by its title bar neither
-//! turns the page nor toggles the chrome.
+//! entry jumps to it, `#fragment` included. What a press, a drag or a key on the page means is
+//! decided in one place, the gesture arbiter ([`gesture`], ADR-0005); the page's handlers only
+//! translate.
 
 use std::path::PathBuf;
 
@@ -20,17 +21,17 @@ use ook_core::page_label;
 use ook_core::{Spot, TocEntry};
 use ook_layout::Viewport;
 use rune::{
-    Align, App, AppSpec, Current, Cx, El, Icon, Key, KeyEvent, TextStyle, Tx, WakeKey, Waker, col, el, oklch,
-    positioned_text, row, text,
+    Align, App, AppSpec, Current, Cx, El, Icon, Key, KeyEvent, PointerButton, TextStyle, Tx, WakeKey, Waker, col, el,
+    oklch, positioned_text, row, text,
 };
 use rune_kit::{ControlSize, IconButton, IconButtonVariant, Kit, PaletteSeed, Placement, Popover, popover};
 
 mod book;
+mod gesture;
 pub mod testing;
-mod window_drag;
 
 pub use book::{Book, Status};
-use window_drag::WindowDrag;
+use gesture::{Arbiter, Input, Pointer, Verdict};
 
 /// What the app is given by its platform shell. Later slices add one field each (the library,
 /// the platform services, the AI provider).
@@ -119,11 +120,24 @@ pub struct State {
     chrome_shown: bool,
     /// Whether the ToC popover is open (over the chrome).
     toc_open: bool,
-    /// Whether a press on the page was a drag of the window (#78).
-    window_drag: WindowDrag,
+    /// What page input means (ADR-0005).
+    gesture: Arbiter,
+    /// The page's rect in window points (the safe area's), as last laid out.
+    page_rect: [f32; 4],
 }
 
 impl State {
+    fn new(services: Option<Services>) -> State {
+        State {
+            services,
+            book: None,
+            chrome_shown: false,
+            toc_open: false,
+            gesture: Arbiter::default(),
+            page_rect: [0.0; 4],
+        }
+    }
+
     /// The open book, once the app has started.
     pub fn book(&self) -> Option<&Book> {
         self.book.as_ref()
@@ -151,28 +165,11 @@ pub fn app(services: impl Into<Option<Services>>) -> App<State> {
         setup: Some(setup),
         poll: Some(poll),
         on_key: Some(on_key),
-        ..AppSpec::new(
-            "Ook",
-            (900.0, 1100.0),
-            || State {
-                services: None,
-                book: None,
-                chrome_shown: false,
-                toc_open: false,
-                window_drag: WindowDrag::default(),
-            },
-            view,
-        )
+        ..AppSpec::new("Ook", (900.0, 1100.0), || State::new(None), view)
     };
     App::new(spec)
         .on_memory_warning(on_memory_warning)
-        .init(move || State {
-            services,
-            book: None,
-            chrome_shown: false,
-            toc_open: false,
-            window_drag: WindowDrag::default(),
-        })
+        .init(move || State::new(services))
         // `--snap --settle` waits for the layout worker before capturing.
         .settle_ready(std::time::Duration::from_secs(10), |s: &State| {
             !s.book().is_some_and(Book::busy)
@@ -238,21 +235,15 @@ fn folio() -> rune::Color {
 /// inside the page gutter.
 const LABEL_RISE: f32 = 20.0;
 
-/// The share of the page's width (the safe area's) at either edge where a click turns the page
-/// (ook-reader's turn zones). The centre toggles the chrome.
-const EDGE_ZONE: f32 = 0.2;
-
 /// Page turns from the keyboard: →, Space and PageDown forward; ←, Shift+Space and PageUp back.
 /// The window gets them when nothing has focus, and the page previews them before its caret
 /// (`caret_browsing`) can take them once Tab or VoiceOver has focused it (a press never does,
 /// #84). Shift with an arrow or a Page key is left to the selection, which extends with it,
-/// whether or not the page is focused. While the ToC is open they're the list's (#58) and never
-/// turn.
+/// whether or not the page is focused. While the ToC is open they're the list's (#58): the
+/// arbiter turns nothing.
 fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     let Some(delta) = turn_delta(ev) else { return false };
-    if !s.toc_open {
-        turn(s, delta, tx);
-    }
+    step(s, Input::TurnKey(delta), tx);
     true
 }
 
@@ -275,24 +266,83 @@ fn turn_delta(ev: &KeyEvent) -> Option<isize> {
     Some(delta)
 }
 
-/// A click in an edge zone turns the page that way; a click in the centre shows or hides the
-/// chrome, at once (fades are motion, slice 5). Both run on the release, and neither for a press
-/// that was a drag of the window ([`window_drag`], #78).
-fn on_page_press(s: &mut State, tx: &mut Tx) {
-    if s.window_drag.was_window_drag() {
-        return;
+/// What the page looks like to the gesture arbiter now.
+fn scene(s: &State) -> gesture::Scene {
+    gesture::Scene {
+        page: s.page_rect,
+        // Not fed until slice 9's edge-tap deferral (docs/slices-to-parity.md, ADR-0005 rule 4):
+        // Rune takes the second of two quick taps at one point as a double tap and selects a
+        // word, so rule 4 (a) would turn the third of three quick edge taps into a clear.
+        selection: false,
+        // A backstop no headless test reaches: while the ToC is open its list's key layer hears
+        // the turn keys before the page and the window do (`toc_key`), even in the frame it opens.
+        // The arbiter's `turn_key_ignored_while_surface_holds_keys` pins the rule.
+        surface_holds_keys: s.toc_open,
     }
-    let Some(p) = tx.press_point() else { return };
-    let delta = if p.x < p.w * EDGE_ZONE {
-        -1
-    } else if p.x > p.w * (1.0 - EDGE_ZONE) {
-        1
-    } else {
-        s.chrome_shown = !s.chrome_shown;
-        tx.instant();
-        return;
-    };
-    turn(s, delta, tx);
+}
+
+/// Hands the gesture arbiter one input, does what it says, and returns what it said.
+fn step(s: &mut State, input: Input, tx: &mut Tx) -> Verdict {
+    let scene = scene(s);
+    let verdict = s.gesture.step(input, &scene);
+    match verdict {
+        Verdict::Nothing => {}
+        Verdict::Turn(delta) => turn(s, delta, tx),
+        // At once: fades are motion (slice 5).
+        Verdict::ToggleChrome => {
+            s.chrome_shown = !s.chrome_shown;
+            tx.instant();
+        }
+        // Not reached until the scene's `selection` is fed (slice 9, see `scene`).
+        Verdict::ClearSelection => tx.clear_text_selection(),
+    }
+    verdict
+}
+
+/// A pointer went down anywhere in the window, starting a sequence (Rune ignores a button or
+/// finger that joins one under way). A press on a surface starts one too, but the arbiter never
+/// hears its release. Any other button's release never reaches the page's press.
+fn on_pointer_down(s: &mut State, _: PointerButton, p: rune::PointerEvent, tx: &mut Tx) {
+    let pointer = if p.touch() { Pointer::Touch } else { Pointer::Mouse };
+    let at = [p.window_x, p.window_y];
+    step(s, Input::Down { at, pointer }, tx);
+}
+
+/// The pointer moved over the window (the arbiter ignores a move with no sequence under way).
+fn on_pointer_move(s: &mut State, p: rune::PointerEvent, tx: &mut Tx) {
+    let at = [p.window_x, p.window_y];
+    // A move that asks for nothing doesn't run the view again: every move of the mouse lands here.
+    if step(s, Input::Move { at }, tx) == Verdict::Nothing {
+        tx.live_only();
+    }
+}
+
+/// Rune counted a press on the page: it runs on the release over the page, at the release point.
+/// A keyboard or assistive-technology press has no point and isn't a tap.
+fn on_page_press(s: &mut State, tx: &mut Tx) {
+    if let Some(p) = tx.press_point() {
+        let at = [p.window_x, p.window_y];
+        step(s, Input::Up { at }, tx);
+    }
+}
+
+/// The window's content is now at `origin` on screen (its top-left, in global points), as the
+/// stage's `on_screen_layout` reports it: the arbiter's `WindowAt`, which cancels a sequence the
+/// window moved during (#78).
+///
+/// **Ordering risk** (from #78/PR #81, still open): the report arrives as an `on_screen_layout`
+/// action in the same frame queue as the page's press. Rune moves the latest screen-layout report
+/// to the end of that queue (at `2e4cf2c`), so a release queued before the final move report
+/// (winit's last `Moved` batched after the mouse-up, or AppKit reporting the move only when its
+/// drag loop ends) is arbitrated before the move arrives, and the click goes through. A real
+/// window moved from code can't reproduce that; a by-hand trackpad drag is the check. Closing it
+/// needs the window's position at the release from Rune: the upstream issue drafted in PR #100
+/// (not yet posted) asks for the window's screen origin on the press's event. Once Rune gives it,
+/// `Up` carries the origin at the release and this report-ordering race goes.
+fn window_at(s: &mut State, origin: [f32; 2]) {
+    let scene = scene(s);
+    let verdict = s.gesture.step(Input::WindowAt(origin), &scene);
+    debug_assert_eq!(verdict, Verdict::Nothing, "a window report asks for nothing");
 }
 
 /// A page turn. It snaps: the pages land in place and the one leaving the mounted five goes at
@@ -308,10 +358,15 @@ fn turn(s: &mut State, delta: isize, tx: &mut Tx) {
 /// that held focus, which leaves nothing focused. Keys and VoiceOver stay on the page the reader
 /// sees.
 fn focus_follows(s: &State, tx: &mut Tx) {
-    let Some(book) = &s.book else { return };
-    let Some(current) = book.spot() else { return };
+    // Most polls have nothing focused: check that before building the page's key.
+    if !tx.focused().is_some_and(is_page_key) {
+        return;
+    }
+    let Some(current) = s.book.as_ref().and_then(Book::spot) else {
+        return;
+    };
     let here = page_key(current, current);
-    if tx.focused().is_some_and(|f| is_page_key(f) && f != here) {
+    if tx.focused() != Some(here.as_str()) {
         let ring = tx.focus_visible();
         tx.focus(here, ring);
     }
@@ -328,7 +383,8 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     let safe = el()
         .pin(Some(left), Some(top), Some(right), Some(bottom))
         .clip_soft(0.0)
-        .on_layout_tx(|s: &mut State, [_, _, width, height], tx| {
+        .on_layout_tx(|s: &mut State, [x, y, width, height], tx| {
+            s.page_rect = [x, y, width, height];
             let scale = tx.scale();
             if let Some(book) = &mut s.book
                 && let Some(due) = book.resize(Viewport { width, height }, scale, tx.clock())
@@ -343,10 +399,15 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         .fill(paper())
         .clip_soft(0.0)
         // The stage fills the window, so its screen rect's top-left is the window's (#78). It's
-        // reported again whenever the window moves.
-        .on_screen_layout(|s: &mut State, [x, y, _, _]| s.window_drag.window_at([x, y]))
-        // Passive: the press still goes to whatever is under it.
-        .on_any_press(|s: &mut State, _, _, _| s.window_drag.mouse_down());
+        // reported again whenever the window moves. Headless tests can't move the window
+        // (`testing::move_window` calls `window_at` directly), so this line is checked by hand:
+        // drag the macOS window by its title bar from an edge zone, and the page doesn't turn.
+        .on_screen_layout(|s: &mut State, [x, y, _, _]| window_at(s, [x, y]))
+        // The gesture arbiter's pointer sequence: passive, so the press still goes to whatever is
+        // under it, and the moves reach the stage during a selection drag too. The release is the
+        // page's `on_background_press`.
+        .on_any_press(on_pointer_down)
+        .on_pointer_move_local(on_pointer_move);
     // What overlays the view (the ToC popover and its outside-press scrim), over everything.
     let mut layer = Vec::new();
     let Some(book) = &s.book else {

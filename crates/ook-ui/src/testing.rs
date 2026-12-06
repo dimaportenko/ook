@@ -64,17 +64,18 @@ pub fn close_gate(rt: &mut Runtime<State>) {
 }
 
 /// Puts the window's content at `origin` on screen (its top-left, in global screen points), as
-/// the stage's `on_screen_layout` reports a window move (#78).
+/// the stage's `on_screen_layout` reports a window move (#78): a change from the last origin is
+/// the gesture arbiter's `WindowAt`.
 ///
 /// A workaround: Rune (at `2e4cf2c`) keeps `Runtime::set_window_origin` crate-private, and the
 /// public `Runtime::set_window_pixels` moves only `Drag::screen_point`, so a headless run can't
-/// move the window. This hands [`State`] the report directly, so it skips the stage's
-/// `on_screen_layout` wiring (`view` in `lib.rs`): that wiring is checked only in a real window
-/// and by hand. Remove it once Rune makes the window origin settable in tests (upstream issue:
-/// link to be added once posted): call that instead, so the test goes through
+/// move the window. This hands the app the report directly, so it skips the stage's
+/// `on_screen_layout` wiring (`view` in `lib.rs`): that one line is checked only in a real window
+/// and by hand. Remove it once Rune makes the window origin settable in tests
+/// (<https://github.com/anomalyco/rune/issues/4078>): call that instead, so the test goes through
 /// `on_screen_layout`.
 pub fn move_window(rt: &mut Runtime<State>, origin: [f32; 2]) {
-    rt.update(|s, _| s.window_drag.window_at(origin));
+    rt.update(|s, _| crate::window_at(s, origin));
 }
 
 /// The tests' hold on the layout worker: while closed, it lays out only the chapter the book

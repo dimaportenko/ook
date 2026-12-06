@@ -29,6 +29,7 @@ dirname "$(cargo metadata --format-version 1 | jq -r '.packages[] | select(.name
 - Build with `just check-ios`; the app lands in `target/xcode/Build/Products/Debug-iphonesimulator/Ook.app`.
 - `xcrun simctl install booted <app>`, then a plain `xcrun simctl launch booted com.dimaportenko.ook`. `--console-pty` never returns: it hung a run for 15 minutes.
 - Screenshot with `xcrun simctl io booted screenshot out.png`.
+- **Tap with `idb`** (`idb ui tap --udid <udid> <x> <y>`, `idb ui swipe …`, in points): it sends touches, as a finger does. Under Xcode 27 it looks for SimulatorKit where Xcode 26 kept it, so run each `idb` command with `DEVELOPER_DIR=/Applications/Xcode-26.6.0.app/Contents/Developer` in its environment (per command; never `xcode-select`). If a command failed before that, run `idb kill` first: a tap that failed once may leave a touch behind (PR #100 saw a stray selection after one).
 - Rotate with a throwaway, uncommitted `windowScene.requestGeometryUpdate(.iOS(interfaceOrientations: .landscapeRight))`: `simctl` has no rotate command and `osascript` can't send keystrokes here.
 - Leave Simulator's preferences alone (`defaults write com.apple.iphonesimulator …`): a run that edited them had to restore from a backup.
 - **The simulator is not the device.** Rune's simulator builds fall back to timer ticks when the display link stays silent, so a link that never fires still draws there. Anything touching the iOS host (Swift, `ook-ios`, display link, scale, safe areas) gets a by-hand device check in its PR's by-hand list.

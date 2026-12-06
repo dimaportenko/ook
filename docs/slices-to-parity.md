@@ -359,6 +359,7 @@ parley follows the version the pinned Rune uses (0.12 with the spike's pin). `oo
   - On both: double-tap selects a word. A single tap in a turn zone waits ~300 ms in case it becomes a double-tap; this replaces slice 5's immediate tap. A selection stays on one page. A tap clears a selection.
   - The selection maps to a `TextAnchor` range through `ook-layout`.
   - Long press, double tap and the selection veto are rows in the gesture arbiter (ADR-0005). A selection gesture never becomes a tap or a swipe.
+  - Feed the arbiter's `Scene::selection` together with the ~300 ms edge-tap deferral (ADR-0005 rule 4 (a), #79). The row and its unit test exist, but the scene says "no selection" until then: Rune selects a word on the second of two quick taps at one point, so without the deferral the third quick edge tap would clear that selection instead of turning.
 - **Accessibility**, per #23:
   - "Next page" and "Previous page" custom actions on the document, and on each paragraph for iOS
   - labelled turn-zone buttons
