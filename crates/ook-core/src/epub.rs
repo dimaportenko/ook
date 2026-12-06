@@ -77,7 +77,6 @@ fn reason(error: &EbookError) -> String {
     match error {
         EbookError::Archive(ArchiveError::UnreadableArchive { source, .. }) => match source.kind() {
             io::ErrorKind::NotFound => "no such file".to_owned(),
-            io::ErrorKind::PermissionDenied => "permission denied".to_owned(),
             io::ErrorKind::InvalidData => "not a zip archive, so not an EPUB".to_owned(),
             _ => source.to_string(),
         },
