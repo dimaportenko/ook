@@ -239,7 +239,7 @@ parley follows the version the pinned Rune uses (0.12 with the spike's pin). `oo
 
 **Platforms:** macOS, iOS. **Depends on:** 3.
 
-**Scope**: all of [Map page turns and gestures onto Rune](https://github.com/dimaportenko/ook/issues/12), as a Rune-free turn module in `ook-ui`'s book view, with Rune handlers that only translate input.
+**Scope**: all of [Map page turns and gestures onto Rune](https://github.com/dimaportenko/ook/issues/12), as rows in the gesture arbiter (ADR-0005), the Rune-free module in `ook-ui` that decides what page input means, with Rune handlers that only translate input.
 - Touch drag on `on_drag`. A turn commits when the drag is mostly horizontal and goes at least 40 pt or ends in a flick. It cancels when the finger is moving back at release. Release velocity comes from `VelocityTracker` and goes into the spring.
 - A vertical drag does nothing. At the book's first and last page, a drag rubber-bands.
 - One spring for every settle, starting from `Spring::new(0.3, 0)` and tuned to ~300 ms. `animating` must go false within 1–2 frames of the last visible pixel, so snap to rest within half a device pixel if Rune's rest threshold can't be tuned.
@@ -297,7 +297,7 @@ parley follows the version the pinned Rune uses (0.12 with the spike's pin). `oo
 **Platforms:** macOS, iOS. **Depends on:** 4, 6.
 
 **Scope**: all of [Decide what link taps, footnotes and images do in the book view](https://github.com/dimaportenko/ook/issues/17).
-- **Link regions** on `Page`. A tap on a link beats the edge zones and the chrome toggle. A drag that starts on a link still turns the page. A tap while a selection exists clears the selection.
+- **Link regions** on `Page`, added to the gesture arbiter's tap order (ADR-0005). A tap on a link beats the edge zones and the chrome toggle. A drag that starts on a link still turns the page. A tap while a selection exists clears the selection.
 - Internal links and noterefs jump through `resolve_internal_link`, with no back stack.
 - `http(s):` and `mailto:` open through Rune's `open_url` (`Platform` in tests). Other schemes are ignored. A target outside the spine, or a missing fragment, logs a warning.
 - A pressed highlight is drawn as a Rune overlay. macOS shows a pointing-hand cursor.
@@ -356,6 +356,7 @@ parley follows the version the pinned Rune uses (0.12 with the spike's pin). `oo
   - iOS: long-press selects a word, and Rune's native handles and edit menu work on our `selection_group`.
   - On both: double-tap selects a word. A single tap in a turn zone waits ~300 ms in case it becomes a double-tap; this replaces slice 5's immediate tap. A selection stays on one page. A tap clears a selection.
   - The selection maps to a `TextAnchor` range through `ook-layout`.
+  - Long press, double tap and the selection veto are rows in the gesture arbiter (ADR-0005). A selection gesture never becomes a tap or a swipe.
 - **Accessibility**, per #23:
   - "Next page" and "Previous page" custom actions on the document, and on each paragraph for iOS
   - labelled turn-zone buttons
