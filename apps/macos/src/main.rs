@@ -61,7 +61,10 @@ mod tests {
 
     #[test]
     fn a_path_alone_opens_the_first_text_document() {
-        assert_eq!(parse(&args(&["/books/book.epub"])), Ok(Services::new("/books/book.epub")));
+        assert_eq!(
+            parse(&args(&["/books/book.epub"])),
+            Ok(Services::new("/books/book.epub"))
+        );
     }
 
     #[test]
