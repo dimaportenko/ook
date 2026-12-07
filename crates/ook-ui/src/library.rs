@@ -214,10 +214,10 @@ pub(crate) fn view(s: &State, cx: &mut Cx<State>) -> El {
         .child(header)
         .child(body);
     let mut layer = Vec::new();
-    if let Mode::Deleting(id) = mode {
-        if let Some(book) = s.shelf.books().iter().find(|b| b.id == id) {
-            confirm_dialog(book, &mut layer);
-        }
+    if let Mode::Deleting(id) = mode
+        && let Some(book) = s.shelf.books().iter().find(|b| b.id == id)
+    {
+        confirm_dialog(book, &mut layer);
     }
     el().key("library")
         .w_full()
