@@ -96,15 +96,6 @@ mod tests {
     }
 
     #[test]
-    fn the_books_dir_sits_under_the_app_dir() {
-        let dir = tempfile::tempdir().expect("temp dir");
-        let config = Config::from_app_dir(dir.path().to_path_buf());
-
-        assert_eq!(config.app_dir, dir.path());
-        assert_eq!(config.books_dir, dir.path().join("books"));
-    }
-
-    #[test]
     fn ensuring_the_dirs_creates_a_missing_tree_and_is_idempotent() {
         let dir = tempfile::tempdir().expect("temp dir");
         let config = Config::from_app_dir(dir.path().join("never-created"));

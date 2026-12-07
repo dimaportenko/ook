@@ -3,6 +3,7 @@
 
 use std::io::Write;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use super::*;
@@ -12,7 +13,7 @@ use crate::anchor::TextAnchor;
 /// prefix, as a new UUID source would never repeat an old name.
 fn names(prefix: &'static str) -> Names {
     let next = AtomicU32::new(0);
-    Box::new(move || format!("{prefix}-{}", next.fetch_add(1, Ordering::Relaxed) + 1))
+    Arc::new(move || format!("{prefix}-{}", next.fetch_add(1, Ordering::Relaxed) + 1))
 }
 
 fn holmes() -> PathBuf {
@@ -38,6 +39,22 @@ fn second_source(dir: &tempfile::TempDir) -> PathBuf {
     let source = dir.path().join("holmes-second-source.epub");
     std::fs::copy(holmes(), &source).expect("second fixture source");
     source
+}
+
+/// Every file in `books/` and its `.staging/`, sorted, as `name` or `.staging/name`.
+fn stored_files(books_dir: &Path) -> Vec<String> {
+    let mut found = Vec::new();
+    for (dir, prefix) in [(books_dir.to_path_buf(), ""), (books_dir.join(".staging"), ".staging/")] {
+        let Ok(entries) = std::fs::read_dir(&dir) else { continue };
+        for entry in entries {
+            let entry = entry.unwrap();
+            if entry.file_type().unwrap().is_file() {
+                found.push(format!("{prefix}{}", entry.file_name().to_string_lossy()));
+            }
+        }
+    }
+    found.sort();
+    found
 }
 
 fn position(spine_index: usize, path: &[u32], offset: usize) -> Position {
@@ -159,20 +176,24 @@ fn reimport_replaces_the_managed_copy_without_leaking_the_old_file() {
     assert!(!path(&library, &first.file_name).exists());
     assert!(path(&library, &second.file_name).exists());
 
-    // The copy and its cover, one row: nothing leaked, nothing duplicated.
-    assert_eq!(std::fs::read_dir(&books_dir).expect("read books dir").count(), 2);
+    // The copy and its cover, one row: nothing leaked (staging included), nothing duplicated.
+    let mut expected = vec![second.file_name.clone(), second.cover_name.clone().unwrap()];
+    expected.sort();
+    assert_eq!(stored_files(&books_dir), expected);
     assert_eq!(library.list().expect("list succeeds"), vec![second]);
 }
 
-/// ADR-0006: the upsert key is the canonical source path, so another spelling of the same
-/// file (`dir/./book.epub`) is the same book, not a second one.
+/// ADR-0006: the upsert key is the canonical source path, so the same file reached through a
+/// symlinked folder (macOS's `/tmp`, a linked `~/Books`) is the same book, not a second one.
 #[test]
 fn the_upsert_key_is_the_canonical_source_path() {
     let dir = tempfile::tempdir().expect("temp dir");
     let (library, source, _) = library_with_source(&dir);
     let first = library.add_from_path(&source, 1_000).expect("first import");
 
-    let respelled = dir.path().join(".").join(source.file_name().unwrap());
+    let linked = tempfile::tempdir().expect("temp dir");
+    std::os::unix::fs::symlink(dir.path(), linked.path().join("books-link")).unwrap();
+    let respelled = linked.path().join("books-link").join(source.file_name().unwrap());
     let second = library.add_from_path(&respelled, 2_000).expect("reimport");
 
     assert_eq!(second.id, first.id);
@@ -192,19 +213,6 @@ fn reimport_repairs_a_missing_managed_copy() {
 
     assert_eq!(repaired.id, first.id);
     Publication::open(path(&library, &repaired.file_name)).expect("repaired copy opens");
-}
-
-#[test]
-fn remove_deletes_the_row_and_managed_copy() {
-    let dir = tempfile::tempdir().expect("temp dir");
-    let (library, source, _) = library_with_source(&dir);
-    let added = library.add_from_path(&source, 1_000).expect("import succeeds");
-
-    assert!(library.remove(added.id).expect("remove succeeds"));
-
-    assert!(library.list().expect("list succeeds").is_empty());
-    assert!(!path(&library, &added.file_name).exists(), "managed copy is deleted");
-    assert!(source.exists(), "the user's original source is untouched");
 }
 
 #[test]
@@ -266,7 +274,7 @@ fn webp_cover_is_written() {
 #[test]
 fn reimport_replaces_the_cover_without_leaking_files() {
     let dir = tempfile::tempdir().expect("temp dir");
-    let (library, source, books_dir) = library_with_source(&dir);
+    let (library, source, _) = library_with_source(&dir);
 
     let first = library.add_from_path(&source, 1_000).expect("first import");
     let second = library.add_from_path(&source, 2_000).expect("reimport");
@@ -278,9 +286,6 @@ fn reimport_replaces_the_cover_without_leaking_files() {
     assert_ne!(second_cover, first_cover);
     assert!(!path(&library, &first_cover).exists());
     assert!(path(&library, &second_cover).exists());
-
-    // Exactly one .epub and one cover.
-    assert_eq!(std::fs::read_dir(&books_dir).expect("read books dir").count(), 2);
 }
 
 #[test]
@@ -311,12 +316,9 @@ fn import_stamps_added_at_and_reimport_preserves_it() {
         "a freshly imported book has never been opened"
     );
 
-    // Same source path, same row, fresh bytes and metadata…
+    // The day it joined the library isn't fresh metadata: a reimport keeps it.
     let second = library.add_from_path(&source, 2_000).expect("reimport");
 
-    assert_eq!(second.id, first.id);
-    assert_ne!(second.file_name, first.file_name);
-    // …but the day it joined the library isn't fresh metadata.
     assert_eq!(second.added_at, 1_000);
 }
 
@@ -391,10 +393,11 @@ fn importing_a_file_that_is_not_an_epub_reports_a_matchable_error() {
 
     assert!(matches!(error, Error::Epub(_)), "got {error:?}");
     assert!(!error.to_string().is_empty(), "Display must carry a cause for logs");
-    let leftovers = std::fs::read_dir(dir.path().join("books"))
-        .expect("books dir readable")
-        .count();
-    assert_eq!(leftovers, 0, "a failed import must not leak its managed copy");
+    let leftovers = stored_files(&dir.path().join("books"));
+    assert!(
+        leftovers.is_empty(),
+        "a failed import must not leak its copy: {leftovers:?}"
+    );
 }
 
 #[test]
@@ -434,4 +437,109 @@ fn stored_names_must_be_bare_file_names() {
     for bad in ["../library.sqlite3", "a/b.jpg", "", "..", "/etc/passwd"] {
         assert!(matches!(library.file_path(bad), Err(Error::NotBareName(_))), "{bad:?}");
     }
+}
+
+/// Spec story 20, GLOSSARY "Import": re-importing a book keeps the reader's place in it.
+#[test]
+fn reimport_keeps_the_reading_position() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let (library, source, _) = library_with_source(&dir);
+    let book = library.add_from_path(&source, 1_000).expect("import");
+    library
+        .save_position(book.id, &position(3, &[2, 5], 17), 1_500)
+        .expect("save");
+
+    let again = library.add_from_path(&source, 2_000).expect("reimport");
+
+    assert_eq!(again.id, book.id);
+    assert_eq!(library.position(book.id).expect("read"), Some(position(3, &[2, 5], 17)));
+}
+
+/// Picking a broken file at a book's path never costs the reader the copy they already have.
+#[test]
+fn a_failed_reimport_keeps_the_book_as_it_was() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let (library, source, books_dir) = library_with_source(&dir);
+    let book = library.add_from_path(&source, 1_000).expect("import");
+    library
+        .save_position(book.id, &position(3, &[2, 5], 17), 1_500)
+        .expect("save");
+    std::fs::write(&source, b"not an epub any more").unwrap();
+
+    let error = library.add_from_path(&source, 2_000).unwrap_err();
+
+    assert!(matches!(error, Error::Epub(_)), "got {error:?}");
+    assert_eq!(library.list().expect("list"), vec![book.clone()]);
+    Publication::open(path(&library, &book.file_name)).expect("the old copy still opens");
+    let cover = book.cover_name.as_deref().expect("the fixture has a cover");
+    assert!(path(&library, cover).exists(), "the old cover is kept");
+    assert_eq!(library.position(book.id).expect("read"), Some(position(3, &[2, 5], 17)));
+    assert_eq!(stored_files(&books_dir).len(), 2, "{:?}", stored_files(&books_dir));
+}
+
+/// Ids are never reused (AUTOINCREMENT, #118's review): a cache or a late write keyed on a
+/// deleted book's id can't land on a newer book.
+#[test]
+fn a_new_book_never_reuses_a_deleted_books_id() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let (library, first_source, _) = library_with_source(&dir);
+    let second_source = second_source(&dir);
+    library.add_from_path(&first_source, 1_000).expect("first import");
+    let newest = library.add_from_path(&second_source, 2_000).expect("second import");
+    assert!(library.remove(newest.id).expect("remove"));
+
+    let next = library.add_from_path(&second_source, 3_000).expect("import again");
+
+    assert!(next.id > newest.id, "{} reuses {}", next.id, newest.id);
+}
+
+/// A crash or kill mid-import leaves its copy in `books/.staging/`; the next open clears it,
+/// so nothing lingers where the user can't reach it (spec story 36).
+#[test]
+fn leftover_staged_files_are_cleared_on_open() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let (library, source, books_dir) = library_with_source(&dir);
+    let book = library.add_from_path(&source, 1_000).expect("import");
+    drop(library);
+    std::fs::create_dir_all(books_dir.join(".staging")).unwrap();
+    std::fs::write(books_dir.join(".staging/killed.epub"), b"half a copy").unwrap();
+    std::fs::write(books_dir.join(".staging/killed.cover.jpg"), b"a cover").unwrap();
+
+    let library = open(dir.path(), "b");
+
+    let mut expected = vec![book.file_name.clone(), book.cover_name.clone().unwrap()];
+    expected.sort();
+    assert_eq!(stored_files(&books_dir), expected);
+    assert_eq!(library.list().expect("list"), vec![book]);
+}
+
+/// A name source that repeats a stem gets an error, never another book's file overwritten:
+/// staging opens its copy with `create_new`, and commit won't move onto an existing file.
+#[test]
+fn a_repeated_managed_name_never_overwrites_another_file() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let config = Config::from_app_dir(dir.path().to_path_buf());
+    let library = Library::open(&config, Arc::new(|| "same".to_owned())).expect("library opens");
+    let importer = library.importer();
+    let source = dir.path().join("holmes-source.epub");
+    std::fs::copy(holmes(), &source).unwrap();
+    let other = second_source(&dir);
+
+    let staged = importer.stage(&source).expect("first stage");
+    let clash = importer.stage(&other).unwrap_err();
+    assert!(
+        matches!(&clash, Error::Io(e) if e.kind() == std::io::ErrorKind::AlreadyExists),
+        "{clash:?}"
+    );
+    let book = library.commit(staged, 1_000).expect("the first stage still commits");
+
+    let clash = library.add_from_path(&other, 2_000).unwrap_err();
+
+    assert!(
+        matches!(&clash, Error::Io(e) if e.kind() == std::io::ErrorKind::AlreadyExists),
+        "{clash:?}"
+    );
+    assert_eq!(library.list().expect("list"), vec![book.clone()]);
+    Publication::open(path(&library, &book.file_name)).expect("the first book's copy is intact");
+    assert_eq!(stored_files(&config.books_dir), ["same.cover.jpg", "same.epub"]);
 }

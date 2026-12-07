@@ -8,15 +8,22 @@ use std::path::Path;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
 use super::Error;
+use super::files::ManagedFiles;
 use crate::anchor::{Position, TextAnchor};
 
 pub(crate) const DB_FILENAME: &str = "library.sqlite3";
 
 /// Migration `n` (1-based) is `MIGRATIONS[n - 1]`. Append only: a shipped entry never changes.
+///
+/// `positions.anchor` holds ADR-0003's serialization, and the database version is its version:
+/// a change to that format *or to its counting rule* (which children count, how offsets count)
+/// ships as a migration that rewrites `positions.anchor`. A changed counting rule still parses,
+/// so the unparseable-anchor fallback wouldn't catch it.
 const MIGRATIONS: &[&str] = &[
-    // 1: the spec's schema (#102). Rows hold bare file names, never paths.
+    // 1: the spec's schema (#102), plus AUTOINCREMENT (ids are never reused), STRICT tables and
+    // `spine_index >= 0` (#118's review). Rows hold bare file names, never paths.
     "CREATE TABLE books (
-        id INTEGER PRIMARY KEY,
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
         file_name TEXT NOT NULL UNIQUE,
         source_path TEXT NOT NULL UNIQUE,
         title TEXT NOT NULL,
@@ -24,19 +31,20 @@ const MIGRATIONS: &[&str] = &[
         cover_name TEXT,
         added_at INTEGER NOT NULL,
         last_opened_at INTEGER
-    );
+    ) STRICT;
     CREATE TABLE positions (
         book_id INTEGER PRIMARY KEY REFERENCES books(id) ON DELETE CASCADE,
-        spine_index INTEGER NOT NULL,
+        spine_index INTEGER NOT NULL CHECK (spine_index >= 0),
         anchor TEXT NOT NULL,
         updated_at INTEGER NOT NULL
-    );
-    CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);",
+    ) STRICT;
+    CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;",
 ];
 
 /// A book in the library, as its row holds it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Book {
+    /// Never reused: a deleted book's id never names another book.
     pub id: i64,
     /// The managed copy's bare file name in `books/`.
     pub file_name: String,
@@ -96,9 +104,23 @@ impl Db {
     }
 
     /// Inserts a book, or for a `source_path` already there replaces its files and metadata,
-    /// keeping its id, `added_at` and position.
-    pub(crate) fn upsert_book(&self, book: NewBook<'_>) -> Result<Book, Error> {
-        Ok(self.conn.query_row(
+    /// keeping its id, `added_at` and position. Returns the book and the files it replaced,
+    /// read in the same transaction as the write.
+    pub(crate) fn replace_book(&self, book: NewBook<'_>) -> Result<(Book, Option<ManagedFiles>), Error> {
+        // One transaction, so the names returned are the ones this write replaced. With one
+        // connection on one thread nothing can interleave today, so no test can tell; it keeps
+        // the pair honest if a second connection ever appears.
+        let tx = self.conn.unchecked_transaction()?;
+        let replaced = tx
+            .query_row(
+                "SELECT file_name, cover_name FROM books WHERE source_path = ?1",
+                params![book.source_path],
+                read_managed_files,
+            )
+            .optional()?;
+        // An upsert, never INSERT OR REPLACE: REPLACE deletes the row, and the delete cascades
+        // to the book's position.
+        let stored = tx.query_row(
             "INSERT INTO books (file_name, source_path, title, author, cover_name, added_at)
             VALUES (?1, ?2, ?3, ?4, ?5, ?6)
             ON CONFLICT(source_path) DO UPDATE SET
@@ -116,7 +138,9 @@ impl Db {
                 book.added_at
             ],
             read_book,
-        )?)
+        )?;
+        tx.commit()?;
+        Ok((stored, replaced))
     }
 
     pub(crate) fn touch_opened(&self, id: i64, now: i64) -> Result<bool, Error> {
@@ -126,26 +150,14 @@ impl Db {
         Ok(updated == 1)
     }
 
-    /// The managed copy's and cover's names of the book imported from `source_path`.
-    pub(crate) fn managed_names_for_source(&self, source_path: &str) -> Result<Option<ManagedNames>, Error> {
-        Ok(self
-            .conn
-            .query_row(
-                "SELECT file_name, cover_name FROM books WHERE source_path = ?1",
-                params![source_path],
-                read_managed_names,
-            )
-            .optional()?)
-    }
-
     /// Deletes the book (its position goes with it) and returns its files' names.
-    pub(crate) fn delete_book(&self, id: i64) -> Result<Option<ManagedNames>, Error> {
+    pub(crate) fn delete_book(&self, id: i64) -> Result<Option<ManagedFiles>, Error> {
         Ok(self
             .conn
             .query_row(
                 "DELETE FROM books WHERE id = ?1 RETURNING file_name, cover_name",
                 params![id],
-                read_managed_names,
+                read_managed_files,
             )
             .optional()?)
     }
@@ -165,16 +177,24 @@ impl Db {
 
     /// The book's stored position. An anchor that doesn't parse reads as its chapter's start.
     pub(crate) fn position(&self, book_id: i64) -> Result<Option<Position>, Error> {
-        let row: Option<(i64, String)> = self
+        let row: Option<(usize, String)> = self
             .conn
             .query_row(
                 "SELECT spine_index, anchor FROM positions WHERE book_id = ?1",
                 params![book_id],
-                |row| Ok((row.get(0)?, row.get(1)?)),
+                |row| {
+                    // `CHECK (spine_index >= 0)` makes a negative value unstorable, so this
+                    // conversion can't fail on a database this code wrote.
+                    let spine_index: i64 = row.get(0)?;
+                    let spine_index = usize::try_from(spine_index).map_err(|error| {
+                        rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Integer, Box::new(error))
+                    })?;
+                    Ok((spine_index, row.get(1)?))
+                },
             )
             .optional()?;
         Ok(row.map(|(spine_index, anchor)| Position {
-            spine_index: usize::try_from(spine_index).unwrap_or(0),
+            spine_index,
             anchor: anchor.parse().unwrap_or_else(|error| {
                 log::warn!("book {book_id}: stored position {error}; opening at its chapter's start");
                 TextAnchor::default()
@@ -195,9 +215,6 @@ fn migrate(conn: &mut Connection, migrations: &[&str]) -> rusqlite::Result<()> {
     Ok(())
 }
 
-/// A book's managed copy and cover names.
-pub(crate) type ManagedNames = (String, Option<String>);
-
 fn read_book(row: &Row<'_>) -> rusqlite::Result<Book> {
     Ok(Book {
         id: row.get(0)?,
@@ -210,8 +227,11 @@ fn read_book(row: &Row<'_>) -> rusqlite::Result<Book> {
     })
 }
 
-fn read_managed_names(row: &Row<'_>) -> rusqlite::Result<ManagedNames> {
-    Ok((row.get(0)?, row.get(1)?))
+fn read_managed_files(row: &Row<'_>) -> rusqlite::Result<ManagedFiles> {
+    Ok(ManagedFiles {
+        book: row.get(0)?,
+        cover: row.get(1)?,
+    })
 }
 
 #[cfg(test)]
@@ -341,6 +361,29 @@ mod tests {
             .map(Result::unwrap)
             .collect();
         assert_eq!(tables, ["a"]);
+    }
+
+    /// #118's review: STRICT tables and `spine_index >= 0`, so a mistyped or negative value is an
+    /// error at the write, not a row read back as something else.
+    #[test]
+    fn the_schema_refuses_mistyped_and_negative_values() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let db = db_with_a_book(dir.path());
+        let insert = |spine: &dyn rusqlite::ToSql| {
+            db.conn.execute(
+                "INSERT INTO positions (book_id, spine_index, anchor, updated_at) VALUES (1, ?1, ':0', 0)",
+                [spine],
+            )
+        };
+
+        assert!(insert(&"three").is_err(), "a string is not a spine index");
+        assert!(insert(&-1).is_err(), "a spine index is never negative");
+        assert!(
+            db.conn
+                .execute("UPDATE books SET added_at = 'yesterday' WHERE id = 1", [])
+                .is_err(),
+            "added_at is an integer"
+        );
     }
 
     #[test]

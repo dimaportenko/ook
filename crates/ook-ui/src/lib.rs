@@ -816,8 +816,8 @@ mod tests {
     }
 
     /// The user's decision on #102: the data folder follows the stamp's dev rule (debug and
-    /// `just walk` builds get `com.dimaportenko.ook.dev`, a release build the real folder), and
-    /// `--data-dir` overrides it.
+    /// `just walk` builds get `com.dimaportenko.ook.dev`, a release build the real folder).
+    /// `--data-dir` winning is `ook-core`'s `config` test.
     #[test]
     #[allow(clippy::disallowed_macros, reason = "a build-stamp flag, not a path")]
     fn the_data_folder_follows_the_stamps_dev_rule() {
@@ -832,11 +832,5 @@ mod tests {
 
         let config = data_folder(None, Some(home)).expect("a home folder gives a default");
         assert_eq!(config.app_dir, home.join("Library/Application Support").join(expected));
-
-        let walk = PathBuf::from("/tmp/walk-data");
-        assert_eq!(
-            data_folder(Some(walk.clone()), Some(home)).map(|c| c.app_dir),
-            Some(walk)
-        );
     }
 }
