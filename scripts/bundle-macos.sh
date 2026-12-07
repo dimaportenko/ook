@@ -24,6 +24,11 @@ if [ -z "$identity" ]; then
 fi
 : "${identity:?bundle-macos: no valid Apple Development identity for team $team in the keychain (security find-identity -v -p codesigning)}"
 
+# Before the build, not after it: the release build takes minutes.
+for tool in jq plutil codesign; do
+    command -v "$tool" >/dev/null || { echo "bundle-macos: $tool is needed and not on PATH" >&2; exit 1; }
+done
+
 version=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "ook-macos") | .version')
 timeout 3000 cargo build --release -p ook-macos
 bin=target/release/ook-macos

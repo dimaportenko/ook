@@ -213,9 +213,11 @@ pub fn on_memory_warning(s: &mut State, _tx: &mut Tx) -> bool {
 const RESIZE_SETTLED: WakeKey = WakeKey::new(1);
 
 fn poll(s: &mut State, clock: f64, tx: &mut rune::Tx) -> bool {
-    // **No headless test reaches this** (it's AppKit on a real window; headless runtimes have no
-    // `frame_autosave`). Covered by hand: #105's relaunch check (`defaults read
-    // com.dimaportenko.ook "NSWindow Frame ook-main"` before and after) and the walk's real drag.
+    // **No headless test can observe this.** A test could set `frame_autosave`, but there is no
+    // NSWindow, so `remember_frame` never returns true there, and `rune-mac` has no seam to see
+    // the call or its result (and #102 keeps headless tests off AppKit). Covered by hand: #105's
+    // relaunch check (`defaults read com.dimaportenko.ook "NSWindow Frame ook-main"` before and
+    // after) and #112's walk (step 23: a real title-bar drag, quit, relaunch).
     // The window doesn't exist during `setup`, so ask every poll until AppKit has one.
     if !s.framed
         && let Some(name) = s.services.as_ref().and_then(|s| s.frame_autosave)

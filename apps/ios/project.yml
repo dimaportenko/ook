@@ -32,7 +32,7 @@ targets:
         PRODUCT_NAME: Ook
         INFOPLIST_FILE: Ook/Info.plist
         GENERATE_INFOPLIST_FILE: NO
-        # ook-reader's icon (#105): the sizes it shipped, so no 1024 marketing icon yet.
+        # ook-reader's icon (#105): its four shipped sizes, plus the rest scaled from icon.png.
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         TARGETED_DEVICE_FAMILY: "1,2"
         SWIFT_VERSION: "6.0"
