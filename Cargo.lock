@@ -2274,6 +2274,7 @@ dependencies = [
  "ook-ui",
  "rune",
  "rune-kit",
+ "rune-mac",
  "serde_json",
  "tempfile",
  "zip",
@@ -3027,6 +3028,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "rune-mac"
+version = "0.0.1"
+source = "git+https://github.com/anomalyco/rune?rev=abfa9dbb48d3654453f2eef44dc3a12bb22eae55#abfa9dbb48d3654453f2eef44dc3a12bb22eae55"
+dependencies = [
+ "objc2 0.6.5",
+ "rune-notify",
+]
+
+[[package]]
 name = "rune-media"
 version = "0.0.1"
 source = "git+https://github.com/anomalyco/rune?rev=abfa9dbb48d3654453f2eef44dc3a12bb22eae55#abfa9dbb48d3654453f2eef44dc3a12bb22eae55"
@@ -3066,6 +3076,22 @@ dependencies = [
 name = "rune-motion"
 version = "0.1.0"
 source = "git+https://github.com/anomalyco/rune?rev=abfa9dbb48d3654453f2eef44dc3a12bb22eae55#abfa9dbb48d3654453f2eef44dc3a12bb22eae55"
+
+[[package]]
+name = "rune-notify"
+version = "0.0.1"
+source = "git+https://github.com/anomalyco/rune?rev=abfa9dbb48d3654453f2eef44dc3a12bb22eae55#abfa9dbb48d3654453f2eef44dc3a12bb22eae55"
+dependencies = [
+ "async-channel",
+ "async-io",
+ "block2 0.6.2",
+ "futures-lite",
+ "objc2 0.6.5",
+ "windows",
+ "windows-core",
+ "windows-registry",
+ "zbus",
+]
 
 [[package]]
 name = "rune-spell"

@@ -32,8 +32,8 @@ targets:
         PRODUCT_NAME: Ook
         INFOPLIST_FILE: Ook/Info.plist
         GENERATE_INFOPLIST_FILE: NO
-        # No app icon yet.
-        ASSETCATALOG_COMPILER_APPICON_NAME: ""
+        # ook-reader's icon (#105): its four shipped sizes, plus the rest scaled from icon.png.
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         TARGETED_DEVICE_FAMILY: "1,2"
         SWIFT_VERSION: "6.0"
         SWIFT_OBJC_BRIDGING_HEADER: Ook/ook_ios.h

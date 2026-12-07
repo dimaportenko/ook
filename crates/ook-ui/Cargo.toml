@@ -14,6 +14,7 @@ ook-testkit = { workspace = true, optional = true }
 log.workspace = true
 rune.workspace = true
 rune-kit.workspace = true
+rune-mac.workspace = true
 
 [features]
 # `ook_ui::testing`: fake services and helpers for driving the app headless. Tests only; the apps

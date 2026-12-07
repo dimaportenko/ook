@@ -51,3 +51,8 @@ walk ref="origin/main":
 # Remove finished worktrees and their target/. Dry run unless --yes; keeps dirty, unpushed, in use.
 tidy *args:
     scripts/tidy.sh {{args}}
+
+# Ook.app (#105, ADR-0004): the release binary, Info.plist and icon in target/bundle/Ook.app, signed
+# with the local Apple Development identity for team F2MP7G7FM5, not sandboxed. Local only.
+bundle-macos:
+    scripts/bundle-macos.sh
