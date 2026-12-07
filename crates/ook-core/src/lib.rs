@@ -1,16 +1,21 @@
-//! The reader's domain: publications, reading positions and settings.
+//! The reader's domain: publications, reading positions, settings and the library.
 //!
 //! Synchronous and free of UI and async code (#10).
 
 pub mod anchor;
+pub mod clock;
+pub mod config;
 pub mod epub;
+pub mod library;
 pub mod nav;
 pub mod reader;
 pub mod settings;
 pub mod toc;
 
 pub use anchor::{AnchorParseError, Position, TextAnchor};
+pub use config::Config;
 pub use epub::{BookMeta, LinkTarget, Publication, Resource};
+pub use library::{ImportSummary, Library};
 pub use nav::{Awaited, Move, Navigator, Spot, Target};
 pub use reader::{chapter_label, page_label};
 pub use settings::{FontFamily, ReadingSettings, Theme};

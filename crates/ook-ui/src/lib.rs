@@ -92,9 +92,23 @@ pub fn build_stamp() -> &'static str {
 
 /// [`build_stamp`] in a dev build (a debug build, or one made with `OOK_DEV_BUILD` set, as
 /// `just walk` does), `None` in a release build, which stays clean.
-#[allow(clippy::disallowed_macros, reason = "a build-stamp value from build.rs, not a path")]
 pub fn dev_stamp() -> Option<&'static str> {
-    (env!("OOK_DEV_BUILD_SHOWN") == "1").then(build_stamp)
+    is_dev_build().then(build_stamp)
+}
+
+/// Whether this is a dev build: a debug build, or one made with `OOK_DEV_BUILD` set (`just
+/// walk`). The rule is `stamp_rules.rs`'s, applied by `build.rs`; it decides both the stamp and
+/// the default data folder.
+#[allow(clippy::disallowed_macros, reason = "a build-stamp value from build.rs, not a path")]
+pub fn is_dev_build() -> bool {
+    env!("OOK_DEV_BUILD_SHOWN") == "1"
+}
+
+/// This build's data folder (ADR-0006): `data_dir` (`--data-dir`) if given, else under `home`
+/// (the apps pass `std::env::home_dir()`), in `com.dimaportenko.ook.dev` for a dev build so
+/// testing never touches the real library, and `com.dimaportenko.ook` for a release build.
+pub fn data_folder(data_dir: Option<PathBuf>, home: Option<&std::path::Path>) -> Option<ook_core::Config> {
+    ook_core::Config::resolve(data_dir, home, is_dev_build())
 }
 
 /// Where the publication comes from. The layout worker opens it.
@@ -799,5 +813,30 @@ mod tests {
         let expected = dev.then(build_stamp);
         assert_eq!(Services::new("book.epub").build_stamp, expected);
         assert_eq!(Services::compiled_in(&[]).build_stamp, expected);
+    }
+
+    /// The user's decision on #102: the data folder follows the stamp's dev rule (debug and
+    /// `just walk` builds get `com.dimaportenko.ook.dev`, a release build the real folder), and
+    /// `--data-dir` overrides it.
+    #[test]
+    #[allow(clippy::disallowed_macros, reason = "a build-stamp flag, not a path")]
+    fn the_data_folder_follows_the_stamps_dev_rule() {
+        let profile = if cfg!(debug_assertions) { "debug" } else { "release" };
+        let dev = stamp_rules::is_dev_build(Some(profile), option_env!("OOK_DEV_BUILD"));
+        let expected = if dev {
+            ook_core::config::DEV_APP_ID
+        } else {
+            ook_core::config::APP_ID
+        };
+        let home = std::path::Path::new("/Users/reader");
+
+        let config = data_folder(None, Some(home)).expect("a home folder gives a default");
+        assert_eq!(config.app_dir, home.join("Library/Application Support").join(expected));
+
+        let walk = PathBuf::from("/tmp/walk-data");
+        assert_eq!(
+            data_folder(Some(walk.clone()), Some(home)).map(|c| c.app_dir),
+            Some(walk)
+        );
     }
 }
