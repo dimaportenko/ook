@@ -23,10 +23,25 @@
           ],
           "children": [
             {
+              "actions": [
+                "click",
+                "focus"
+              ],
               "bounds": [
-                16.0,
+                8.0,
+                38.0,
+                71.2,
+                24.0
+              ],
+              "key": "library-add",
+              "name": "Add books",
+              "role": "button"
+            },
+            {
+              "bounds": [
+                87.2,
                 39.4,
-                664.5,
+                58.0,
                 21.3
               ],
               "key": "library-title",

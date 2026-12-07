@@ -29,8 +29,8 @@ pub fn services() -> Services {
 pub const STAMP: &str = "abc1234";
 
 /// A library in a tempfile data folder, on a settable clock with counter names (`book-1`,
-/// `book-2`, …), seeded through `ook-core` as the import ticket's worker will fill it. Dropping it
-/// removes the folder.
+/// `book-2`, …), seeded through `ook-core` as the library worker fills it after Add (#107).
+/// Dropping it removes the folder.
 pub struct TestLibrary {
     dir: tempfile::TempDir,
     now: Arc<AtomicI64>,
@@ -139,36 +139,136 @@ pub fn close_gate(rt: &mut Runtime<State>) {
     });
 }
 
+/// Holds the library worker back from staging what's picked (#107): a batch handed to it waits,
+/// with its progress in the status line, until [`release_imports`]. For "while an import runs",
+/// without racing the worker. [`settle`] doesn't wait for a held worker: it owes nothing.
+pub fn hold_imports(services: Services) -> Services {
+    Services {
+        import_gate: Some(Gate::closed()),
+        ..services
+    }
+}
+
+/// Lets the library worker stage again (see [`hold_imports`]). What it holds is then owed, so
+/// [`settle`] waits for it.
+pub fn release_imports(rt: &mut Runtime<State>) {
+    if let Some(gate) = &rt.state.services.import_gate {
+        gate.open();
+    }
+}
+
+/// Files the library worker treats as faults in test builds, to show one bad file costs only
+/// itself (#107's review, S1). Picked under these names, they never reach `ook-core`.
+pub mod fault {
+    use std::path::Path;
+
+    /// Staging this file panics, as a parser might on a hostile EPUB.
+    pub const PANICS_THE_IMPORTER: &str = "panics-the-importer.epub";
+    /// Reaching this file kills the library worker outright (a panic outside the per-file
+    /// catch), to show a dead worker ends its run and the next Add starts another.
+    pub const KILLS_THE_WORKER: &str = "kills-the-library-worker.epub";
+
+    fn named(source: &Path, name: &str) -> bool {
+        source.file_name().is_some_and(|n| n == name)
+    }
+
+    pub(crate) fn panic_on(source: &Path) {
+        if named(source, PANICS_THE_IMPORTER) {
+            panic!("a test fault: {PANICS_THE_IMPORTER}");
+        }
+    }
+
+    pub(crate) fn kill_worker_on(source: &Path) {
+        if named(source, KILLS_THE_WORKER) {
+            panic!("a test fault: {KILLS_THE_WORKER}");
+        }
+    }
+}
+
+/// What the library worker's wakes pass through in test builds: a count the worker bumps before
+/// Rune's waker runs, so [`settle`] waits on the wakes the app gets (#107's review, S2). Without
+/// the worker's `wake()`, `settle` times out.
+#[derive(Clone, Default)]
+pub(crate) struct WakeProbe(Arc<(std::sync::Mutex<u64>, std::sync::Condvar)>);
+
+impl WakeProbe {
+    /// `wake`, counted first.
+    pub(crate) fn wrap(&self, wake: rune::Waker) -> rune::Waker {
+        let probe = self.0.clone();
+        Arc::new(move || {
+            let (wakes, changed) = &*probe;
+            *wakes.lock().unwrap_or_else(|e| e.into_inner()) += 1;
+            changed.notify_all();
+            wake();
+        })
+    }
+
+    /// Waits up to `timeout` for more than `seen` wakes, and returns how many there have been.
+    pub(crate) fn wait_past(&self, seen: u64, timeout: Duration) -> Option<u64> {
+        let (wakes, changed) = &*self.0;
+        let guard = wakes.lock().unwrap_or_else(|e| e.into_inner());
+        let (guard, _) = changed
+            .wait_timeout_while(guard, timeout, |wakes| *wakes <= seen)
+            .unwrap_or_else(|e| e.into_inner());
+        (*guard > seen).then_some(*guard)
+    }
+}
+
 /// Runs frames until the layout worker has finished the chapters of the focus window and the
-/// mounted pages' rasters (or failed), waiting on the worker's channel rather than the clock, so what a test sees never
-/// depends on timing.
+/// mounted pages' rasters (or failed), and the library worker has answered every file it was
+/// handed and is free to stage, waiting on the workers rather than the clock, so what a test
+/// sees never depends on timing.
+///
+/// The library worker is waited on through its wake, and the app's own `poll` commits what it
+/// sent on the next frame: a wake whose frame commits nothing panics, so neither the worker's
+/// `wake()` nor the app's poll wiring can go missing unnoticed.
 ///
 /// While the book is busy but the worker owes nothing, the next move is the app's (#52): the
 /// view's layout report, which asks for the first layout, lands a frame after the view is laid
 /// out. Then it runs another frame instead of waiting.
 ///
-/// Panics if the worker sends nothing for 30 s, or the app asks it for nothing for
+/// Panics if a worker sends nothing for 30 s, or the app asks the layout worker for nothing for
 /// `APP_FRAMES` frames.
 pub fn settle(rt: &mut Runtime<State>) {
     const APP_FRAMES: usize = 8;
     rt.frame(0.0);
     let mut app_frames = 0;
-    while rt.state.book().is_some_and(Book::busy) {
-        if rt.state.book().is_some_and(Book::owed) {
-            app_frames = 0;
-            let mut got = false;
-            rt.update(|s, _| got = s.book.as_mut().is_some_and(|b| b.wait(Duration::from_secs(30))));
-            if !got {
-                let state = rt.state.book().map_or_else(String::new, Book::debug_owed);
-                panic!("the layout worker sent nothing for 30 s; the book was waiting on {state}");
+    loop {
+        if rt.state.shelf.imports_owed() > 0 {
+            let Some(wakes) = rt.state.shelf.wait_imports(Duration::from_secs(30)) else {
+                panic!(
+                    "the library worker didn't wake the app for 30 s; it owed {}",
+                    rt.state.shelf.debug_imports()
+                );
+            };
+            rt.frame(0.0);
+            // Each wake is for an answer already sent (or the worker's end), so the frame's poll
+            // takes in at least as many as there were wakes.
+            assert!(
+                rt.state.shelf.imports_taken() >= wakes,
+                "the app's poll didn't take in what the library worker woke it for; it owed {}",
+                rt.state.shelf.debug_imports()
+            );
+            continue;
+        } else if rt.state.book().is_some_and(Book::busy) {
+            if rt.state.book().is_some_and(Book::owed) {
+                app_frames = 0;
+                let mut got = false;
+                rt.update(|s, _| got = s.book.as_mut().is_some_and(|b| b.wait(Duration::from_secs(30))));
+                if !got {
+                    let state = rt.state.book().map_or_else(String::new, Book::debug_owed);
+                    panic!("the layout worker sent nothing for 30 s; the book was waiting on {state}");
+                }
+            } else {
+                app_frames += 1;
+                assert!(
+                    app_frames <= APP_FRAMES,
+                    "the app asked the worker for nothing in {APP_FRAMES} frames; the book: {}",
+                    rt.state.book().map_or_else(String::new, Book::debug_owed)
+                );
             }
         } else {
-            app_frames += 1;
-            assert!(
-                app_frames <= APP_FRAMES,
-                "the app asked the worker for nothing in {APP_FRAMES} frames; the book: {}",
-                rt.state.book().map_or_else(String::new, Book::debug_owed)
-            );
+            return;
         }
         rt.frame(0.0);
     }

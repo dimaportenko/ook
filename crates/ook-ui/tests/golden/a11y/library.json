@@ -23,16 +23,48 @@
           ],
           "children": [
             {
+              "actions": [
+                "click",
+                "focus"
+              ],
               "bounds": [
-                16.0,
+                8.0,
+                38.0,
+                71.2,
+                24.0
+              ],
+              "key": "library-add",
+              "name": "Add books",
+              "role": "button",
+              "states": [
+                "focused"
+              ]
+            },
+            {
+              "bounds": [
+                87.2,
                 39.4,
-                664.5,
+                58.0,
                 21.3
               ],
               "key": "library-title",
               "level": 1,
               "name": "Library",
               "role": "heading"
+            },
+            {
+              "bounds": [
+                153.2,
+                41.9,
+                527.3,
+                16.3
+              ],
+              "key": "library-status",
+              "name": "Imported 1 book",
+              "role": "status",
+              "states": [
+                "live-polite"
+              ]
             },
             {
               "bounds": [

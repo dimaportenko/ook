@@ -34,6 +34,7 @@ use rune_kit::{ControlSize, IconButton, IconButtonVariant, Kit, PaletteSeed, Pla
 mod book;
 mod gate;
 mod gesture;
+mod import;
 mod library;
 #[cfg(feature = "testing")]
 pub mod testing;
@@ -51,8 +52,8 @@ pub type Clock = Arc<dyn Fn() -> i64 + Send + Sync>;
 /// services, the AI provider).
 #[derive(Clone)]
 pub struct Services {
-    /// A loose book to open at launch (`ook-macos <path>`, the iPhone's `dev-fixture`): not
-    /// imported, its position held in memory only. `None` opens the library.
+    /// A loose book to open at launch (`ook-macos <path>`): not imported, its position held in
+    /// memory only. `None` opens the library.
     pub publication: Option<Source>,
     /// The loose book's spine index to open, or `None` for the first content document with text.
     pub spine: Option<usize>,
@@ -67,6 +68,10 @@ pub struct Services {
     /// chapters. Always `None` in the apps.
     #[doc(hidden)]
     pub neighbour_gate: Option<Gate>,
+    /// Tests only (`testing::hold_imports`): holds the library worker back from staging the
+    /// picked files. Always `None` in the apps.
+    #[doc(hidden)]
+    pub import_gate: Option<Gate>,
     /// The commit this build was made from, shown small in the chrome: `Some` in dev builds
     /// ([`dev_stamp`]), `None` in release builds (#89).
     pub build_stamp: Option<&'static str>,
@@ -86,6 +91,7 @@ impl Services {
             clock: Arc::new(ook_core::clock::now_secs),
             names: ook_core::library::uuid_names(),
             neighbour_gate: None,
+            import_gate: None,
             build_stamp: dev_stamp(),
             frame_autosave: None,
         }
@@ -100,8 +106,7 @@ impl Services {
         }
     }
 
-    /// The EPUB whose zip is `bytes`, compiled into the app, as a loose book (the iPhone app's
-    /// `dev-fixture` until the import ticket, #107).
+    /// The EPUB whose zip is `bytes`, as a loose book: for tests of books built in memory.
     pub fn compiled_in(bytes: &'static [u8]) -> Services {
         Services {
             publication: Some(Source::CompiledIn(bytes)),
@@ -117,6 +122,7 @@ impl std::fmt::Debug for Services {
             .field("spine", &self.spine)
             .field("data", &self.data)
             .field("neighbour_gate", &self.neighbour_gate)
+            .field("import_gate", &self.import_gate)
             .field("build_stamp", &self.build_stamp)
             .field("frame_autosave", &self.frame_autosave)
             .finish_non_exhaustive()
@@ -156,7 +162,7 @@ pub fn data_folder(data_dir: Option<PathBuf>, home: Option<&std::path::Path>) ->
 pub enum Source {
     /// A file (macOS, tests).
     Path(PathBuf),
-    /// An EPUB's bytes compiled into the app.
+    /// An EPUB's bytes in memory (tests).
     CompiledIn(&'static [u8]),
 }
 
@@ -354,6 +360,8 @@ fn poll(s: &mut State, clock: f64, tx: &mut rune::Tx) -> bool {
     // so these see the frame's turns and ToC jumps as well as a landing that waited for its
     // chapter. A handler that drops the book in the same frame (Close) saves for itself.
     library::save_position(s);
+    // The library worker's imports go on whichever screen shows.
+    let changed = library::poll(s) || changed;
     focus_follows(s, tx);
     changed
 }

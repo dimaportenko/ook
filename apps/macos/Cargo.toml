@@ -12,4 +12,6 @@ path = "src/main.rs"
 
 [dependencies]
 ook-ui.workspace = true
-rune.workspace = true
+# The open panel behind Add (#107): rfd's NSOpenPanel, filtered by extension. No headless test
+# reaches it; #112's walk checks that Add opens the panel and greys out non-EPUBs.
+rune = { workspace = true, features = ["native-file-dialog"] }
