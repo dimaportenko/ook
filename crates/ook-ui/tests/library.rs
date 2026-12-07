@@ -1678,3 +1678,111 @@ fn a11y_library_edit() {
         &rt.accessibility_json(),
     );
 }
+
+/// Add leaves edit mode (#102, deferred from #109): pressed in edit mode, by a click and by a
+/// finger, it asks for the picker and the covers lose their delete buttons.
+#[test]
+fn add_leaves_edit_mode() {
+    for (press, on_phone) in [(tap as fn(&mut Rt, (f32, f32)), true), (click, false)] {
+        let library = TestLibrary::new();
+        let (first, _) = two_books(&library);
+        let mut rt = if on_phone { phone(&library) } else { mac(&library) };
+        let edit = centre_of(&rt, "edit-toggle");
+        act(&mut rt, press, edit);
+        assert!(rt.presented(&delete_badge(first)).is_some());
+
+        press_add(&mut rt, press);
+        rest(&mut rt);
+        assert!(
+            rt.presented(&delete_badge(first)).is_none(),
+            "Add left the library in edit mode"
+        );
+        pick(&mut rt, None);
+        // Out of edit mode, not only drawn so: a cover opens its book.
+        let at = centre_of(&rt, &cover(first));
+        open_by(&mut rt, press, at);
+    }
+}
+
+/// Opening edit mode clears the status line (#102, deferred from #109), and Done doesn't bring
+/// it back.
+#[test]
+fn opening_edit_mode_clears_the_status_line() {
+    let library = TestLibrary::new();
+    let files = tempfile::tempdir().unwrap();
+    let mut rt = mac(&library);
+    press_add(&mut rt, click);
+    pick(
+        &mut rt,
+        Some(vec![file(files.path(), "book.epub", &epub("Picked Book", "A. Picker"))]),
+    );
+    assert_eq!(status_line(&rt).as_deref(), Some("Imported 1 book"));
+
+    let edit = centre_of(&rt, "edit-toggle");
+    act(&mut rt, click, edit);
+    assert_eq!(status_line(&rt), None, "edit mode kept the status line");
+    let done = centre_of(&rt, "edit-toggle");
+    act(&mut rt, click, done);
+    assert_eq!(status_line(&rt), None, "Done brought the status line back");
+}
+
+/// An import that lands while the delete dialog is open (#122's review): the list is read again
+/// under it. The dialog stays, for the same book, when that book is still there. When it's gone
+/// (here another connection removed it, as a second Ook could), the dialog goes with it and the
+/// library is in edit mode, so Escape leaves edit mode instead of doing nothing.
+#[test]
+fn an_import_landing_under_the_delete_dialog() {
+    let library = TestLibrary::new();
+    let (first, second) = two_books(&library);
+    let files = tempfile::tempdir().unwrap();
+    let held = |library: &TestLibrary| {
+        let mut rt = testing::headless(testing::hold_imports(library.services()), MAC, 2.0);
+        settle(&mut rt);
+        rt
+    };
+    let import_then_dialog = |rt: &mut Rt, name: &str, id: i64| {
+        press_add(rt, click);
+        pick(rt, Some(vec![file(files.path(), name, &epub(name, "C. Writer"))]));
+        let edit = centre_of(rt, "edit-toggle");
+        act(rt, click, edit);
+        let badge = centre_of(rt, &delete_badge(id));
+        act(rt, click, badge);
+        assert!(dialog_open(rt));
+    };
+
+    // The book is still there: the dialog stays, for it.
+    let mut rt = held(&library);
+    import_then_dialog(&mut rt, "third.epub", first);
+    testing::release_imports(&mut rt);
+    settle(&mut rt);
+    rest(&mut rt);
+    assert!(
+        grid_titles(&rt).contains(&"third.epub".to_owned()),
+        "the import didn't land"
+    );
+    assert!(dialog_open(&rt), "the import closed the dialog");
+    let tree = rt.accessibility_json().to_string();
+    assert!(tree.contains("First Book will be removed from this device."), "{tree}");
+    let cancel = centre_of(&rt, "delete-cancel");
+    act(&mut rt, click, cancel);
+    assert_eq!(library.library().list().unwrap().len(), 3);
+    drop(rt);
+
+    // The book went: no dialog, edit mode, and Escape leaves it.
+    let mut rt = held(&library);
+    import_then_dialog(&mut rt, "fourth.epub", second);
+    assert!(library.library().remove(second).unwrap());
+    testing::release_imports(&mut rt);
+    settle(&mut rt);
+    rest(&mut rt);
+    assert!(!dialog_open(&rt), "the dialog stayed for a book that's gone");
+    assert!(
+        rt.presented(&delete_badge(first)).is_some(),
+        "the library left edit mode"
+    );
+    key_rest(&mut rt, Key::Escape);
+    assert!(
+        rt.presented(&delete_badge(first)).is_none(),
+        "Escape didn't leave edit mode"
+    );
+}

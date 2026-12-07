@@ -7,9 +7,9 @@
 //! read again each time it shows, so a book just closed is first.
 //!
 //! Add opens the system file picker, and the picked files are imported on the library worker
-//! (`import`, #107), with their progress and then a summary in the header's status line. Later
-//! slice-4 tickets build on this screen: Edit and delete (#109) join the header, and covers get
-//! their art (#110).
+//! (`import`, #107), with their progress and then a summary in the header's status line. Add
+//! leaves edit mode, and opening edit mode clears the status line. Edit shows a delete button on
+//! each cover, and deleting asks first (#109). Covers get their art in #110.
 
 use ook_core::Position;
 use ook_core::library::{self, Library};
@@ -70,6 +70,13 @@ impl Shelf {
     fn set_mode(&mut self, to: Mode) {
         if let Shelf::Open { mode, .. } = self {
             *mode = to;
+        }
+    }
+
+    /// Clears the header's status line.
+    fn clear_status(&mut self) {
+        if let Shelf::Open { imports, .. } = self {
+            imports.clear_status();
         }
     }
 
@@ -166,12 +173,24 @@ pub(crate) fn show(s: &mut State) {
     reload(s);
 }
 
-/// Reads the list again.
+/// Reads the list again. A delete dialog whose book is no longer listed goes back to edit mode
+/// (#122's review): no dialog is drawn for it, and Escape would otherwise do nothing.
 fn reload(s: &mut State) {
-    if let Shelf::Open { library, books, .. } = &mut s.shelf {
+    if let Shelf::Open {
+        library, books, mode, ..
+    } = &mut s.shelf
+    {
         match library.list() {
             Ok(list) => *books = list,
-            Err(e) => s.shelf = Shelf::Failed(e.to_string()),
+            Err(e) => {
+                s.shelf = Shelf::Failed(e.to_string());
+                return;
+            }
+        }
+        if let Mode::Deleting(id) = *mode
+            && !books.iter().any(|b| b.id == id)
+        {
+            *mode = Mode::Editing;
         }
     }
 }
@@ -183,7 +202,9 @@ fn reload(s: &mut State) {
 /// `Runtime::resolve_file_dialog_files`, as the platform's does. On macOS the panel needs Rune's
 /// `native-file-dialog` feature (`apps/macos/Cargo.toml`), and on iOS RuneView presents
 /// `UIDocumentPickerViewController`; both are by-hand checks (#112's walk).
-fn add(_: &mut State, tx: &mut Tx) {
+fn add(s: &mut State, tx: &mut Tx) {
+    // Add leaves edit mode (#102).
+    s.shelf.set_mode(Mode::Browsing);
     let options = FileDialogOptions {
         title: "Add books".into(),
         ..FileDialogOptions::default()
@@ -439,6 +460,10 @@ fn edit_toggle(mode: Mode) -> El {
         .variant(ButtonVariant::Ghost)
         .on_press(move |s: &mut State| {
             s.shelf.set_mode(if editing { Mode::Browsing } else { Mode::Editing });
+            // Opening edit mode clears the status line (#102).
+            if !editing {
+                s.shelf.clear_status();
+            }
         })
         .build(&kit())
         .key("edit-toggle")
