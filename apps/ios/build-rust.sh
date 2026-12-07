@@ -17,4 +17,4 @@ exec env -i \
     ${CARGO_HOME:+CARGO_HOME="$CARGO_HOME"} \
     ${RUSTUP_HOME:+RUSTUP_HOME="$RUSTUP_HOME"} \
     DEVELOPER_DIR="$DEVELOPER_DIR" \
-    cargo build -p ook-ios --features dev-fixture --target "$RUST_TARGET" $profile
+    cargo build -p ook-ios --target "$RUST_TARGET" $profile

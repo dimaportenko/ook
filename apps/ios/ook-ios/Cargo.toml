@@ -9,11 +9,6 @@ license.workspace = true
 [lib]
 crate-type = ["staticlib"]
 
-[features]
-# Compiles fixtures/pg1661.epub into the app, which opens it as a loose book at launch. Without
-# it the app opens on the library. The import ticket (#107) removes it.
-dev-fixture = []
-
 [dependencies]
 ook-core.workspace = true
 ook-ui.workspace = true
@@ -22,4 +17,3 @@ rune.workspace = true
 [dev-dependencies]
 # The tests drive the app with `ook_ui::testing`.
 ook-ui = { workspace = true, features = ["testing"] }
-ook-testkit.workspace = true

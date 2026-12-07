@@ -6,15 +6,21 @@
 //! time the library shows (a loose book from the command line never touches it) and the list is
 //! read again each time it shows, so a book just closed is first.
 //!
-//! Later slice-4 tickets build on this screen: Add and the import status line (#107), Edit and
-//! delete (#109) join the header, and covers get their art (#110).
+//! Add opens the system file picker, and the picked files are imported on the library worker
+//! (`import`, #107), with their progress and then a summary in the header's status line. Add
+//! leaves edit mode, and opening edit mode clears the status line. Edit shows a delete button on
+//! each cover, and deleting asks first (#109). Covers get their art in #110.
 
 use ook_core::Position;
 use ook_core::library::{self, Library};
-use rune::{Align, Cx, El, Icon, Key, KeyEvent, ScrollSpec, TextStyle, Tx, col, el, oklch, row, text};
+use rune::{
+    Align, Cx, El, FileDialogFilesResult, FileDialogOptions, Icon, Key, KeyEvent, ScrollSpec, TextStyle, Tx, col, el,
+    oklch, row, text,
+};
 use rune_kit::{Button, ButtonVariant, ControlSize, Dialog, IconButton, IconButtonVariant};
 
 use crate::book::Opening;
+use crate::import::Imports;
 use crate::{Source, State, ink, kit, paper};
 
 /// What the reader is doing on the library screen (#109).
@@ -37,6 +43,8 @@ pub(crate) enum Shelf {
         /// As `Library::list` last gave them: most recently opened (else added) first.
         books: Vec<library::Book>,
         mode: Mode,
+        /// The library worker, its imports and the status line (boxed: it's most of the size).
+        imports: Box<Imports>,
     },
     /// The database won't open or is newer than this Ook, or there's no data folder: the
     /// message shows in place of the grid, and nothing else here works until it's fixed by hand.
@@ -62,6 +70,57 @@ impl Shelf {
     fn set_mode(&mut self, to: Mode) {
         if let Shelf::Open { mode, .. } = self {
             *mode = to;
+        }
+    }
+
+    /// Clears the header's status line.
+    fn clear_status(&mut self) {
+        if let Shelf::Open { imports, .. } = self {
+            imports.clear_status();
+        }
+    }
+
+    /// The header's status line, if one shows.
+    fn status(&self) -> Option<&str> {
+        match self {
+            Shelf::Open { imports, .. } => imports.status(),
+            Shelf::Closed | Shelf::Failed(_) => None,
+        }
+    }
+
+    /// How many files the library worker owes and is free to stage (`testing::settle` waits).
+    #[cfg(feature = "testing")]
+    pub(crate) fn imports_owed(&self) -> usize {
+        match self {
+            Shelf::Open { imports, .. } => imports.owed(),
+            Shelf::Closed | Shelf::Failed(_) => 0,
+        }
+    }
+
+    /// Waits up to `timeout` for a library worker wake the app hasn't taken in, and returns the
+    /// wakes so far (`Imports::wait`).
+    #[cfg(feature = "testing")]
+    pub(crate) fn wait_imports(&self, timeout: std::time::Duration) -> Option<u64> {
+        match self {
+            Shelf::Open { imports, .. } => imports.wait(timeout),
+            Shelf::Closed | Shelf::Failed(_) => None,
+        }
+    }
+
+    /// The library worker's wakes the app's poll has taken in (`Imports::taken`).
+    #[cfg(feature = "testing")]
+    pub(crate) fn imports_taken(&self) -> u64 {
+        match self {
+            Shelf::Open { imports, .. } => imports.taken(),
+            Shelf::Closed | Shelf::Failed(_) => 0,
+        }
+    }
+
+    #[cfg(feature = "testing")]
+    pub(crate) fn debug_imports(&self) -> String {
+        match self {
+            Shelf::Open { imports, .. } => imports.debug_owed(),
+            Shelf::Closed | Shelf::Failed(_) => "no library open".into(),
         }
     }
 }
@@ -111,10 +170,93 @@ pub(crate) fn show(s: &mut State) {
     if !matches!(s.shelf, Shelf::Open { .. }) {
         s.shelf = open(&s.services);
     }
-    if let Shelf::Open { library, books, .. } = &mut s.shelf {
+    reload(s);
+}
+
+/// Reads the list again. A delete dialog whose book is no longer listed goes back to edit mode
+/// (#122's review): no dialog is drawn for it, and Escape would otherwise do nothing.
+fn reload(s: &mut State) {
+    if let Shelf::Open {
+        library, books, mode, ..
+    } = &mut s.shelf
+    {
         match library.list() {
             Ok(list) => *books = list,
-            Err(e) => s.shelf = Shelf::Failed(e.to_string()),
+            Err(e) => {
+                s.shelf = Shelf::Failed(e.to_string());
+                return;
+            }
+        }
+        if let Mode::Deleting(id) = *mode
+            && !books.iter().any(|b| b.id == id)
+        {
+            *mode = Mode::Editing;
+        }
+    }
+}
+
+/// Add was pressed: asks the platform for EPUBs, several at once (macOS's open panel, iOS's
+/// Files picker), and imports what comes back.
+///
+/// **The picker itself is out of headless reach:** tests answer Rune's dialog with
+/// `Runtime::resolve_file_dialog_files`, as the platform's does. On macOS the panel needs Rune's
+/// `native-file-dialog` feature (`apps/macos/Cargo.toml`), and on iOS RuneView presents
+/// `UIDocumentPickerViewController`; both are by-hand checks (#112's walk).
+fn add(s: &mut State, tx: &mut Tx) {
+    // Add leaves edit mode (#102).
+    s.shelf.set_mode(Mode::Browsing);
+    let options = FileDialogOptions {
+        title: "Add books".into(),
+        ..FileDialogOptions::default()
+    }
+    .filter("EPUB books", &["epub"]);
+    tx.open_files(options, picked);
+}
+
+/// The picker's answer: the picked files go to the library worker. Cancel imports nothing and
+/// leaves the status line as it was.
+fn picked(s: &mut State, answer: FileDialogFilesResult, tx: &mut Tx) {
+    let wake = s.wake.clone();
+    let now = (s.services.clock)();
+    let Shelf::Open { library, imports, .. } = &mut s.shelf else {
+        return;
+    };
+    match answer {
+        Ok(Some(sources)) => match wake {
+            Some(wake) => imports.start(sources, library, now, &wake),
+            // Unreachable: Add is pressed after `setup`, which gives the waker.
+            None => {
+                debug_assert!(false, "an import was picked before setup");
+                imports.say("Couldn't import: the app isn't ready yet".into());
+            }
+        },
+        Ok(None) => return,
+        Err(e) => {
+            log::error!("the file picker didn't open: {e}");
+            imports.say(format!("Couldn't open the file picker: {e}"));
+        }
+    }
+    tx.instant();
+}
+
+/// Commits what the library worker has staged, and reads the list again when a run ends. True
+/// when something on screen changed. Runs whichever screen shows: a run goes on while a book is
+/// open.
+pub(crate) fn poll(s: &mut State) -> bool {
+    let clock = s.services.clock.clone();
+    let Shelf::Open { library, imports, .. } = &mut s.shelf else {
+        return false;
+    };
+    if !imports.owes() {
+        return false;
+    }
+    match imports.poll(library, clock()) {
+        None => false,
+        Some(ended) => {
+            if ended {
+                reload(s);
+            }
+            true
         }
     }
 }
@@ -128,6 +270,7 @@ fn open(services: &crate::Services) -> Shelf {
             library,
             books: Vec::new(),
             mode: Mode::Browsing,
+            imports: Box::new(Imports::new(services.import_gate.clone())),
         },
         Err(e) => {
             log::error!("{e}");
@@ -139,9 +282,16 @@ fn open(services: &crate::Services) -> Shelf {
 /// A cover was pressed: marks the book opened now and opens its managed copy on its stored
 /// reading position.
 fn open_book(s: &mut State, id: i64, tx: &mut Tx) {
-    let Shelf::Open { library, books, .. } = &s.shelf else {
+    let Shelf::Open {
+        library,
+        books,
+        imports,
+        ..
+    } = &mut s.shelf
+    else {
         return;
     };
+    imports.clear_status();
     let Some(book) = books.iter().find(|b| b.id == id) else {
         return;
     };
@@ -223,22 +373,49 @@ pub(crate) fn view(s: &State, cx: &mut Cx<State>) -> El {
     let band = crate::top_band(cx);
     let (window_width, _) = cx.window_size();
     let width = (window_width - left - right).max(0.0);
+    // The status line takes the room between the heading and the stamp, cut short to fit.
+    let status = match s.shelf.status() {
+        Some(line) => text(line.to_owned())
+            .key("library-status")
+            .role("status")
+            .font(TextStyle::new(13.0, 400.0))
+            .color(quiet())
+            .truncate()
+            .grow(1.0)
+            .min_w(0.0),
+        None => el().grow(1.0),
+    };
     let mut header = row()
         .key("library-header")
         .w_full()
         .h(HEADER)
-        .px(PAD)
+        .pl(PAD - 8.0)
+        .pr(PAD)
         .gap(8.0)
-        .items_center()
+        .items_center();
+    // Only an open library takes books: one that failed to open shows why, and nothing else here
+    // works until it's fixed by hand (#102).
+    if matches!(s.shelf, Shelf::Open { .. }) {
+        header = header.child(
+            Button::new("Add")
+                .variant(ButtonVariant::Ghost)
+                .icon(&rune_kit::glyphs::PLUS)
+                .on_press_tx(add)
+                .build(&kit())
+                .key("library-add")
+                .label("Add books"),
+        );
+    }
+    header = header
         .child(
             text("Library")
                 .key("library-title")
                 .role("heading")
                 .level(1)
                 .font(TextStyle::new(17.0, 600.0))
-                .color(ink())
-                .grow(1.0),
-        );
+                .color(ink()),
+        )
+        .child(status);
     if let Some(stamp) = s.services.build_stamp {
         header = header.child(
             text(stamp)
@@ -283,6 +460,10 @@ fn edit_toggle(mode: Mode) -> El {
         .variant(ButtonVariant::Ghost)
         .on_press(move |s: &mut State| {
             s.shelf.set_mode(if editing { Mode::Browsing } else { Mode::Editing });
+            // Opening edit mode clears the status line (#102).
+            if !editing {
+                s.shelf.clear_status();
+            }
         })
         .build(&kit())
         .key("edit-toggle")

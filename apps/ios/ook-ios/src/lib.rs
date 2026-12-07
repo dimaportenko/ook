@@ -7,31 +7,17 @@
 use ook_ui::{Services, State};
 use rune::{App, GpuBackend};
 
-/// `fixtures/pg1661.epub`, compiled in and opened as a loose book at launch until the import
-/// ticket (#107) removes the feature.
-#[cfg(feature = "dev-fixture")]
-const BOOK: Option<&[u8]> = Some(include_bytes!("../../../../fixtures/pg1661.epub"));
-#[cfg(not(feature = "dev-fixture"))]
-const BOOK: Option<&[u8]> = None;
-
 /// The reader the iPhone shows: the library over the container's data folder (`HOME` is the
-/// container on iOS, so the folder is its Application Support, ADR-0006), or the compiled-in
-/// book with the `dev-fixture` feature.
+/// container on iOS, so the folder is its Application Support, ADR-0006). Books come in through
+/// Add and the Files picker (#107); nothing is compiled in.
 pub fn app() -> App<State> {
-    build(ook_ui::data_folder(None, std::env::home_dir().as_deref()), BOOK)
+    build(ook_ui::data_folder(None, std::env::home_dir().as_deref()))
 }
 
-/// The app over `data`, opening `book` (as a loose book) if given, drawn with Rune's native
-/// Metal backend (#24: wgpu's start-up is slow on iOS).
-fn build(data: Option<ook_core::Config>, book: Option<&'static [u8]>) -> App<State> {
-    let services = match book {
-        Some(bytes) => Services {
-            data,
-            ..Services::compiled_in(bytes)
-        },
-        None => Services::library(data),
-    };
-    ook_ui::app(services).gpu_backend(GpuBackend::Metal)
+/// The app over `data`, drawn with Rune's native Metal backend (#24: wgpu's start-up is slow on
+/// iOS).
+fn build(data: Option<ook_core::Config>) -> App<State> {
+    ook_ui::app(Services::library(data)).gpu_backend(GpuBackend::Metal)
 }
 
 #[cfg(target_os = "ios")]
@@ -59,8 +45,7 @@ mod tests {
     fn app_opens_on_the_library() {
         let library = TestLibrary::new();
         let open = |library: &TestLibrary| {
-            let mut rt =
-                super::build(Some(library.config()), None).headless_runtime((390.0, 844.0), Env::new(false, 3.0));
+            let mut rt = super::build(Some(library.config())).headless_runtime((390.0, 844.0), Env::new(false, 3.0));
             settle(&mut rt);
             rt
         };
@@ -76,27 +61,6 @@ mod tests {
         assert!(
             rt.presented(&format!("cover-{}", rt.state.library_books()[0].id))
                 .is_some()
-        );
-    }
-
-    /// With `dev-fixture` the compiled-in book opens at launch, as a loose book over the library.
-    #[test]
-    fn compiled_in_book_opens_as_a_loose_book() {
-        let library = TestLibrary::new();
-        let bytes: &'static [u8] = Box::leak(
-            std::fs::read(ook_testkit::fixture("pg1661.epub"))
-                .expect("the fixture")
-                .into_boxed_slice(),
-        );
-        let mut rt =
-            super::build(Some(library.config()), Some(bytes)).headless_runtime((390.0, 844.0), Env::new(false, 3.0));
-        settle(&mut rt);
-        let book = rt.state.book().expect("the iPhone app opens the compiled-in book");
-        assert!(matches!(book.status(), ook_ui::Status::Ready), "{:?}", book.status());
-        assert_eq!(book.spine_index(), Some(1));
-        assert!(
-            library.library().list().unwrap().is_empty(),
-            "the loose book was imported"
         );
     }
 }

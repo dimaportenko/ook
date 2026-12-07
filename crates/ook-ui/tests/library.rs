@@ -288,7 +288,8 @@ fn reopen_resets_chrome_and_toc() {
 
 /// On the library the turn keys aren't page input (ADR-0005 rule 6 is the book screen's): with
 /// nothing focused they open and turn nothing and go on to the grid, whose scroll view pages
-/// with Page Down; with a cover focused (by Tab) the arrows open nothing and Space presses it.
+/// with Page Down; with a cover focused (by Tab, after Add) the arrows open nothing and Space
+/// presses it.
 #[test]
 fn turn_keys_do_nothing_on_the_library() {
     let library = TestLibrary::new();
@@ -307,15 +308,17 @@ fn turn_keys_do_nothing_on_the_library() {
     assert!(rect(&rt, &cover(ids[0]))[1] < top, "Page Down didn't reach the grid");
 
     let mut rt = mac(&library);
-    // The header's Edit button comes first in the focus order, then the covers.
+    // The header's buttons come first in the focus order, Add then Edit, then the covers.
     key(&mut rt, Key::Tab);
-    assert_eq!(rt.presented_focus_key(), Some("edit-toggle"));
+    assert_eq!(rt.presented_focus_key(), Some("library-add"), "Tab reaches Add first");
+    key(&mut rt, Key::Tab);
+    assert_eq!(rt.presented_focus_key(), Some("edit-toggle"), "Edit comes after Add");
     key(&mut rt, Key::Tab);
     let focused = rt.presented_focus_key().map(str::to_owned);
     assert_eq!(
         focused.as_deref(),
         Some(cover(ids[0]).as_str()),
-        "Tab reaches the first cover"
+        "Tab reaches the first cover after Edit"
     );
     for k in [Key::Right, Key::Left, Key::PageDown, Key::PageUp] {
         key(&mut rt, k.clone());
@@ -472,6 +475,10 @@ fn unreadable_library_shows_its_error_in_place_of_the_grid() {
         "{tree}"
     );
     assert!(rt.presented("library-grid").is_none());
+    assert!(
+        rt.presented("library-add").is_none(),
+        "Add is offered on a library that won't open"
+    );
     assert_eq!(
         std::fs::read(&db).unwrap(),
         b"not a database, but somebody's file",
@@ -889,15 +896,18 @@ fn delete_that_fails_leaves_the_library_up() {
     assert_eq!(library.library().list().unwrap().len(), 1);
 }
 
-/// The keyboard reaches Delete: Tab to Edit, Space, Tab to the first delete button, Space again.
-/// (Order matters: #107 puts Add before Edit.) After the delete, focus is where Rune puts it
+/// The keyboard reaches Delete: Tab past Add to Edit, Space, Tab to the first delete button, Space
+/// again. After the delete, focus is where Rune puts it
 /// when the focused button goes: pinned so a change shows up (#112 checks it with VoiceOver).
 #[test]
 fn tab_then_space_deletes_through_the_dialog() {
     let library = TestLibrary::new();
     let (first, second) = two_books(&library);
     let mut rt = mac(&library);
-    // All by keyboard: Tab to Edit, Space enters edit mode, Tab on to the first delete button.
+    // All by keyboard: Tab past Add to Edit, Space enters edit mode, Tab on to the first delete
+    // button.
+    key_rest(&mut rt, Key::Tab);
+    assert_eq!(rt.presented_focus_key(), Some("library-add"));
     key_rest(&mut rt, Key::Tab);
     assert_eq!(rt.presented_focus_key(), Some("edit-toggle"));
     key_rest(&mut rt, Key::Text(" ".into()));
@@ -997,6 +1007,262 @@ fn delete_dialog_is_legible_on_the_day_paper() {
     assert!(corner.iter().all(|&c| c < 245), "no scrim over the library: {corner:?}");
 }
 
+/// Presses Add with `press` and checks the dialog it asks the platform for: an Open dialog,
+/// several files at once, offering EPUBs only (#107).
+fn press_add(rt: &mut Rt, press: fn(&mut Rt, (f32, f32))) {
+    let at = centre_of(rt, "library-add");
+    press(rt, at);
+    let (kind, options) = rt.file_dialog().expect("Add opened no file dialog");
+    assert_eq!(kind, rune::FileDialogKind::Open);
+    assert!(rt.file_dialog_multiple(), "the dialog picks one file");
+    let extensions: Vec<&str> = options
+        .filters
+        .iter()
+        .flat_map(|(_, exts)| exts.iter().map(String::as_str))
+        .collect();
+    assert_eq!(extensions, ["epub"], "the dialog offers more than EPUBs");
+}
+
+/// Answers the open file dialog as the platform's does (`None` is Cancel), and waits for the
+/// import it starts.
+fn pick(rt: &mut Rt, paths: Option<Vec<std::path::PathBuf>>) {
+    rt.resolve_file_dialog_files(paths).expect("a file dialog is open");
+    settle(rt);
+}
+
+/// Writes `bytes` to `<dir>/<name>`, as a file the reader has, and returns its path.
+fn file(dir: &std::path::Path, name: &str, bytes: &[u8]) -> std::path::PathBuf {
+    let path = dir.join(name);
+    std::fs::write(&path, bytes).unwrap();
+    path
+}
+
+/// The text of the header's status line, if it shows.
+fn status_line(rt: &Rt) -> Option<String> {
+    rt.presented("library-status")?;
+    rt.elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some("library-status"))
+        .and_then(|e| e.text)
+}
+
+/// Add, then a book picked in the system picker: it's copied in and shows in the grid, by a
+/// click on the Mac and a finger on the phone, and the status line says so.
+#[test]
+fn import_shows_book_in_grid() {
+    let files = tempfile::tempdir().unwrap();
+    let source = file(files.path(), "book.epub", &epub("Picked Book", "A. Picker"));
+    for (make, press) in [
+        (mac as fn(&TestLibrary) -> Rt, click as fn(&mut Rt, (f32, f32))),
+        (phone, tap),
+    ] {
+        let library = TestLibrary::new();
+        let mut rt = make(&library);
+        assert!(rt.presented("library-notice").is_some(), "the library isn't empty");
+
+        press_add(&mut rt, press);
+        pick(&mut rt, Some(vec![source.clone()]));
+
+        assert_eq!(grid_titles(&rt), ["Picked Book"]);
+        assert_eq!(status_line(&rt).as_deref(), Some("Imported 1 book"));
+        let books = library.library().list().unwrap();
+        assert_eq!(books.len(), 1);
+        let copy = library.config().books_dir.join(&books[0].file_name);
+        assert_eq!(std::fs::read(copy).unwrap(), std::fs::read(&source).unwrap());
+    }
+}
+
+/// One bad file costs only itself (#102 story 19): Sherlock Holmes, a book without a cover (every
+/// [`epub`] has none) and a file that isn't an EPUB, picked together, bring in two covers, and the status line counts
+/// the one that failed. The failure leaves nothing behind in the data folder.
+#[test]
+fn batch_import_reports_failures() {
+    let library = TestLibrary::new();
+    let files = tempfile::tempdir().unwrap();
+    let holmes = std::fs::read(ook_testkit::fixture("pg1661.epub")).unwrap();
+    let sources = vec![
+        file(files.path(), "holmes.epub", &holmes),
+        file(files.path(), "plain.epub", &epub("A Plain Book", "A. Writer")),
+        file(files.path(), "notes.epub", b"just some notes, not a zip"),
+    ];
+    let mut rt = mac(&library);
+    press_add(&mut rt, click);
+    pick(&mut rt, Some(sources));
+
+    assert_eq!(status_line(&rt).as_deref(), Some("Imported 2 books, 1 failed"));
+    let mut titles = grid_titles(&rt);
+    titles.sort();
+    assert_eq!(titles, ["A Plain Book", "The Adventures of Sherlock Holmes"]);
+    let mut names: Vec<String> = std::fs::read_dir(&library.config().books_dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    assert_eq!(
+        names,
+        [".staging", "book-1.cover.jpg", "book-1.epub", "book-2.epub"],
+        "two copies and Holmes's cover, nothing of the failed file"
+    );
+    let staging = library.config().books_dir.join(".staging");
+    assert_eq!(std::fs::read_dir(staging).unwrap().count(), 0, "staging isn't empty");
+}
+
+/// Cancelling the picker changes nothing (#102 story 21): no book, and the status line from the
+/// last import stays as it was.
+#[test]
+fn cancelled_picker_imports_nothing() {
+    let library = TestLibrary::new();
+    let files = tempfile::tempdir().unwrap();
+    let mut rt = phone(&library);
+    press_add(&mut rt, tap);
+    pick(&mut rt, None);
+    assert!(rt.presented("library-notice").is_some(), "the library isn't empty");
+    assert_eq!(status_line(&rt), None);
+    assert!(library.library().list().unwrap().is_empty());
+
+    let source = file(files.path(), "book.epub", &epub("Picked Book", "A. Picker"));
+    press_add(&mut rt, tap);
+    pick(&mut rt, Some(vec![source]));
+    press_add(&mut rt, tap);
+    pick(&mut rt, None);
+    assert_eq!(grid_titles(&rt), ["Picked Book"]);
+    assert_eq!(status_line(&rt).as_deref(), Some("Imported 1 book"));
+}
+
+/// A file whose staging panics (a parser on a hostile EPUB) fails alone (#107's review, S1; #102
+/// story 19): the other file in the batch comes in, the run ends with the panic counted as one
+/// failure, and a later Add imports as usual.
+#[test]
+fn a_file_that_panics_the_importer_fails_alone() {
+    let library = TestLibrary::new();
+    let files = tempfile::tempdir().unwrap();
+    let mut rt = mac(&library);
+    press_add(&mut rt, click);
+    pick(
+        &mut rt,
+        Some(vec![
+            file(files.path(), testing::fault::PANICS_THE_IMPORTER, b"whatever"),
+            file(files.path(), "good.epub", &epub("Good Book", "A. Writer")),
+        ]),
+    );
+    assert_eq!(grid_titles(&rt), ["Good Book"]);
+    assert_eq!(status_line(&rt).as_deref(), Some("Imported 1 book, 1 failed"));
+
+    press_add(&mut rt, click);
+    pick(
+        &mut rt,
+        Some(vec![file(files.path(), "later.epub", &epub("Later Book", "B. Writer"))]),
+    );
+    let mut titles = grid_titles(&rt);
+    titles.sort();
+    assert_eq!(titles, ["Good Book", "Later Book"]);
+    assert_eq!(status_line(&rt).as_deref(), Some("Imported 1 book"));
+}
+
+/// A library worker that dies outright still ends its run (#107's review, S1): every file it owed
+/// counts as failed, the status line says so instead of "Importing…" forever, and the next Add
+/// starts a new worker that imports its batch.
+#[test]
+fn a_dead_worker_ends_its_run_and_the_next_add_starts_another() {
+    let library = TestLibrary::new();
+    let files = tempfile::tempdir().unwrap();
+    let mut rt = mac(&library);
+    press_add(&mut rt, click);
+    pick(
+        &mut rt,
+        Some(vec![
+            file(files.path(), testing::fault::KILLS_THE_WORKER, b"whatever"),
+            file(files.path(), "unreached.epub", &epub("Unreached", "A. Writer")),
+        ]),
+    );
+    assert_eq!(status_line(&rt).as_deref(), Some("Imported 0 books, 2 failed"));
+    assert!(rt.presented("library-notice").is_some(), "a book came in");
+
+    press_add(&mut rt, click);
+    pick(
+        &mut rt,
+        Some(vec![file(files.path(), "later.epub", &epub("Later Book", "B. Writer"))]),
+    );
+    assert_eq!(grid_titles(&rt), ["Later Book"]);
+    assert_eq!(status_line(&rt).as_deref(), Some("Imported 1 book"));
+}
+
+/// Picking a file that's already in the library updates it (#102 story 20, ADR-0006's upsert
+/// key): one cover, the same book, its copy replaced by the file as it is now.
+#[test]
+fn reimport_does_not_duplicate() {
+    let library = TestLibrary::new();
+    let files = tempfile::tempdir().unwrap();
+    let source = file(files.path(), "book.epub", &epub("First Title", "A. Writer"));
+    let mut rt = mac(&library);
+    press_add(&mut rt, click);
+    pick(&mut rt, Some(vec![source.clone()]));
+    let id = rt.state.library_books()[0].id;
+
+    file(files.path(), "book.epub", &epub("Second Title", "A. Writer"));
+    press_add(&mut rt, click);
+    pick(&mut rt, Some(vec![source]));
+
+    assert_eq!(grid_titles(&rt), ["Second Title"]);
+    assert_eq!(rt.state.library_books()[0].id, id, "the book got a new id");
+    assert!(rt.presented(&cover(id)).is_some());
+    assert_eq!(status_line(&rt).as_deref(), Some("Imported 1 book"));
+}
+
+/// The library stays usable while a batch imports (#102 story 22): the status line shows the
+/// progress, a second Add's batch queues behind the first and reports with it, and a cover opens
+/// its book and Close comes back, all while the worker holds the files. Opening the book cleared
+/// the status line. The batch then finishes while the book is open again: the grid has the new
+/// books when the library shows, and the status line says what came in.
+#[test]
+fn library_takes_input_while_importing() {
+    let library = TestLibrary::new();
+    let id = library.seed_fixture("holmes");
+    let files = tempfile::tempdir().unwrap();
+    let mut rt = testing::headless(testing::hold_imports(library.services()), PHONE, 3.0);
+    rt.set_safe_area(PORTRAIT_INSETS);
+    rt.set_titlebar_inset(0.0);
+    settle(&mut rt);
+
+    press_add(&mut rt, tap);
+    pick(
+        &mut rt,
+        Some(vec![file(files.path(), "one.epub", &epub("Book One", "A. Writer"))]),
+    );
+    assert_eq!(status_line(&rt).as_deref(), Some("Importing 1 of 1…"));
+    press_add(&mut rt, tap);
+    pick(
+        &mut rt,
+        Some(vec![file(files.path(), "two.epub", &epub("Book Two", "B. Writer"))]),
+    );
+    assert_eq!(status_line(&rt).as_deref(), Some("Importing 1 of 2…"));
+    assert_eq!(grid_titles(&rt), ["The Adventures of Sherlock Holmes"]);
+
+    let close_book = |rt: &mut Rt| {
+        let centre = centre_of(rt, "book");
+        tap(rt, centre);
+        let close = centre_of(rt, "chrome-close");
+        tap(rt, close);
+        assert!(rt.state.book().is_none(), "Close left the book open");
+    };
+    let at = centre_of(&rt, &cover(id));
+    open_by(&mut rt, tap, at);
+    assert_on_first_page(&rt, "opened while importing");
+    close_book(&mut rt);
+    assert_eq!(status_line(&rt), None, "opening a book didn't clear the status line");
+
+    let at = centre_of(&rt, &cover(id));
+    open_by(&mut rt, tap, at);
+    testing::release_imports(&mut rt);
+    settle(&mut rt);
+    close_book(&mut rt);
+
+    let mut titles = grid_titles(&rt);
+    titles.sort();
+    assert_eq!(titles, ["Book One", "Book Two", "The Adventures of Sherlock Holmes"]);
+    assert_eq!(status_line(&rt).as_deref(), Some("Imported 2 books"));
+}
+
 /// Runs `seconds` of virtual time at 60 Hz, asserting the app asks for no frame on any of them.
 fn assert_still_for(rt: &mut Rt, seconds: f64, state: &str) {
     for frame in 0..(seconds * 60.0) as usize {
@@ -1052,6 +1318,26 @@ fn not_animating_in_library_states() {
         rt.frame(1.0 / 60.0);
     }
     assert_still_for(&mut rt, 10.0, "the delete dialog");
+
+    // An import held mid-batch, its progress in the status line; then the batch done, its
+    // summary shown.
+    let files = tempfile::tempdir().unwrap();
+    let mut rt = testing::headless(testing::hold_imports(library.services()), PHONE, 3.0);
+    settle(&mut rt);
+    press_add(&mut rt, tap);
+    pick(
+        &mut rt,
+        Some(vec![file(files.path(), "one.epub", &epub("Book One", "A. Writer"))]),
+    );
+    assert!(status_line(&rt).is_some_and(|s| s.starts_with("Importing")));
+    for _ in 0..PRESS_FEEDBACK_FRAMES {
+        rt.frame(1.0 / 60.0);
+    }
+    assert_still_for(&mut rt, 10.0, "an import under way");
+    testing::release_imports(&mut rt);
+    settle(&mut rt);
+    assert_eq!(status_line(&rt).as_deref(), Some("Imported 1 book"));
+    assert_still_for(&mut rt, 10.0, "the status line after a batch");
 }
 
 // The reading position (#108): saved for a library book each time navigation moves it, and the
@@ -1359,16 +1645,23 @@ fn not_animating_after_reopen() {
     assert_still_for(&mut rt, 10.0, "the restored page");
 }
 
-/// The library's accessibility shape: the header (its heading and the build stamp) and each
-/// cover a button named "Open <title>" in the grid's list.
+/// The library's accessibility shape: the header (Add, named "Add books", the heading, the
+/// status line as a status and the build stamp) and each cover a button named "Open <title>" in
+/// the grid's list. The second book comes in through Add, so the status line shows.
 #[test]
 fn a11y_library() {
     let library = TestLibrary::new();
     library.set_now(100);
     library.seed("first", &epub("First Book", "A. Writer"));
     library.set_now(200);
-    library.seed("second", &epub("Second Book", "B. Writer"));
-    let rt = mac(&library);
+    let files = tempfile::tempdir().unwrap();
+    let second = file(files.path(), "second.epub", &epub("Second Book", "B. Writer"));
+    let mut rt = mac(&library);
+    press_add(&mut rt, click);
+    pick(&mut rt, Some(vec![second]));
+    for _ in 0..PRESS_FEEDBACK_FRAMES {
+        rt.frame(1.0 / 60.0);
+    }
     ook_testkit::assert_json_golden("crates/ook-ui/tests/golden/a11y/library.json", &rt.accessibility_json());
 }
 
@@ -1383,5 +1676,113 @@ fn a11y_library_edit() {
     ook_testkit::assert_json_golden(
         "crates/ook-ui/tests/golden/a11y/library_edit.json",
         &rt.accessibility_json(),
+    );
+}
+
+/// Add leaves edit mode (#102, deferred from #109): pressed in edit mode, by a click and by a
+/// finger, it asks for the picker and the covers lose their delete buttons.
+#[test]
+fn add_leaves_edit_mode() {
+    for (press, on_phone) in [(tap as fn(&mut Rt, (f32, f32)), true), (click, false)] {
+        let library = TestLibrary::new();
+        let (first, _) = two_books(&library);
+        let mut rt = if on_phone { phone(&library) } else { mac(&library) };
+        let edit = centre_of(&rt, "edit-toggle");
+        act(&mut rt, press, edit);
+        assert!(rt.presented(&delete_badge(first)).is_some());
+
+        press_add(&mut rt, press);
+        rest(&mut rt);
+        assert!(
+            rt.presented(&delete_badge(first)).is_none(),
+            "Add left the library in edit mode"
+        );
+        pick(&mut rt, None);
+        // Out of edit mode, not only drawn so: a cover opens its book.
+        let at = centre_of(&rt, &cover(first));
+        open_by(&mut rt, press, at);
+    }
+}
+
+/// Opening edit mode clears the status line (#102, deferred from #109), and Done doesn't bring
+/// it back.
+#[test]
+fn opening_edit_mode_clears_the_status_line() {
+    let library = TestLibrary::new();
+    let files = tempfile::tempdir().unwrap();
+    let mut rt = mac(&library);
+    press_add(&mut rt, click);
+    pick(
+        &mut rt,
+        Some(vec![file(files.path(), "book.epub", &epub("Picked Book", "A. Picker"))]),
+    );
+    assert_eq!(status_line(&rt).as_deref(), Some("Imported 1 book"));
+
+    let edit = centre_of(&rt, "edit-toggle");
+    act(&mut rt, click, edit);
+    assert_eq!(status_line(&rt), None, "edit mode kept the status line");
+    let done = centre_of(&rt, "edit-toggle");
+    act(&mut rt, click, done);
+    assert_eq!(status_line(&rt), None, "Done brought the status line back");
+}
+
+/// An import that lands while the delete dialog is open (#122's review): the list is read again
+/// under it. The dialog stays, for the same book, when that book is still there. When it's gone
+/// (here another connection removed it, as a second Ook could), the dialog goes with it and the
+/// library is in edit mode, so Escape leaves edit mode instead of doing nothing.
+#[test]
+fn an_import_landing_under_the_delete_dialog() {
+    let library = TestLibrary::new();
+    let (first, second) = two_books(&library);
+    let files = tempfile::tempdir().unwrap();
+    let held = |library: &TestLibrary| {
+        let mut rt = testing::headless(testing::hold_imports(library.services()), MAC, 2.0);
+        settle(&mut rt);
+        rt
+    };
+    let import_then_dialog = |rt: &mut Rt, name: &str, id: i64| {
+        press_add(rt, click);
+        pick(rt, Some(vec![file(files.path(), name, &epub(name, "C. Writer"))]));
+        let edit = centre_of(rt, "edit-toggle");
+        act(rt, click, edit);
+        let badge = centre_of(rt, &delete_badge(id));
+        act(rt, click, badge);
+        assert!(dialog_open(rt));
+    };
+
+    // The book is still there: the dialog stays, for it.
+    let mut rt = held(&library);
+    import_then_dialog(&mut rt, "third.epub", first);
+    testing::release_imports(&mut rt);
+    settle(&mut rt);
+    rest(&mut rt);
+    assert!(
+        grid_titles(&rt).contains(&"third.epub".to_owned()),
+        "the import didn't land"
+    );
+    assert!(dialog_open(&rt), "the import closed the dialog");
+    let tree = rt.accessibility_json().to_string();
+    assert!(tree.contains("First Book will be removed from this device."), "{tree}");
+    let cancel = centre_of(&rt, "delete-cancel");
+    act(&mut rt, click, cancel);
+    assert_eq!(library.library().list().unwrap().len(), 3);
+    drop(rt);
+
+    // The book went: no dialog, edit mode, and Escape leaves it.
+    let mut rt = held(&library);
+    import_then_dialog(&mut rt, "fourth.epub", second);
+    assert!(library.library().remove(second).unwrap());
+    testing::release_imports(&mut rt);
+    settle(&mut rt);
+    rest(&mut rt);
+    assert!(!dialog_open(&rt), "the dialog stayed for a book that's gone");
+    assert!(
+        rt.presented(&delete_badge(first)).is_some(),
+        "the library left edit mode"
+    );
+    key_rest(&mut rt, Key::Escape);
+    assert!(
+        rt.presented(&delete_badge(first)).is_none(),
+        "Escape didn't leave edit mode"
     );
 }
