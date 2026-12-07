@@ -26,7 +26,7 @@
               "bounds": [
                 16.0,
                 39.4,
-                720.1,
+                664.5,
                 21.3
               ],
               "key": "library-title",
@@ -36,7 +36,7 @@
             },
             {
               "bounds": [
-                744.1,
+                688.5,
                 43.8,
                 39.9,
                 12.5
@@ -44,6 +44,21 @@
               "key": "build-stamp",
               "name": "abc1234",
               "role": "label"
+            },
+            {
+              "actions": [
+                "click",
+                "focus"
+              ],
+              "bounds": [
+                736.4,
+                38.0,
+                47.6,
+                24.0
+              ],
+              "key": "edit-toggle",
+              "name": "Edit library",
+              "role": "button"
             }
           ],
           "key": "library-header",

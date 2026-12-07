@@ -307,6 +307,9 @@ fn turn_keys_do_nothing_on_the_library() {
     assert!(rect(&rt, &cover(ids[0]))[1] < top, "Page Down didn't reach the grid");
 
     let mut rt = mac(&library);
+    // The header's Edit button comes first in the focus order, then the covers.
+    key(&mut rt, Key::Tab);
+    assert_eq!(rt.presented_focus_key(), Some("edit-toggle"));
     key(&mut rt, Key::Tab);
     let focused = rt.presented_focus_key().map(str::to_owned);
     assert_eq!(
@@ -381,6 +384,18 @@ fn header_and_chrome_sit_below_the_titlebar_band() {
         rt.state.book().is_none(),
         "a click on Close below the band didn't close"
     );
+
+    // The Edit toggle is on the header too: its press lands below the band (#109).
+    let edit = rect(&rt, "edit-toggle");
+    assert!(edit[1] >= BAND, "Edit {edit:?} is under the {BAND} pt band");
+    let at = centre_of(&rt, "edit-toggle");
+    click(&mut rt, at);
+    assert!(
+        rt.presented(&delete_badge(id)).is_some(),
+        "a click on Edit below the band didn't open edit mode"
+    );
+    let at = centre_of(&rt, "edit-toggle");
+    click(&mut rt, at);
 
     // No traffic lights: the rows start at the top.
     rt.set_native_titlebar_band(0.0);
@@ -559,6 +574,429 @@ fn library_reflows_on_rotation() {
     );
 }
 
+/// A library of two books with a saved position on the first: the ids, and the first's managed
+/// copy (counter names: the first book is `book-1`).
+fn two_books(library: &TestLibrary) -> (i64, i64) {
+    library.set_now(100);
+    let first = library.seed("first", &epub("First Book", "A. Writer"));
+    library.set_now(200);
+    let second = library.seed("second", &epub("Second Book", "B. Writer"));
+    (first, second)
+}
+
+/// Frames (at 60 Hz) for the library's transitions to land: rune-kit's press feedback, the delete
+/// buttons fading in and out and the dialog's fade take 43 frames (0.7 s); an element that's
+/// leaving is still `presented`, faded, until then.
+const TRANSITION_FRAMES: usize = 60;
+
+fn rest(rt: &mut Rt) {
+    for _ in 0..TRANSITION_FRAMES {
+        rt.frame(1.0 / 60.0);
+    }
+}
+
+/// `press` at `at`, then the transitions it starts run out.
+fn act(rt: &mut Rt, press: fn(&mut Rt, (f32, f32)), at: (f32, f32)) {
+    press(rt, at);
+    rest(rt);
+}
+
+fn key_rest(rt: &mut Rt, k: Key) {
+    key(rt, k);
+    rest(rt);
+}
+
+/// Whether the delete dialog is up (its Cancel is on screen).
+fn dialog_open(rt: &Rt) -> bool {
+    rt.presented("delete-cancel").is_some()
+}
+
+fn delete_badge(id: i64) -> String {
+    format!("delete-{id}")
+}
+
+/// Edit mode (#109), by a tap on the phone and a click on the Mac: Edit shows a delete button on
+/// each cover, and pressing one asks first. The badge alone deletes nothing; Cancel keeps the
+/// book, its copy and its position; Delete removes the row, both files and the position, and the
+/// grid shows the rest.
+#[test]
+fn delete_requires_confirm() {
+    for (press, on_phone) in [(tap as fn(&mut Rt, (f32, f32)), true), (click, false)] {
+        let library = TestLibrary::new();
+        let (first, second) = two_books(&library);
+        let position = ook_core::Position {
+            spine_index: 1,
+            anchor: "4/2/57:153".parse().expect("an anchor"),
+        };
+        library.library().save_position(first, &position, 300).unwrap();
+        let mut rt = if on_phone { phone(&library) } else { mac(&library) };
+        assert!(
+            rt.presented(&delete_badge(first)).is_none(),
+            "delete buttons show outside edit mode"
+        );
+
+        let edit = centre_of(&rt, "edit-toggle");
+        act(&mut rt, press, edit);
+        let badge = centre_of(&rt, &delete_badge(first));
+        act(&mut rt, press, badge);
+        assert!(dialog_open(&rt), "the badge opened no dialog");
+        assert_eq!(
+            library.library().list().unwrap().len(),
+            2,
+            "the badge alone deleted a book"
+        );
+        let tree = rt.accessibility_json().to_string();
+        assert!(tree.contains("Delete book?"), "{tree}");
+        assert!(tree.contains("First Book will be removed from this device."), "{tree}");
+
+        // Cancel keeps everything.
+        let cancel = centre_of(&rt, "delete-cancel");
+        act(&mut rt, press, cancel);
+        assert!(!dialog_open(&rt), "Cancel left the dialog open");
+        let books = library.library().list().unwrap();
+        assert_eq!(books.len(), 2);
+        let books_dir = library.config().books_dir;
+        assert!(books_dir.join("book-1.epub").exists(), "Cancel removed the copy");
+        assert!(library.library().position(first).unwrap().is_some());
+
+        // Delete removes the row, the files and the position.
+        let badge = centre_of(&rt, &delete_badge(first));
+        act(&mut rt, press, badge);
+        let confirm = centre_of(&rt, "delete-confirm");
+        act(&mut rt, press, confirm);
+        assert!(!dialog_open(&rt), "Delete left the dialog open");
+        let books = library.library().list().unwrap();
+        assert_eq!(books.iter().map(|b| b.id).collect::<Vec<_>>(), [second]);
+        assert!(
+            !books_dir.join("book-1.epub").exists(),
+            "the managed copy is still there"
+        );
+        assert!(
+            library.library().position(first).unwrap().is_none(),
+            "the position is still there"
+        );
+        assert_eq!(grid_titles(&rt), ["Second Book"]);
+        assert!(
+            rt.presented(&delete_badge(second)).is_some(),
+            "edit mode ended with the delete"
+        );
+        // Back in edit mode, not still in the dialog's state: one Escape leaves it.
+        key_rest(&mut rt, Key::Escape);
+        assert!(
+            rt.presented(&delete_badge(second)).is_none(),
+            "Escape after Delete didn't leave edit mode"
+        );
+    }
+}
+
+/// In edit mode a tap on a cover itself does nothing (#102): a near miss of a delete button never
+/// takes the reader into a book. Done leaves edit mode and the cover opens again.
+#[test]
+fn edit_mode_cover_tap_does_not_open() {
+    for (press, on_phone) in [(tap as fn(&mut Rt, (f32, f32)), true), (click, false)] {
+        let library = TestLibrary::new();
+        let (first, _) = two_books(&library);
+        let mut rt = if on_phone { phone(&library) } else { mac(&library) };
+        let edit = centre_of(&rt, "edit-toggle");
+        act(&mut rt, press, edit);
+        let [x, y, w, h] = rect(&rt, &cover(first));
+        act(&mut rt, press, (x + w * 0.5, y + h * 0.8));
+        assert!(rt.state.book().is_none(), "a cover tap in edit mode opened the book");
+        assert!(rt.presented(&delete_badge(first)).is_some(), "the tap left edit mode");
+
+        let done = centre_of(&rt, "edit-toggle");
+        act(&mut rt, press, done);
+        assert!(rt.presented(&delete_badge(first)).is_none(), "Done left the badges");
+        let at = centre_of(&rt, &cover(first));
+        open_by(&mut rt, press, at);
+    }
+}
+
+/// Keys, as `KeyEvent`s: the dialog opens on Cancel, so Return and Space alone never delete; Escape
+/// cancels the dialog and a second Escape leaves edit mode (#102). A third does nothing.
+#[test]
+fn escape_cancels_delete_then_leaves_edit_mode() {
+    let library = TestLibrary::new();
+    let (first, _) = two_books(&library);
+    let mut rt = mac(&library);
+    let edit = centre_of(&rt, "edit-toggle");
+    act(&mut rt, click, edit);
+    let badge = centre_of(&rt, &delete_badge(first));
+    act(&mut rt, click, badge);
+    assert_eq!(
+        rt.presented_focus_key(),
+        Some("delete-cancel"),
+        "the dialog doesn't start on Cancel"
+    );
+
+    key_rest(&mut rt, Key::Escape);
+    assert!(!dialog_open(&rt), "Escape left the dialog open");
+    assert!(
+        rt.presented(&delete_badge(first)).is_some(),
+        "the first Escape left edit mode"
+    );
+    assert_eq!(library.library().list().unwrap().len(), 2);
+
+    key_rest(&mut rt, Key::Escape);
+    assert!(
+        rt.presented(&delete_badge(first)).is_none(),
+        "the second Escape stayed in edit mode"
+    );
+    assert!(rt.presented("edit-toggle").is_some());
+    key_rest(&mut rt, Key::Escape);
+    assert!(rt.state.book().is_none());
+    assert_eq!(library.library().list().unwrap().len(), 2);
+
+    // Return never deletes, and Space presses the focused Cancel.
+    let edit = centre_of(&rt, "edit-toggle");
+    act(&mut rt, click, edit);
+    let badge = centre_of(&rt, &delete_badge(first));
+    act(&mut rt, click, badge);
+    key_rest(&mut rt, Key::Enter);
+    assert_eq!(library.library().list().unwrap().len(), 2, "Return deleted the book");
+    key_rest(&mut rt, Key::Text(" ".into()));
+    assert!(!dialog_open(&rt), "Space didn't press Cancel");
+    assert_eq!(
+        library.library().list().unwrap().len(),
+        2,
+        "Space on Cancel deleted the book"
+    );
+}
+
+/// A press on the dialog's scrim cancels it, and it never reaches the cover under it (ADR-0005
+/// rule 1: a surface takes every press on it). Cancel and Delete sit over covers too: pressing
+/// Cancel opens no book.
+#[test]
+fn dialog_presses_never_reach_the_covers_under_it() {
+    let library = TestLibrary::new();
+    // Ten books: two rows of five on the Mac, the dialog (centred) over the second.
+    let ids: Vec<i64> = (0..10)
+        .map(|i| {
+            library.set_now(100 + i);
+            library.seed_fixture(&format!("copy-{i}"))
+        })
+        .collect();
+    let (first, second) = (ids[9], ids[8]);
+    let mut rt = mac(&library);
+    let edit = centre_of(&rt, "edit-toggle");
+    act(&mut rt, click, edit);
+    let badge = centre_of(&rt, &delete_badge(second));
+    act(&mut rt, click, badge);
+    let covers: Vec<[f32; 4]> = ids.iter().map(|id| rect(&rt, &cover(*id))).collect();
+    let over_a_cover = |(x, y): (f32, f32)| {
+        covers
+            .iter()
+            .any(|[cx, cy, w, h]| (*cx..cx + w).contains(&x) && (*cy..cy + h).contains(&y))
+    };
+
+    let cancel = centre_of(&rt, "delete-cancel");
+    let confirm = centre_of(&rt, "delete-confirm");
+    assert!(
+        over_a_cover(cancel) && over_a_cover(confirm),
+        "the buttons aren't over covers: {cancel:?} {confirm:?} {covers:?}"
+    );
+    act(&mut rt, click, cancel);
+    assert!(rt.state.book().is_none(), "Cancel's press reached a cover");
+    assert!(rt.presented(&delete_badge(first)).is_some());
+
+    // A press outside the panel (on a cover, under the scrim) cancels and opens nothing.
+    act(&mut rt, click, badge);
+    assert!(dialog_open(&rt));
+    let outside = (covers[0][0] + 4.0, covers[0][1] + 4.0);
+    act(&mut rt, click, outside);
+    assert!(!dialog_open(&rt), "a press outside left the dialog open");
+    assert!(rt.state.book().is_none(), "the press outside opened a cover");
+    assert_eq!(library.library().list().unwrap().len(), 10);
+
+    // Delete's press reaches no cover either: it deletes and stays in edit mode.
+    act(&mut rt, click, badge);
+    let confirm = centre_of(&rt, "delete-confirm");
+    act(&mut rt, click, confirm);
+    assert!(rt.state.book().is_none());
+    assert_eq!(library.library().list().unwrap().len(), 9);
+}
+
+/// The delete button's hit area is 44 pt square, the iOS touch minimum, though what's drawn is
+/// 28 pt: a press near the hit area's corner, outside the drawn button, still asks to delete.
+#[test]
+fn delete_button_hit_area_is_44pt() {
+    for (press, on_phone) in [(tap as fn(&mut Rt, (f32, f32)), true), (click, false)] {
+        let library = TestLibrary::new();
+        let (first, _) = two_books(&library);
+        let mut rt = if on_phone { phone(&library) } else { mac(&library) };
+        let edit = centre_of(&rt, "edit-toggle");
+        act(&mut rt, press, edit);
+        let [x, y, w, h] = rect(&rt, &delete_badge(first));
+        assert!(w >= 44.0 && h >= 44.0, "the delete button's hit area is {w}x{h} pt");
+        // 3 pt in from the corner of the hit area: 8 pt outside the 28 pt drawn button.
+        act(&mut rt, press, (x + 3.0, y + h - 3.0));
+        assert!(dialog_open(&rt), "a press at the hit area's corner opened no dialog");
+    }
+}
+
+/// A delete that fails (here a database that refuses the delete, or has lost its table) isn't a
+/// dead library: it stays up in edit mode with the books it had, the dialog is gone, and the
+/// next delete works once the fault is.
+#[test]
+fn delete_that_fails_leaves_the_library_up() {
+    let library = TestLibrary::new();
+    let (first, second) = two_books(&library);
+    let mut rt = mac(&library);
+    let db = rusqlite::Connection::open(library.config().app_dir.join("library.sqlite3")).unwrap();
+    let edit = centre_of(&rt, "edit-toggle");
+    act(&mut rt, click, edit);
+
+    let delete = |rt: &mut Rt, id: i64| {
+        let badge = centre_of(rt, &delete_badge(id));
+        act(rt, click, badge);
+        let confirm = centre_of(rt, "delete-confirm");
+        act(rt, click, confirm);
+    };
+    // The delete is refused: `remove` fails and `list` works.
+    db.execute_batch("CREATE TRIGGER refuse BEFORE DELETE ON books BEGIN SELECT RAISE(ABORT, 'refused'); END;")
+        .unwrap();
+    delete(&mut rt, second);
+    assert!(!dialog_open(&rt), "the dialog stayed open");
+    assert_eq!(
+        grid_titles(&rt),
+        ["Second Book", "First Book"],
+        "the failed delete changed the grid"
+    );
+    assert!(
+        rt.presented(&delete_badge(first)).is_some(),
+        "the failure left edit mode"
+    );
+    assert!(
+        rt.presented("edit-toggle").is_some(),
+        "the failure took the library's controls away"
+    );
+
+    // The table is gone: `remove` and `list` both fail; the grid keeps what it had.
+    db.execute_batch("DROP TRIGGER refuse; ALTER TABLE books RENAME TO mislaid;")
+        .unwrap();
+    delete(&mut rt, second);
+    assert_eq!(grid_titles(&rt), ["Second Book", "First Book"]);
+    assert!(
+        rt.presented("library-notice").is_none(),
+        "the failure replaced the grid with a message"
+    );
+    assert!(rt.presented(&delete_badge(first)).is_some());
+
+    // Fixed: the same library deletes.
+    db.execute_batch("ALTER TABLE mislaid RENAME TO books;").unwrap();
+    delete(&mut rt, second);
+    assert_eq!(grid_titles(&rt), ["First Book"]);
+    assert_eq!(library.library().list().unwrap().len(), 1);
+}
+
+/// The keyboard reaches Delete: Tab to Edit, Space, Tab to the first delete button, Space again.
+/// (Order matters: #107 puts Add before Edit.) After the delete, focus is where Rune puts it
+/// when the focused button goes: pinned so a change shows up (#112 checks it with VoiceOver).
+#[test]
+fn tab_then_space_deletes_through_the_dialog() {
+    let library = TestLibrary::new();
+    let (first, second) = two_books(&library);
+    let mut rt = mac(&library);
+    // All by keyboard: Tab to Edit, Space enters edit mode, Tab on to the first delete button.
+    key_rest(&mut rt, Key::Tab);
+    assert_eq!(rt.presented_focus_key(), Some("edit-toggle"));
+    key_rest(&mut rt, Key::Text(" ".into()));
+    assert!(
+        rt.presented(&delete_badge(first)).is_some(),
+        "Space on Edit didn't enter edit mode"
+    );
+    key_rest(&mut rt, Key::Tab);
+    assert_eq!(
+        rt.presented_focus_key(),
+        Some(delete_badge(second).as_str()),
+        "Tab misses the first delete button"
+    );
+    key_rest(&mut rt, Key::Text(" ".into()));
+    assert!(dialog_open(&rt), "Space on a delete button opened no dialog");
+    assert_eq!(rt.presented_focus_key(), Some("delete-cancel"));
+    key_rest(&mut rt, Key::Tab);
+    assert_eq!(rt.presented_focus_key(), Some("delete-confirm"));
+    key_rest(&mut rt, Key::Text(" ".into()));
+    assert_eq!(grid_titles(&rt), ["First Book"]);
+    assert_eq!(library.library().list().unwrap()[0].id, first);
+    // Nothing has focus after the delete (its button went with the book): the keyboard starts
+    // again from Tab. That's how it is today, not a decision; #112 checks it by hand.
+    assert_eq!(rt.presented_focus_key(), None);
+}
+
+/// An entry whose managed copy is already gone can still be cleared (ADR-0006, ook-reader's
+/// `remove_succeeds_when_the_managed_copy_is_already_missing`, through the screen).
+#[test]
+fn delete_works_with_missing_file() {
+    let library = TestLibrary::new();
+    let (first, _) = two_books(&library);
+    std::fs::remove_file(library.config().books_dir.join("book-1.epub")).unwrap();
+    let mut rt = mac(&library);
+    let edit = centre_of(&rt, "edit-toggle");
+    act(&mut rt, click, edit);
+    let badge = centre_of(&rt, &delete_badge(first));
+    act(&mut rt, click, badge);
+    let confirm = centre_of(&rt, "delete-confirm");
+    act(&mut rt, click, confirm);
+    assert_eq!(grid_titles(&rt), ["Second Book"]);
+    assert_eq!(library.library().list().unwrap().len(), 1);
+}
+
+/// The dialog reads on the Day paper: dark text on a light panel, a scrim that dims the library
+/// (rune-kit's default look is a decision to check, CODING_STANDARDS).
+#[test]
+fn delete_dialog_is_legible_on_the_day_paper() {
+    let library = TestLibrary::new();
+    let (first, _) = two_books(&library);
+    let mut rt = mac(&library);
+    let edit = centre_of(&rt, "edit-toggle");
+    act(&mut rt, click, edit);
+    let badge = centre_of(&rt, &delete_badge(first));
+    act(&mut rt, click, badge);
+    for _ in 0..PRESS_FEEDBACK_FRAMES {
+        rt.frame(1.0 / 60.0);
+    }
+    let pixels = rt.capture_subtree_pixels("library").expect("the library draws");
+    let (width, _, rgba) = pixels.to_rgba().expect("CPU pixels");
+    let at = |[x, y, w, h]: [f32; 4]| {
+        let (mut lo, mut hi) = ([u8::MAX; 3], [0u8; 3]);
+        for py in (y * 2.0) as usize..((y + h) * 2.0) as usize {
+            for px in (x * 2.0) as usize..((x + w) * 2.0) as usize {
+                let i = (py * width as usize + px) * 4;
+                for c in 0..3 {
+                    lo[c] = lo[c].min(rgba[i + c]);
+                    hi[c] = hi[c].max(rgba[i + c]);
+                }
+            }
+        }
+        (lo, hi)
+    };
+    let title = rt
+        .elements()
+        .into_iter()
+        .find(|e| e.text.as_deref() == Some("Delete book?"))
+        .expect("the title is drawn");
+    // The panel's own fill, in its padding above the title.
+    let (_, light) = at([title.rect[0], title.rect[1] - 10.0, 40.0, 4.0]);
+    assert!(light.iter().all(|&c| c > 225), "the panel isn't light: {light:?}");
+    let (dark, _) = at(title.rect);
+    assert!(dark.iter().all(|&c| c < 110), "the title has no dark ink: {dark:?}");
+    let body = rt
+        .elements()
+        .into_iter()
+        .find(|e| {
+            e.text
+                .as_deref()
+                .is_some_and(|t| t.starts_with("First Book will be removed"))
+        })
+        .expect("the description is drawn");
+    let (dark, _) = at(body.rect);
+    assert!(dark.iter().all(|&c| c < 160), "the description has no ink: {dark:?}");
+    // The scrim dims the library: a corner of the paper isn't the paper any more.
+    let (_, corner) = at([2.0, MAC.1 - 20.0, 20.0, 10.0]);
+    assert!(corner.iter().all(|&c| c < 245), "no scrim over the library: {corner:?}");
+}
+
 /// Runs `seconds` of virtual time at 60 Hz, asserting the app asks for no frame on any of them.
 fn assert_still_for(rt: &mut Rt, seconds: f64, state: &str) {
     for frame in 0..(seconds * 60.0) as usize {
@@ -571,10 +1009,12 @@ fn assert_still_for(rt: &mut Rt, seconds: f64, state: &str) {
     }
 }
 
-/// Frames (at 60 Hz) for rune-kit's press feedback springs to land (about 0.35 s).
-const PRESS_FEEDBACK_FRAMES: usize = 30;
+/// Frames (at 60 Hz) for rune-kit's press feedback and the library's own transitions to land
+/// (about 0.7 s: see `TRANSITION_FRAMES`).
+const PRESS_FEEDBACK_FRAMES: usize = TRANSITION_FRAMES;
 
-/// The library draws nothing at rest: empty, with covers, and after coming back from a book.
+/// The library draws nothing at rest: empty, with covers, after coming back from a book, in edit
+/// mode and with the delete dialog open.
 #[test]
 fn not_animating_in_library_states() {
     let library = TestLibrary::new();
@@ -597,6 +1037,21 @@ fn not_animating_in_library_states() {
         rt.frame(1.0 / 60.0);
     }
     assert_still_for(&mut rt, 10.0, "the library after a book");
+
+    // Edit mode, and the delete dialog open over it (#109).
+    let edit = centre_of(&rt, "edit-toggle");
+    tap(&mut rt, edit);
+    for _ in 0..PRESS_FEEDBACK_FRAMES {
+        rt.frame(1.0 / 60.0);
+    }
+    assert_still_for(&mut rt, 10.0, "edit mode");
+    let badge = centre_of(&rt, &delete_badge(id));
+    tap(&mut rt, badge);
+    assert!(dialog_open(&rt));
+    for _ in 0..PRESS_FEEDBACK_FRAMES {
+        rt.frame(1.0 / 60.0);
+    }
+    assert_still_for(&mut rt, 10.0, "the delete dialog");
 }
 
 /// The library's accessibility shape: the header (its heading and the build stamp) and each
@@ -610,4 +1065,18 @@ fn a11y_library() {
     library.seed("second", &epub("Second Book", "B. Writer"));
     let rt = mac(&library);
     ook_testkit::assert_json_golden("crates/ook-ui/tests/golden/a11y/library.json", &rt.accessibility_json());
+}
+
+/// The library in edit mode: Done, and a delete button on each cover labelled for its book.
+#[test]
+fn a11y_library_edit() {
+    let library = TestLibrary::new();
+    two_books(&library);
+    let mut rt = mac(&library);
+    let edit = centre_of(&rt, "edit-toggle");
+    click(&mut rt, edit);
+    ook_testkit::assert_json_golden(
+        "crates/ook-ui/tests/golden/a11y/library_edit.json",
+        &rt.accessibility_json(),
+    );
 }

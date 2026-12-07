@@ -28,4 +28,5 @@ ook-ui = { workspace = true, features = ["testing"] }
 ook-testkit.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true
+rusqlite.workspace = true
 zip.workspace = true
