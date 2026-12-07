@@ -30,8 +30,17 @@ use ook_layout::{
 };
 use rune::{Pixels, PositionedText, Waker};
 
+use crate::Source;
 use crate::gate::Gate;
-use crate::{Services, Source};
+
+/// What to open and where: a loose book from the command line, or a library book's managed
+/// copy. The reading-position ticket (#108) adds the stored position here.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Opening {
+    pub source: Source,
+    /// The spine index to open, or `None` for the first content document with text.
+    pub spine: Option<usize>,
+}
 
 /// How many pages either side of the current one stay mounted, and rasterized (#25), counted
 /// along the strip: on a chapter's last page, the next chapter's first two.
@@ -163,20 +172,32 @@ enum Update {
 }
 
 impl Book {
-    /// Opens `services`' publication on a new worker thread, which calls `wake` whenever it has
-    /// something for the UI.
-    pub fn open(services: Services, wake: Waker) -> Book {
+    /// Opens `opening`'s publication on a new worker thread, which calls `wake` whenever it has
+    /// something for the UI. `gate` is the tests' hold on neighbour layouts (`None` in the apps).
+    pub fn open(opening: Opening, gate: Option<Gate>, wake: Waker) -> Book {
         let (jobs, job_rx) = channel();
         let (update_tx, updates) = channel();
-        let gate = services.neighbour_gate.clone();
+        let worker_gate = gate.clone();
         std::thread::Builder::new()
             .name("ook-layout".into())
-            .spawn(move || worker(services, job_rx, update_tx, wake))
+            .spawn(move || worker(opening, worker_gate, job_rx, update_tx, wake))
             .expect("spawn the layout worker");
+        Book::with(jobs, updates, Status::Loading, gate)
+    }
+
+    /// A book that failed before anything could be opened (a library row naming a file that
+    /// can't be reached): no worker, just the message.
+    pub(crate) fn failed(message: String) -> Book {
+        let (jobs, _) = channel();
+        let (_, updates) = channel();
+        Book::with(jobs, updates, Status::Failed(message), None)
+    }
+
+    fn with(jobs: Sender<Job>, updates: Receiver<Update>, status: Status, gate: Option<Gate>) -> Book {
         Book {
             jobs,
             updates,
-            status: Status::Loading,
+            status,
             gate,
             nav: None,
             opened_at: 0,
@@ -741,13 +762,13 @@ enum Unit {
     Raster(usize),
 }
 
-fn worker(services: Services, jobs: Receiver<Job>, updates: Sender<Update>, wake: Waker) {
+fn worker(opening: Opening, gate: Option<Gate>, jobs: Receiver<Job>, updates: Sender<Update>, wake: Waker) {
     let send = |update: Update| {
         let _ = updates.send(update);
         wake();
     };
     let engine = ReaderEngine::new();
-    let (book, start) = match open(&services.publication, services.spine, &engine) {
+    let (book, start) = match open(&opening.source, opening.spine, &engine) {
         Ok(opened) => opened,
         Err(e) => {
             // The page shows it too; stderr is where a terminal user looks first (#92).
@@ -764,7 +785,7 @@ fn worker(services: Services, jobs: Receiver<Job>, updates: Sender<Update>, wake
     let mut w = Worker {
         book,
         engine,
-        gate: services.neighbour_gate,
+        gate,
         opened_at: start,
         cache: ChapterCache::new(spine_count),
         key: None,

@@ -2,8 +2,14 @@
 # Builds and runs the commit under test for a by-hand walk (#89), without touching the main
 # checkout's branch or any uncommitted work there.
 #
-# Usage: scripts/walk.sh [<ref>]
-#   <ref>   origin/main (default), a PR number (that PR's head), a branch, a tag or a commit
+# Usage: scripts/walk.sh [<ref>] [--library [--fresh]]
+#   <ref>      origin/main (default), a PR number (that PR's head), a branch, a tag or a commit
+#   --library  open the library instead of the fixture, over a persistent walk data folder,
+#              ook-walk-data beside the main checkout (never the real one, #102)
+#   --fresh    empty that folder first
+#
+# To put books in the walk's library before Add lands (#107):
+#   cargo run -p ook-core --example import -- --data-dir ../ook-walk-data fixtures/pg1661.epub
 #
 # It fetches, checks `ref` out in one persistent detached worktree, `ook-walk` beside the main
 # checkout, and runs `cargo run --release -p ook-macos -- fixtures/pg1661.epub` there. The
@@ -13,9 +19,24 @@
 # prints `ook: <commit>` at launch.
 set -euo pipefail
 
-ref=${1:-origin/main}
+ref=origin/main
+library=0
+fresh=0
+for arg in "$@"; do
+    case $arg in
+        --library) library=1 ;;
+        --fresh) fresh=1 ;;
+        -*) echo "walk: unknown flag $arg" >&2; exit 2 ;;
+        *) ref=$arg ;;
+    esac
+done
+if [ "$fresh" = 1 ] && [ "$library" = 0 ]; then
+    echo "walk: --fresh needs --library" >&2
+    exit 2
+fi
 main=$(git worktree list --porcelain | sed -n '1s/^worktree //p')
 wt="$(dirname "$main")/ook-walk"
+data="$(dirname "$main")/ook-walk-data"
 
 git -C "$main" fetch --quiet --prune origin
 # A PR number is at most six digits; a longer all-digit ref is a commit.
@@ -48,4 +69,12 @@ git -C "$wt" clean --quiet -fd
 
 echo "walk: $(git -C "$wt" rev-parse --short=7 HEAD) $(git -C "$wt" log -1 --format=%s)"
 cd "$wt"
+if [ "$library" = 1 ]; then
+    if [ "$fresh" = 1 ]; then
+        rm -rf "$data"
+    fi
+    mkdir -p "$data"
+    echo "walk: library in $data"
+    OOK_DEV_BUILD=1 exec cargo run --release -p ook-macos -- --data-dir "$data"
+fi
 OOK_DEV_BUILD=1 exec cargo run --release -p ook-macos -- fixtures/pg1661.epub

@@ -1331,22 +1331,6 @@ fn no_toc_button_without_entries() {
     assert!(rt.presented("chrome-toc").is_none(), "a ToC button with no ToC");
 }
 
-/// The close button quits the app (#65; slice 4 sends it to the library), by tap and by click.
-/// It doesn't turn.
-#[test]
-fn close_quits() {
-    let (mut rt, _) = league();
-    tap(&mut rt, 400.0, 300.0);
-    let ([x, y, w, h], _) = rt.presented("chrome-close").expect("the close button");
-    let (cx, cy) = (x + w * 0.5, y + h * 0.5);
-    assert_eq!(rt.shell_request, None);
-    tap(&mut rt, cx, cy);
-    assert_eq!(rt.shell_request.take(), Some(rune::Shell::Quit), "a tap on close");
-    click(&mut rt, cx, cy);
-    assert_eq!(rt.shell_request.take(), Some(rune::Shell::Quit), "a click on close");
-    assert_eq!(shown(&rt), 0, "close doesn't turn");
-}
-
 /// The bar takes presses between its controls: a near miss of close, in the left edge zone,
 /// neither turns nor hides the chrome nor quits. So the top 44 pt of each edge zone doesn't
 /// turn while the chrome is shown. Keys still do.

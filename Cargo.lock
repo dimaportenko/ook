@@ -2249,6 +2249,8 @@ dependencies = [
 name = "ook-ios"
 version = "0.1.0"
 dependencies = [
+ "ook-core",
+ "ook-testkit",
  "ook-ui",
  "rune",
 ]

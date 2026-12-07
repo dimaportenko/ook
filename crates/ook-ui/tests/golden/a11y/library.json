@@ -1,0 +1,128 @@
+{
+  "bounds": [
+    0.0,
+    0.0,
+    800.0,
+    600.0
+  ],
+  "children": [
+    {
+      "bounds": [
+        0.0,
+        0.0,
+        800.0,
+        600.0
+      ],
+      "children": [
+        {
+          "bounds": [
+            0.0,
+            28.0,
+            800.0,
+            44.0
+          ],
+          "children": [
+            {
+              "bounds": [
+                16.0,
+                39.4,
+                720.1,
+                21.3
+              ],
+              "key": "library-title",
+              "level": 1,
+              "name": "Library",
+              "role": "heading"
+            },
+            {
+              "bounds": [
+                744.1,
+                43.8,
+                39.9,
+                12.5
+              ],
+              "key": "build-stamp",
+              "name": "abc1234",
+              "role": "label"
+            }
+          ],
+          "key": "library-header",
+          "role": "group"
+        },
+        {
+          "actions": [
+            "scroll-up",
+            "scroll-down",
+            "set-scroll-offset"
+          ],
+          "bounds": [
+            0.0,
+            72.0,
+            800.0,
+            528.0
+          ],
+          "children": [
+            {
+              "actions": [
+                "click",
+                "focus",
+                "scroll-into-view"
+              ],
+              "bounds": [
+                16.0,
+                88.0,
+                140.8,
+                211.2
+              ],
+              "key": "cover-2",
+              "name": "Open Second Book",
+              "role": "button"
+            },
+            {
+              "actions": [
+                "click",
+                "focus",
+                "scroll-into-view"
+              ],
+              "bounds": [
+                172.8,
+                88.0,
+                140.8,
+                211.2
+              ],
+              "key": "cover-1",
+              "name": "Open First Book",
+              "role": "button"
+            }
+          ],
+          "key": "library-grid",
+          "role": "list",
+          "scroll": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "states": [
+            "clips"
+          ]
+        }
+      ],
+      "key": "library",
+      "role": "group"
+    },
+    {
+      "bounds": [
+        0.0,
+        0.0,
+        1.0,
+        1.0
+      ],
+      "role": "status",
+      "states": [
+        "live-polite"
+      ]
+    }
+  ],
+  "name": "Ook",
+  "role": "window"
+}
