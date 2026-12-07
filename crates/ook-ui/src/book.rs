@@ -44,7 +44,8 @@ pub struct Opening {
     /// The stored reading position to land on, which wins over `spine`. Its anchor is committed
     /// unchanged once it lands (no ratchet); one that names nothing in its chapter lands on the
     /// chapter's start, and a spine index past the book's end opens as if there were none
-    /// (ADR-0003, #58).
+    /// (ADR-0003, #58). That book-start landing differs from what's stored, so its first save
+    /// overwrites the stale row; an anchor naming nothing is committed as it is, and stays.
     pub position: Option<Position>,
 }
 
@@ -781,21 +782,20 @@ fn worker(opening: Opening, gate: Option<Gate>, jobs: Receiver<Job>, updates: Se
         }
     };
     let spine_count = book.spine().len();
-    let at = start.spine_index;
+    let start_spine = start.spine_index;
     send(Update::Opened {
         spine_count,
         start,
         toc: book.toc().to_vec(),
     });
-    let start = at;
     let mut w = Worker {
         book,
         engine,
         gate,
-        opened_at: start,
+        opened_at: start_spine,
         cache: ChapterCache::new(spine_count),
         key: None,
-        focus: start,
+        focus: start_spine,
         todo: Vec::new(),
         rasters: VecDeque::new(),
         mounted: Vec::new(),

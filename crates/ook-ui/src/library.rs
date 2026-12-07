@@ -74,15 +74,20 @@ pub(crate) struct Reading {
 }
 
 /// Stores the open library book's reading position if it moved since it was last stored: one
-/// upsert on this thread's connection (ADR-0006). `poll` calls it after every handler and every
-/// landing, so each turn, jump and awaited landing is written as it happens and killing the app
-/// loses nothing; a resize never moves the position, so it writes nothing. A write that fails
-/// is logged and not retried until the position moves again.
+/// upsert on this thread's connection (ADR-0006). `poll` calls it once a frame, after that
+/// frame's handlers and the worker's landings, so each turn, jump and awaited landing is written
+/// in the frame it happens and killing the app loses nothing; a resize never moves the position,
+/// so it writes nothing. Close calls it too ([`show`]).
+///
+/// A write that fails is logged and counted as stored, so it isn't retried (or logged again)
+/// every frame: that move is saved only by the next one, and a kill before then loses it.
 pub(crate) fn save_position(s: &mut State) {
     let (Some(reading), Some(book), Shelf::Open { library, .. }) = (&mut s.reading, &s.book, &s.shelf) else {
         return;
     };
     let Some(position) = book.position() else { return };
+    // An unparseable stored anchor was read as its chapter's start, so landing there matches and
+    // the bad string stays in the row until the reader moves.
     if reading.stored.as_ref() == Some(position) {
         return;
     }
@@ -95,8 +100,10 @@ pub(crate) fn save_position(s: &mut State) {
 /// Shows the library: stores the open book's position, drops the book (its worker ends with its
 /// channel), opens the database if it isn't open, and reads the list again.
 pub(crate) fn show(s: &mut State) {
-    // Close saves too (#102). `poll` has already written every move, so today this finds
-    // nothing new; it keeps Close safe if a move ever lands outside a handler.
+    // Close saves too (#102). Rune runs a frame's whole action queue before its one `poll`, so
+    // a turn or a jump queued in the same frame as Close's release reaches only this save: the
+    // book is gone by `poll` (`turn_in_the_frame_of_close_is_saved`). A landing still owed by
+    // the worker commits only in `Book::poll`, so it was never the position and isn't lost.
     save_position(s);
     s.book = None;
     s.reading = None;

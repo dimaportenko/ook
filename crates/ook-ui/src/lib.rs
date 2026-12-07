@@ -350,8 +350,9 @@ fn poll(s: &mut State, clock: f64, tx: &mut rune::Tx) -> bool {
         book.settle_resize(clock);
         book.poll()
     });
-    // Rune polls again after every handler, before the view commits, so these see a turn and a
-    // ToC jump as well as a landing that waited for its chapter.
+    // Rune polls once a frame, after the frame's whole action queue and before the view commits,
+    // so these see the frame's turns and ToC jumps as well as a landing that waited for its
+    // chapter. A handler that drops the book in the same frame (Close) saves for itself.
     library::save_position(s);
     focus_follows(s, tx);
     changed

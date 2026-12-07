@@ -1141,6 +1141,49 @@ fn reopen_restores_page() {
     assert!(!chrome_shown(&rt), "the chrome is shown");
 }
 
+/// Close saves too (#102), and that save is the only one a turn in Close's own frame gets: Rune
+/// runs the frame's whole action queue (the →, then Close's release) before its one `poll`, so
+/// the book is gone by the time `poll` would have saved the turn. Reopened, the book lands where
+/// a turn and a Close in separate frames leave it.
+#[test]
+fn turn_in_the_frame_of_close_is_saved() {
+    let run = |batched: bool| {
+        let library = TestLibrary::new();
+        let id = library.seed_fixture("holmes");
+        let mut rt = phone(&library);
+        open_book(&mut rt, id);
+        read_into(&mut rt, 2, 1);
+        let centre = centre_of(&rt, "book");
+        tap(&mut rt, centre);
+        let close = centre_of(&rt, "chrome-close");
+        let before = place(&rt);
+        rt.key(KeyEvent {
+            key: Key::Right,
+            mods: Mods::default(),
+        });
+        if !batched {
+            settle(&mut rt);
+            assert_ne!(place(&rt), before, "→ didn't turn");
+        }
+        // No frame between the key and the tap: one action queue, one poll after it.
+        rt.touch(1, TouchPhase::Started, close.0, close.1, 0.0);
+        rt.touch(1, TouchPhase::Ended, close.0, close.1, 0.0);
+        settle(&mut rt);
+        assert!(rt.state.book().is_none(), "Close left the book open");
+        drop(rt);
+
+        let mut rt = phone(&library);
+        open_book(&mut rt, id);
+        let reopened = place(&rt);
+        assert_ne!(
+            reopened, before,
+            "the turn in Close's frame was lost (batched: {batched})"
+        );
+        reopened
+    };
+    assert_eq!(run(true), run(false));
+}
+
 /// Killing the app loses nothing (#102: no lifecycle hook): the runtime is dropped with the book
 /// open, never closed, and a new one over the same data folder opens it on the same text.
 #[test]
