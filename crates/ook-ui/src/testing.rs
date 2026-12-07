@@ -4,6 +4,8 @@
 //! Only with the `testing` feature, which `ook-ui`'s and `ook-ios`'s tests turn on: the apps
 //! carry neither this module nor `ook-testkit`.
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use rune::Runtime;
@@ -25,6 +27,77 @@ pub fn services() -> Services {
 
 /// The build stamp tests see in the chrome (#89), in place of the real commit.
 pub const STAMP: &str = "abc1234";
+
+/// A library in a tempfile data folder, on a settable clock with counter names (`book-1`,
+/// `book-2`, …), seeded through `ook-core` as the import ticket's worker will fill it. Dropping it
+/// removes the folder.
+pub struct TestLibrary {
+    dir: tempfile::TempDir,
+    now: Arc<AtomicI64>,
+    names: ook_core::library::Names,
+}
+
+impl Default for TestLibrary {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl TestLibrary {
+    /// An empty library (the database is made when the app or [`TestLibrary::seed`] opens it),
+    /// with the clock at 1 000 000 s.
+    pub fn new() -> TestLibrary {
+        let next = Arc::new(AtomicUsize::new(0));
+        TestLibrary {
+            dir: tempfile::tempdir().expect("a temp dir"),
+            now: Arc::new(AtomicI64::new(1_000_000)),
+            names: Arc::new(move || format!("book-{}", next.fetch_add(1, Ordering::Relaxed) + 1)),
+        }
+    }
+
+    /// The data folder.
+    pub fn config(&self) -> ook_core::Config {
+        ook_core::Config::from_app_dir(self.dir.path().join("data"))
+    }
+
+    /// The app over this library: no loose book, the tests' build stamp.
+    pub fn services(&self) -> Services {
+        let now = self.now.clone();
+        Services {
+            clock: Arc::new(move || now.load(Ordering::Relaxed)),
+            names: self.names.clone(),
+            build_stamp: Some(STAMP),
+            ..Services::library(Some(self.config()))
+        }
+    }
+
+    /// Sets the clock the app and [`TestLibrary::seed`] read.
+    pub fn set_now(&self, secs: i64) {
+        self.now.store(secs, Ordering::Relaxed);
+    }
+
+    /// The library, through its own connection (as a second app would open it).
+    pub fn library(&self) -> ook_core::Library {
+        ook_core::Library::open(&self.config(), self.names.clone()).expect("the library opens")
+    }
+
+    /// Imports the EPUB `bytes` as if picked from `sources/<name>.epub`, at the clock's now, and
+    /// returns the book's id.
+    pub fn seed(&self, name: &str, bytes: &[u8]) -> i64 {
+        let sources = self.dir.path().join("sources");
+        std::fs::create_dir_all(&sources).expect("the sources folder");
+        let source = sources.join(format!("{name}.epub"));
+        std::fs::write(&source, bytes).expect("the source is written");
+        let now = self.now.load(Ordering::Relaxed);
+        self.library().add_from_path(&source, now).expect("the book imports").id
+    }
+
+    /// Imports the committed Sherlock Holmes fixture under `name`.
+    pub fn seed_fixture(&self, name: &str) -> i64 {
+        let bytes = std::fs::read(ook_testkit::fixture("pg1661.epub")).expect("the fixture");
+        self.seed(name, &bytes)
+    }
+}
 
 /// The app over `services` in a headless window of `size` points at `scale`, not yet settled.
 /// Its window is focused, as the app's real window is: Rune blinks a caret and runs other
@@ -119,7 +192,7 @@ mod tests {
             return;
         };
         let expected = Path::new(&expected).canonicalize().unwrap();
-        assert_eq!(services().publication, Source::Path(expected));
+        assert_eq!(services().publication, Some(Source::Path(expected)));
     }
 
     /// #96: a test build cargo reused from another checkout's `target/` opens the fixture of the

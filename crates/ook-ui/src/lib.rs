@@ -2,6 +2,10 @@
 //! shell hands it (#10). `apps/macos` runs it in a window; `apps/ios/ook-ios` hands it to Rune's
 //! `RuneView` (ADR-0004). Tests run it headless with [`testing`]'s services.
 //!
+//! The app shows one **screen** at a time (#106): the library (`library`), where it opens, or
+//! the book view. A cover opens its book; the chrome's Close goes back to the library. A loose
+//! book (a path on the macOS command line) opens straight into the book view and isn't imported.
+//!
 //! The book view is one page strip across chapters (#12): the current chapter and its
 //! neighbours are laid out on a worker thread and shown as `Pixels` under one selectable text
 //! layer per block, turned by key, edge click and edge tap across chapter boundaries, with an
@@ -16,6 +20,7 @@
 //! translate.
 
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use ook_core::page_label;
 use ook_core::{Spot, TocEntry};
@@ -29,22 +34,35 @@ use rune_kit::{ControlSize, IconButton, IconButtonVariant, Kit, PaletteSeed, Pla
 mod book;
 mod gate;
 mod gesture;
+mod library;
 #[cfg(feature = "testing")]
 pub mod testing;
 
-pub use book::{Book, Status};
+pub use book::{Book, Opening, Status};
 #[doc(hidden)]
 pub use gate::Gate;
 use gesture::{Arbiter, Input, Pointer, Verdict};
 
-/// What the app is given by its platform shell. Later slices add one field each (the library,
-/// the platform services, the AI provider).
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// Unix seconds now: the wall clock in the apps (`ook_core::clock::now_secs`), a settable one in
+/// tests (`testing::TestLibrary`), so no test reads the wall clock.
+pub type Clock = Arc<dyn Fn() -> i64 + Send + Sync>;
+
+/// What the app is given by its platform shell. Later slices add one field each (the platform
+/// services, the AI provider).
+#[derive(Clone)]
 pub struct Services {
-    /// The publication to open.
-    pub publication: Source,
-    /// The spine index to open, or `None` for the first content document with text.
+    /// A loose book to open at launch (`ook-macos <path>`, the iPhone's `dev-fixture`): not
+    /// imported, its position held in memory only. `None` opens the library.
+    pub publication: Option<Source>,
+    /// The loose book's spine index to open, or `None` for the first content document with text.
     pub spine: Option<usize>,
+    /// The data folder the library lives in (ADR-0006), or `None` when there's none to be had
+    /// (no home folder): the library screen then says so.
+    pub data: Option<ook_core::Config>,
+    /// What the library stamps `added_at` and `last_opened_at` with.
+    pub clock: Clock,
+    /// Where managed copies get their names: UUIDs in the apps, a counter in tests.
+    pub names: ook_core::library::Names,
     /// Tests only (`testing::gated_services`): holds the layout worker back from neighbour
     /// chapters. Always `None` in the apps.
     #[doc(hidden)]
@@ -59,27 +77,49 @@ pub struct Services {
 }
 
 impl Services {
-    /// The EPUB at `path`.
-    pub fn new(path: impl Into<PathBuf>) -> Services {
+    /// The library in `data`, on the wall clock with UUID names: what the apps launch.
+    pub fn library(data: Option<ook_core::Config>) -> Services {
         Services {
-            publication: Source::Path(path.into()),
+            publication: None,
             spine: None,
+            data,
+            clock: Arc::new(ook_core::clock::now_secs),
+            names: ook_core::library::uuid_names(),
             neighbour_gate: None,
             build_stamp: dev_stamp(),
             frame_autosave: None,
         }
     }
 
-    /// The EPUB whose zip is `bytes`, compiled into the app (the iPhone app's `dev-fixture`
-    /// until the library, slice 4).
+    /// The EPUB at `path`, as a loose book, with no data folder (Close shows the library's "no
+    /// folder" message). The macOS binary sets [`Services::data`] too.
+    pub fn new(path: impl Into<PathBuf>) -> Services {
+        Services {
+            publication: Some(Source::Path(path.into())),
+            ..Services::library(None)
+        }
+    }
+
+    /// The EPUB whose zip is `bytes`, compiled into the app, as a loose book (the iPhone app's
+    /// `dev-fixture` until the import ticket, #107).
     pub fn compiled_in(bytes: &'static [u8]) -> Services {
         Services {
-            publication: Source::CompiledIn(bytes),
-            spine: None,
-            neighbour_gate: None,
-            build_stamp: dev_stamp(),
-            frame_autosave: None,
+            publication: Some(Source::CompiledIn(bytes)),
+            ..Services::library(None)
         }
+    }
+}
+
+impl std::fmt::Debug for Services {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Services")
+            .field("publication", &self.publication)
+            .field("spine", &self.spine)
+            .field("data", &self.data)
+            .field("neighbour_gate", &self.neighbour_gate)
+            .field("build_stamp", &self.build_stamp)
+            .field("frame_autosave", &self.frame_autosave)
+            .finish_non_exhaustive()
     }
 }
 
@@ -138,10 +178,17 @@ impl std::fmt::Display for Source {
     }
 }
 
-/// The app's state.
+/// The app's state. The **screen** is the book view while a book is open, else the library.
 pub struct State {
-    services: Option<Services>,
+    services: Services,
+    /// The loose book to open at launch (`setup` takes it), if any.
+    launch: Option<Opening>,
+    /// The library screen's database and list.
+    shelf: library::Shelf,
+    /// The open book: `Some` is the book view.
     book: Option<Book>,
+    /// What the layout worker of a book opened later wakes the app with (`setup` gives it).
+    wake: Option<Waker>,
     /// Whether the chrome is shown. The book opens with it hidden (#58).
     chrome_shown: bool,
     /// Whether the ToC popover is open (over the chrome).
@@ -155,22 +202,61 @@ pub struct State {
 }
 
 impl State {
-    fn new(services: Option<Services>) -> State {
-        State {
+    fn new(mut services: Services) -> State {
+        let launch = services.publication.take().map(|source| Opening {
+            source,
+            spine: services.spine,
+        });
+        let mut s = State {
             services,
+            launch,
+            shelf: library::Shelf::Closed,
             book: None,
+            wake: None,
             chrome_shown: false,
             toc_open: false,
             gesture: Arbiter::default(),
             page_rect: [0.0; 4],
             framed: false,
+        };
+        if s.launch.is_none() {
+            library::show(&mut s);
         }
+        s
     }
 
-    /// The open book, once the app has started.
+    /// The open book: `Some` while the book view is the screen.
     pub fn book(&self) -> Option<&Book> {
         self.book.as_ref()
     }
+
+    /// The library's books in the order the grid shows them (none while it isn't open).
+    pub fn library_books(&self) -> &[ook_core::library::Book] {
+        self.shelf.books()
+    }
+}
+
+/// Opens a book as the screen: a new `Book`, the chrome hidden, the ToC closed and a fresh
+/// gesture arbiter, however the last book was left (#102: the press that opened it is never a
+/// page gesture, and what shows never depends on the last book). `Err` is a book that can't be
+/// reached at all: the book view shows the message and the way back.
+fn open(s: &mut State, opening: Result<Opening, String>, tx: &mut Tx) {
+    let Some(wake) = s.wake.clone() else {
+        // Only before `setup`: a scene or an embed that never ran it.
+        log::error!("a book was opened before the app's setup gave it a waker");
+        debug_assert!(false, "open before setup");
+        return;
+    };
+    s.book = Some(match opening {
+        Ok(opening) => Book::open(opening, s.services.neighbour_gate.clone(), wake),
+        Err(message) => Book::failed(message),
+    });
+    s.chrome_shown = false;
+    s.toc_open = false;
+    // A press held across Close and the reopen would otherwise end on the new book's page as
+    // the old arbiter's tap (`press_held_across_close_and_reopen_does_nothing`).
+    s.gesture = Arbiter::default();
+    tx.instant();
 }
 
 /// A named state `--snap --scene <name>` renders: a change to the initial state.
@@ -178,23 +264,30 @@ type Scene = (&'static str, fn(&mut State));
 
 /// The scenes `--snap --scene <name>` renders (#21: every screen registers one). The book
 /// scene is the app as it opens; book-chrome is it with the chrome shown, and book-toc with the
-/// ToC open over it.
+/// ToC open over it. The library scenes show the library in `--data-dir` (a loose book given
+/// too isn't opened): library as it is, library-empty with its list emptied (on screen only).
 const SCENES: &[Scene] = &[
     ("book", |_| {}),
     ("book-chrome", |s| s.chrome_shown = true),
     ("book-toc", |s| (s.chrome_shown, s.toc_open) = (true, true)),
+    ("library", library::show),
+    ("library-empty", |s| {
+        library::show(s);
+        if let library::Shelf::Open { books, .. } = &mut s.shelf {
+            books.clear();
+        }
+    }),
 ];
 
-/// The whole app over `services`, ready to `run()`, embed, or run headless. Without services
-/// (no book to open) it shows "No book".
-pub fn app(services: impl Into<Option<Services>>) -> App<State> {
-    let services = services.into();
+/// The whole app over `services`, ready to `run()`, embed, or run headless. It opens on the
+/// library, or on the loose book the services name.
+pub fn app(services: Services) -> App<State> {
     let spec = AppSpec {
         scenes: SCENES,
         setup: Some(setup),
         poll: Some(poll),
         on_key: Some(on_key),
-        ..AppSpec::new("Ook", (900.0, 1100.0), || State::new(None), view)
+        ..AppSpec::new("Ook", (900.0, 1100.0), || State::new(Services::library(None)), view)
     };
     App::new(spec)
         .on_memory_warning(on_memory_warning)
@@ -205,11 +298,13 @@ pub fn app(services: impl Into<Option<Services>>) -> App<State> {
         })
 }
 
-/// Starts the layout worker, which wakes the app whenever it has pages.
+/// Keeps the waker for the books opened later, and opens the loose book, if there's one, with
+/// its layout worker, which wakes the app whenever it has pages.
 fn setup(s: &mut State, wake: Waker) {
-    if let Some(services) = s.services.clone() {
-        s.book = Some(Book::open(services, wake));
+    if let Some(opening) = s.launch.take() {
+        s.book = Some(Book::open(opening, s.services.neighbour_gate.clone(), wake.clone()));
     }
+    s.wake = Some(wake);
 }
 
 /// What a memory warning runs (`RuneView` calls it on iOS, after trimming Rune's own caches;
@@ -234,7 +329,7 @@ fn poll(s: &mut State, clock: f64, tx: &mut rune::Tx) -> bool {
     // after) and #112's walk (step 23: a real title-bar drag, quit, relaunch).
     // The window doesn't exist during `setup`, so ask every poll until AppKit has one.
     if !s.framed
-        && let Some(name) = s.services.as_ref().and_then(|s| s.frame_autosave)
+        && let Some(name) = s.services.frame_autosave
     {
         s.framed = rune_mac::remember_frame(name);
     }
@@ -280,8 +375,12 @@ const LABEL_RISE: f32 = 20.0;
 /// (`caret_browsing`) can take them once Tab or VoiceOver has focused it (a press never does,
 /// #84). Shift with an arrow or a Page key is left to the selection, which extends with it,
 /// whether or not the page is focused. While the ToC is open they're the list's (#58): the
-/// arbiter turns nothing.
+/// arbiter turns nothing. On the library they're not page input (ADR-0005 rule 6 is the book
+/// screen's): they go on to whatever has focus, and open, turn and swallow nothing.
 fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    if s.book.is_none() {
+        return false;
+    }
     let Some(delta) = turn_delta(ev) else { return false };
     step(s, Input::TurnKey(delta), tx);
     true
@@ -414,8 +513,12 @@ fn focus_follows(s: &State, tx: &mut Tx) {
 
 /// The book view: the paper fills the whole view, and the page sits inside the safe area (#63),
 /// clear of the status bar, the Dynamic Island or notch, the home indicator and, in landscape,
-/// the sensor housing. On macOS the insets are 0 and the page fills the view.
+/// the sensor housing. On macOS the insets are 0 and the page fills the view. With no book open
+/// the screen is the library.
 fn view(s: &State, cx: &mut Cx<State>) -> El {
+    let Some(book) = &s.book else {
+        return library::view(s, cx);
+    };
     let [top, right, bottom, left] = cx.safe_area();
     // The page's viewport: its size is what the chapter is laid out at, so a change of insets
     // (a rotation, the status bar appearing) is a resize. It clips, so the mounted neighbours
@@ -449,16 +552,20 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         .on_pointer_move_local(on_pointer_move);
     // What overlays the view (the ToC popover and its outside-press scrim), over everything.
     let mut layer = Vec::new();
-    let Some(book) = &s.book else {
-        return stage.child(safe.center().child(text("No book").color(ink())));
-    };
     let safe = match book.status() {
         Status::Loading => safe,
-        // Wraps: a full path is wider than a phone.
-        Status::Failed(e) => safe
-            .center()
-            .px(24.0)
-            .child(text(e.clone()).color(ink()).wrap().shrink()),
+        // Wraps: a full path is wider than a phone. The way back is under it: a book that
+        // fails never traps the reader (#102).
+        Status::Failed(e) => safe.child(
+            col()
+                .w_full()
+                .h_full()
+                .center()
+                .px(24.0)
+                .gap(16.0)
+                .child(text(e.clone()).color(ink()).wrap().shrink())
+                .child(library::back_button()),
+        ),
         Status::Ready => {
             let (Some(current), Some(page)) = (book.spot(), book.spot().and_then(|s| book.page(s))) else {
                 return stage.child(safe);
@@ -475,7 +582,8 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
             if s.chrome_shown {
                 safe = safe.child(chrome_el(
                     book,
-                    s.services.as_ref().and_then(|s| s.build_stamp),
+                    top_band(cx),
+                    s.services.build_stamp,
                     s.toc_open,
                     page.height,
                     &mut layer,
@@ -500,6 +608,22 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
 /// The chrome bar's height. It sits over the top of the page, which keeps its size.
 const BAR_HEIGHT: f32 = 44.0;
 
+/// AppKit's titlebar height with no toolbar: the band at the top of the macOS window where the
+/// traffic lights sit and from which AppKit drags the window (#78, #80).
+const TITLEBAR_BAND: f32 = 28.0;
+
+/// How far from the top of the view the screens' top rows start, so no control sits under the
+/// macOS window's own: the titlebar band while the traffic lights are drawn over the content
+/// (`Cx::titlebar_inset` > 0), or the full-screen menu bar while it's revealed; 0 on iOS. Rune
+/// reports the traffic lights' width but not the band's height (at `abfa9db`), so the band is
+/// AppKit's standard one: `header_and_chrome_sit_below_the_titlebar_band` pins the placement,
+/// and only AppKit's real height stays a by-hand check (#112: a real title-bar drag over the
+/// library's header, and a click on the chrome's Close).
+fn top_band(cx: &Cx<State>) -> f32 {
+    let band = if cx.titlebar_inset() > 0.0 { TITLEBAR_BAND } else { 0.0 };
+    band.max(cx.full_screen_top_inset())
+}
+
 /// The ToC button's glyph: a list.
 static TOC_ICON: Icon = Icon {
     name: "ook-toc",
@@ -517,13 +641,14 @@ fn kit() -> Kit {
     })
 }
 
-/// The chrome (#65): a bar over the top of the page, its full width, on the paper: close
+/// The chrome (#65): a bar over the top of the page, `band` down from it ([`top_band`]: clear of
+/// the macOS traffic lights), its full width, on the paper: close
 /// (leading), the chapter label (one line, cut short to fit) and the ToC button (trailing; none
 /// when the book has no ToC). A dev build's `stamp` (#89) sits small and muted between the label
 /// and the ToC button. The bar takes presses between its controls, so a near miss of a
 /// button never turns the page. The ToC button opens the ToC popover (#66) into `layer`, below
 /// it, its list fitting the `page_height` of the safe area.
-fn chrome_el(book: &Book, stamp: Option<&str>, toc_open: bool, page_height: f32, layer: &mut Vec<El>) -> El {
+fn chrome_el(book: &Book, band: f32, stamp: Option<&str>, toc_open: bool, page_height: f32, layer: &mut Vec<El>) -> El {
     let kit = kit();
     let button = |icon: &'static Icon, label: &str| {
         IconButton::new(icon)
@@ -532,8 +657,11 @@ fn chrome_el(book: &Book, stamp: Option<&str>, toc_open: bool, page_height: f32,
             .label(label)
     };
     let close = button(&rune_kit::glyphs::CLOSE, "Close book")
-        // Until the library (slice 4), closing the book quits, on iOS too.
-        .on_press_tx(|_: &mut State, tx: &mut Tx| tx.quit())
+        // Back to the library (#106): the `Book` goes, and its arbiter with it.
+        .on_press_tx(|s: &mut State, tx: &mut Tx| {
+            library::show(s);
+            tx.instant();
+        })
         .build(&kit)
         .key("chrome-close");
     let label = text(book.chapter_label().unwrap_or_default())
@@ -546,7 +674,8 @@ fn chrome_el(book: &Book, stamp: Option<&str>, toc_open: bool, page_height: f32,
     let mut bar = row()
         .key("chrome")
         .role("toolbar")
-        .absolute(0.0, 0.0)
+        // Below the macOS traffic lights: Close sat under the red one (#121's review).
+        .absolute(0.0, band)
         .w_full()
         .h(BAR_HEIGHT)
         .px(4.0)
@@ -598,7 +727,7 @@ fn chrome_el(book: &Book, stamp: Option<&str>, toc_open: bool, page_height: f32,
             });
         if toc_open {
             // The list's height is capped to the page (the safe area's) below the bar.
-            let max_height = page_height - BAR_HEIGHT - 2.0 * TOC_GAP;
+            let max_height = page_height - band - BAR_HEIGHT - 2.0 * TOC_GAP;
             popover = popover.child(toc_list(book.toc(), current, max_height));
         }
         let popover = popover.build(&kit, layer);

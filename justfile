@@ -44,8 +44,9 @@ corpus:
 # Build and run the commit under test (#89): `just walk` is origin/main, `just walk 94` is PR #94's head,
 # or give a branch, tag or commit. One persistent worktree, `ook-walk`, so rebuilds stay warm; the
 # window shows the commit (tap the centre for the chrome). See docs/agents/delegating.md.
-walk ref="origin/main":
-    scripts/walk.sh "{{ref}}"
+# `--library` opens the library over the persistent ook-walk-data folder; `--fresh` empties it first.
+walk *args:
+    scripts/walk.sh {{args}}
 
 # Each worktree's target/ is 3-27 GB; see docs/agents/delegating.md. `just tidy --help` for flags.
 # Remove finished worktrees and their target/. Dry run unless --yes; keeps dirty, unpushed, in use.

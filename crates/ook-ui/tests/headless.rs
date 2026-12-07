@@ -1186,6 +1186,8 @@ fn chrome_bar_is_paper_with_ink() {
         3.0,
     );
     rt.set_safe_area(PORTRAIT_INSETS);
+    // An iPhone has no traffic lights (the headless runtime reports the macOS host's).
+    rt.set_titlebar_inset(0.0);
     settle(&mut rt);
     tap(&mut rt, 195.0, 400.0);
     let safe = safe_rect(PORTRAIT, PORTRAIT_INSETS);
@@ -1329,22 +1331,6 @@ fn no_toc_button_without_entries() {
     assert_eq!(chapter_label(&rt).as_deref(), Some("Chapter 1 of 2"));
     assert!(rt.presented("chrome-close").is_some());
     assert!(rt.presented("chrome-toc").is_none(), "a ToC button with no ToC");
-}
-
-/// The close button quits the app (#65; slice 4 sends it to the library), by tap and by click.
-/// It doesn't turn.
-#[test]
-fn close_quits() {
-    let (mut rt, _) = league();
-    tap(&mut rt, 400.0, 300.0);
-    let ([x, y, w, h], _) = rt.presented("chrome-close").expect("the close button");
-    let (cx, cy) = (x + w * 0.5, y + h * 0.5);
-    assert_eq!(rt.shell_request, None);
-    tap(&mut rt, cx, cy);
-    assert_eq!(rt.shell_request.take(), Some(rune::Shell::Quit), "a tap on close");
-    click(&mut rt, cx, cy);
-    assert_eq!(rt.shell_request.take(), Some(rune::Shell::Quit), "a click on close");
-    assert_eq!(shown(&rt), 0, "close doesn't turn");
 }
 
 /// The bar takes presses between its controls: a near miss of close, in the left edge zone,
