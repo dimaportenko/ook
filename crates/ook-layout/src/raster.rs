@@ -18,7 +18,8 @@ impl RasterContext {
     }
 }
 
-/// An opaque RGBA8 image, rows top to bottom.
+/// An RGBA8 image, rows top to bottom, straight (not premultiplied) alpha in sRGB, as Rune's
+/// `Pixels` takes it. A page is opaque; a decoded image ([`crate::decode_image`]) may not be.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Raster {
     pub width: u32,

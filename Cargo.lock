@@ -2231,12 +2231,14 @@ name = "ook-layout"
 version = "0.1.0"
 dependencies = [
  "html-escape",
+ "image",
  "insta",
  "log",
  "ook-core",
  "ook-testkit",
  "parley",
  "proptest",
+ "resvg",
  "roxmltree",
  "simplecss",
  "swash",
