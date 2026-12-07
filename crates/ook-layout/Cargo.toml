@@ -26,3 +26,6 @@ ook-testkit.workspace = true
 insta.workspace = true
 proptest.workspace = true
 tempfile.workspace = true
+# bmp on in tests only, as Rune has it on in the apps: `corrupt_image_is_an_error`'s BMP is then
+# refused by `image.rs`'s format check, not by a missing decoder, under `-p ook-layout` too.
+image = { version = "0.25", default-features = false, features = ["bmp"] }
