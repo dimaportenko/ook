@@ -27,6 +27,8 @@ rune = { git = "https://github.com/anomalyco/rune", rev = "abfa9dbb48d3654453f2e
 # Rune's components, from the same rev as `rune` (#58): the book chrome's icon buttons. No syntax
 # highlighter: the reader draws no code.
 rune-kit = { git = "https://github.com/anomalyco/rune", rev = "abfa9dbb48d3654453f2eef44dc3a12bb22eae55", default-features = false }
+# Rune's macOS helpers (`remember_frame`), from the same rev: part of Rune, a no-op off macOS.
+rune-mac = { git = "https://github.com/anomalyco/rune", rev = "abfa9dbb48d3654453f2eef44dc3a12bb22eae55" }
 # parley at the version the pinned Rune uses; book text gets no system fonts (ADR-0001).
 parley = { version = "0.12", default-features = false, features = ["std"] }
 swash = "0.2.10"

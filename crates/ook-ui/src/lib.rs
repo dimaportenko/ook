@@ -52,6 +52,10 @@ pub struct Services {
     /// The commit this build was made from, shown small in the chrome: `Some` in dev builds
     /// ([`dev_stamp`]), `None` in release builds (#89).
     pub build_stamp: Option<&'static str>,
+    /// The name AppKit saves the window's frame under (`NSWindow Frame <name>`), so the window
+    /// reopens where and at the size it was left (#105). `Some` only in the macOS binary:
+    /// headless tests and iOS leave it `None` and never reach AppKit.
+    pub frame_autosave: Option<&'static str>,
 }
 
 impl Services {
@@ -62,6 +66,7 @@ impl Services {
             spine: None,
             neighbour_gate: None,
             build_stamp: dev_stamp(),
+            frame_autosave: None,
         }
     }
 
@@ -73,6 +78,7 @@ impl Services {
             spine: None,
             neighbour_gate: None,
             build_stamp: dev_stamp(),
+            frame_autosave: None,
         }
     }
 }
@@ -130,6 +136,8 @@ pub struct State {
     gesture: Arbiter,
     /// The page's rect in window points (the safe area's), as last laid out.
     page_rect: [f32; 4],
+    /// Whether the window's frame autosave is set up (`Services::frame_autosave`).
+    framed: bool,
 }
 
 impl State {
@@ -141,6 +149,7 @@ impl State {
             toc_open: false,
             gesture: Arbiter::default(),
             page_rect: [0.0; 4],
+            framed: false,
         }
     }
 
@@ -204,6 +213,15 @@ pub fn on_memory_warning(s: &mut State, _tx: &mut Tx) -> bool {
 const RESIZE_SETTLED: WakeKey = WakeKey::new(1);
 
 fn poll(s: &mut State, clock: f64, tx: &mut rune::Tx) -> bool {
+    // **No headless test reaches this** (it's AppKit on a real window; headless runtimes have no
+    // `frame_autosave`). Covered by hand: #105's relaunch check (`defaults read
+    // com.dimaportenko.ook "NSWindow Frame ook-main"` before and after) and the walk's real drag.
+    // The window doesn't exist during `setup`, so ask every poll until AppKit has one.
+    if !s.framed
+        && let Some(name) = s.services.as_ref().and_then(|s| s.frame_autosave)
+    {
+        s.framed = rune_mac::remember_frame(name);
+    }
     let changed = s.book.as_mut().is_some_and(|book| {
         book.settle_resize(clock);
         book.poll()
