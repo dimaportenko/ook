@@ -816,6 +816,114 @@ fn dialog_presses_never_reach_the_covers_under_it() {
     assert_eq!(library.library().list().unwrap().len(), 9);
 }
 
+/// The delete button's hit area is 44 pt square, the iOS touch minimum, though what's drawn is
+/// 28 pt: a press near the hit area's corner, outside the drawn button, still asks to delete.
+#[test]
+fn delete_button_hit_area_is_44pt() {
+    for (press, on_phone) in [(tap as fn(&mut Rt, (f32, f32)), true), (click, false)] {
+        let library = TestLibrary::new();
+        let (first, _) = two_books(&library);
+        let mut rt = if on_phone { phone(&library) } else { mac(&library) };
+        let edit = centre_of(&rt, "edit-toggle");
+        act(&mut rt, press, edit);
+        let [x, y, w, h] = rect(&rt, &delete_badge(first));
+        assert!(w >= 44.0 && h >= 44.0, "the delete button's hit area is {w}x{h} pt");
+        // 3 pt in from the corner of the hit area: 8 pt outside the 28 pt drawn button.
+        act(&mut rt, press, (x + 3.0, y + h - 3.0));
+        assert!(dialog_open(&rt), "a press at the hit area's corner opened no dialog");
+    }
+}
+
+/// A delete that fails (here a database that refuses the delete, or has lost its table) isn't a
+/// dead library: it stays up in edit mode with the books it had, the dialog is gone, and the
+/// next delete works once the fault is.
+#[test]
+fn delete_that_fails_leaves_the_library_up() {
+    let library = TestLibrary::new();
+    let (first, second) = two_books(&library);
+    let mut rt = mac(&library);
+    let db = rusqlite::Connection::open(library.config().app_dir.join("library.sqlite3")).unwrap();
+    let edit = centre_of(&rt, "edit-toggle");
+    act(&mut rt, click, edit);
+
+    let delete = |rt: &mut Rt, id: i64| {
+        let badge = centre_of(rt, &delete_badge(id));
+        act(rt, click, badge);
+        let confirm = centre_of(rt, "delete-confirm");
+        act(rt, click, confirm);
+    };
+    // The delete is refused: `remove` fails and `list` works.
+    db.execute_batch("CREATE TRIGGER refuse BEFORE DELETE ON books BEGIN SELECT RAISE(ABORT, 'refused'); END;")
+        .unwrap();
+    delete(&mut rt, second);
+    assert!(!dialog_open(&rt), "the dialog stayed open");
+    assert_eq!(
+        grid_titles(&rt),
+        ["Second Book", "First Book"],
+        "the failed delete changed the grid"
+    );
+    assert!(
+        rt.presented(&delete_badge(first)).is_some(),
+        "the failure left edit mode"
+    );
+    assert!(
+        rt.presented("edit-toggle").is_some(),
+        "the failure took the library's controls away"
+    );
+
+    // The table is gone: `remove` and `list` both fail; the grid keeps what it had.
+    db.execute_batch("DROP TRIGGER refuse; ALTER TABLE books RENAME TO mislaid;")
+        .unwrap();
+    delete(&mut rt, second);
+    assert_eq!(grid_titles(&rt), ["Second Book", "First Book"]);
+    assert!(
+        rt.presented("library-notice").is_none(),
+        "the failure replaced the grid with a message"
+    );
+    assert!(rt.presented(&delete_badge(first)).is_some());
+
+    // Fixed: the same library deletes.
+    db.execute_batch("ALTER TABLE mislaid RENAME TO books;").unwrap();
+    delete(&mut rt, second);
+    assert_eq!(grid_titles(&rt), ["First Book"]);
+    assert_eq!(library.library().list().unwrap().len(), 1);
+}
+
+/// The keyboard reaches Delete: Tab to Edit, Space, Tab to the first delete button, Space again.
+/// (Order matters: #107 puts Add before Edit.) After the delete, focus is where Rune puts it
+/// when the focused button goes: pinned so a change shows up (#112 checks it with VoiceOver).
+#[test]
+fn tab_then_space_deletes_through_the_dialog() {
+    let library = TestLibrary::new();
+    let (first, second) = two_books(&library);
+    let mut rt = mac(&library);
+    // All by keyboard: Tab to Edit, Space enters edit mode, Tab on to the first delete button.
+    key_rest(&mut rt, Key::Tab);
+    assert_eq!(rt.presented_focus_key(), Some("edit-toggle"));
+    key_rest(&mut rt, Key::Text(" ".into()));
+    assert!(
+        rt.presented(&delete_badge(first)).is_some(),
+        "Space on Edit didn't enter edit mode"
+    );
+    key_rest(&mut rt, Key::Tab);
+    assert_eq!(
+        rt.presented_focus_key(),
+        Some(delete_badge(second).as_str()),
+        "Tab misses the first delete button"
+    );
+    key_rest(&mut rt, Key::Text(" ".into()));
+    assert!(dialog_open(&rt), "Space on a delete button opened no dialog");
+    assert_eq!(rt.presented_focus_key(), Some("delete-cancel"));
+    key_rest(&mut rt, Key::Tab);
+    assert_eq!(rt.presented_focus_key(), Some("delete-confirm"));
+    key_rest(&mut rt, Key::Text(" ".into()));
+    assert_eq!(grid_titles(&rt), ["First Book"]);
+    assert_eq!(library.library().list().unwrap()[0].id, first);
+    // Nothing has focus after the delete (its button went with the book): the keyboard starts
+    // again from Tab. That's how it is today, not a decision; #112 checks it by hand.
+    assert_eq!(rt.presented_focus_key(), None);
+}
+
 /// An entry whose managed copy is already gone can still be cleared (ADR-0006, ook-reader's
 /// `remove_succeeds_when_the_managed_copy_is_already_missing`, through the screen).
 #[test]

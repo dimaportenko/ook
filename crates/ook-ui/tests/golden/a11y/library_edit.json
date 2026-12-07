@@ -98,10 +98,10 @@
                     "scroll-into-view"
                   ],
                   "bounds": [
-                    122.8,
-                    94.0,
-                    28.0,
-                    28.0
+                    112.8,
+                    88.0,
+                    44.0,
+                    44.0
                   ],
                   "key": "delete-2",
                   "name": "Delete Second Book",
@@ -130,10 +130,10 @@
                     "scroll-into-view"
                   ],
                   "bounds": [
-                    279.6,
-                    94.0,
-                    28.0,
-                    28.0
+                    269.6,
+                    88.0,
+                    44.0,
+                    44.0
                   ],
                   "key": "delete-1",
                   "name": "Delete First Book",

@@ -132,7 +132,10 @@ pub(crate) fn on_key(s: &mut State, ev: &KeyEvent) -> bool {
 }
 
 /// Deletes the book the dialog is open for (its row, position, copy and cover) and lists the
-/// rest; back to edit mode either way.
+/// rest; back to edit mode either way. A failure (a locked database, a full disk) is logged and
+/// the library stays up with the books it had, as a mid-session hiccup isn't an unopenable
+/// database (`Shelf::Failed` is for that); the list is read again whether or not the delete
+/// worked, since `Library::remove` takes the row first and may have got that far.
 fn delete_confirmed(s: &mut State) {
     let Mode::Deleting(id) = s.shelf.mode() else {
         return;
@@ -141,13 +144,12 @@ fn delete_confirmed(s: &mut State) {
     let Shelf::Open { library, books, .. } = &mut s.shelf else {
         return;
     };
-    let result = library.remove(id).and_then(|_| library.list());
-    match result {
+    if let Err(e) = library.remove(id) {
+        log::error!("couldn't delete book {id}: {e}");
+    }
+    match library.list() {
         Ok(list) => *books = list,
-        Err(e) => {
-            log::error!("couldn't delete book {id}: {e}");
-            s.shelf = Shelf::Failed(e.to_string());
-        }
+        Err(e) => log::error!("couldn't list the library after deleting book {id}: {e}"),
     }
 }
 
@@ -316,11 +318,14 @@ pub(crate) fn delete_key(id: i64) -> String {
     format!("delete-{id}")
 }
 
+/// The delete button's hit area, a square this many points on a side.
+pub(crate) const DELETE_HIT: f32 = 44.0;
+
 /// The delete button's glyph: a bin.
 static TRASH: Icon = Icon {
     name: "ook-trash",
     view: 16.0,
-    body: r#"<path d="M3 4.5H13M6.5 4.5V3H9.5V4.5M4.5 4.5L5 13H11L11.5 4.5M7 7V11M9 7V11" stroke="currentColor"/>"#,
+    body: r#"<path d="M3 4.5H13M6.5 4.5V3H9.5V4.5M4.5 4.5L5 13H11L11.5 4.5M7 7V11M9 7V11" fill="none" stroke="currentColor" stroke-width="1.2"/>"#,
 };
 
 /// A book's cover, 2:3: for now always the placeholder, its title and author on a quiet tint
@@ -367,15 +372,24 @@ fn cover(book: &library::Book, width: f32, editing: bool) -> El {
         );
     }
     if editing {
+        // A 28 pt button in a 44 pt hit area (the iOS touch minimum): the wrapper takes the
+        // press, labelled and focusable, and the drawn button inside is just the look.
+        let look = IconButton::new(&TRASH)
+            .variant(IconButtonVariant::Danger)
+            .control_size(ControlSize::Large)
+            .build(&kit())
+            .a11y_hidden()
+            .focusable(false);
         cover = cover.child(
-            IconButton::new(&TRASH)
-                .variant(IconButtonVariant::Danger)
-                .control_size(ControlSize::Large)
+            el().key(delete_key(id))
+                .role("button")
                 .label(format!("Delete {}", book.title))
+                .focusable(true)
+                .size(DELETE_HIT, DELETE_HIT)
+                .center()
+                .pin(None, Some(0.0), Some(0.0), None)
                 .on_press(move |s: &mut State| s.shelf.set_mode(Mode::Deleting(id)))
-                .build(&kit())
-                .key(delete_key(id))
-                .pin(None, Some(6.0), Some(6.0), None),
+                .child(look),
         );
     }
     cover
