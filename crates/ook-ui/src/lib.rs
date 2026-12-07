@@ -648,14 +648,7 @@ fn kit() -> Kit {
 /// and the ToC button. The bar takes presses between its controls, so a near miss of a
 /// button never turns the page. The ToC button opens the ToC popover (#66) into `layer`, below
 /// it, its list fitting the `page_height` of the safe area.
-fn chrome_el(
-    book: &Book,
-    band: f32,
-    stamp: Option<&str>,
-    toc_open: bool,
-    page_height: f32,
-    layer: &mut Vec<El>,
-) -> El {
+fn chrome_el(book: &Book, band: f32, stamp: Option<&str>, toc_open: bool, page_height: f32, layer: &mut Vec<El>) -> El {
     let kit = kit();
     let button = |icon: &'static Icon, label: &str| {
         IconButton::new(icon)

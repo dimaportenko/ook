@@ -377,7 +377,10 @@ fn header_and_chrome_sit_below_the_titlebar_band() {
     }
     let close = centre_of(&rt, "chrome-close");
     click(&mut rt, close);
-    assert!(rt.state.book().is_none(), "a click on Close below the band didn't close");
+    assert!(
+        rt.state.book().is_none(),
+        "a click on Close below the band didn't close"
+    );
 
     // No traffic lights: the rows start at the top.
     rt.set_native_titlebar_band(0.0);
@@ -396,7 +399,10 @@ fn header_and_chrome_sit_below_the_titlebar_band() {
     assert!(rect(&rt, "chrome")[1] >= 40.0, "the chrome is under the menu bar");
     let close = centre_of(&rt, "chrome-close");
     click(&mut rt, close);
-    assert!(rect(&rt, "library-header")[1] >= 40.0, "the header is under the menu bar");
+    assert!(
+        rect(&rt, "library-header")[1] >= 40.0,
+        "the header is under the menu bar"
+    );
 }
 
 /// A library book whose managed copy is gone opens on its message, with a way back that works
