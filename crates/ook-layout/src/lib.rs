@@ -1,6 +1,6 @@
 //! The reader-owned book engine (ADR-0001): XHTML content document → styled blocks → typeset →
 //! paginated [`Page`]s → RGBA raster. Rune-free and `Send`, so it runs on a worker thread and on
-//! Linux CI.
+//! Linux CI. [`decode_image`] decodes a cover or a book image to the size it's drawn.
 //!
 //! ```text
 //! bytes ─ entity pre-pass ─ roxmltree ─ cascade (RS defaults) + ReadingSettings ─ blocks
@@ -11,6 +11,7 @@ pub mod blocks;
 mod cache;
 mod chapter;
 mod fonts;
+mod image;
 mod page;
 pub mod parse;
 mod raster;
@@ -24,6 +25,7 @@ pub use blocks::{Block, BlockTree, ContainerBlock, ElementPath, TextBlock};
 pub use cache::{ChapterCache, LayoutKey};
 pub use chapter::Chapter;
 pub use fonts::FontLibrary;
+pub use image::{ImageBox, ImageError, decode_image};
 pub use page::{Glyph, GlyphRun, Page, Segment};
 pub use parse::ParseError;
 pub use raster::{Raster, RasterContext, raster};

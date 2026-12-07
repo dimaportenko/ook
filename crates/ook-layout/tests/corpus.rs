@@ -14,8 +14,8 @@ use std::time::{Duration, Instant};
 
 use ook_core::{Publication, ReadingSettings, Theme};
 use ook_layout::{
-    BookEngine, Chapter, ContentDocument, LayoutError, NoResources, ParseError, RasterContext, ReaderEngine, Viewport,
-    raster,
+    BookEngine, Chapter, ContentDocument, ImageBox, LayoutError, NoResources, ParseError, RasterContext, ReaderEngine,
+    Viewport, decode_image, raster,
 };
 use support::invariants;
 
@@ -44,17 +44,7 @@ struct BookReport {
 #[test]
 #[ignore = "corpus sweep: run with `just corpus`"]
 fn corpus_every_document_lays_out_and_keeps_its_anchors() {
-    let dir = std::env::var_os("OOK_CORPUS")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| ook_testkit::workspace_root().join("corpus"));
-    let mut books: Vec<PathBuf> = std::fs::read_dir(&dir)
-        .unwrap_or_else(|e| panic!("no corpus at {}: {e} (run `just corpus`)", dir.display()))
-        .map(|entry| entry.unwrap().path())
-        .filter(|p| p.extension().is_some_and(|x| x == "epub"))
-        .collect();
-    books.sort();
-    assert!(!books.is_empty(), "no EPUBs in {}", dir.display());
-
+    let books = corpus_books();
     let quiet = quiet_panics();
     let start = Instant::now();
     let next = AtomicUsize::new(0);
@@ -103,6 +93,84 @@ fn corpus_every_document_lays_out_and_keeps_its_anchors() {
         elapsed.as_secs_f64()
     );
     assert_eq!(failures, 0, "the corpus sweep found failures (listed above)");
+}
+
+/// The corpus's EPUBs, sorted: `./corpus`, or `OOK_CORPUS`.
+fn corpus_books() -> Vec<PathBuf> {
+    let dir = std::env::var_os("OOK_CORPUS")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| ook_testkit::workspace_root().join("corpus"));
+    let mut books: Vec<PathBuf> = std::fs::read_dir(&dir)
+        .unwrap_or_else(|e| panic!("no corpus at {}: {e} (run `just corpus`)", dir.display()))
+        .map(|entry| entry.unwrap().path())
+        .filter(|p| p.extension().is_some_and(|x| x == "epub"))
+        .collect();
+    books.sort();
+    assert!(!books.is_empty(), "no EPUBs in {}", dir.display());
+    books
+}
+
+/// Every corpus book's cover decodes into a 2× and a 3× cover cell, or errors, and never panics
+/// (#104). An error is reported, not failed: a book may ship a cover the reader can't read, and
+/// the library shows the placeholder for it.
+#[test]
+#[ignore = "corpus sweep: run with `just corpus`"]
+fn corpus_covers_decode() {
+    let books = corpus_books();
+    let quiet = quiet_panics();
+    let start = Instant::now();
+    let (mut decoded, mut coverless, mut errors, mut panics) = (0, 0, 0, 0);
+    for book in &books {
+        let name = book.file_stem().unwrap().to_string_lossy();
+        let Ok(publication) = Publication::open(book) else {
+            eprintln!("{name:<62} doesn't open");
+            continue;
+        };
+        let Some(cover) = publication.metadata().cover else {
+            coverless += 1;
+            eprintln!("{name:<62} no cover");
+            continue;
+        };
+        for target in [ImageBox::new(240, 360), ImageBox::new(360, 540)] {
+            let t = Instant::now();
+            match catch(|| decode_image(&cover.bytes, Some(&cover.media_type), target)) {
+                Ok(Ok(raster)) => {
+                    decoded += 1;
+                    let fits = raster.width <= target.width && raster.height <= target.height;
+                    eprintln!(
+                        "{name:<62} {:<14} {:>5} KB → {}×{} in {:.1} ms{}",
+                        cover.media_type,
+                        cover.bytes.len() / 1024,
+                        raster.width,
+                        raster.height,
+                        t.elapsed().as_secs_f64() * 1e3,
+                        if fits { "" } else { "  OVERSIZE: larger than the box" },
+                    );
+                    if !fits {
+                        panics += 1;
+                    }
+                }
+                Ok(Err(e)) => {
+                    errors += 1;
+                    eprintln!("{name:<62} {:<14} error: {e}", cover.media_type);
+                }
+                Err(panic) => {
+                    panics += 1;
+                    eprintln!("{name:<62} {:<14} PANIC {panic}", cover.media_type);
+                }
+            }
+        }
+    }
+    panic::set_hook(quiet);
+    eprintln!(
+        "corpus covers: {} books, {coverless} without a cover, {decoded} decodes, {errors} errors, {panics} panics or oversize, in {:.1} s",
+        books.len(),
+        start.elapsed().as_secs_f64()
+    );
+    assert_eq!(
+        panics, 0,
+        "a cover panicked or came out larger than its box (listed above)"
+    );
 }
 
 fn sweep_book(path: &Path, engine: &mut ReaderEngine) -> BookReport {
