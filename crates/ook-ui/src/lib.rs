@@ -187,6 +187,9 @@ pub struct State {
     shelf: library::Shelf,
     /// The open book: `Some` is the book view.
     book: Option<Book>,
+    /// Which library book is open, so its reading position is saved as it moves (#108). `None`
+    /// for a loose book.
+    reading: Option<library::Reading>,
     /// What the layout worker of a book opened later wakes the app with (`setup` gives it).
     wake: Option<Waker>,
     /// Whether the chrome is shown. The book opens with it hidden (#58).
@@ -206,12 +209,14 @@ impl State {
         let launch = services.publication.take().map(|source| Opening {
             source,
             spine: services.spine,
+            position: None,
         });
         let mut s = State {
             services,
             launch,
             shelf: library::Shelf::Closed,
             book: None,
+            reading: None,
             wake: None,
             chrome_shown: false,
             toc_open: false,
@@ -345,8 +350,9 @@ fn poll(s: &mut State, clock: f64, tx: &mut rune::Tx) -> bool {
         book.settle_resize(clock);
         book.poll()
     });
-    // Rune polls again after every handler, before the view commits, so this sees a turn as
-    // well as a landing that waited for its chapter.
+    // Rune polls again after every handler, before the view commits, so these see a turn and a
+    // ToC jump as well as a landing that waited for its chapter.
+    library::save_position(s);
     focus_follows(s, tx);
     changed
 }

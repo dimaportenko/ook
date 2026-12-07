@@ -1054,6 +1054,268 @@ fn not_animating_in_library_states() {
     assert_still_for(&mut rt, 10.0, "the delete dialog");
 }
 
+// The reading position (#108): saved for a library book each time navigation moves it, and the
+// book opens on it. Each test opens the book by a finger on its cover, as the phone does.
+
+/// Opens library book `id` by a tap on its cover, from the library.
+fn open_book(rt: &mut Rt, id: i64) {
+    let at = centre_of(rt, &cover(id));
+    open_by(rt, tap, at);
+}
+
+/// Closes the open book through the chrome, by taps: the centre shows the chrome, then Close.
+fn close_book(rt: &mut Rt) {
+    let centre = centre_of(rt, "book");
+    tap(rt, centre);
+    let close = centre_of(rt, "chrome-close");
+    tap(rt, close);
+    assert!(rt.state.book().is_none(), "Close left the book open");
+}
+
+/// A tap in the page's right edge zone (the outer 20 % of the phone's width), which turns forward.
+fn edge_tap(rt: &mut Rt) {
+    let [x, y, w, h] = rect(rt, "book");
+    tap(rt, (x + w * 0.95, y + h * 0.5));
+}
+
+/// The spot on screen and the committed reading position of the open book.
+fn place(rt: &Rt) -> (ook_core::Spot, ook_core::Position) {
+    let book = rt.state.book().expect("a book is open");
+    assert!(matches!(book.status(), ook_ui::Status::Ready), "{:?}", book.status());
+    (
+        book.spot().expect("a page landed"),
+        book.position().expect("a position is committed").clone(),
+    )
+}
+
+/// The text of the page on screen.
+fn page_text(rt: &Rt) -> String {
+    let book = rt.state.book().expect("a book is open");
+    book.page(book.spot().expect("a page landed"))
+        .expect("its chapter is held")
+        .text
+        .clone()
+}
+
+/// Whether the page on screen holds `anchor`'s char (ADR-0003: the page is derived from it).
+fn holds(rt: &Rt, anchor: &ook_core::TextAnchor) -> bool {
+    let book = rt.state.book().expect("a book is open");
+    let page = book
+        .page(book.spot().expect("a page landed"))
+        .expect("its chapter is held");
+    page.segments
+        .iter()
+        .any(|s| *s.path == *anchor.path && s.source.contains(&anchor.offset))
+}
+
+/// Turns the open book by → until it's on spine `spine`, then by `taps` edge taps: across a
+/// chapter boundary, by keys and by finger.
+fn read_into(rt: &mut Rt, spine: usize, taps: usize) {
+    while rt.state.book().unwrap().spine_index() != Some(spine) {
+        let before = rt.state.book().unwrap().spot();
+        key(rt, Key::Right);
+        assert_ne!(rt.state.book().unwrap().spot(), before, "→ didn't turn");
+    }
+    for _ in 0..taps {
+        let before = rt.state.book().unwrap().spot();
+        edge_tap(rt);
+        assert_ne!(rt.state.book().unwrap().spot(), before, "the edge tap didn't turn");
+    }
+}
+
+/// A book closed and opened again lands on the same page with the same reading position: here
+/// after turning by keys across a chapter boundary and on by edge taps.
+#[test]
+fn reopen_restores_page() {
+    let library = TestLibrary::new();
+    let id = library.seed_fixture("holmes");
+    let mut rt = phone(&library);
+    open_book(&mut rt, id);
+    read_into(&mut rt, 2, 2);
+    let left = place(&rt);
+    assert!(left.0.page > 0, "{left:?}");
+
+    close_book(&mut rt);
+    open_book(&mut rt, id);
+    assert_eq!(place(&rt), left);
+    assert!(!chrome_shown(&rt), "the chrome is shown");
+}
+
+/// Killing the app loses nothing (#102: no lifecycle hook): the runtime is dropped with the book
+/// open, never closed, and a new one over the same data folder opens it on the same text.
+#[test]
+fn position_survives_restart() {
+    let library = TestLibrary::new();
+    let id = library.seed_fixture("holmes");
+    let mut rt = phone(&library);
+    open_book(&mut rt, id);
+    read_into(&mut rt, 2, 3);
+    let (left, text) = (place(&rt), page_text(&rt));
+    drop(rt);
+
+    let mut rt = phone(&library);
+    open_book(&mut rt, id);
+    assert_eq!(place(&rt), left);
+    assert_eq!(page_text(&rt), text);
+}
+
+/// The position is the text, not a page number (ADR-0003): reopened at another size and scale,
+/// the book lands on the page holding the stored anchor, and keeps that anchor.
+#[test]
+fn restored_page_holds_across_sizes() {
+    let library = TestLibrary::new();
+    let id = library.seed_fixture("holmes");
+    let mut rt = phone(&library);
+    open_book(&mut rt, id);
+    read_into(&mut rt, 2, 5);
+    let (spot, left) = place(&rt);
+    drop(rt);
+
+    // An iPad-sized window at 2×, opened by a finger too.
+    let mut rt = testing::headless(library.services(), (1024.0, 768.0), 2.0);
+    rt.set_titlebar_inset(0.0);
+    settle(&mut rt);
+    open_book(&mut rt, id);
+    let (wide, position) = place(&rt);
+    assert_eq!(position, left);
+    assert_eq!(wide.spine_index, spot.spine_index);
+    assert!(holds(&rt, &left.anchor), "page {wide:?} doesn't hold {}", left.anchor);
+    assert_ne!(wide.page, spot.page, "the sizes paginate alike; the test shows nothing");
+}
+
+/// A resize or a rotation re-paginates and never moves the position (ADR-0003), so it writes
+/// nothing. Another connection stores a stand-in position after the last turn: a write from the
+/// app would replace it.
+#[test]
+fn resize_writes_no_position() {
+    let library = TestLibrary::new();
+    let id = library.seed_fixture("holmes");
+    let mut rt = phone(&library);
+    open_book(&mut rt, id);
+    read_into(&mut rt, 2, 3);
+    let (_, left) = place(&rt);
+    assert_eq!(
+        library.library().position(id).unwrap(),
+        Some(left.clone()),
+        "the turn wasn't saved"
+    );
+    let stand_in = ook_core::Position {
+        spine_index: 7,
+        anchor: "1/2:3".parse().unwrap(),
+    };
+    library.library().save_position(id, &stand_in, 5).unwrap();
+
+    for (size, insets) in [(LANDSCAPE, LANDSCAPE_INSETS), (PHONE, PORTRAIT_INSETS)] {
+        rt.set_viewport(size, 3.0);
+        rt.set_safe_area(insets);
+        rt.frame(0.0);
+        // Past the resize's debounce, on the virtual clock.
+        rt.frame(0.2);
+        settle(&mut rt);
+        let (_, position) = place(&rt);
+        assert_eq!(position, left, "the resize moved the position");
+    }
+    assert_eq!(
+        library.library().position(id).unwrap(),
+        Some(stand_in),
+        "the resize wrote"
+    );
+}
+
+/// A stored position that doesn't resolve never blocks opening (ADR-0003, #58): an anchor naming
+/// no element of its chapter (the book was re-imported or edited) lands on that chapter's start,
+/// and a spine index past the book's end opens it as if it had never been read, at its first
+/// chapter with text.
+#[test]
+fn stale_position_opens_at_chapter_start() {
+    let library = TestLibrary::new();
+    let id = library.seed_fixture("holmes");
+    for (stored, spine) in [((3, "9999/0:0"), 3), ((9999, "0:0"), 1)] {
+        let position = ook_core::Position {
+            spine_index: stored.0,
+            anchor: stored.1.parse().unwrap(),
+        };
+        library.library().save_position(id, &position, 5).unwrap();
+        let mut rt = phone(&library);
+        open_book(&mut rt, id);
+        let (spot, _) = place(&rt);
+        assert_eq!(
+            (spot.spine_index, spot.page),
+            (spine, 0),
+            "stored {position:?} opened elsewhere"
+        );
+    }
+}
+
+/// Chapter `spine` of the fixture, laid out at `size`.
+fn chapter_at(spine: usize, (width, height): (f32, f32)) -> ook_layout::Chapter {
+    use ook_layout::BookEngine;
+    let book = ook_core::Publication::open(ook_testkit::fixture("pg1661.epub")).expect("the fixture opens");
+    let bytes = book.content_document(spine).expect("the spine item");
+    let document = ook_layout::ContentDocument {
+        href: &book.spine()[spine],
+        bytes: &bytes,
+    };
+    ook_layout::ReaderEngine::new()
+        .paginate(
+            document,
+            &book,
+            &ook_core::ReadingSettings::default(),
+            ook_layout::Viewport { width, height },
+        )
+        .expect("the chapter lays out")
+}
+
+/// A ToC jump to a section's `#fragment` is saved as the fragment's own anchor, not its page's
+/// first char (#58), and a restart lands there.
+#[test]
+fn toc_jump_with_fragment_is_saved() {
+    let library = TestLibrary::new();
+    let id = library.seed_fixture("holmes");
+    let mut rt = phone(&library);
+    open_book(&mut rt, id);
+    let toc = rt.state.book().unwrap().toc();
+    let story = toc.iter().position(|e| e.label == "I. A SCANDAL IN BOHEMIA").unwrap();
+    let section = story + toc[story..].iter().position(|e| e.label == "III.").unwrap();
+    let target = toc[section].target.clone();
+    let fragment = target.fragment.clone().expect("the section's entry names a fragment");
+    let centre = centre_of(&rt, "book");
+    tap(&mut rt, centre);
+    let button = centre_of(&rt, "chrome-toc");
+    tap(&mut rt, button);
+    let entry = centre_of(&rt, &format!("toc-{section}"));
+    tap(&mut rt, entry);
+    let (spot, jumped) = place(&rt);
+    let anchor = chapter_at(target.spine_index, (390.0, 751.0))
+        .fragment_anchor(&fragment)
+        .unwrap();
+    assert_eq!((jumped.spine_index, &jumped.anchor), (target.spine_index, &anchor));
+    assert!(spot.page > 0, "the section starts its chapter: the test shows nothing");
+    drop(rt);
+
+    let mut rt = phone(&library);
+    open_book(&mut rt, id);
+    assert_eq!(place(&rt), (spot, jumped));
+}
+
+/// A reopened book draws nothing at rest on its restored page (#102).
+#[test]
+fn not_animating_after_reopen() {
+    let library = TestLibrary::new();
+    let id = library.seed_fixture("holmes");
+    let mut rt = phone(&library);
+    open_book(&mut rt, id);
+    read_into(&mut rt, 2, 2);
+    let (left, _) = place(&rt);
+    close_book(&mut rt);
+    open_book(&mut rt, id);
+    assert_eq!(place(&rt).0, left);
+    for _ in 0..PRESS_FEEDBACK_FRAMES {
+        rt.frame(1.0 / 60.0);
+    }
+    assert_still_for(&mut rt, 10.0, "the restored page");
+}
+
 /// The library's accessibility shape: the header (its heading and the build stamp) and each
 /// cover a button named "Open <title>" in the grid's list.
 #[test]

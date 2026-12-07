@@ -543,3 +543,31 @@ fn a_repeated_managed_name_never_overwrites_another_file() {
     Publication::open(path(&library, &book.file_name)).expect("the first book's copy is intact");
     assert_eq!(stored_files(&config.books_dir), ["same.cover.jpg", "same.epub"]);
 }
+
+/// What one position save costs the UI thread (#108: the book view saves on every turn, on the
+/// UI thread, through the library's one connection): 500 saves of a moving position into a
+/// file-backed library, as `just perf` prints them. Gates nothing.
+#[test]
+#[ignore = "timing: `just perf`"]
+fn save_position_timing() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let (library, source, _) = library_with_source(&dir);
+    let book = library.add_from_path(&source, 1_000).expect("import");
+    let mut micros: Vec<u128> = (0..500)
+        .map(|i| {
+            let moved = position(2 + i % 5, &[0, 3], i * 40);
+            let start = std::time::Instant::now();
+            library.save_position(book.id, &moved, 2_000 + i as i64).expect("save");
+            start.elapsed().as_micros()
+        })
+        .collect();
+    micros.sort_unstable();
+    let at = |q: f64| micros[((micros.len() - 1) as f64 * q) as usize];
+    println!(
+        "save_position: median {} µs, p95 {} µs, p99 {} µs, max {} µs (500 saves)",
+        at(0.5),
+        at(0.95),
+        at(0.99),
+        at(1.0)
+    );
+}
