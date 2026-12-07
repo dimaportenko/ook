@@ -94,15 +94,6 @@ fn open_book(s: &mut State, id: i64, tx: &mut Tx) {
     crate::open(s, opening, tx);
 }
 
-/// How far the header sits below the window's top on macOS when the traffic lights are drawn
-/// over the content: the native titlebar band AppKit drags the window from (#78, #80). Rune
-/// reports the traffic lights' width (`Cx::titlebar_inset`), not the band's height, so this is
-/// AppKit's standard titlebar height. With the header below it, a title-bar drag only ever
-/// starts on empty paper.
-///
-/// **No headless test can check this against AppKit**: the walk's real title-bar drag over the
-/// header covers it (#112).
-const TITLEBAR_BAND: f32 = 28.0;
 /// The header row's height.
 const HEADER: f32 = 44.0;
 /// The grid's margin and the gap between covers.
@@ -122,7 +113,8 @@ fn quiet() -> rune::Color {
 /// area with the paper filling the whole view.
 pub(crate) fn view(s: &State, cx: &mut Cx<State>) -> El {
     let [top, right, bottom, left] = cx.safe_area();
-    let band = if cx.titlebar_inset() > 0.0 { TITLEBAR_BAND } else { 0.0 };
+    // Below the macOS window's own controls, so a title-bar drag starts on empty paper (#78).
+    let band = crate::top_band(cx);
     let (window_width, _) = cx.window_size();
     let width = (window_width - left - right).max(0.0);
     let mut header = row()

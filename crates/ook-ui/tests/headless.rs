@@ -1186,6 +1186,8 @@ fn chrome_bar_is_paper_with_ink() {
         3.0,
     );
     rt.set_safe_area(PORTRAIT_INSETS);
+    // An iPhone has no traffic lights (the headless runtime reports the macOS host's).
+    rt.set_titlebar_inset(0.0);
     settle(&mut rt);
     tap(&mut rt, 195.0, 400.0);
     let safe = safe_rect(PORTRAIT, PORTRAIT_INSETS);

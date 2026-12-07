@@ -241,18 +241,20 @@ impl State {
 /// page gesture, and what shows never depends on the last book). `Err` is a book that can't be
 /// reached at all: the book view shows the message and the way back.
 fn open(s: &mut State, opening: Result<Opening, String>, tx: &mut Tx) {
-    let Some(wake) = s.wake.clone() else { return };
+    let Some(wake) = s.wake.clone() else {
+        // Only before `setup`: a scene or an embed that never ran it.
+        log::error!("a book was opened before the app's setup gave it a waker");
+        debug_assert!(false, "open before setup");
+        return;
+    };
     s.book = Some(match opening {
         Ok(opening) => Book::open(opening, s.services.neighbour_gate.clone(), wake),
         Err(message) => Book::failed(message),
     });
     s.chrome_shown = false;
     s.toc_open = false;
-    // **No test goes red without this today**: the last book's arbiter holds at most the `Down`
-    // of the press on Close (its release was the surface's) and the window's last origin, and
-    // every page sequence starts with a new `Down` while the new stage reports the origin as it
-    // mounts. It's the spec's fresh arbiter (#102), for the state slice 5 adds (the strip's
-    // swipe offset, wheel accumulation), which must not outlive a book.
+    // A press held across Close and the reopen would otherwise end on the new book's page as
+    // the old arbiter's tap (`press_held_across_close_and_reopen_does_nothing`).
     s.gesture = Arbiter::default();
     tx.instant();
 }
@@ -580,6 +582,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
             if s.chrome_shown {
                 safe = safe.child(chrome_el(
                     book,
+                    top_band(cx),
                     s.services.build_stamp,
                     s.toc_open,
                     page.height,
@@ -605,6 +608,22 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
 /// The chrome bar's height. It sits over the top of the page, which keeps its size.
 const BAR_HEIGHT: f32 = 44.0;
 
+/// AppKit's titlebar height with no toolbar: the band at the top of the macOS window where the
+/// traffic lights sit and from which AppKit drags the window (#78, #80).
+const TITLEBAR_BAND: f32 = 28.0;
+
+/// How far from the top of the view the screens' top rows start, so no control sits under the
+/// macOS window's own: the titlebar band while the traffic lights are drawn over the content
+/// (`Cx::titlebar_inset` > 0), or the full-screen menu bar while it's revealed; 0 on iOS. Rune
+/// reports the traffic lights' width but not the band's height (at `abfa9db`), so the band is
+/// AppKit's standard one: `header_and_chrome_sit_below_the_titlebar_band` pins the placement,
+/// and only AppKit's real height stays a by-hand check (#112: a real title-bar drag over the
+/// library's header, and a click on the chrome's Close).
+fn top_band(cx: &Cx<State>) -> f32 {
+    let band = if cx.titlebar_inset() > 0.0 { TITLEBAR_BAND } else { 0.0 };
+    band.max(cx.full_screen_top_inset())
+}
+
 /// The ToC button's glyph: a list.
 static TOC_ICON: Icon = Icon {
     name: "ook-toc",
@@ -622,13 +641,21 @@ fn kit() -> Kit {
     })
 }
 
-/// The chrome (#65): a bar over the top of the page, its full width, on the paper: close
+/// The chrome (#65): a bar over the top of the page, `band` down from it ([`top_band`]: clear of
+/// the macOS traffic lights), its full width, on the paper: close
 /// (leading), the chapter label (one line, cut short to fit) and the ToC button (trailing; none
 /// when the book has no ToC). A dev build's `stamp` (#89) sits small and muted between the label
 /// and the ToC button. The bar takes presses between its controls, so a near miss of a
 /// button never turns the page. The ToC button opens the ToC popover (#66) into `layer`, below
 /// it, its list fitting the `page_height` of the safe area.
-fn chrome_el(book: &Book, stamp: Option<&str>, toc_open: bool, page_height: f32, layer: &mut Vec<El>) -> El {
+fn chrome_el(
+    book: &Book,
+    band: f32,
+    stamp: Option<&str>,
+    toc_open: bool,
+    page_height: f32,
+    layer: &mut Vec<El>,
+) -> El {
     let kit = kit();
     let button = |icon: &'static Icon, label: &str| {
         IconButton::new(icon)
@@ -654,7 +681,8 @@ fn chrome_el(book: &Book, stamp: Option<&str>, toc_open: bool, page_height: f32,
     let mut bar = row()
         .key("chrome")
         .role("toolbar")
-        .absolute(0.0, 0.0)
+        // Below the macOS traffic lights: Close sat under the red one (#121's review).
+        .absolute(0.0, band)
         .w_full()
         .h(BAR_HEIGHT)
         .px(4.0)
@@ -706,7 +734,7 @@ fn chrome_el(book: &Book, stamp: Option<&str>, toc_open: bool, page_height: f32,
             });
         if toc_open {
             // The list's height is capped to the page (the safe area's) below the bar.
-            let max_height = page_height - BAR_HEIGHT - 2.0 * TOC_GAP;
+            let max_height = page_height - band - BAR_HEIGHT - 2.0 * TOC_GAP;
             popover = popover.child(toc_list(book.toc(), current, max_height));
         }
         let popover = popover.build(&kit, layer);

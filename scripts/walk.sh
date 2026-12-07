@@ -7,6 +7,7 @@
 #   --library  open the library instead of the fixture, over a persistent walk data folder,
 #              ook-walk-data beside the main checkout (never the real one, #102)
 #   --fresh    empty that folder first
+# Plain walks open the fixture as a loose book, and its Close shows the same walk library.
 #
 # To put books in the walk's library before Add lands (#107):
 #   cargo run -p ook-core --example import -- --data-dir ../ook-walk-data fixtures/pg1661.epub
@@ -27,7 +28,14 @@ for arg in "$@"; do
         --library) library=1 ;;
         --fresh) fresh=1 ;;
         -*) echo "walk: unknown flag $arg" >&2; exit 2 ;;
-        *) ref=$arg ;;
+        *)
+            if [ -n "${ref_given:-}" ]; then
+                echo "walk: one ref only, got $ref and $arg" >&2
+                exit 2
+            fi
+            ref=$arg
+            ref_given=1
+            ;;
     esac
 done
 if [ "$fresh" = 1 ] && [ "$library" = 0 ]; then
@@ -77,4 +85,6 @@ if [ "$library" = 1 ]; then
     echo "walk: library in $data"
     OOK_DEV_BUILD=1 exec cargo run --release -p ook-macos -- --data-dir "$data"
 fi
-OOK_DEV_BUILD=1 exec cargo run --release -p ook-macos -- fixtures/pg1661.epub
+# The loose book's Close shows the walk's library too, not the dev folder's.
+mkdir -p "$data"
+OOK_DEV_BUILD=1 exec cargo run --release -p ook-macos -- --data-dir "$data" fixtures/pg1661.epub

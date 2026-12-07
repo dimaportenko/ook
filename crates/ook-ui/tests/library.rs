@@ -19,6 +19,8 @@ const MAC: (f32, f32) = (800.0, 600.0);
 fn phone(library: &TestLibrary) -> Rt {
     let mut rt = testing::headless(library.services(), PHONE, 3.0);
     rt.set_safe_area(PORTRAIT_INSETS);
+    // The headless runtime reports the macOS host's traffic lights; an iPhone has none.
+    rt.set_titlebar_inset(0.0);
     settle(&mut rt);
     rt
 }
@@ -139,8 +141,9 @@ fn assert_on_first_page(rt: &Rt, how: &str) {
 }
 
 /// Close in the chrome goes back to the library (#106; it quit until slice 4, `close_quits`),
-/// by a tap on the phone and a click on the Mac. It doesn't turn the page on its way, and the
-/// cover under where Close was doesn't open a book with the same release.
+/// by a tap on the phone and a click on the Mac. It doesn't turn the page on its way. No cover
+/// can take Close's release (#102's input-overlap row): that's structural, the library's header
+/// sits under where Close was, and this pins it.
 #[test]
 fn close_returns_to_library() {
     let library = TestLibrary::new();
@@ -159,6 +162,12 @@ fn close_returns_to_library() {
 
         assert!(rt.state.book().is_none(), "Close left the book open");
         assert!(rt.presented(&cover(id)).is_some(), "the library isn't showing");
+        let [x, y, w, h] = rect(&rt, "library-header");
+        assert!(
+            (x..x + w).contains(&close.0) && (y..y + h).contains(&close.1),
+            "Close's point {close:?} isn't on the library's header {:?}",
+            [x, y, w, h]
+        );
         assert_eq!(rt.shell_request, None, "Close quit");
         // Another press opens it again, on its first page: nothing turned on the way out.
         let at = centre_of(&rt, &cover(id));
@@ -311,6 +320,83 @@ fn turn_keys_do_nothing_on_the_library() {
     }
     key(&mut rt, Key::Text(" ".into()));
     assert_on_first_page(&rt, "Space on a focused cover");
+}
+
+/// ADR-0005 rule 2 across screens: a mouse press held on the page's right edge zone while
+/// VoiceOver closes the book and opens it again ends, on release, on the new book's page. Its
+/// sequence started on the old book, so the release means nothing: the reopened book doesn't
+/// turn (#121's review: the new book gets a fresh arbiter).
+#[test]
+fn press_held_across_close_and_reopen_does_nothing() {
+    let library = TestLibrary::new();
+    let id = library.seed_fixture("holmes");
+    let mut rt = mac(&library);
+    let at = centre_of(&rt, &cover(id));
+    open_by(&mut rt, click, at);
+    let centre = centre_of(&rt, "book");
+    click(&mut rt, centre);
+    assert!(chrome_shown(&rt));
+
+    rt.pointer_move(780.0, 300.0);
+    rt.pointer_down(780.0, 300.0);
+    rt.frame(1.0 / 60.0);
+    assert!(rt.accessibility_action("chrome-close", rune::accesskit::Action::Click, None));
+    settle(&mut rt);
+    assert!(rt.state.book().is_none(), "VoiceOver's Close left the book open");
+    assert!(rt.accessibility_action(&cover(id), rune::accesskit::Action::Click, None));
+    settle(&mut rt);
+    rt.pointer_up(780.0, 300.0);
+    settle(&mut rt);
+    assert_on_first_page(&rt, "a press held across close and reopen");
+}
+
+/// The traffic lights' band on macOS: the library's header and the book's chrome start below
+/// it, so a title-bar drag starts on empty paper and Close isn't under the red light (#121's
+/// review). The band is AppKit's 28 pt, as Rune's native window sets it; with no traffic lights
+/// (iOS, full screen) the rows start at the top, and a revealed full-screen menu bar pushes them
+/// below it.
+#[test]
+fn header_and_chrome_sit_below_the_titlebar_band() {
+    const BAND: f32 = 28.0;
+    let library = TestLibrary::new();
+    let id = library.seed_fixture("holmes");
+    let mut rt = testing::headless(library.services(), MAC, 2.0);
+    rt.set_native_titlebar_band(BAND);
+    rt.set_titlebar_inset(70.0);
+    settle(&mut rt);
+    let header = rect(&rt, "library-header");
+    assert!(header[1] >= BAND, "the header {header:?} is under the {BAND} pt band");
+
+    let at = centre_of(&rt, &cover(id));
+    open_by(&mut rt, click, at);
+    let centre = centre_of(&rt, "book");
+    click(&mut rt, centre);
+    for key in ["chrome", "chrome-close"] {
+        let r = rect(&rt, key);
+        assert!(r[1] >= BAND, "{key} {r:?} is under the {BAND} pt band");
+    }
+    let close = centre_of(&rt, "chrome-close");
+    click(&mut rt, close);
+    assert!(rt.state.book().is_none(), "a click on Close below the band didn't close");
+
+    // No traffic lights: the rows start at the top.
+    rt.set_native_titlebar_band(0.0);
+    rt.set_titlebar_inset(0.0);
+    settle(&mut rt);
+    assert_eq!(rect(&rt, "library-header")[1], 0.0);
+    let at = centre_of(&rt, &cover(id));
+    open_by(&mut rt, click, at);
+    let centre = centre_of(&rt, "book");
+    click(&mut rt, centre);
+    assert_eq!(rect(&rt, "chrome")[1], 0.0);
+
+    // Full screen with the menu bar revealed over the content.
+    rt.set_full_screen_top_inset(40.0);
+    settle(&mut rt);
+    assert!(rect(&rt, "chrome")[1] >= 40.0, "the chrome is under the menu bar");
+    let close = centre_of(&rt, "chrome-close");
+    click(&mut rt, close);
+    assert!(rect(&rt, "library-header")[1] >= 40.0, "the header is under the menu bar");
 }
 
 /// A library book whose managed copy is gone opens on its message, with a way back that works
