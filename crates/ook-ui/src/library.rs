@@ -337,7 +337,8 @@ fn cover(book: &library::Book, width: f32, editing: bool) -> El {
         .fill(tint())
         .clip_soft(4.0);
     cover = if editing {
-        cover.role("group").label(book.title.clone())
+        // Room above the title for the delete button, which sits in the corner.
+        cover.pt(40.0).role("group").label(book.title.clone())
     } else {
         cover
             .role("button")
