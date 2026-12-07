@@ -10,11 +10,22 @@
 //! delete (#109) join the header, and covers get their art (#110).
 
 use ook_core::library::{self, Library};
-use rune::{Align, Cx, El, ScrollSpec, TextStyle, Tx, col, el, oklch, row, text};
-use rune_kit::{Button, ButtonVariant};
+use rune::{Align, Cx, El, Icon, Key, KeyEvent, ScrollSpec, TextStyle, Tx, col, el, oklch, row, text};
+use rune_kit::{Button, ButtonVariant, ControlSize, Dialog, IconButton, IconButtonVariant};
 
 use crate::book::Opening;
 use crate::{Source, State, ink, kit, paper};
+
+/// What the reader is doing on the library screen (#109).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Mode {
+    #[default]
+    Browsing,
+    /// Edit mode: each cover has a delete button, and a tap on a cover does nothing.
+    Editing,
+    /// The confirm dialog is open for this book, over edit mode.
+    Deleting(i64),
+}
 
 /// What the library screen has: its database and the books it lists.
 pub(crate) enum Shelf {
@@ -24,6 +35,7 @@ pub(crate) enum Shelf {
         library: Library,
         /// As `Library::list` last gave them: most recently opened (else added) first.
         books: Vec<library::Book>,
+        mode: Mode,
     },
     /// The database won't open or is newer than this Ook, or there's no data folder: the
     /// message shows in place of the grid, and nothing else here works until it's fixed by hand.
@@ -38,6 +50,19 @@ impl Shelf {
             Shelf::Closed | Shelf::Failed(_) => &[],
         }
     }
+
+    fn mode(&self) -> Mode {
+        match self {
+            Shelf::Open { mode, .. } => *mode,
+            Shelf::Closed | Shelf::Failed(_) => Mode::Browsing,
+        }
+    }
+
+    fn set_mode(&mut self, to: Mode) {
+        if let Shelf::Open { mode, .. } = self {
+            *mode = to;
+        }
+    }
 }
 
 /// Shows the library: drops the open book (its worker ends with its channel), opens the
@@ -48,7 +73,7 @@ pub(crate) fn show(s: &mut State) {
     if !matches!(s.shelf, Shelf::Open { .. }) {
         s.shelf = open(&s.services);
     }
-    if let Shelf::Open { library, books } = &mut s.shelf {
+    if let Shelf::Open { library, books, .. } = &mut s.shelf {
         match library.list() {
             Ok(list) => *books = list,
             Err(e) => s.shelf = Shelf::Failed(e.to_string()),
@@ -64,6 +89,7 @@ fn open(services: &crate::Services) -> Shelf {
         Ok(library) => Shelf::Open {
             library,
             books: Vec::new(),
+            mode: Mode::Browsing,
         },
         Err(e) => {
             log::error!("{e}");
@@ -74,7 +100,7 @@ fn open(services: &crate::Services) -> Shelf {
 
 /// A cover was pressed: marks the book opened now and opens its managed copy.
 fn open_book(s: &mut State, id: i64, tx: &mut Tx) {
-    let Shelf::Open { library, books } = &s.shelf else {
+    let Shelf::Open { library, books, .. } = &s.shelf else {
         return;
     };
     let Some(book) = books.iter().find(|b| b.id == id) else {
@@ -92,6 +118,37 @@ fn open_book(s: &mut State, id: i64, tx: &mut Tx) {
         })
         .map_err(|e| e.to_string());
     crate::open(s, opening, tx);
+}
+
+/// Escape on the library, when nothing has taken it: leaves edit mode. (The delete dialog takes
+/// the first Escape itself, as a surface.) Returns whether it was used.
+pub(crate) fn on_key(s: &mut State, ev: &KeyEvent) -> bool {
+    let plain = !(ev.mods.shift || ev.mods.cmd || ev.mods.alt || ev.mods.ctrl);
+    if ev.key == Key::Escape && plain && s.shelf.mode() == Mode::Editing {
+        s.shelf.set_mode(Mode::Browsing);
+        return true;
+    }
+    false
+}
+
+/// Deletes the book the dialog is open for (its row, position, copy and cover) and lists the
+/// rest; back to edit mode either way.
+fn delete_confirmed(s: &mut State) {
+    let Mode::Deleting(id) = s.shelf.mode() else {
+        return;
+    };
+    s.shelf.set_mode(Mode::Editing);
+    let Shelf::Open { library, books, .. } = &mut s.shelf else {
+        return;
+    };
+    let result = library.remove(id).and_then(|_| library.list());
+    match result {
+        Ok(list) => *books = list,
+        Err(e) => {
+            log::error!("couldn't delete book {id}: {e}");
+            s.shelf = Shelf::Failed(e.to_string());
+        }
+    }
 }
 
 /// The header row's height.
@@ -141,18 +198,79 @@ pub(crate) fn view(s: &State, cx: &mut Cx<State>) -> El {
                 .color(crate::folio()),
         );
     }
+    let mode = s.shelf.mode();
+    if matches!(s.shelf, Shelf::Open { .. }) {
+        header = header.child(edit_toggle(mode));
+    }
     let body = match &s.shelf {
         Shelf::Closed => el().grow(1.0),
         Shelf::Failed(message) => notice(message.clone()),
         Shelf::Open { books, .. } if books.is_empty() => notice("No books yet".into()),
-        Shelf::Open { books, .. } => grid(books, width),
+        Shelf::Open { books, .. } => grid(books, width, mode != Mode::Browsing),
     };
     let screen = col()
         .pin(Some(left), Some(top + band), Some(right), Some(bottom))
         .min_h(0.0)
         .child(header)
         .child(body);
-    el().key("library").w_full().h_full().fill(paper()).child(screen)
+    let mut layer = Vec::new();
+    if let Mode::Deleting(id) = mode {
+        if let Some(book) = s.shelf.books().iter().find(|b| b.id == id) {
+            confirm_dialog(book, &mut layer);
+        }
+    }
+    el().key("library")
+        .w_full()
+        .h_full()
+        .fill(paper())
+        .child(screen)
+        .children(layer)
+}
+
+/// Edit, or Done while in edit mode: the header's trailing end.
+fn edit_toggle(mode: Mode) -> El {
+    let editing = mode != Mode::Browsing;
+    Button::new(if editing { "Done" } else { "Edit" })
+        .variant(ButtonVariant::Ghost)
+        .on_press(move |s: &mut State| {
+            s.shelf.set_mode(if editing { Mode::Browsing } else { Mode::Editing });
+        })
+        .build(&kit())
+        .key("edit-toggle")
+        .label(if editing { "Done" } else { "Edit library" })
+}
+
+/// "Delete book?": a modal over edit mode. It opens on Cancel (`autofocus`), so a slip of Return
+/// costs nothing; Escape or a press outside is Cancel too.
+fn confirm_dialog(book: &library::Book, layer: &mut Vec<El>) {
+    let kit = kit();
+    let cancel = |s: &mut State| s.shelf.set_mode(Mode::Editing);
+    let footer = row()
+        .gap(8.0)
+        .child(
+            Button::new("Cancel")
+                .variant(ButtonVariant::Outline)
+                .on_press(cancel)
+                .build(&kit)
+                .key("delete-cancel")
+                .autofocus(),
+        )
+        .child(
+            Button::new("Delete")
+                .variant(ButtonVariant::Danger)
+                .on_press(delete_confirmed)
+                .build(&kit)
+                .key("delete-confirm"),
+        );
+    Dialog::new("delete-dialog", "Delete book?")
+        .open(true)
+        .description(format!("{} will be removed from this device.", book.title))
+        .width(340.0)
+        .fit()
+        .close_button(false)
+        .on_close(cancel)
+        .footer(footer)
+        .build(&kit, layer);
 }
 
 /// A message in place of the grid, centred.
@@ -168,13 +286,13 @@ fn notice(message: String) -> El {
 }
 
 /// The covers in rows, as many columns as fit `width` (at least two), scrolling vertically.
-fn grid(books: &[library::Book], width: f32) -> El {
+fn grid(books: &[library::Book], width: f32, editing: bool) -> El {
     let columns = (((width - 2.0 * PAD + GAP) / (MIN_COVER + GAP)).floor() as usize).max(2);
     let cover_width = ((width - 2.0 * PAD - GAP * (columns - 1) as f32) / columns as f32).max(1.0);
     let rows = books.chunks(columns).map(|chunk| {
         row()
             .gap(GAP)
-            .children(chunk.iter().map(|book| cover(book, cover_width)))
+            .children(chunk.iter().map(|book| cover(book, cover_width, editing)))
     });
     col()
         .key("library-grid")
@@ -193,23 +311,41 @@ pub(crate) fn cover_key(id: i64) -> String {
     format!("cover-{id}")
 }
 
+/// The key of book `id`'s delete button in edit mode.
+pub(crate) fn delete_key(id: i64) -> String {
+    format!("delete-{id}")
+}
+
+/// The delete button's glyph: a bin.
+static TRASH: Icon = Icon {
+    name: "ook-trash",
+    view: 16.0,
+    body: r#"<path d="M3 4.5H13M6.5 4.5V3H9.5V4.5M4.5 4.5L5 13H11L11.5 4.5M7 7V11M9 7V11" stroke="currentColor"/>"#,
+};
+
 /// A book's cover, 2:3: for now always the placeholder, its title and author on a quiet tint
-/// (#110 draws the book's art). The whole cover is one button, "Open <title>".
-fn cover(book: &library::Book, width: f32) -> El {
+/// (#110 draws the book's art). The whole cover is one button, "Open <title>"; in edit mode it
+/// is none (a tap does nothing) and carries a delete button, "Delete <title>", instead.
+fn cover(book: &library::Book, width: f32, editing: bool) -> El {
     let id = book.id;
     let mut cover = col()
         .key(cover_key(id))
-        .role("button")
-        .label(format!("Open {}", book.title))
-        .focusable(true)
         .size(width, width * 1.5)
         .padding(12.0)
         .gap(6.0)
         .radius(4.0)
         .fill(tint())
-        .clip_soft(4.0)
-        .on_press_tx(move |s: &mut State, tx: &mut Tx| open_book(s, id, tx))
-        .child(
+        .clip_soft(4.0);
+    cover = if editing {
+        cover.role("group").label(book.title.clone())
+    } else {
+        cover
+            .role("button")
+            .label(format!("Open {}", book.title))
+            .focusable(true)
+            .on_press_tx(move |s: &mut State, tx: &mut Tx| open_book(s, id, tx))
+    };
+    cover = cover.child(
             text(book.title.clone())
                 .key(format!("cover-{id}-title"))
                 .a11y_hidden()
@@ -229,6 +365,18 @@ fn cover(book: &library::Book, width: f32) -> El {
                 .shrink(),
         );
     }
+    if editing {
+        cover = cover.child(
+            IconButton::new(&TRASH)
+                .variant(IconButtonVariant::Danger)
+                .control_size(ControlSize::Large)
+                .label(format!("Delete {}", book.title))
+                .on_press(move |s: &mut State| s.shelf.set_mode(Mode::Deleting(id)))
+                .build(&kit())
+                .key(delete_key(id))
+                .pin(None, Some(6.0), Some(6.0), None),
+        );
+    }
     cover
 }
 
@@ -242,4 +390,14 @@ pub(crate) fn back_button() -> El {
         })
         .build(&kit())
         .key("back-to-library")
+}
+
+/// The `library-edit` and `library-delete` scenes: edit mode, and with `dialog` the confirm
+/// dialog for the first book.
+pub(crate) fn edit_scene(s: &mut State, dialog: bool) {
+    let first = s.shelf.books().first().map(|b| b.id);
+    s.shelf.set_mode(match first {
+        Some(id) if dialog => Mode::Deleting(id),
+        _ => Mode::Editing,
+    });
 }

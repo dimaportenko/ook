@@ -271,6 +271,14 @@ const SCENES: &[Scene] = &[
     ("book-chrome", |s| s.chrome_shown = true),
     ("book-toc", |s| (s.chrome_shown, s.toc_open) = (true, true)),
     ("library", library::show),
+    ("library-edit", |s| {
+        library::show(s);
+        library::edit_scene(s, false);
+    }),
+    ("library-delete", |s| {
+        library::show(s);
+        library::edit_scene(s, true);
+    }),
     ("library-empty", |s| {
         library::show(s);
         if let library::Shelf::Open { books, .. } = &mut s.shelf {
@@ -379,7 +387,7 @@ const LABEL_RISE: f32 = 20.0;
 /// screen's): they go on to whatever has focus, and open, turn and swallow nothing.
 fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if s.book.is_none() {
-        return false;
+        return library::on_key(s, ev);
     }
     let Some(delta) = turn_delta(ev) else { return false };
     step(s, Input::TurnKey(delta), tx);
