@@ -13,8 +13,9 @@
 //! that isn't laid out yet is accepted and awaited: the old page stays until the chapter lands.
 //!
 //! The reading position is a spine index and a text anchor held here (ADR-0003). Only
-//! navigation sets it: opening the book, page turns and jumps (the ToC). A new layout lands on `page_of(anchor)`
-//! and leaves it alone, so any number of resizes can't drift it.
+//! navigation sets it: opening the book (on a library book's stored position, #108), page turns
+//! and jumps (the ToC). A new layout lands on `page_of(anchor)` and leaves it alone, so any number
+//! of resizes can't drift it.
 
 use std::collections::{HashMap, VecDeque};
 use std::ops::{Range, RangeInclusive};
@@ -34,12 +35,18 @@ use crate::Source;
 use crate::gate::Gate;
 
 /// What to open and where: a loose book from the command line, or a library book's managed
-/// copy. The reading-position ticket (#108) adds the stored position here.
+/// copy with its stored reading position (#108).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Opening {
     pub source: Source,
     /// The spine index to open, or `None` for the first content document with text.
     pub spine: Option<usize>,
+    /// The stored reading position to land on, which wins over `spine`. Its anchor is committed
+    /// unchanged once it lands (no ratchet); one that names nothing in its chapter lands on the
+    /// chapter's start, and a spine index past the book's end opens as if there were none
+    /// (ADR-0003, #58). That book-start landing differs from what's stored, so its first save
+    /// overwrites the stale row; an anchor naming nothing is committed as it is, and stays.
+    pub position: Option<Position>,
 }
 
 /// How many pages either side of the current one stay mounted, and rasterized (#25), counted
@@ -154,7 +161,8 @@ enum Job {
 enum Update {
     Opened {
         spine_count: usize,
-        start: usize,
+        /// Where opening lands: the stored position, else the start of the chapter opened.
+        start: Position,
         toc: Vec<TocEntry>,
     },
     Laid {
@@ -605,13 +613,10 @@ impl Book {
                 toc,
             } => {
                 self.toc = toc;
-                // Opening the book awaits the start of its first chapter.
-                let opening = Position {
-                    spine_index: start,
-                    anchor: TextAnchor::default(),
-                };
-                self.nav = Some(Navigator::open(spine_count, Some(opening)));
-                (self.opened_at, self.focus, self.spine_count) = (start, start, spine_count);
+                // Opening the book awaits its stored position, or the start of its first chapter.
+                let at = start.spine_index;
+                self.nav = Some(Navigator::open(spine_count, Some(start)));
+                (self.opened_at, self.focus, self.spine_count) = (at, at, spine_count);
             }
             Update::Laid {
                 spine_index,
@@ -768,7 +773,7 @@ fn worker(opening: Opening, gate: Option<Gate>, jobs: Receiver<Job>, updates: Se
         wake();
     };
     let engine = ReaderEngine::new();
-    let (book, start) = match open(&opening.source, opening.spine, &engine) {
+    let (book, start) = match open(&opening, &engine) {
         Ok(opened) => opened,
         Err(e) => {
             // The page shows it too; stderr is where a terminal user looks first (#92).
@@ -777,6 +782,7 @@ fn worker(opening: Opening, gate: Option<Gate>, jobs: Receiver<Job>, updates: Se
         }
     };
     let spine_count = book.spine().len();
+    let start_spine = start.spine_index;
     send(Update::Opened {
         spine_count,
         start,
@@ -786,10 +792,10 @@ fn worker(opening: Opening, gate: Option<Gate>, jobs: Receiver<Job>, updates: Se
         book,
         engine,
         gate,
-        opened_at: start,
+        opened_at: start_spine,
         cache: ChapterCache::new(spine_count),
         key: None,
-        focus: start,
+        focus: start_spine,
         todo: Vec::new(),
         rasters: VecDeque::new(),
         mounted: Vec::new(),
@@ -971,9 +977,10 @@ fn failed_page(error: &str) -> String {
     )
 }
 
-/// Opens the publication and picks the content document: `spine`, or the first one whose body
-/// has text.
-fn open(source: &Source, spine: Option<usize>, engine: &ReaderEngine) -> Result<(Publication, usize), String> {
+/// Opens the publication and picks where to land: the stored position if its spine index is in
+/// the book, else the start of `spine`, or of the first content document whose body has text.
+fn open(opening: &Opening, engine: &ReaderEngine) -> Result<(Publication, Position), String> {
+    let source = &opening.source;
     // A file's open error names its own path; bytes have none, so the book is named here.
     let book = match source {
         Source::Path(path) => Publication::open(path).map_err(|e| e.to_string())?,
@@ -982,7 +989,15 @@ fn open(source: &Source, spine: Option<usize>, engine: &ReaderEngine) -> Result<
         }
     };
     let count = book.spine().len();
-    let index = match spine {
+    match &opening.position {
+        Some(position) if position.spine_index < count => return Ok((book, position.clone())),
+        Some(position) => log::warn!(
+            "stored position in spine item {} is past the book's {count}: opening at its start",
+            position.spine_index
+        ),
+        None => {}
+    }
+    let index = match opening.spine {
         Some(i) if i < count => i,
         Some(i) => return Err(format!("--spine {i} is out of range: the book has {count} spine items")),
         None => (0..count)
@@ -995,7 +1010,11 @@ fn open(source: &Source, spine: Option<usize>, engine: &ReaderEngine) -> Result<
             })
             .ok_or_else(|| format!("{source}: no content document has text"))?,
     };
-    Ok((book, index))
+    let start = Position {
+        spine_index: index,
+        anchor: TextAnchor::default(),
+    };
+    Ok((book, start))
 }
 
 /// The heading level of a block's tag: 1 for `h1` up to 6 for `h6`.

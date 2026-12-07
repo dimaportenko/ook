@@ -9,6 +9,7 @@
 //! Later slice-4 tickets build on this screen: Add and the import status line (#107), Edit and
 //! delete (#109) join the header, and covers get their art (#110).
 
+use ook_core::Position;
 use ook_core::library::{self, Library};
 use rune::{Align, Cx, El, Icon, Key, KeyEvent, ScrollSpec, TextStyle, Tx, col, el, oklch, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, Dialog, IconButton, IconButtonVariant};
@@ -65,10 +66,47 @@ impl Shelf {
     }
 }
 
-/// Shows the library: drops the open book (its worker ends with its channel), opens the
-/// database if it isn't open, and reads the list again.
+/// The library book on screen, and the reading position last stored for it (#108). A loose
+/// book has none: its position is held in memory only.
+pub(crate) struct Reading {
+    id: i64,
+    stored: Option<Position>,
+}
+
+/// Stores the open library book's reading position if it moved since it was last stored: one
+/// upsert on this thread's connection (ADR-0006). `poll` calls it once a frame, after that
+/// frame's handlers and the worker's landings, so each turn, jump and awaited landing is written
+/// in the frame it happens and killing the app loses nothing; a resize never moves the position,
+/// so it writes nothing. Close calls it too ([`show`]).
+///
+/// A write that fails is logged and counted as stored, so it isn't retried (or logged again)
+/// every frame: that move is saved only by the next one, and a kill before then loses it.
+pub(crate) fn save_position(s: &mut State) {
+    let (Some(reading), Some(book), Shelf::Open { library, .. }) = (&mut s.reading, &s.book, &s.shelf) else {
+        return;
+    };
+    let Some(position) = book.position() else { return };
+    // An unparseable stored anchor was read as its chapter's start, so landing there matches and
+    // the bad string stays in the row until the reader moves.
+    if reading.stored.as_ref() == Some(position) {
+        return;
+    }
+    if let Err(e) = library.save_position(reading.id, position, (s.services.clock)()) {
+        log::warn!("couldn't save book {}'s reading position: {e}", reading.id);
+    }
+    reading.stored = Some(position.clone());
+}
+
+/// Shows the library: stores the open book's position, drops the book (its worker ends with its
+/// channel), opens the database if it isn't open, and reads the list again.
 pub(crate) fn show(s: &mut State) {
+    // Close saves too (#102). Rune runs a frame's whole action queue before its one `poll`, so
+    // a turn or a jump queued in the same frame as Close's release reaches only this save: the
+    // book is gone by `poll` (`turn_in_the_frame_of_close_is_saved`). A landing still owed by
+    // the worker commits only in `Book::poll`, so it was never the position and isn't lost.
+    save_position(s);
     s.book = None;
+    s.reading = None;
     s.launch = None;
     if !matches!(s.shelf, Shelf::Open { .. }) {
         s.shelf = open(&s.services);
@@ -98,7 +136,8 @@ fn open(services: &crate::Services) -> Shelf {
     }
 }
 
-/// A cover was pressed: marks the book opened now and opens its managed copy.
+/// A cover was pressed: marks the book opened now and opens its managed copy on its stored
+/// reading position.
 fn open_book(s: &mut State, id: i64, tx: &mut Tx) {
     let Shelf::Open { library, books, .. } = &s.shelf else {
         return;
@@ -110,14 +149,21 @@ fn open_book(s: &mut State, id: i64, tx: &mut Tx) {
         // The book still opens; it just doesn't move up the list.
         log::warn!("couldn't mark {:?} opened: {e}", book.title);
     }
+    let stored = library.position(id).unwrap_or_else(|e| {
+        // The book still opens, at its start.
+        log::warn!("couldn't read {:?}'s reading position: {e}", book.title);
+        None
+    });
     let opening = library
         .file_path(&book.file_name)
         .map(|path| Opening {
             source: Source::Path(path),
             spine: None,
+            position: stored.clone(),
         })
         .map_err(|e| e.to_string());
     crate::open(s, opening, tx);
+    s.reading = Some(Reading { id, stored });
 }
 
 /// Escape on the library, when nothing has taken it: leaves edit mode. (The delete dialog takes
