@@ -123,8 +123,9 @@ fn open_book(s: &mut State, id: i64, tx: &mut Tx) {
 /// Escape on the library, when nothing has taken it: leaves edit mode. (The delete dialog takes
 /// the first Escape itself, as a surface.) Returns whether it was used.
 pub(crate) fn on_key(s: &mut State, ev: &KeyEvent) -> bool {
-    let plain = !(ev.mods.shift || ev.mods.cmd || ev.mods.alt || ev.mods.ctrl);
-    if ev.key == Key::Escape && plain && s.shelf.mode() == Mode::Editing {
+    // Rune hands the window only an unmodified Escape (⌘-Escape never gets here:
+    // `escape_cancels_delete_then_leaves_edit_mode` pins that), so no modifier check.
+    if ev.key == Key::Escape && s.shelf.mode() == Mode::Editing {
         s.shelf.set_mode(Mode::Browsing);
         return true;
     }
