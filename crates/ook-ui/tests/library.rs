@@ -661,6 +661,9 @@ fn delete_requires_confirm() {
         assert!(library.library().position(first).unwrap().is_none(), "the position is still there");
         assert_eq!(grid_titles(&rt), ["Second Book"]);
         assert!(rt.presented(&delete_badge(second)).is_some(), "edit mode ended with the delete");
+        // Back in edit mode, not still in the dialog's state: one Escape leaves it.
+        key_rest(&mut rt, Key::Escape);
+        assert!(rt.presented(&delete_badge(second)).is_none(), "Escape after Delete didn't leave edit mode");
     }
 }
 
