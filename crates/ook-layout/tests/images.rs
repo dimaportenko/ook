@@ -50,6 +50,62 @@ fn decodes_each_format_to_the_box() {
     }
 }
 
+/// `jpeg` with an EXIF APP1 segment (right after SOI) that says `orientation`: the minimal
+/// big-endian TIFF, one IFD with one entry, tag 0x0112.
+fn with_exif_orientation(jpeg: &[u8], orientation: u16) -> Vec<u8> {
+    let tiff = [
+        &b"MM\0*"[..],
+        &[0, 0, 0, 8],                   // the IFD starts at byte 8
+        &[0, 1],                         // one entry
+        &[0x01, 0x12, 0, 3, 0, 0, 0, 1], // Orientation, SHORT, count 1
+        &orientation.to_be_bytes(),
+        &[0, 0],       // value padding
+        &[0, 0, 0, 0], // no next IFD
+    ]
+    .concat();
+    let body = [&b"Exif\0\0"[..], &tiff].concat();
+    let len = (body.len() as u16 + 2).to_be_bytes();
+    [&jpeg[..2], &[0xFF, 0xE1], &len[..], &body, &jpeg[2..]].concat()
+}
+
+/// A phone or scanner stores a JPEG sideways and says how to turn it (#119). The fixture is 20×30,
+/// red over blue as stored; orientation 6 turns it 90° clockwise, so it shows 30×20 with red on
+/// the right and blue on the left. The box fit sees the turned size: 30×20 into 30×10 halves it,
+/// where the stored 20×30 would be thirded.
+#[test]
+fn exif_orientation_is_applied() {
+    let stored = fixture("images/two-tone.jpg");
+    let turned = with_exif_orientation(&stored, 6);
+
+    let r = decode_image(&turned, None, ImageBox::new(200, 200)).unwrap();
+    assert_eq!(
+        (r.width, r.height),
+        (30, 20),
+        "orientation 6 turns a portrait into a landscape"
+    );
+    assert_pixel(&r, 26, 10, RED, "right side");
+    assert_pixel(&r, 3, 10, BLUE, "left side");
+
+    let r = decode_image(&turned, None, ImageBox::new(30, 10)).unwrap();
+    assert_eq!((r.width, r.height), (15, 10), "the box fit comes after the turn");
+
+    // Orientation 8 turns it the other way, and the same pixels without the tag are as before.
+    let r = decode_image(&with_exif_orientation(&stored, 8), None, ImageBox::new(200, 200)).unwrap();
+    assert_eq!((r.width, r.height), (30, 20));
+    assert_pixel(&r, 3, 10, RED, "orientation 8, left side");
+    // The mirrored two: 5 is a turn and a flip, 7 the other way. They differ from 6 and 8 only by
+    // the flip, which moves red to the other side.
+    let r = decode_image(&with_exif_orientation(&stored, 5), None, ImageBox::new(200, 200)).unwrap();
+    assert_eq!((r.width, r.height), (30, 20));
+    assert_pixel(&r, 3, 10, RED, "orientation 5, left side");
+    let r = decode_image(&with_exif_orientation(&stored, 7), None, ImageBox::new(200, 200)).unwrap();
+    assert_eq!((r.width, r.height), (30, 20));
+    assert_pixel(&r, 26, 10, RED, "orientation 7, right side");
+    let r = decode_image(&stored, None, ImageBox::new(200, 200)).unwrap();
+    assert_eq!((r.width, r.height), (20, 30), "no tag, no turn");
+    assert_pixel(&r, 10, 3, RED, "no tag, top");
+}
+
 #[test]
 fn pg1661_cover_decodes() {
     let book = Publication::open(ook_testkit::fixture("pg1661.epub")).unwrap();

@@ -1,7 +1,7 @@
 //! Decoding an image to the size it's drawn (#104): library covers now, book images in slice 7.
 //!
 //! ```text
-//! bytes ─ sniff ─┬ JPEG, PNG, GIF (first frame), WebP ─ image ─ shrink to fit (never grow)
+//! bytes ─ sniff ─┬ JPEG, PNG, GIF (first frame), WebP ─ image ─ JPEG EXIF turn ─ shrink to fit (never grow)
 //!                └ SVG ─ usvg ─ resvg at the size that fits the box
 //!       ─ Raster: straight-alpha sRGB RGBA8, no larger than the box, aspect kept
 //! ```
@@ -9,7 +9,8 @@
 use std::io::Cursor;
 
 use image::imageops::FilterType;
-use image::{DynamicImage, ImageFormat, ImageReader};
+use image::metadata::Orientation;
+use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader};
 use resvg::{tiny_skia, usvg};
 
 use crate::Raster;
@@ -78,10 +79,12 @@ fn decode_raster(bytes: &[u8], format: ImageFormat, target: ImageBox) -> Result<
     limits.max_image_height = Some(MAX_SIDE);
     limits.max_alloc = Some(MAX_ALLOC);
     reader.limits(limits);
-    let image = reader.decode().map_err(|e| match e {
+    let mut image = reader.decode().map_err(|e| match e {
         image::ImageError::Limits(_) => ImageError::TooLarge,
         e => ImageError::Corrupt(e.to_string()),
     })?;
+    // Turned before the fit: a quarter turn swaps width and height.
+    image.apply_orientation(exif_orientation(bytes, format));
     let scale = fit_scale(image.width() as f32, image.height() as f32, target);
     // Shrunk to fit, never grown: growing a raster only blurs it.
     let image = if scale < 1.0 {
@@ -95,6 +98,21 @@ fn decode_raster(bytes: &[u8], format: ImageFormat, target: ImageBox) -> Result<
         image
     };
     Ok(raster(image))
+}
+
+/// How a JPEG says it is stored, from its EXIF (#119): a phone or scanner saves the sensor's
+/// pixels and a tag that turns them upright. Anything unreadable, and every other format, is
+/// upright. Reads the header only; the pixels were decoded, and limit-checked, by the caller.
+fn exif_orientation(bytes: &[u8], format: ImageFormat) -> Orientation {
+    if format != ImageFormat::Jpeg {
+        return Orientation::NoTransforms;
+    }
+    ImageReader::with_format(Cursor::new(bytes), format)
+        .into_decoder()
+        .and_then(|mut decoder| decoder.orientation())
+        // Unreachable in practice: the full decode already read this header, and `image` maps a
+        // malformed EXIF to `Ok(NoTransforms)`, so no test reaches this arm.
+        .unwrap_or(Orientation::NoTransforms)
 }
 
 /// `image` shrunk with its colours weighted by alpha, so a transparent pixel's colour (often
