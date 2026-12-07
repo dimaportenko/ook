@@ -208,6 +208,7 @@ pub fn extension_for(media_type: &str) -> Option<&'static str> {
         "image/png" => Some("png"),
         "image/gif" => Some("gif"),
         "image/svg+xml" => Some("svg"),
+        "image/webp" => Some("webp"),
         _ => None,
     }
 }
@@ -220,6 +221,7 @@ pub fn content_type_for(path: &str) -> &'static str {
         "png" => "image/png",
         "gif" => "image/gif",
         "svg" => "image/svg+xml",
+        "webp" => "image/webp",
         "xhtml" | "htm" | "html" | "xml" => XHTML,
         _ => "application/octet-stream",
     }

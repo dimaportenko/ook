@@ -1,6 +1,6 @@
 [package]
 name = "ook-core"
-description = "The reader's domain: publications, positions and settings. Synchronous, no UI."
+description = "The reader's domain: publications, positions, settings and the library. Synchronous, no UI."
 edition.workspace = true
 version.workspace = true
 publish.workspace = true
@@ -11,7 +11,11 @@ license.workspace = true
 rbook.workspace = true
 percent-encoding.workspace = true
 thiserror.workspace = true
+log.workspace = true
+rusqlite.workspace = true
+uuid.workspace = true
 
 [dev-dependencies]
 ook-testkit.workspace = true
 zip.workspace = true
+tempfile.workspace = true
