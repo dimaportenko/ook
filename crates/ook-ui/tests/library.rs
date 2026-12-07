@@ -390,7 +390,10 @@ fn header_and_chrome_sit_below_the_titlebar_band() {
     assert!(edit[1] >= BAND, "Edit {edit:?} is under the {BAND} pt band");
     let at = centre_of(&rt, "edit-toggle");
     click(&mut rt, at);
-    assert!(rt.presented(&delete_badge(id)).is_some(), "a click on Edit below the band didn't open edit mode");
+    assert!(
+        rt.presented(&delete_badge(id)).is_some(),
+        "a click on Edit below the band didn't open edit mode"
+    );
     let at = centre_of(&rt, "edit-toggle");
     click(&mut rt, at);
 
@@ -627,14 +630,21 @@ fn delete_requires_confirm() {
         };
         library.library().save_position(first, &position, 300).unwrap();
         let mut rt = if on_phone { phone(&library) } else { mac(&library) };
-        assert!(rt.presented(&delete_badge(first)).is_none(), "delete buttons show outside edit mode");
+        assert!(
+            rt.presented(&delete_badge(first)).is_none(),
+            "delete buttons show outside edit mode"
+        );
 
         let edit = centre_of(&rt, "edit-toggle");
         act(&mut rt, press, edit);
         let badge = centre_of(&rt, &delete_badge(first));
         act(&mut rt, press, badge);
         assert!(dialog_open(&rt), "the badge opened no dialog");
-        assert_eq!(library.library().list().unwrap().len(), 2, "the badge alone deleted a book");
+        assert_eq!(
+            library.library().list().unwrap().len(),
+            2,
+            "the badge alone deleted a book"
+        );
         let tree = rt.accessibility_json().to_string();
         assert!(tree.contains("Delete book?"), "{tree}");
         assert!(tree.contains("First Book will be removed from this device."), "{tree}");
@@ -657,13 +667,25 @@ fn delete_requires_confirm() {
         assert!(!dialog_open(&rt), "Delete left the dialog open");
         let books = library.library().list().unwrap();
         assert_eq!(books.iter().map(|b| b.id).collect::<Vec<_>>(), [second]);
-        assert!(!books_dir.join("book-1.epub").exists(), "the managed copy is still there");
-        assert!(library.library().position(first).unwrap().is_none(), "the position is still there");
+        assert!(
+            !books_dir.join("book-1.epub").exists(),
+            "the managed copy is still there"
+        );
+        assert!(
+            library.library().position(first).unwrap().is_none(),
+            "the position is still there"
+        );
         assert_eq!(grid_titles(&rt), ["Second Book"]);
-        assert!(rt.presented(&delete_badge(second)).is_some(), "edit mode ended with the delete");
+        assert!(
+            rt.presented(&delete_badge(second)).is_some(),
+            "edit mode ended with the delete"
+        );
         // Back in edit mode, not still in the dialog's state: one Escape leaves it.
         key_rest(&mut rt, Key::Escape);
-        assert!(rt.presented(&delete_badge(second)).is_none(), "Escape after Delete didn't leave edit mode");
+        assert!(
+            rt.presented(&delete_badge(second)).is_none(),
+            "Escape after Delete didn't leave edit mode"
+        );
     }
 }
 
@@ -701,15 +723,25 @@ fn escape_cancels_delete_then_leaves_edit_mode() {
     act(&mut rt, click, edit);
     let badge = centre_of(&rt, &delete_badge(first));
     act(&mut rt, click, badge);
-    assert_eq!(rt.presented_focus_key(), Some("delete-cancel"), "the dialog doesn't start on Cancel");
+    assert_eq!(
+        rt.presented_focus_key(),
+        Some("delete-cancel"),
+        "the dialog doesn't start on Cancel"
+    );
 
     key_rest(&mut rt, Key::Escape);
     assert!(!dialog_open(&rt), "Escape left the dialog open");
-    assert!(rt.presented(&delete_badge(first)).is_some(), "the first Escape left edit mode");
+    assert!(
+        rt.presented(&delete_badge(first)).is_some(),
+        "the first Escape left edit mode"
+    );
     assert_eq!(library.library().list().unwrap().len(), 2);
 
     key_rest(&mut rt, Key::Escape);
-    assert!(rt.presented(&delete_badge(first)).is_none(), "the second Escape stayed in edit mode");
+    assert!(
+        rt.presented(&delete_badge(first)).is_none(),
+        "the second Escape stayed in edit mode"
+    );
     assert!(rt.presented("edit-toggle").is_some());
     key_rest(&mut rt, Key::Escape);
     assert!(rt.state.book().is_none());
@@ -724,7 +756,11 @@ fn escape_cancels_delete_then_leaves_edit_mode() {
     assert_eq!(library.library().list().unwrap().len(), 2, "Return deleted the book");
     key_rest(&mut rt, Key::Text(" ".into()));
     assert!(!dialog_open(&rt), "Space didn't press Cancel");
-    assert_eq!(library.library().list().unwrap().len(), 2, "Space on Cancel deleted the book");
+    assert_eq!(
+        library.library().list().unwrap().len(),
+        2,
+        "Space on Cancel deleted the book"
+    );
 }
 
 /// A press on the dialog's scrim cancels it, and it never reaches the cover under it (ADR-0005
@@ -734,10 +770,12 @@ fn escape_cancels_delete_then_leaves_edit_mode() {
 fn dialog_presses_never_reach_the_covers_under_it() {
     let library = TestLibrary::new();
     // Ten books: two rows of five on the Mac, the dialog (centred) over the second.
-    let ids: Vec<i64> = (0..10).map(|i| {
-        library.set_now(100 + i);
-        library.seed_fixture(&format!("copy-{i}"))
-    }).collect();
+    let ids: Vec<i64> = (0..10)
+        .map(|i| {
+            library.set_now(100 + i);
+            library.seed_fixture(&format!("copy-{i}"))
+        })
+        .collect();
     let (first, second) = (ids[9], ids[8]);
     let mut rt = mac(&library);
     let edit = centre_of(&rt, "edit-toggle");
@@ -745,11 +783,18 @@ fn dialog_presses_never_reach_the_covers_under_it() {
     let badge = centre_of(&rt, &delete_badge(second));
     act(&mut rt, click, badge);
     let covers: Vec<[f32; 4]> = ids.iter().map(|id| rect(&rt, &cover(*id))).collect();
-    let over_a_cover = |(x, y): (f32, f32)| covers.iter().any(|[cx, cy, w, h]| (*cx..cx + w).contains(&x) && (*cy..cy + h).contains(&y));
+    let over_a_cover = |(x, y): (f32, f32)| {
+        covers
+            .iter()
+            .any(|[cx, cy, w, h]| (*cx..cx + w).contains(&x) && (*cy..cy + h).contains(&y))
+    };
 
     let cancel = centre_of(&rt, "delete-cancel");
     let confirm = centre_of(&rt, "delete-confirm");
-    assert!(over_a_cover(cancel) && over_a_cover(confirm), "the buttons aren't over covers: {cancel:?} {confirm:?} {covers:?}");
+    assert!(
+        over_a_cover(cancel) && over_a_cover(confirm),
+        "the buttons aren't over covers: {cancel:?} {confirm:?} {covers:?}"
+    );
     act(&mut rt, click, cancel);
     assert!(rt.state.book().is_none(), "Cancel's press reached a cover");
     assert!(rt.presented(&delete_badge(first)).is_some());
@@ -831,7 +876,11 @@ fn delete_dialog_is_legible_on_the_day_paper() {
     let body = rt
         .elements()
         .into_iter()
-        .find(|e| e.text.as_deref().is_some_and(|t| t.starts_with("First Book will be removed")))
+        .find(|e| {
+            e.text
+                .as_deref()
+                .is_some_and(|t| t.starts_with("First Book will be removed"))
+        })
         .expect("the description is drawn");
     let (dark, _) = at(body.rect);
     assert!(dark.iter().all(|&c| c < 160), "the description has no ink: {dark:?}");
@@ -918,5 +967,8 @@ fn a11y_library_edit() {
     let mut rt = mac(&library);
     let edit = centre_of(&rt, "edit-toggle");
     click(&mut rt, edit);
-    ook_testkit::assert_json_golden("crates/ook-ui/tests/golden/a11y/library_edit.json", &rt.accessibility_json());
+    ook_testkit::assert_json_golden(
+        "crates/ook-ui/tests/golden/a11y/library_edit.json",
+        &rt.accessibility_json(),
+    );
 }

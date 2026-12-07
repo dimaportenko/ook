@@ -346,14 +346,14 @@ fn cover(book: &library::Book, width: f32, editing: bool) -> El {
             .on_press_tx(move |s: &mut State, tx: &mut Tx| open_book(s, id, tx))
     };
     cover = cover.child(
-            text(book.title.clone())
-                .key(format!("cover-{id}-title"))
-                .a11y_hidden()
-                .font(TextStyle::new(15.0, 600.0))
-                .color(ink())
-                .wrap()
-                .shrink(),
-        );
+        text(book.title.clone())
+            .key(format!("cover-{id}-title"))
+            .a11y_hidden()
+            .font(TextStyle::new(15.0, 600.0))
+            .color(ink())
+            .wrap()
+            .shrink(),
+    );
     if let Some(author) = &book.author {
         cover = cover.child(
             text(author.clone())
