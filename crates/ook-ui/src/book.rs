@@ -1097,7 +1097,7 @@ fn block_texts(page: &Page, headings: &[Option<u32>]) -> Vec<BlockText> {
     // area puts the page, so the layers tile exactly. At a fractional scale (a scaled macOS
     // display) a whole point isn't a whole device pixel, so that isn't guaranteed; no overlap was
     // seen at 1.25×–1.75× in PR #145's review. `centre_tap_on_text_leaves_the_next_swipe_free`
-    // pins it. Workaround for TODO(rune#?): the Rune issue drafted in PR #145, not yet posted.
+    // pins it. Workaround for anomalyco/rune#4595.
     // Remove once Rune's selection keeps texts that only touch apart.
     let mut texts = Vec::with_capacity(laid.len());
     let mut top = 0.0;
