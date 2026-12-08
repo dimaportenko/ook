@@ -16,10 +16,14 @@
 //! one it has. A window resized by dragging asks for many sizes; the worker decodes only the
 //! latest of each cover (`import`).
 //!
-//! **Memory.** The decoded covers are bounded by [`BUDGET`]: past it, the covers least recently
-//! near go first. Near covers are never dropped, so a window showing more than the budget holds
-//! goes over it by what's on screen. A memory warning drops every cover that isn't near: with a
-//! book open, every one (#102), and they're decoded again when the library shows.
+//! **Memory.** The decoded covers are bounded by [`BUDGET`]. Only the covers on screen (in the
+//! grid's viewport) are kept whatever it costs, so a window showing more art than the budget goes
+//! over it by what's on screen and no more (#126's review: the near ring was kept too, three
+//! viewports of art). Past the budget the other covers go, least recently near first, and a near
+//! cover off screen is asked for only while the art kept, the decodes out and its own fit the
+//! budget, so the ring isn't decoded only to be dropped. A memory warning drops every cover
+//! that isn't on screen: with a book open, every one (#102), and they're decoded again when the
+//! library shows.
 
 use std::collections::{HashMap, HashSet};
 
@@ -29,7 +33,7 @@ use rune::Pixels;
 use crate::import::Decoded;
 
 /// The most decoded cover pixels kept, in bytes: about 40 of the iPhone's 3× covers (513×770 px,
-/// 1.6 MB each) or 100 of a Mac's at 2× (322×483 px, 0.6 MB).
+/// 1.6 MB each) or 100 of a Mac's at 2× (321×482 px, 0.6 MB).
 pub(crate) const BUDGET: usize = 64 << 20;
 
 /// One cover's art, decoded for a cell of `size`.
@@ -64,7 +68,7 @@ impl Default for Covers {
 }
 
 impl Covers {
-    fn with_budget(budget: usize) -> Covers {
+    pub(crate) fn with_budget(budget: usize) -> Covers {
         Covers {
             entries: HashMap::new(),
             asked: HashMap::new(),
@@ -127,8 +131,28 @@ impl Covers {
         if self.asked.get(name).is_some_and(|&asked| serves(asked, size)) {
             return None;
         }
+        // Off screen, it's asked for only if it fits the budget beside what's kept and asked.
+        if !self.on_screen(rect) {
+            let asked: usize = self.asked.values().map(|&s| bytes_of(s)).sum();
+            let replaced = self.entries.get(name).map_or(0, |e| e.bytes);
+            if self.bytes - replaced + asked + bytes_of(size) > self.budget {
+                return None;
+            }
+        }
         self.asked.insert(name.to_owned(), size);
         Some(size)
+    }
+
+    /// Whether a cover laid out at `rect` shows in the grid's viewport.
+    fn on_screen(&self, [_, y, _, h]: [f32; 4]) -> bool {
+        let Some([_, top, _, height]) = self.viewport else {
+            return false;
+        };
+        y + h > top && y < top + height
+    }
+
+    fn is_on_screen(&self, name: &str) -> bool {
+        self.laid_out.get(name).is_some_and(|&(rect, _)| self.on_screen(rect))
     }
 
     /// Whether a cover laid out at `rect` is within a viewport's height of the viewport.
@@ -202,13 +226,13 @@ impl Covers {
         true
     }
 
-    /// Drops the covers least recently near until the rest fit [`BUDGET`]; near ones stay.
+    /// Drops the covers least recently near until the rest fit [`BUDGET`]; those on screen stay.
     fn evict(&mut self) {
         if self.bytes <= self.budget {
             return;
         }
         let mut far: Vec<(u64, String)> = (self.entries.iter())
-            .filter(|(name, _)| !self.is_near(name))
+            .filter(|(name, _)| !self.is_on_screen(name))
             .map(|(name, e)| (e.used, name.clone()))
             .collect();
         far.sort();
@@ -218,10 +242,6 @@ impl Covers {
             }
             self.remove(&name);
         }
-    }
-
-    fn is_near(&self, name: &str) -> bool {
-        self.laid_out.get(name).is_some_and(|&(rect, _)| self.near(rect))
     }
 
     /// The library screen went (a book opened): no cover is laid out or near until it shows
@@ -245,17 +265,32 @@ impl Covers {
         self.asked.retain(|n, _| names.contains(n.as_str()));
     }
 
-    /// A memory warning: drops every cover that isn't near, and forgets the decodes asked for
-    /// them, so what they bring back isn't kept.
-    pub(crate) fn trim(&mut self) {
-        let far: Vec<String> = (self.entries.keys()).filter(|n| !self.is_near(n)).cloned().collect();
-        for name in far {
+    /// A memory warning: drops every cover that isn't on screen, and forgets the decodes asked
+    /// for them, so what they bring back isn't kept. True when it dropped art.
+    pub(crate) fn trim(&mut self) -> bool {
+        let off: Vec<String> = (self.entries.keys())
+            .filter(|n| !self.is_on_screen(n))
+            .cloned()
+            .collect();
+        let dropped = !off.is_empty();
+        for name in off {
             self.remove(&name);
         }
-        let asked: Vec<String> = self.asked.keys().filter(|n| !self.is_near(n)).cloned().collect();
+        let asked: Vec<String> = self.asked.keys().filter(|n| !self.is_on_screen(n)).cloned().collect();
         for name in asked {
             self.asked.remove(&name);
         }
+        dropped
+    }
+
+    /// The decoded covers' bytes, and those of the covers on screen (the tests' memory bound).
+    #[cfg(feature = "testing")]
+    pub(crate) fn footprint(&self) -> (usize, usize) {
+        let on_screen = (self.entries.iter())
+            .filter(|(name, _)| self.is_on_screen(name))
+            .map(|(_, e)| e.bytes)
+            .sum();
+        (self.bytes, on_screen)
     }
 
     /// The worker died with decodes owed: forgets them (the near covers are then asked for
@@ -268,6 +303,11 @@ impl Covers {
     pub(crate) fn decoding(&self) -> bool {
         !self.asked.is_empty()
     }
+}
+
+/// The bytes of a cover decoded for `size` (RGBA).
+fn bytes_of(size: ImageBox) -> usize {
+    size.width as usize * size.height as usize * 4
 }
 
 /// Whether art decoded for a cell of `have` serves a cell of `want`: at least as big, and at most
@@ -402,6 +442,38 @@ mod tests {
             ["a", "b", "c"].iter().all(|n| covers.pixels(n).is_some()),
             "a near cover was dropped"
         );
+    }
+
+    /// The 64 MiB is a bound on all but what's on screen (#126's review): a cover near the
+    /// viewport but off screen is asked for only while it fits the budget beside the art kept and
+    /// the decodes out, and it's dropped before anything on screen; a cover on screen is asked for
+    /// and kept whatever it costs.
+    #[test]
+    fn off_screen_covers_are_asked_for_only_within_the_budget() {
+        let size = CELL.width as usize * CELL.height as usize * 4;
+        let mut covers = Covers::with_budget(2 * size);
+        covers.viewport(VIEWPORT);
+        assert_eq!(covers.laid_out("a", cell_at(0.0), 2.0), Some(CELL), "on screen");
+        assert_eq!(
+            covers.laid_out("ring-1", cell_at(150.0), 2.0),
+            Some(CELL),
+            "fits beside a"
+        );
+        assert_eq!(
+            covers.laid_out("ring-2", cell_at(170.0), 2.0),
+            None,
+            "a third would pass the budget"
+        );
+        covers.took(vec![decoded("a", CELL), decoded("ring-1", CELL)]);
+        assert_eq!(
+            covers.laid_out("b", cell_at(20.0), 2.0),
+            Some(CELL),
+            "on screen, over the budget"
+        );
+        covers.took(vec![decoded("b", CELL)]);
+        assert!(covers.pixels("ring-1").is_none(), "the ring was kept over the budget");
+        assert!(covers.pixels("a").is_some() && covers.pixels("b").is_some());
+        assert_eq!(covers.footprint(), (2 * size, 2 * size));
     }
 
     /// A memory warning keeps only the near covers' art, and a decode still out for a far one

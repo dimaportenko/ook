@@ -77,6 +77,10 @@ pub struct Services {
     /// Always `None` in the apps.
     #[doc(hidden)]
     pub cover_gate: Option<Gate>,
+    /// Tests only (`testing::cover_budget`): the decoded covers' memory budget in bytes, in
+    /// place of the 64 MiB the apps use.
+    #[doc(hidden)]
+    pub cover_budget: Option<usize>,
     /// The commit this build was made from, shown small in the chrome: `Some` in dev builds
     /// ([`dev_stamp`]), `None` in release builds (#89).
     pub build_stamp: Option<&'static str>,
@@ -98,6 +102,7 @@ impl Services {
             neighbour_gate: None,
             import_gate: None,
             cover_gate: None,
+            cover_budget: None,
             build_stamp: dev_stamp(),
             frame_autosave: None,
         }
@@ -130,6 +135,7 @@ impl std::fmt::Debug for Services {
             .field("neighbour_gate", &self.neighbour_gate)
             .field("import_gate", &self.import_gate)
             .field("cover_gate", &self.cover_gate)
+            .field("cover_budget", &self.cover_budget)
             .field("build_stamp", &self.build_stamp)
             .field("frame_autosave", &self.frame_autosave)
             .finish_non_exhaustive()
@@ -336,15 +342,16 @@ fn setup(s: &mut State, wake: Waker) {
 /// What a memory warning runs (`RuneView` calls it on iOS, after trimming Rune's own caches;
 /// nothing calls it elsewhere): the book view gives back its caches without changing what's on
 /// screen. The mounted pages keep their rasters and nothing is laid out or drawn again. The
-/// library drops its decoded covers but those near its viewport, which with a book open is all
-/// of them (#102); they're decoded again when the library shows. Returns false: nothing the view
-/// reads changed.
+/// library drops its decoded covers but those on its screen, which with a book open is all of
+/// them (#102); they're decoded again when the library shows. Returns whether the view should run
+/// again: only when the library shows and art was dropped, since the elements it built still
+/// hold the dropped `Pixels` until it does (#126's review). Rune's retained tree is crate-private,
+/// so no headless test sees that hold; the bytes freed are `covers::tests`' business.
 pub fn on_memory_warning(s: &mut State, _tx: &mut Tx) -> bool {
     if let Some(book) = &s.book {
         book.trim_memory();
     }
-    s.shelf.trim_covers();
-    false
+    s.shelf.trim_covers() && s.book.is_none()
 }
 
 /// The wake for the end of a resize's debounce.

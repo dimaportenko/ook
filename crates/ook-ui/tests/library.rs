@@ -1818,15 +1818,28 @@ fn an_import_landing_under_the_delete_dialog() {
 
 /// The pixels of the cover keyed `key` as drawn at `scale`: (width, height, RGBA) in device
 /// pixels, from the cell's top-left.
-fn drawn_cover(rt: &mut Rt, scale: f32, key: &str) -> (usize, usize, Vec<u8>) {
-    let [x, y, w, h] = rect(rt, key);
+fn drawn_cover(rt: &mut Rt, scale: f32, key: &str) -> Cell {
+    let at = rect(rt, key);
+    cell_of(&capture(rt), at, scale)
+}
+
+/// The library as drawn: its width in device pixels and its RGBA.
+fn capture(rt: &mut Rt) -> (usize, Vec<u8>) {
     let pixels = rt.capture_subtree_pixels("library").expect("the library draws");
     let (width, _, rgba) = pixels.to_rgba().expect("CPU pixels");
+    (width as usize, rgba)
+}
+
+/// A cell's pixels: (width, height, RGBA) in device pixels.
+type Cell = (usize, usize, Vec<u8>);
+
+/// The part of `captured` (see [`capture`]) at `rect` (window points) at `scale`.
+fn cell_of((width, rgba): &(usize, Vec<u8>), [x, y, w, h]: [f32; 4], scale: f32) -> Cell {
     let (x0, y0) = ((x * scale).round() as usize, (y * scale).round() as usize);
     let (cw, ch) = ((w * scale).round() as usize, (h * scale).round() as usize);
     let mut out = Vec::with_capacity(cw * ch * 4);
     for py in y0..y0 + ch {
-        let row = (py * width as usize + x0) * 4;
+        let row = (py * width + x0) * 4;
         out.extend_from_slice(&rgba[row..row + cw * 4]);
     }
     (cw, ch, out)
@@ -1835,7 +1848,12 @@ fn drawn_cover(rt: &mut Rt, scale: f32, key: &str) -> (usize, usize, Vec<u8>) {
 /// The mean difference per channel between the cover drawn in `key`'s cell and `want`, over the
 /// cell less a 6 pt margin (the rounded corners).
 fn cover_differs_by(rt: &mut Rt, scale: f32, key: &str, want: &ook_layout::Raster) -> f32 {
-    let (cw, ch, got) = drawn_cover(rt, scale, key);
+    differs(&drawn_cover(rt, scale, key), scale, want)
+}
+
+/// [`cover_differs_by`] for a cell already cut out.
+fn differs((cw, ch, got): &Cell, scale: f32, want: &ook_layout::Raster) -> f32 {
+    let (cw, ch) = (*cw, *ch);
     let margin = (6.0 * scale) as usize;
     let (mut sum, mut n) = (0u64, 0u64);
     for y in margin..ch - margin {
@@ -1953,11 +1971,6 @@ fn a_cover_of_another_shape_is_fitted_whole() {
     }
     // A pixel in from the side: the art runs to the edge, crisp (no soft clip fading it).
     let edge = at(1.5 / cw as f32, 0.5);
-    eprintln!(
-        "[DEBUG] {:?} {:?}",
-        (0..12).map(|i| at(i as f32 / cw as f32, 0.5)).collect::<Vec<_>>(),
-        at(0.5, 0.5)
-    );
     assert!(
         edge[0] > 180 && edge[1] < 80,
         "the art doesn't reach the cell's sides: {edge:?}"
@@ -2144,7 +2157,8 @@ fn memory_warning_drops_covers_while_reading() {
 }
 
 /// While covers are still decoding the library takes input (#102 story 22's rule for covers):
-/// Edit and Done work and a cover opens its book, and the art shows once the decodes land.
+/// Edit and Done work and a cover opens its book, and the art shows once the decodes land,
+/// without moving the cover.
 #[test]
 fn library_takes_input_while_covers_decode() {
     let library = TestLibrary::new();
@@ -2164,9 +2178,12 @@ fn library_takes_input_while_covers_decode() {
         rt.presented(&format!("cover-{id}-title")).is_some(),
         "the decode wasn't held"
     );
+    let before = rect(&rt, &cover(id));
     testing::release_covers(&mut rt);
     settle(&mut rt);
     assert!(shows_holmes(&mut rt, 3.0, &cover(id)) < SAME_ART, "the art didn't land");
+    // The art lands in the cell as it was: no re-layout of the grid (#110).
+    assert_eq!(rect(&rt, &cover(id)), before, "the cover moved when its art landed");
 }
 
 /// A finger drag up the phone's grid by `dy` points from `(x, y)`, as the phone sends it, then
@@ -2204,4 +2221,77 @@ fn scrolling_brings_far_covers_their_art() {
     }
     let off = shows_holmes(&mut rt, 3.0, &last);
     assert!(off < SAME_ART, "the cover scrolled into view is {off} from its art");
+}
+
+/// A cover decode queued behind an import whose worker dies is asked for again on a new worker
+/// (#126's review): the Mac window moves to a 3× display while a batch is held, so a 3× decode
+/// waits behind the batch; the worker dies on the batch's file, owing it; the art still lands.
+#[test]
+fn a_decode_lost_with_a_dead_worker_is_asked_again() {
+    let library = TestLibrary::new();
+    let files = tempfile::tempdir().unwrap();
+    let id = library.seed_fixture("holmes");
+    let mut rt = testing::headless(testing::hold_imports(library.services()), MAC, 2.0);
+    settle(&mut rt);
+    assert!(
+        shows_holmes(&mut rt, 2.0, &cover(id)) < SAME_ART,
+        "the 2× art didn't land"
+    );
+    press_add(&mut rt, click);
+    pick(
+        &mut rt,
+        Some(vec![file(files.path(), testing::fault::KILLS_THE_WORKER, b"x")]),
+    );
+    rt.set_viewport(MAC, 3.0);
+    settle(&mut rt);
+    testing::release_imports(&mut rt);
+    settle(&mut rt);
+    assert_eq!(status_line(&rt).as_deref(), Some("Imported 0 books, 1 failed"));
+    let off = shows_holmes(&mut rt, 3.0, &cover(id));
+    assert!(
+        off < SAME_ART,
+        "the 3× art lost with the worker wasn't asked for again: {off}"
+    );
+}
+
+/// The decoded covers stay within their budget, plus what's on screen (#126's review): with a
+/// budget of about four covers, a Mac window showing fifteen (the third row cut by its bottom)
+/// keeps those, with their art, and no more: none of the five in the row below is kept.
+#[test]
+fn decoded_covers_stay_within_the_budget_plus_the_screen() {
+    let library = TestLibrary::new();
+    for i in 0..20 {
+        library.seed_fixture(&format!("copy-{i}"));
+    }
+    let budget = 2 << 20;
+    let mut rt = testing::headless(testing::cover_budget(library.services(), budget), MAC, 2.0);
+    settle(&mut rt);
+    let (bytes, on_screen) = testing::cover_footprint(&rt);
+    let [_, top, _, height] = rect(&rt, "library-grid");
+    let shown: Vec<i64> = (rt.state.library_books().iter())
+        .map(|b| b.id)
+        .filter(|&id| {
+            let [_, y, _, h] = rect(&rt, &cover(id));
+            y + h > top && y < top + height
+        })
+        .collect();
+    assert_eq!(shown.len(), 15, "three rows of five on screen");
+    // The rows wholly in the window are checked by their pixels; the last is cut by its edge.
+    let want = holmes_cover_for(&rt, 2.0, &cover(shown[0]));
+    let drawn = capture(&mut rt);
+    for &id in &shown {
+        let at = rect(&rt, &cover(id));
+        if at[1] + at[3] <= MAC.1 {
+            let off = differs(&cell_of(&drawn, at, 2.0), 2.0, &want);
+            assert!(off < SAME_ART, "cover {id} on screen has no art: {off}");
+        }
+    }
+    assert!(
+        on_screen > budget,
+        "the screen alone should pass the budget: {on_screen}"
+    );
+    assert!(
+        bytes <= budget.max(on_screen),
+        "{bytes} bytes of covers kept, past the budget ({budget}) and the screen ({on_screen})"
+    );
 }

@@ -72,11 +72,21 @@ impl Shelf {
         matches!(self, Shelf::Open { covers, .. } if covers.decoding())
     }
 
-    /// A memory warning: drops the covers that aren't near the library's viewport, which with a
-    /// book open is all of them (#102).
-    pub(crate) fn trim_covers(&mut self) {
-        if let Shelf::Open { covers, .. } = self {
-            covers.trim();
+    /// A memory warning: drops the covers that aren't on the library's screen, which with a
+    /// book open is all of them (#102). True when it dropped art.
+    pub(crate) fn trim_covers(&mut self) -> bool {
+        match self {
+            Shelf::Open { covers, .. } => covers.trim(),
+            Shelf::Closed | Shelf::Failed(_) => false,
+        }
+    }
+
+    /// The decoded covers' bytes, and those on screen (`testing::cover_footprint`).
+    #[cfg(feature = "testing")]
+    pub(crate) fn cover_footprint(&self) -> (usize, usize) {
+        match self {
+            Shelf::Open { covers, .. } => covers.footprint(),
+            Shelf::Closed | Shelf::Failed(_) => (0, 0),
         }
     }
 
@@ -288,12 +298,8 @@ pub(crate) fn poll(s: &mut State) -> bool {
     }
     let polled = imports.poll(library, clock());
     let art = covers.took(imports.take_decoded());
-    // A worker that died took its decodes with it: the near covers are asked for again.
-    //
-    // **No headless test reaches this:** `testing::fault` kills the worker on a picked file only,
-    // and a cover fault would kill each new worker in turn. By hand: none (a worker dying is a bug
-    // in its own right); `a_dead_worker_ends_its_run_and_the_next_add_starts_another` covers the
-    // respawn.
+    // A worker that died took its decodes with it: the near covers are asked for again
+    // (`a_decode_lost_with_a_dead_worker_is_asked_again`).
     let again = if imports.lost_decodes() {
         covers.lost();
         covers.wants()
@@ -361,7 +367,7 @@ fn open(services: &crate::Services) -> Shelf {
                 imports: services.import_gate.clone(),
                 covers: services.cover_gate.clone(),
             })),
-            covers: Box::default(),
+            covers: Box::new(services.cover_budget.map_or_else(Covers::default, Covers::with_budget)),
         },
         Err(e) => {
             log::error!("{e}");
@@ -619,11 +625,18 @@ fn grid(books: &[library::Book], covers: &Covers, width: f32, scale: f32, editin
         ((cover_width * scale).floor() / scale).max(1.0),
         (cover_width * 1.5 * scale).round() / scale,
     );
-    let rows = books.chunks(columns).map(|chunk| {
-        row().gap(GAP).children(chunk.iter().map(|book| {
-            let art = book.cover_name.as_deref().and_then(|name| covers.pixels(name));
-            cover(book, art, size, editing)
-        }))
+    // Keyed, so a reflow that changes the number of rows doesn't reassign the rows' identity
+    // (Rune's "unkeyed sibling shift" warning on a resize, #126's review).
+    let rows = books.chunks(columns).enumerate().map(|(i, chunk)| {
+        row()
+            .key(format!("library-row-{i}"))
+            // Not a node of its own: the covers stay the grid's list items to a screen reader.
+            .role("presentation")
+            .gap(GAP)
+            .children(chunk.iter().map(|book| {
+                let art = book.cover_name.as_deref().and_then(|name| covers.pixels(name));
+                cover(book, art, size, editing)
+            }))
     });
     col()
         .key("library-grid")
@@ -661,8 +674,9 @@ static TRASH: Icon = Icon {
 
 /// A book's cover, 2:3: its `art` filling the cell, cropped centred (decoded to the cell's size,
 /// so drawn a pixel to a pixel) or, for a cover of another shape, fitted whole on the tint; until
-/// then, or when it has none, the placeholder: its title and author on a quiet tint. The whole cover is one button, "Open <title>"; in edit mode it is
-/// none (a tap does nothing) and carries a delete button, "Delete <title>", instead.
+/// then, or when it has none, the placeholder: its title and author on a quiet tint. The whole
+/// cover is one button, "Open <title>"; in edit mode it is none (a tap does nothing) and carries a
+/// delete button, "Delete <title>", instead.
 fn cover(book: &library::Book, art: Option<&Pixels>, (width, height): (f32, f32), editing: bool) -> El {
     let id = book.id;
     let mut cover = col()

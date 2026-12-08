@@ -4,7 +4,7 @@
 mod support;
 
 use ook_core::Publication;
-use ook_layout::{ImageBox, ImageError, MAX_CROP, decode_image, decode_image_filling};
+use ook_layout::{ImageBox, ImageError, decode_image, decode_image_filling};
 use support::fixture;
 
 const RED: [u8; 3] = [255, 0, 0];
@@ -142,7 +142,25 @@ fn aspect_kept_and_never_upscaled() {
 /// title. A raster is never grown. The fixtures are 20×30, red over blue.
 #[test]
 fn filling_covers_the_box_cropped_centred() {
-    assert_eq!(MAX_CROP, 0.15);
+    // Either side of `MAX_CROP` (15 %), on the exact crop: 100×130 needs 13.3 % off its width and
+    // fills the box; 100×125 needs 16.7 % and is shown whole.
+    let plain = |w, h| png(image::RgbaImage::from_pixel(w, h, image::Rgba([0, 0, 255, 255])));
+    let r = decode_image_filling(&plain(100, 130), None, ImageBox::new(20, 30)).unwrap();
+    assert_eq!((r.width, r.height), (20, 30), "13 % to crop: filled");
+    let r = decode_image_filling(&plain(100, 125), None, ImageBox::new(20, 30)).unwrap();
+    assert_eq!((r.width, r.height), (20, 25), "17 % to crop: whole");
+    let r = decode_image_filling(&plain(20, 25), None, ImageBox::new(200, 300)).unwrap();
+    assert_eq!(
+        (r.width, r.height),
+        (20, 25),
+        "17 % to crop, a raster smaller than the box: whole"
+    );
+    // A crop is shrunk to the box exactly, not a pixel short (#126's review: 459×689 into 422×634
+    // came out 422×633), and an SVG's crop is drawn to the box exactly too.
+    let r = decode_image_filling(&plain(459, 689), None, ImageBox::new(422, 634)).unwrap();
+    assert_eq!((r.width, r.height), (422, 634), "a raster's crop");
+    let r = decode_image_filling(&fixture("images/two-tone.svg"), None, ImageBox::new(422, 634)).unwrap();
+    assert_eq!((r.width, r.height), (422, 634), "an SVG's crop");
     let fill = |name: &str, width, height| {
         decode_image_filling(&fixture(&format!("images/{name}")), None, ImageBox::new(width, height)).unwrap()
     };

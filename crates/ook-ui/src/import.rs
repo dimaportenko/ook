@@ -151,44 +151,102 @@ fn run(importer: Importer, holds: Holds, jobs: Receiver<Job>, done: Sender<Done>
         // Everything asked for so far, so a decode can see a later one for the same cover.
         queue.extend(jobs.try_iter());
         let Some(job) = queue.pop_front() else { continue };
-        match job {
-            Job::Decode { name, path, size } => {
-                let superseded = queue
-                    .iter()
-                    .any(|job| matches!(job, Job::Decode { name: later, .. } if *later == name));
-                let raster = (!superseded).then(|| {
-                    if let Some(gate) = &holds.covers {
-                        gate.wait_open();
-                    }
-                    catch_unwind(AssertUnwindSafe(|| decode_cover(&path, size)))
-                        .unwrap_or_else(|panic| Err(format!("decoding panicked: {}", panic_message(&panic))))
-                });
-                if done.send(Done::Decoded(Decoded { name, size, raster })).is_err() {
-                    return;
-                }
-                wake();
-            }
+        let answered = match job {
+            Job::Decode { name, path, size } => decode(name, path, size, &queue, &holds, done, &wake),
             Job::Import(sources) => {
-                for source in sources {
-                    if let Some(gate) = &holds.imports {
-                        gate.wait_open();
+                let mut files = sources.into_iter().peekable();
+                let mut answered = true;
+                while answered && let Some(source) = files.next() {
+                    answered = stage(&importer, source, &holds, done, &wake);
+                    // A batch doesn't starve the covers (#126's review): the decodes asked for
+                    // while a file was staged run before the next file. After the file, not
+                    // before it, so a worker dying on a file still owes them (the library asks
+                    // again: `a_decode_lost_with_a_dead_worker_is_asked_again`).
+                    if answered && files.peek().is_some() {
+                        answered = decode_queued(&mut queue, &jobs, &holds, done, &wake);
                     }
-                    #[cfg(feature = "testing")]
-                    crate::testing::fault::kill_worker_on(&source);
-                    let staged = catch_unwind(AssertUnwindSafe(|| {
-                        #[cfg(feature = "testing")]
-                        crate::testing::fault::panic_on(&source);
-                        importer.stage(&source).map_err(|e| e.to_string())
-                    }))
-                    .unwrap_or_else(|panic| Err(format!("staging panicked: {}", panic_message(&panic))));
-                    if done.send(Done::Staged { source, staged }).is_err() {
-                        return;
-                    }
-                    wake();
                 }
+                answered
             }
+        };
+        if !answered {
+            return;
         }
     }
+}
+
+/// Runs the decodes in `queue` and whatever else has been asked for, leaving other jobs queued
+/// in order. False when the app has gone.
+fn decode_queued(
+    queue: &mut VecDeque<Job>,
+    jobs: &Receiver<Job>,
+    holds: &Holds,
+    done: &Sender<Done>,
+    wake: &Waker,
+) -> bool {
+    queue.extend(jobs.try_iter());
+    let (decodes, rest): (VecDeque<Job>, VecDeque<Job>) = std::mem::take(queue)
+        .into_iter()
+        .partition(|job| matches!(job, Job::Decode { .. }));
+    *queue = rest;
+    let mut decodes = decodes;
+    while let Some(job) = decodes.pop_front() {
+        let Job::Decode { name, path, size } = job else {
+            continue;
+        };
+        if !decode(name, path, size, &decodes, holds, done, wake) {
+            return false;
+        }
+    }
+    true
+}
+
+/// Decodes one cover and answers, or answers it as superseded when a later decode of the same
+/// cover waits in `later`. False when the app has gone.
+fn decode(
+    name: String,
+    path: PathBuf,
+    size: ImageBox,
+    later: &VecDeque<Job>,
+    holds: &Holds,
+    done: &Sender<Done>,
+    wake: &Waker,
+) -> bool {
+    let superseded = later
+        .iter()
+        .any(|job| matches!(job, Job::Decode { name: other, .. } if *other == name));
+    let raster = (!superseded).then(|| {
+        if let Some(gate) = &holds.covers {
+            gate.wait_open();
+        }
+        catch_unwind(AssertUnwindSafe(|| decode_cover(&path, size)))
+            .unwrap_or_else(|panic| Err(format!("decoding panicked: {}", panic_message(&panic))))
+    });
+    if done.send(Done::Decoded(Decoded { name, size, raster })).is_err() {
+        return false;
+    }
+    wake();
+    true
+}
+
+/// Stages one picked file and answers. False when the app has gone.
+fn stage(importer: &Importer, source: PathBuf, holds: &Holds, done: &Sender<Done>, wake: &Waker) -> bool {
+    if let Some(gate) = &holds.imports {
+        gate.wait_open();
+    }
+    #[cfg(feature = "testing")]
+    crate::testing::fault::kill_worker_on(&source);
+    let staged = catch_unwind(AssertUnwindSafe(|| {
+        #[cfg(feature = "testing")]
+        crate::testing::fault::panic_on(&source);
+        importer.stage(&source).map_err(|e| e.to_string())
+    }))
+    .unwrap_or_else(|panic| Err(format!("staging panicked: {}", panic_message(&panic))));
+    if done.send(Done::Staged { source, staged }).is_err() {
+        return false;
+    }
+    wake();
+    true
 }
 
 /// The cover file at `path` decoded to fill `size`. An SVG is told by its extension too, as the
@@ -534,5 +592,60 @@ mod tests {
             answers,
             [(ImageBox::new(10, 15), None), (ImageBox::new(20, 30), Some((20, 30)))]
         );
+    }
+
+    /// A batch import doesn't starve the covers (#126's review, #102 story 22): with the worker
+    /// held before a two-file batch, a cover asked for meanwhile is decoded after the first file,
+    /// not after the whole batch.
+    #[test]
+    fn a_cover_asked_for_mid_batch_is_decoded_before_the_batch_ends() {
+        let library = crate::testing::TestLibrary::new();
+        let config = library.config();
+        std::fs::create_dir_all(&config.books_dir).unwrap();
+        let cover = config.books_dir.join("a.cover.svg");
+        std::fs::write(
+            &cover,
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="2" height="3"/>"#,
+        )
+        .unwrap();
+        let sources = library_dir_files(&library, ["one.epub", "two.epub"]);
+        let gate = Gate::closed();
+        let holds = Holds {
+            imports: Some(gate.clone()),
+            covers: None,
+        };
+        let (jobs, job_rx) = channel();
+        let (done_tx, done) = channel();
+        let importer = library.library().importer();
+        let worker = std::thread::spawn(move || run(importer, holds, job_rx, done_tx, Arc::new(|| {})));
+        jobs.send(Job::Import(sources)).unwrap();
+        // The worker is held before the first file; the cover is asked for meanwhile.
+        let (name, path, size) = ("a.cover.svg".to_owned(), cover, ImageBox::new(2, 3));
+        jobs.send(Job::Decode { name, path, size }).unwrap();
+        gate.open();
+        drop(jobs);
+        worker.join().unwrap();
+        let order: Vec<String> = done
+            .try_iter()
+            .map(|done| match done {
+                Done::Staged { source, .. } => source.file_name().unwrap().to_string_lossy().into_owned(),
+                Done::Decoded(d) => d.name,
+            })
+            .collect();
+        assert_eq!(order, ["one.epub", "a.cover.svg", "two.epub"]);
+    }
+
+    /// Picked files (not EPUBs: what's staged doesn't matter here) in the library's temp folder.
+    fn library_dir_files<const N: usize>(library: &crate::testing::TestLibrary, names: [&str; N]) -> Vec<PathBuf> {
+        let dir = library.config().app_dir.join("picked");
+        std::fs::create_dir_all(&dir).unwrap();
+        names
+            .iter()
+            .map(|name| {
+                let path = dir.join(name);
+                std::fs::write(&path, b"not an EPUB").unwrap();
+                path
+            })
+            .collect()
     }
 }

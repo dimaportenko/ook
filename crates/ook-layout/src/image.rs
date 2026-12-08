@@ -114,15 +114,24 @@ fn decode_raster(bytes: &[u8], format: ImageFormat, target: ImageBox, fit: Fit) 
     })?;
     // Turned before the fit: a quarter turn swaps width and height.
     image.apply_orientation(exif_orientation(bytes, format));
-    if fit == Fit::Fill {
-        // Cropped to the box's shape first, so the fit below fills the box exactly.
-        let [x, y, width, height] = centred_crop(image.width() as f32, image.height() as f32, target);
-        image = image.crop_imm(x as u32, y as u32, width as u32, height as u32);
+    // Cropped to the box's shape first, so the fit below fills the box.
+    let crop = match fit {
+        Fit::Fill => centred_crop(image.width() as f32, image.height() as f32, target),
+        Fit::Within => None,
+    };
+    if let Some([x, y, w, h]) = crop {
+        let whole = |v: f32| (v.round() as u32).max(1);
+        image = image.crop_imm(x.round() as u32, y.round() as u32, whole(w), whole(h));
     }
     let scale = fit_scale(image.width() as f32, image.height() as f32, target);
     // Shrunk to fit, never grown: growing a raster only blurs it.
     let image = if scale < 1.0 {
-        let (width, height) = scaled(image.width() as f32, image.height() as f32, scale);
+        // A crop has the box's shape to within a unit, so it's shrunk to the box exactly: rounding
+        // each side on its own left it a pixel short (#126's review).
+        let (width, height) = match crop {
+            Some(_) => (target.width, target.height),
+            None => scaled(image.width() as f32, image.height() as f32, scale),
+        };
         if image.color().has_alpha() {
             DynamicImage::ImageRgba8(shrink_premultiplied(image.into_rgba8(), width, height))
         } else {
@@ -193,16 +202,22 @@ fn decode_svg(bytes: &[u8], target: ImageBox, fit: Fit) -> Result<Raster, ImageE
                 tiny_skia::Transform::from_scale(width as f32 / size.width(), height as f32 / size.height());
             (width, height, transform)
         }
-        // Drawn at the scale that covers the box, its overflow off the pixmap's edges equally.
-        // The crop's part of the drawing, drawn at the size that fits the box.
-        Fit::Fill => {
-            let [x, y, w, h] = centred_crop(size.width(), size.height(), target);
-            let scale = fit_scale(w, h, target);
-            let (width, height) = scaled(w, h, scale);
-            let (sx, sy) = (width as f32 / w, height as f32 / h);
-            let transform = tiny_skia::Transform::from_row(sx, 0.0, 0.0, sy, -x * sx, -y * sy);
-            (width, height, transform)
-        }
+        // The crop's part of the drawing, drawn to the box exactly; or, when the crop would take
+        // too much, the whole drawing fitted.
+        Fit::Fill => match centred_crop(size.width(), size.height(), target) {
+            Some([x, y, w, h]) => {
+                let (sx, sy) = (target.width as f32 / w, target.height as f32 / h);
+                let transform = tiny_skia::Transform::from_row(sx, 0.0, 0.0, sy, -x * sx, -y * sy);
+                (target.width, target.height, transform)
+            }
+            None => {
+                let scale = fit_scale(size.width(), size.height(), target);
+                let (width, height) = scaled(size.width(), size.height(), scale);
+                let transform =
+                    tiny_skia::Transform::from_scale(width as f32 / size.width(), height as f32 / size.height());
+                (width, height, transform)
+            }
+        },
     };
     let mut pixmap = tiny_skia::Pixmap::new(width, height).ok_or(ImageError::TooLarge)?;
     resvg::render(&tree, transform, &mut pixmap.as_mut());
@@ -223,20 +238,21 @@ fn fit_scale(width: f32, height: f32, target: ImageBox) -> f32 {
     (target.width as f32 / width).min(target.height as f32 / height)
 }
 
-/// The centred part of a `width × height` image with `target`'s shape, `[x, y, width, height]` in
-/// whole units, at least one a side; the whole image when that part would crop more than
-/// [`MAX_CROP`] of a side.
-fn centred_crop(width: f32, height: f32, target: ImageBox) -> [f32; 4] {
+/// The centred part of a `width × height` image with `target`'s shape, `[x, y, width, height]`
+/// (unrounded: a raster rounds it to whole pixels, an SVG draws it as is), or `None` when that
+/// part would crop more than [`MAX_CROP`] of a side. The test is on the exact crop, before any
+/// rounding (#126's review: a 20×25 image, 16.7 % to crop, was cropped after rounding).
+fn centred_crop(width: f32, height: f32, target: ImageBox) -> Option<[f32; 4]> {
     let aspect = target.width as f32 / target.height as f32;
     let (w, h) = if width / height > aspect {
-        ((height * aspect).round().max(1.0), height)
+        (height * aspect, height)
     } else {
-        (width, (width / aspect).round().max(1.0))
+        (width, width / aspect)
     };
     if w < width * (1.0 - MAX_CROP) || h < height * (1.0 - MAX_CROP) {
-        return [0.0, 0.0, width, height];
+        return None;
     }
-    [((width - w) / 2.0).round(), ((height - h) / 2.0).round(), w, h]
+    Some([(width - w) / 2.0, (height - h) / 2.0, w, h])
 }
 
 /// `width × height` at `scale`, in whole pixels, at least one: a hairline rule stays visible.
