@@ -1119,8 +1119,8 @@ fn selection_without_menu_vetoes_swipe() {
 
 /// A centre tap on the page's text, anywhere down it, only toggles the chrome: it leaves no
 /// selection, so the next swipe turns (#144). On the iPhone's runtime with its 59 pt top inset,
-/// a tap every 17 pt from just under the chrome bar to the folio, each followed by a swipe from
-/// where it tapped, through the chapter's pages.
+/// a tap every 17 pt from just under the chrome bar (y 112) to y 775, each followed by a swipe
+/// from where it tapped, through the chapter's pages.
 #[test]
 fn centre_tap_on_text_leaves_the_next_swipe_free() {
     let mut rt = phone();

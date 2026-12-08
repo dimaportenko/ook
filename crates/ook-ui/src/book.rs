@@ -1093,17 +1093,22 @@ fn block_texts(page: &Page, headings: &[Option<u32>]) -> Vec<BlockText> {
     // can land a hair past the next layer's top. Rune's selection takes texts that overlap at all
     // vertically as one row, as a table's cells, and a tap's release then moved the selection's
     // focus into the layer above: the tap left a selection, which vetoed the next swipe. A whole
-    // point is exact in f32 and on the grid at any whole scale, wherever the safe area puts the
-    // page. `centre_tap_on_text_leaves_the_next_swipe_free` pins it. Workaround for the Rune
-    // issue drafted in #144's PR (not yet posted): remove once Rune's selection keeps texts that
-    // only touch apart.
+    // point is exact in f32, and at a whole scale (1×, 2×, 3×) it's on the grid wherever the safe
+    // area puts the page, so the layers tile exactly. At a fractional scale (a scaled macOS
+    // display) a whole point isn't a whole device pixel, so that isn't guaranteed; no overlap was
+    // seen at 1.25×–1.75× in PR #145's review. `centre_tap_on_text_leaves_the_next_swipe_free`
+    // pins it. Workaround for TODO(rune#?): the Rune issue drafted in PR #145, not yet posted.
+    // Remove once Rune's selection keeps texts that only touch apart.
     let mut texts = Vec::with_capacity(laid.len());
     let mut top = 0.0;
     for (k, (block, range, rects, [_, y1])) in laid.iter().enumerate() {
         let bottom = laid
             .get(k + 1)
             .map_or(page.height, |&(_, _, _, [next_top, _])| ((y1 + next_top) * 0.5).round());
-        let rect = [0.0, top, page.width.max(1.0), (bottom - top).max(1.0)];
+        // At least a point tall, and the next layer starts where this one ends: two splits that
+        // round to the same point never make a layer that overlaps the next.
+        let bottom = bottom.max(top + 1.0);
+        let rect = [0.0, top, page.width.max(1.0), bottom - top];
         top = bottom;
         let shifted: Vec<[f32; 4]> = rects
             .iter()
