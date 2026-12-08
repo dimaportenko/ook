@@ -592,9 +592,7 @@ fn reduced_motion_lands_taps_and_keys_at_once() {
 
 // ── The finger swipe (#137): a finger on an iPhone at 3×, one 120 Hz frame per move ─────────
 
-/// Where a finger goes down on the phone's page, on its text. Not at y 350–410 or 470: a tap
-/// there leaves a selection on the page (a selection bug at `main` too, noted in #137's PR),
-/// which vetoes the next swipe.
+/// Where a finger goes down on the phone's page, on its text.
 const Y: f32 = 500.0;
 
 /// A finger goes down at (`x`, `y`), heard in its own frame.
@@ -1099,7 +1097,7 @@ fn caught_slide_pushed_on_finishes_its_turn() {
 }
 
 /// Rule 5 for a selection with no menu up, the arbiter's own veto: a selection made the way caret
-/// browsing (#23) or a stray tap (#144) makes one, not by long press. After a long press Rune's
+/// browsing (#23) makes one, not by long press. After a long press Rune's
 /// menu and handles take the next press themselves (`selection_vetoes_swipe`); with no menu up
 /// Rune hands the finger to the strip, and only the arbiter stops it.
 #[test]
@@ -1117,4 +1115,39 @@ fn selection_without_menu_vetoes_swipe() {
     finger_up(&mut rt, 140.0, Y);
     settle(&mut rt);
     assert_eq!((current(&rt), current_edge(&rt).1), (0, 0.0));
+}
+
+/// A centre tap on the page's text, anywhere down it, only toggles the chrome: it leaves no
+/// selection, so the next swipe turns (#144). On the iPhone's runtime with its 59 pt top inset,
+/// a tap every 17 pt from just under the chrome bar to the folio, each followed by a swipe from
+/// where it tapped, through the chapter's pages.
+#[test]
+fn centre_tap_on_text_leaves_the_next_swipe_free() {
+    let mut rt = phone();
+    let mut shown = false;
+    for (k, y) in (112..=790).step_by(17).enumerate() {
+        let y = y as f32;
+        touch_tap(&mut rt, 195.0, y);
+        rt.frame(FRAME);
+        shown = !shown;
+        assert_eq!(
+            rt.presented("chrome").is_some(),
+            shown,
+            "the tap at y {y} didn't toggle the chrome"
+        );
+        let page = current(&rt);
+        finger_down(&mut rt, 300.0, y);
+        for step in 1..=4 {
+            finger_to(&mut rt, 300.0 - 20.0 * step as f32, y);
+        }
+        finger_up(&mut rt, 220.0, y);
+        for _ in 0..60 {
+            rt.frame(FRAME);
+        }
+        assert_eq!(
+            current(&rt),
+            page + 1,
+            "tap {k} at y {y}: the swipe after it didn't turn"
+        );
+    }
 }

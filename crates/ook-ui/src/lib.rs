@@ -504,7 +504,7 @@ fn step(s: &mut State, input: Input, tx: &mut Tx) -> Verdict {
     let scene = gesture::Scene {
         // Read for rule 5's veto only (#137); rule 4 (a)'s `selection` stays unfed (`scene`).
         // After a long press Rune's menu and handles take the next press themselves, but with no
-        // menu up (a selection made by caret browsing, or a stray tap's, #144) Rune hands the
+        // menu up (a selection made by caret browsing, or one left after the menu went) Rune hands the
         // finger to the strip and this is the only veto: `selection_without_menu_vetoes_swipe`.
         text_selected: tx.text_selection().is_some(),
         strip_offset: s.strip.offset(tx.clock()),
