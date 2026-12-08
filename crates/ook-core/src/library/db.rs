@@ -88,6 +88,11 @@ impl Db {
             return Err(Error::Newer { path, found, latest });
         }
         conn.pragma_update(None, "journal_mode", "WAL").map_err(open_error)?;
+        // A commit doesn't wait on fsync: on the iPhone a position save cost a median 1.65 ms and
+        // a p99 of 1.86–2.5 ms under SQLite's default FULL (#111, docs/measurements.md, slice 4).
+        // In WAL mode NORMAL still survives the app being killed, which is what the spec needs; a
+        // power loss can lose the last commits, never corrupt the database.
+        conn.pragma_update(None, "synchronous", "NORMAL").map_err(open_error)?;
         conn.pragma_update(None, "foreign_keys", true).map_err(open_error)?;
         migrate(&mut conn, MIGRATIONS).map_err(open_error)?;
         Ok(Db { conn })
@@ -263,7 +268,8 @@ mod tests {
     }
 
     /// ADR-0006: a fresh folder gets every table of the spec's schema at the latest version, in
-    /// WAL, and opening it again runs nothing (a rerun `CREATE TABLE` would fail).
+    /// WAL with `synchronous = NORMAL` (#111), and opening it again runs nothing (a rerun `CREATE
+    /// TABLE` would fail).
     #[test]
     fn migrations_apply_from_empty() {
         let dir = tempfile::tempdir().expect("temp dir");
@@ -294,6 +300,12 @@ mod tests {
             .pragma_query_value(None, "journal_mode", |row| row.get(0))
             .unwrap();
         assert_eq!(journal, "wal");
+        // 1 is NORMAL (#111: a save's p99 on the iPhone was ~2 ms under FULL).
+        let synchronous: i64 = db
+            .conn
+            .pragma_query_value(None, "synchronous", |row| row.get(0))
+            .unwrap();
+        assert_eq!(synchronous, 1);
         let foreign_keys: bool = db
             .conn
             .pragma_query_value(None, "foreign_keys", |row| row.get(0))
