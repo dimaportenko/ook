@@ -101,6 +101,11 @@ pub struct Book {
     /// A size the view took since, waiting for the resize to pause: it's laid out at the
     /// deadline (on the app's clock) unless it changes again first.
     resizing: Option<(Viewport, f32, f64)>,
+    /// Whether the awaited landing is a turn's (not a jump's or the opening's): it slides when it
+    /// lands (#135).
+    turn_awaited: bool,
+    /// Whether an awaited turn has landed since [`Book::take_landed_turn`] last asked.
+    landed_turn: bool,
 }
 
 /// A laid-out chapter the book view holds.
@@ -219,6 +224,8 @@ impl Book {
             viewport: None,
             generation: 0,
             resizing: None,
+            turn_awaited: false,
+            landed_turn: false,
         }
     }
 
@@ -404,10 +411,20 @@ impl Book {
     /// shown changed.
     pub fn turn(&mut self, delta: isize) -> bool {
         let Some(nav) = &mut self.nav else { return false };
-        let before = nav.spot();
+        let (before, awaiting) = (nav.spot(), nav.awaited().is_some());
         let next = nav.turn(delta);
+        // Turns made while a jump is awaited add to the jump: it still lands as one. A turn back
+        // onto the page on screen lands at once, and nothing is awaited.
+        self.turn_awaited = nav.awaited().is_some() && (self.turn_awaited || !awaiting);
         self.go(next);
         self.spot() != before
+    }
+
+    /// Whether a turn that waited for its chapter has landed since this was last asked, so the
+    /// view slides it in (#135). Any other landing (a jump, the opening, a re-pagination) is a
+    /// jump, which doesn't slide.
+    pub(crate) fn take_landed_turn(&mut self) -> bool {
+        std::mem::take(&mut self.landed_turn)
     }
 
     /// A jump to content document `spine_index`, at its element with `id` `fragment` or at its
@@ -417,6 +434,7 @@ impl Book {
     /// A fragment the document doesn't have lands on its start, with a warning.
     pub fn jump(&mut self, spine_index: usize, fragment: Option<&str>) {
         let Some(nav) = &mut self.nav else { return };
+        self.turn_awaited = false;
         let target = fragment.map_or(Target::Start, |id| Target::Fragment(id.to_owned()));
         let chapters = &self.chapters;
         let next = nav.jump(spine_index, target, |t| {
@@ -683,6 +701,9 @@ impl Book {
             // Re-pagination finds the reading position; it never moves it.
             let anchor = Target::Anchor(position.anchor.clone());
             next = nav.jump(spine_index, anchor, |t| resolve(&chapter, t));
+        }
+        if matches!(next, Move::Land { .. }) && std::mem::take(&mut self.turn_awaited) {
+            self.landed_turn = true;
         }
         self.go(next);
         true

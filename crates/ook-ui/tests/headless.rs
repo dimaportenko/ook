@@ -161,7 +161,7 @@ fn edge_tap_turns() {
     assert_eq!((shown(&rt), label(&rt)), (1, format!("2 of {count}")));
     tap(&mut rt, 10.0, 300.0);
     assert_eq!((shown(&rt), label(&rt)), (0, format!("1 of {count}")));
-    assert!(!rt.animating, "a tap turn snaps");
+    assert!(!rt.animating, "a tap turn's slide comes to rest");
 }
 
 /// A mouse press and release at the same point in the window, with the window at `down` (its
@@ -433,13 +433,15 @@ fn not_animating_on_still_page() {
     assert_still_for(&mut rt, 10.0);
 }
 
+/// A turn slides (#135), and once `settle` has waited the slide out nothing is left asking for
+/// frames.
 #[test]
 fn not_animating_after_turn() {
     let (mut rt, _) = league();
     press(&mut rt, Key::Right, false);
-    assert!(!rt.animating, "a key turn snaps");
+    assert!(!rt.animating, "a key turn's slide comes to rest");
     click(&mut rt, 790.0, 300.0);
-    assert!(!rt.animating, "an edge click turn snaps");
+    assert!(!rt.animating, "an edge click turn's slide comes to rest");
     assert_still_for(&mut rt, 1.0);
 }
 

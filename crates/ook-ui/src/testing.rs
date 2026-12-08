@@ -271,9 +271,32 @@ impl WakeProbe {
 /// view's layout report, which asks for the first layout, lands a frame after the view is laid
 /// out. Then it runs another frame instead of waiting.
 ///
-/// Panics if a worker sends nothing for 30 s, or the app asks the layout worker for nothing for
-/// `APP_FRAMES` frames.
+/// Then it waits out a page strip's slide (#135) at 120 Hz on the virtual clock, so the page on
+/// screen is where it rests.
+///
+/// Panics if a worker sends nothing for 30 s, the app asks the layout worker for nothing for
+/// `APP_FRAMES` frames, or a slide is still going after a virtual second.
 pub fn settle(rt: &mut Runtime<State>) {
+    settle_workers(rt);
+    let mut frames = 0;
+    while rt.state.strip.sliding() {
+        frames += 1;
+        assert!(frames <= 120, "the strip slid for a virtual second");
+        rt.frame(1.0 / 120.0);
+    }
+    if frames > 0 {
+        // A landing the slide's frames brought in.
+        settle_workers(rt);
+    }
+}
+
+/// Whether the page strip is sliding (#135): springing, or about to.
+pub fn sliding(rt: &Runtime<State>) -> bool {
+    rt.state.strip.sliding()
+}
+
+/// [`settle`], but for the workers only: a slide under way goes on sliding.
+pub fn settle_workers(rt: &mut Runtime<State>) {
     const APP_FRAMES: usize = 8;
     rt.frame(0.0);
     let mut app_frames = 0;

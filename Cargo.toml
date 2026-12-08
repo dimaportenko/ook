@@ -29,6 +29,9 @@ rune = { git = "https://github.com/anomalyco/rune", rev = "abfa9dbb48d3654453f2e
 rune-kit = { git = "https://github.com/anomalyco/rune", rev = "abfa9dbb48d3654453f2eef44dc3a12bb22eae55", default-features = false }
 # Rune's macOS helpers (`remember_frame`), from the same rev: part of Rune, a no-op off macOS.
 rune-mac = { git = "https://github.com/anomalyco/rune", rev = "abfa9dbb48d3654453f2eef44dc3a12bb22eae55" }
+# Rune's motion maths (`Spring`, `VelocityTracker`, `rubber_band`), from the same rev: part of Rune,
+# pure maths with no runtime, so the gesture arbiter and the slide stay Rune-free (ADR-0005, #135).
+rune-motion = { git = "https://github.com/anomalyco/rune", rev = "abfa9dbb48d3654453f2eef44dc3a12bb22eae55" }
 # parley at the version the pinned Rune uses; book text gets no system fonts (ADR-0001).
 parley = { version = "0.12", default-features = false, features = ["std"] }
 swash = "0.2.10"

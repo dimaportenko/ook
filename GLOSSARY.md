@@ -79,8 +79,12 @@ The outer ~20% of the **page**'s width on each side, where a **tap** asks for a 
 _Avoid_: Turn zone, hotspot
 
 **Swipe**:
-A finger moving mostly sideways across the **page**, dragging the **page strip** with it. It asks for a **page turn** if it goes far or fast enough. A mouse drag is never a swipe.
+A finger moving mostly sideways across the **page**, dragging the **page strip** with it, or a two-finger sideways swipe on a Mac trackpad. It asks for a **page turn** if it goes far or fast enough. A mouse drag is never a swipe, and neither is a mouse wheel.
 _Avoid_: Pan, fling, drag (a drag on text is a **selection gesture**)
+
+**Slide**:
+The **page strip**'s movement from where it is to the page on screen, after a **page turn** or a released **swipe**, on one spring. A turn mid-slide retargets it; a jump lands without one.
+_Avoid_: Animation, transition, scroll
 
 **Selection gesture**:
 A **gesture** that selects text: a long press, a mouse drag, a double tap or double click, or dragging a selection handle. Once a sequence is one, it never becomes a **tap** or a **swipe**.

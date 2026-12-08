@@ -94,3 +94,13 @@ Which Rune callbacks feed `Down`, `Move` and `Up` is the first task of the ticke
 - A new surface over the page needs nothing in the arbiter. It just has to take its own presses.
 - Slop and timing numbers follow Rune's. If Rune changes them, the arbiter's named constants change in the same bump.
 - Window movement is tested headlessly through Rune's public `Runtime::set_window_origin` (rune#4078, since #114): the window-move test goes through the stage's `on_screen_layout` wiring. AppKit's event order, where a drag loop's move reports can arrive after the release, is covered only by a by-hand title-bar drag.
+
+## Addendum: slice 5 (#135, #136)
+
+> **Approval delegated.** Written with #136 under the user's "yes" to the slice-5 check-ins; not a rewrite of the decision above.
+
+- **Rule 5 and rule 6's rows are being built.** #136 adds the swipe commit rule (`gesture::commit`: 40 pt or a 300 pt/s flick, mostly horizontal, cancelled when the release moves back faster than 50 pt/s), which the finger swipe (#137) and the trackpad (#138) share; those tickets add the rows that call it.
+- **`rune-motion` counts as Rune-free.** It's Rune's pure maths (`Spring`, `VelocityTracker`, `rubber_band`) with no runtime and no UI, so the arbiter and the slide's motion model (`slide.rs`) use it and still never import `rune`.
+- **Inputs carry their time.** `Down`, `Move` and `Up` carry `t`, in seconds on the window's clock: the platform event's own time where the host gives one (`Tx::input_time`, the touch's on iOS and the `NSEvent`'s on macOS), else the frame's clock (`Tx::clock`, the headless case). Rune drops the event's time from `Runtime::touch` before the handler (anomalyco/rune#4545), so headless inputs batched into one frame share a time.
+- **The selection field.** The swipe reads whether text is selected at `Down` (#137), for rule 5's veto only. Rule 4 (a), the tap that clears a selection, stays unfed until slice 9's double-tap deferral.
+- **The strip moves on a `Live` offset, not through the arbiter.** A turn is still a `Turn` verdict, accepted at once; the slide that follows is the strip's own business (`strip.rs`), landed at the model's rest because a smoothed `Live` settles far below a visible pixel (anomalyco/rune#4546).
