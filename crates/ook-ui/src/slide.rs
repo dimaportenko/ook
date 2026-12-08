@@ -80,13 +80,11 @@ impl Slide {
     }
 
     /// Holds the strip at `offset`: a finger dragging it (#137).
-    #[expect(dead_code, reason = "the finger swipe drives it, #137")]
     pub(crate) fn drag_to(&mut self, offset: f32) {
         self.motion = Motion::Held { offset };
     }
 
     /// Lets go of the strip where it is at `start`, springing to 0 from there at `velocity` (#137).
-    #[expect(dead_code, reason = "the finger swipe drives it, #137")]
     pub(crate) fn release(&mut self, velocity: f32, start: f64) {
         let (from, _) = self.sample(start);
         self.spring(from, velocity, start);
