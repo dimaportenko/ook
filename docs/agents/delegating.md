@@ -9,6 +9,19 @@ The `code-review` skill spawns two parallel reviewer subagents, and implementer 
 1. The implementer opens the PR and stops there. Its brief says: skip `code-review`; list in the PR body what you checked by hand, what you couldn't check, and every deviation from the ticket.
 2. The coordinator runs `code-review` on the PR branch against `main`, with the ticket as the spec, and sends findings back to the implementer (or fixes them in a follow-up subagent).
 
+Claims a reviewer re-checks rather than reads (slice 4 caught all three kinds stated but untrue):
+
+- **The line-change table.** The PR body lists each changed line, the edit (change its output, not just delete it) and which test went red. Implementers claimed rows they hadn't run (#95, #98, #99), and #109 only deleted lines. The reviewer re-runs at least one row itself.
+- **"Unreachable" / "can't happen".** The reviewer tries to reach it, with a test if it can. Reviews of #121, #123 and #126 each found one that was reachable.
+
+## When CI is stuck
+
+A macOS job cancelled at ~15 min with no steps run means GitHub had no runner, not a failure. Don't wait on re-runs: run the same commands locally at the PR's head (in its worktree), then merge on that and say so in the PR (`CI <job> starved; ran locally on <sha>: …`).
+
+`just check` covers all three jobs (`linux`, `macos` and `ios-sim`'s `cargo build -p ook-ios --target aarch64-apple-ios-sim`); add `just check-ios` when the PR touches `apps/ios`.
+
+A job that ran steps and failed is a real failure: fix it, never merge past it.
+
 ## What every implementer brief carries
 
 - The ticket number, and `docs/agents/running-the-app.md` for anything that needs the real app (window, clipboard, simulator, device).
