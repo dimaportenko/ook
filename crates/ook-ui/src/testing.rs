@@ -157,6 +157,32 @@ pub fn release_imports(rt: &mut Runtime<State>) {
     }
 }
 
+/// Holds the library worker back from decoding covers (#110): a cover asked for waits, showing
+/// the placeholder, until [`release_covers`]. For "while covers decode", without racing the
+/// worker. [`settle`] doesn't wait for a held worker.
+pub fn hold_covers(services: Services) -> Services {
+    Services {
+        cover_gate: Some(Gate::closed()),
+        ..services
+    }
+}
+
+/// Lets the library worker decode covers (see [`hold_covers`]). What it holds is then owed, so
+/// [`settle`] waits for it.
+pub fn release_covers(rt: &mut Runtime<State>) {
+    if let Some(gate) = &rt.state.services.cover_gate {
+        gate.open();
+    }
+}
+
+/// Holds the library worker back from decoding covers again (see [`hold_covers`]). Call it while
+/// the worker is idle (after [`settle`]).
+pub fn hold_covers_again(rt: &mut Runtime<State>) {
+    if let Some(gate) = &rt.state.services.cover_gate {
+        gate.close();
+    }
+}
+
 /// Files the library worker treats as faults in test builds, to show one bad file costs only
 /// itself (#107's review, S1). Picked under these names, they never reach `ook-core`.
 pub mod fault {
@@ -216,7 +242,7 @@ impl WakeProbe {
 
 /// Runs frames until the layout worker has finished the chapters of the focus window and the
 /// mounted pages' rasters (or failed), and the library worker has answered every file it was
-/// handed and is free to stage, waiting on the workers rather than the clock, so what a test
+/// handed and every cover it was asked to decode, unless a test holds it, waiting on the workers rather than the clock, so what a test
 /// sees never depends on timing.
 ///
 /// The library worker is waited on through its wake, and the app's own `poll` commits what it
@@ -233,7 +259,21 @@ pub fn settle(rt: &mut Runtime<State>) {
     const APP_FRAMES: usize = 8;
     rt.frame(0.0);
     let mut app_frames = 0;
+    // Whether the last frame was run with nothing owed: layout reports land a frame after the
+    // layout, so one more frame is run before returning, in case one asks for work (a cover
+    // that came into the library's grid asks for its art, #110).
+    let mut quiet = false;
     loop {
+        let owed = rt.state.shelf.imports_owed() > 0 || rt.state.book().is_some_and(Book::busy);
+        if !owed {
+            if quiet {
+                return;
+            }
+            quiet = true;
+            rt.frame(0.0);
+            continue;
+        }
+        quiet = false;
         if rt.state.shelf.imports_owed() > 0 {
             let Some(wakes) = rt.state.shelf.wait_imports(Duration::from_secs(30)) else {
                 panic!(
@@ -267,8 +307,6 @@ pub fn settle(rt: &mut Runtime<State>) {
                     rt.state.book().map_or_else(String::new, Book::debug_owed)
                 );
             }
-        } else {
-            return;
         }
         rt.frame(0.0);
     }

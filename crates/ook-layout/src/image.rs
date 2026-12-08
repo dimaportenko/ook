@@ -56,6 +56,35 @@ const FILTER: FilterType = FilterType::CatmullRom;
 /// usvg reads it only with its `svgz` feature, which Rune leaves off, and EPUB doesn't list it. Formats other than JPEG, PNG, GIF,
 /// WebP and SVG are refused.
 pub fn decode_image(bytes: &[u8], media_type: Option<&str>, target: ImageBox) -> Result<Raster, ImageError> {
+    decode(bytes, media_type, target, Fit::Within)
+}
+
+/// `bytes` decoded to fill `target`, as a library cover fills its cell (#110): cropped centred to
+/// the box's shape and scaled to it, so it's drawn one pixel to one device pixel, when that crop
+/// takes at most [`MAX_CROP`] of the image's width or height. A cover of another shape (a
+/// landscape plate, a square one) would lose its title to the crop: it's fitted whole inside the
+/// box instead, as [`decode_image`] does. A raster image smaller than the box is never grown. The
+/// formats and refusals are [`decode_image`]'s.
+pub fn decode_image_filling(bytes: &[u8], media_type: Option<&str>, target: ImageBox) -> Result<Raster, ImageError> {
+    decode(bytes, media_type, target, Fit::Fill)
+}
+
+/// How an image meets its box.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Fit {
+    /// All of it inside the box.
+    Within,
+    /// Covering the box, cropped centred to it, if that crop is small enough; else within it.
+    Fill,
+}
+
+/// The most of a cover's width or height a fill crops (#110, by eye over the corpus): the
+/// Standard Ebooks and most Gutenberg covers (1.4 to 1.6 high a wide, against the cell's 1.5) lose
+/// a sliver; Gutenberg's 4:3 Oz loses 11 %; Huckleberry Finn (1.11) or a landscape plate would
+/// lose a quarter or more, so they're fitted whole instead.
+pub const MAX_CROP: f32 = 0.15;
+
+fn decode(bytes: &[u8], media_type: Option<&str>, target: ImageBox, fit: Fit) -> Result<Raster, ImageError> {
     if target.width == 0 || target.height == 0 {
         return Err(ImageError::EmptyBox);
     }
@@ -63,14 +92,14 @@ pub fn decode_image(bytes: &[u8], media_type: Option<&str>, target: ImageBox) ->
     let target = ImageBox::new(target.width.min(MAX_SIDE), target.height.min(MAX_SIDE));
     match image::guess_format(bytes) {
         Ok(format @ (ImageFormat::Jpeg | ImageFormat::Png | ImageFormat::Gif | ImageFormat::WebP)) => {
-            decode_raster(bytes, format, target)
+            decode_raster(bytes, format, target, fit)
         }
-        _ if media_type.is_some_and(is_svg_type) || looks_like_svg(bytes) => decode_svg(bytes, target),
+        _ if media_type.is_some_and(is_svg_type) || looks_like_svg(bytes) => decode_svg(bytes, target, fit),
         _ => Err(ImageError::Unsupported),
     }
 }
 
-fn decode_raster(bytes: &[u8], format: ImageFormat, target: ImageBox) -> Result<Raster, ImageError> {
+fn decode_raster(bytes: &[u8], format: ImageFormat, target: ImageBox, fit: Fit) -> Result<Raster, ImageError> {
     let mut reader = ImageReader::with_format(Cursor::new(bytes), format);
     // `Limits` is non-exhaustive: set its fields on the default. Checked against the header,
     // before any pixel is allocated or inflated.
@@ -85,6 +114,11 @@ fn decode_raster(bytes: &[u8], format: ImageFormat, target: ImageBox) -> Result<
     })?;
     // Turned before the fit: a quarter turn swaps width and height.
     image.apply_orientation(exif_orientation(bytes, format));
+    if fit == Fit::Fill {
+        // Cropped to the box's shape first, so the fit below fills the box exactly.
+        let [x, y, width, height] = centred_crop(image.width() as f32, image.height() as f32, target);
+        image = image.crop_imm(x as u32, y as u32, width as u32, height as u32);
+    }
     let scale = fit_scale(image.width() as f32, image.height() as f32, target);
     // Shrunk to fit, never grown: growing a raster only blurs it.
     let image = if scale < 1.0 {
@@ -147,14 +181,30 @@ fn raster(image: DynamicImage) -> Raster {
     }
 }
 
-fn decode_svg(bytes: &[u8], target: ImageBox) -> Result<Raster, ImageError> {
+fn decode_svg(bytes: &[u8], target: ImageBox, fit: Fit) -> Result<Raster, ImageError> {
     let tree =
         usvg::Tree::from_data(bytes, &usvg::Options::default()).map_err(|e| ImageError::Corrupt(e.to_string()))?;
     let size = tree.size();
-    let scale = fit_scale(size.width(), size.height(), target);
-    let (width, height) = scaled(size.width(), size.height(), scale);
+    let (width, height, transform) = match fit {
+        Fit::Within => {
+            let scale = fit_scale(size.width(), size.height(), target);
+            let (width, height) = scaled(size.width(), size.height(), scale);
+            let transform =
+                tiny_skia::Transform::from_scale(width as f32 / size.width(), height as f32 / size.height());
+            (width, height, transform)
+        }
+        // Drawn at the scale that covers the box, its overflow off the pixmap's edges equally.
+        // The crop's part of the drawing, drawn at the size that fits the box.
+        Fit::Fill => {
+            let [x, y, w, h] = centred_crop(size.width(), size.height(), target);
+            let scale = fit_scale(w, h, target);
+            let (width, height) = scaled(w, h, scale);
+            let (sx, sy) = (width as f32 / w, height as f32 / h);
+            let transform = tiny_skia::Transform::from_row(sx, 0.0, 0.0, sy, -x * sx, -y * sy);
+            (width, height, transform)
+        }
+    };
     let mut pixmap = tiny_skia::Pixmap::new(width, height).ok_or(ImageError::TooLarge)?;
-    let transform = tiny_skia::Transform::from_scale(width as f32 / size.width(), height as f32 / size.height());
     resvg::render(&tree, transform, &mut pixmap.as_mut());
     // tiny-skia draws premultiplied; a Raster is straight alpha.
     let rgba = pixmap
@@ -171,6 +221,22 @@ fn decode_svg(bytes: &[u8], target: ImageBox) -> Result<Raster, ImageError> {
 /// The scale at which `width × height` just fits `target`.
 fn fit_scale(width: f32, height: f32, target: ImageBox) -> f32 {
     (target.width as f32 / width).min(target.height as f32 / height)
+}
+
+/// The centred part of a `width × height` image with `target`'s shape, `[x, y, width, height]` in
+/// whole units, at least one a side; the whole image when that part would crop more than
+/// [`MAX_CROP`] of a side.
+fn centred_crop(width: f32, height: f32, target: ImageBox) -> [f32; 4] {
+    let aspect = target.width as f32 / target.height as f32;
+    let (w, h) = if width / height > aspect {
+        ((height * aspect).round().max(1.0), height)
+    } else {
+        (width, (width / aspect).round().max(1.0))
+    };
+    if w < width * (1.0 - MAX_CROP) || h < height * (1.0 - MAX_CROP) {
+        return [0.0, 0.0, width, height];
+    }
+    [((width - w) / 2.0).round(), ((height - h) / 2.0).round(), w, h]
 }
 
 /// `width × height` at `scale`, in whole pixels, at least one: a hairline rule stays visible.

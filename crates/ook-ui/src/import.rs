@@ -23,6 +23,14 @@
 //! nothing reopens the library from `Shelf::Failed` today, and a ticket that adds a retry must
 //! wait for (or not sweep under) the old worker.
 //!
+//! **Cover decodes** (#110) run on the same worker, beside the imports: the library asks for a
+//! cover by its file name and the box it's drawn in, and the worker reads the file and decodes it
+//! to fill that box (`ook_layout::decode_image_filling`). A decode asked for while a later one
+//! for the same cover waits in the queue is answered as superseded without decoding, so a window
+//! being resized asks for many sizes but the worker decodes only the latest. Every decode asked
+//! for is owed one answer, as every file is, so `testing::settle` waits for exactly those. A
+//! worker that dies owes no decode: the library forgets what it asked for and asks again.
+//!
 //! On iOS the picked files are open in place, inside the security scope RuneView keeps open for
 //! each picked URL, and staging copies them then (ADR-0006). RuneView keeps the scopes of the
 //! **64 most recently picked files across picks** (Rune's `MAX_ACTIVE_SCOPES`, a FIFO), so a
@@ -31,11 +39,13 @@
 //! opens in place without `NSFileCoordinator`, so an iCloud file not yet downloaded is a #112
 //! walk check. **No headless test reaches the scope:** the walk imports from Files on the phone.
 
+use std::collections::VecDeque;
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 
 use ook_core::library::{Importer, Library, Staged};
+use ook_layout::{ImageBox, Raster};
 use rune::Waker;
 
 use crate::gate::Gate;
@@ -44,12 +54,31 @@ use crate::gate::Gate;
 enum Job {
     /// Stage each file, in order.
     Import(Vec<PathBuf>),
+    /// Decode the cover file `path` (stored as `name`) to fill `size`.
+    Decode {
+        name: String,
+        path: PathBuf,
+        size: ImageBox,
+    },
 }
 
-/// One file staged, or why it couldn't be.
-struct Done {
-    source: PathBuf,
-    staged: Result<Staged, String>,
+/// What the worker answers: one per file staged, one per decode asked for.
+enum Done {
+    /// One file staged, or why it couldn't be.
+    Staged {
+        source: PathBuf,
+        staged: Result<Staged, String>,
+    },
+    Decoded(Decoded),
+}
+
+/// A cover decoded for the box it was asked for.
+pub(crate) struct Decoded {
+    pub(crate) name: String,
+    pub(crate) size: ImageBox,
+    /// The raster, or why there's none (the file is gone, or the image is corrupt or too
+    /// large); `None` when a later decode of the same cover was already queued.
+    pub(crate) raster: Option<Result<Raster, String>>,
 }
 
 /// The worker's ends of its channels.
@@ -58,13 +87,31 @@ struct Worker {
     done: Receiver<Done>,
 }
 
+/// The tests' holds on the worker: before each file it stages, and before each cover it decodes.
+/// Always `None` in the apps.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Holds {
+    pub(crate) imports: Option<Gate>,
+    pub(crate) covers: Option<Gate>,
+}
+
+impl Holds {
+    #[cfg(feature = "testing")]
+    /// Whether a hold is closed with work behind it: then the worker is parked and everything
+    /// queued after that work waits too.
+    fn holding(&self, files: usize, decodes: usize) -> bool {
+        let closed = |gate: &Option<Gate>| gate.as_ref().is_some_and(|g| !g.is_open());
+        (closed(&self.imports) && files > 0) || (closed(&self.covers) && decodes > 0)
+    }
+}
+
 impl Worker {
-    fn spawn(importer: Importer, gate: Option<Gate>, wake: Waker) -> Worker {
+    fn spawn(importer: Importer, holds: Holds, wake: Waker) -> Worker {
         let (jobs, job_rx) = channel();
         let (done_tx, done) = channel();
         std::thread::Builder::new()
             .name("ook-library".into())
-            .spawn(move || run(importer, gate, job_rx, done_tx, wake))
+            .spawn(move || run(importer, holds, job_rx, done_tx, wake))
             .expect("spawn the library worker");
         Worker { jobs, done }
     }
@@ -86,18 +133,44 @@ impl Drop for Ending {
     }
 }
 
-fn run(importer: Importer, gate: Option<Gate>, jobs: Receiver<Job>, done: Sender<Done>, wake: Waker) {
+fn run(importer: Importer, holds: Holds, jobs: Receiver<Job>, done: Sender<Done>, wake: Waker) {
     let ending = Ending {
         done: Some(done),
         wake: wake.clone(),
     };
     let Some(done) = &ending.done else { return };
-    // Ends when the library's state goes and its sender with it.
-    while let Ok(job) = jobs.recv() {
+    let mut queue = VecDeque::new();
+    loop {
+        // Ends when the library's state goes and its sender with it.
+        if queue.is_empty() {
+            match jobs.recv() {
+                Ok(job) => queue.push_back(job),
+                Err(_) => return,
+            }
+        }
+        // Everything asked for so far, so a decode can see a later one for the same cover.
+        queue.extend(jobs.try_iter());
+        let Some(job) = queue.pop_front() else { continue };
         match job {
+            Job::Decode { name, path, size } => {
+                let superseded = queue
+                    .iter()
+                    .any(|job| matches!(job, Job::Decode { name: later, .. } if *later == name));
+                let raster = (!superseded).then(|| {
+                    if let Some(gate) = &holds.covers {
+                        gate.wait_open();
+                    }
+                    catch_unwind(AssertUnwindSafe(|| decode_cover(&path, size)))
+                        .unwrap_or_else(|panic| Err(format!("decoding panicked: {}", panic_message(&panic))))
+                });
+                if done.send(Done::Decoded(Decoded { name, size, raster })).is_err() {
+                    return;
+                }
+                wake();
+            }
             Job::Import(sources) => {
                 for source in sources {
-                    if let Some(gate) = &gate {
+                    if let Some(gate) = &holds.imports {
                         gate.wait_open();
                     }
                     #[cfg(feature = "testing")]
@@ -108,7 +181,7 @@ fn run(importer: Importer, gate: Option<Gate>, jobs: Receiver<Job>, done: Sender
                         importer.stage(&source).map_err(|e| e.to_string())
                     }))
                     .unwrap_or_else(|panic| Err(format!("staging panicked: {}", panic_message(&panic))));
-                    if done.send(Done { source, staged }).is_err() {
+                    if done.send(Done::Staged { source, staged }).is_err() {
                         return;
                     }
                     wake();
@@ -116,6 +189,17 @@ fn run(importer: Importer, gate: Option<Gate>, jobs: Receiver<Job>, done: Sender
             }
         }
     }
+}
+
+/// The cover file at `path` decoded to fill `size`. An SVG is told by its extension too, as the
+/// importer wrote it from the book's media type (`<uuid>.cover.svg`).
+fn decode_cover(path: &Path, size: ImageBox) -> Result<Raster, String> {
+    let bytes = std::fs::read(path).map_err(|e| format!("couldn't read {}: {e}", path.display()))?;
+    let media_type = path
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("svg"))
+        .then_some("image/svg+xml");
+    ook_layout::decode_image_filling(&bytes, media_type, size).map_err(|e| e.to_string())
 }
 
 fn panic_message(panic: &Box<dyn std::any::Any + Send>) -> &str {
@@ -130,10 +214,14 @@ fn panic_message(panic: &Box<dyn std::any::Any + Send>) -> &str {
 #[derive(Default)]
 pub(crate) struct Imports {
     worker: Option<Worker>,
-    /// The tests' hold on the worker (`Services::import_gate`, always `None` in the apps).
-    gate: Option<Gate>,
+    /// The tests' holds on the worker (`Services::import_gate` and `cover_gate`).
+    holds: Holds,
     /// Files handed to the worker and not yet committed or written off.
     owed: usize,
+    /// Cover decodes asked of the worker and not yet answered.
+    decodes: usize,
+    /// Decodes answered since the last [`Imports::poll`], for the library's covers.
+    decoded: Vec<Decoded>,
     /// The run so far: every batch picked since the worker was last idle.
     total: usize,
     added: usize,
@@ -141,6 +229,8 @@ pub(crate) struct Imports {
     /// The status line: the run's progress, then its summary until the next run starts, edit
     /// mode opens or a book opens.
     status: Option<String>,
+    /// A worker died owing decodes (see [`Imports::lost_decodes`]).
+    lost: bool,
     /// What the worker's wakes go through in tests, so `testing::settle` waits on the wake the
     /// app gets, not on the channel (the line-change rule for `wake()`).
     #[cfg(feature = "testing")]
@@ -152,9 +242,9 @@ pub(crate) struct Imports {
 }
 
 impl Imports {
-    pub(crate) fn new(gate: Option<Gate>) -> Imports {
+    pub(crate) fn new(holds: Holds) -> Imports {
         Imports {
-            gate,
+            holds,
             ..Imports::default()
         }
     }
@@ -170,7 +260,32 @@ impl Imports {
         }
         self.owed += sources.len();
         self.total += sources.len();
-        let mut job = Job::Import(sources);
+        self.send(Job::Import(sources), library, now, wake);
+        self.status = Some(self.line());
+    }
+
+    /// Asks the worker to decode the cover file `name` to fill `size` (#110). Its answer comes
+    /// back through [`Imports::take_decoded`] after a poll.
+    pub(crate) fn decode(&mut self, name: String, size: ImageBox, library: &Library, now: i64, wake: &Waker) {
+        let path = match library.file_path(&name) {
+            Ok(path) => path,
+            // Not a bare file name: refused without asking the worker.
+            Err(e) => {
+                self.decoded.push(Decoded {
+                    name,
+                    size,
+                    raster: Some(Err(e.to_string())),
+                });
+                return;
+            }
+        };
+        self.decodes += 1;
+        self.send(Job::Decode { name, path, size }, library, now, wake);
+    }
+
+    /// Hands `job` (already counted as owed) to the worker, starting one if there's none (the
+    /// first job, or the last worker died).
+    fn send(&mut self, mut job: Job, library: &Library, now: i64, wake: &Waker) {
         for _ in 0..2 {
             if self.worker.is_none() {
                 self.worker = Some(self.spawn(library, wake));
@@ -179,49 +294,84 @@ impl Imports {
             match worker.jobs.send(job) {
                 Ok(()) => break,
                 // It died and no poll has noticed yet: take in what it sent, write off the rest
-                // of what it owed, and hand the batch to a new one.
+                // of what it owed, and hand the job to a new one.
                 Err(std::sync::mpsc::SendError(back)) => {
-                    let Job::Import(sources) = &back;
-                    let batch = sources.len();
-                    self.owed -= batch;
+                    let (files, decodes) = match &back {
+                        Job::Import(sources) => (sources.len(), 0),
+                        Job::Decode { .. } => (0, 1),
+                    };
+                    self.owed -= files;
+                    self.decodes -= decodes;
                     self.retire(library, now);
-                    self.owed += batch;
+                    self.owed += files;
+                    self.decodes += decodes;
                     job = back;
                 }
             }
         }
-        self.status = Some(self.line());
     }
 
     fn spawn(&self, library: &Library, wake: &Waker) -> Worker {
         #[cfg(feature = "testing")]
         let wake = &self.probe.wrap(wake.clone());
-        Worker::spawn(library.importer(), self.gate.clone(), wake.clone())
+        Worker::spawn(library.importer(), self.holds.clone(), wake.clone())
     }
 
-    /// Commits whatever the worker has staged. `Some(true)` when the run just ended (the list
-    /// should be read again), `Some(false)` when something changed, `None` when nothing did.
+    /// Commits whatever the worker has staged, and keeps the decodes it answered for
+    /// [`Imports::take_decoded`]. `Some(true)` when an import run just ended (the list should be
+    /// read again), `Some(false)` when something changed, `None` when nothing did.
     pub(crate) fn poll(&mut self, library: &Library, now: i64) -> Option<bool> {
         let mut changed = false;
+        let mut ended = false;
         while let Some(worker) = &self.worker {
             match worker.done.try_recv() {
                 Ok(done) => {
                     self.took();
-                    self.commit(done, library, now);
+                    ended |= self.answer(done, library, now);
                     changed = true;
                 }
                 Err(TryRecvError::Empty) => break,
                 // The worker died (it wakes the app as it goes).
                 Err(TryRecvError::Disconnected) => {
-                    log::error!("the library worker died with {} files owed", self.owed);
+                    log::error!(
+                        "the library worker died with {} files and {} decodes owed",
+                        self.owed,
+                        self.decodes
+                    );
                     let owed = self.owed;
                     self.retire(library, now);
                     changed |= owed > 0;
+                    ended |= owed > 0;
                     break;
                 }
             }
         }
-        changed.then_some(self.owed == 0)
+        changed.then_some(ended)
+    }
+
+    /// Takes in one answer; true when it ended an import run.
+    fn answer(&mut self, done: Done, library: &Library, now: i64) -> bool {
+        match done {
+            Done::Staged { source, staged } => {
+                self.commit(source, staged, library, now);
+                self.owed == 0
+            }
+            Done::Decoded(decoded) => {
+                self.decodes = self.decodes.saturating_sub(1);
+                self.decoded.push(decoded);
+                false
+            }
+        }
+    }
+
+    /// The cover decodes answered since this was last called.
+    pub(crate) fn take_decoded(&mut self) -> Vec<Decoded> {
+        std::mem::take(&mut self.decoded)
+    }
+
+    /// Whether a worker that died took decodes with it unanswered: the library asks again.
+    pub(crate) fn lost_decodes(&mut self) -> bool {
+        std::mem::take(&mut self.lost)
     }
 
     /// Drops a dead worker: commits what it sent before it died and counts the rest as failed.
@@ -229,14 +379,21 @@ impl Imports {
         if let Some(worker) = self.worker.take() {
             while let Ok(done) = worker.done.try_recv() {
                 self.took();
-                self.commit(done, library, now);
+                self.answer(done, library, now);
             }
             // The worker's last wake was for its end.
             self.took();
         }
-        self.failed += self.owed;
-        self.owed = 0;
-        self.status = Some(self.line());
+        if self.decodes > 0 {
+            self.lost = true;
+            self.decodes = 0;
+        }
+        // Only a run under way has a line to end.
+        if self.owed > 0 {
+            self.failed += self.owed;
+            self.owed = 0;
+            self.status = Some(self.line());
+        }
     }
 
     /// Counts one wake's worth taken in (an answer, or the worker's end), for `testing::settle`.
@@ -247,21 +404,18 @@ impl Imports {
         }
     }
 
-    /// Whether the worker owes anything: only then can a poll have something to commit, and
-    /// need the clock.
+    /// Whether the worker owes anything, or a decode was answered without it: only then can a
+    /// poll have something to take in, and need the clock.
     pub(crate) fn owes(&self) -> bool {
-        self.owed > 0
+        self.owed > 0 || self.decodes > 0 || !self.decoded.is_empty()
     }
 
-    fn commit(&mut self, done: Done, library: &Library, now: i64) {
+    fn commit(&mut self, source: PathBuf, staged: Result<Staged, String>, library: &Library, now: i64) {
         self.owed = self.owed.saturating_sub(1);
-        match done
-            .staged
-            .and_then(|staged| library.commit(staged, now).map_err(|e| e.to_string()))
-        {
+        match staged.and_then(|staged| library.commit(staged, now).map_err(|e| e.to_string())) {
             Ok(_) => self.added += 1,
             Err(error) => {
-                log::warn!("import of {} failed: {error}", done.source.display());
+                log::warn!("import of {} failed: {error}", source.display());
                 self.failed += 1;
             }
         }
@@ -296,14 +450,15 @@ impl Imports {
         self.status = Some(message);
     }
 
-    /// How many files the worker owes and is free to stage (the tests' gate, if any, is open):
-    /// what `testing::settle` waits for (#52).
+    /// How many answers the worker owes and is free to give: files and decodes, unless a test
+    /// holds the worker on one of them (then everything queued behind waits too). What
+    /// `testing::settle` waits for (#52).
     #[cfg(feature = "testing")]
     pub(crate) fn owed(&self) -> usize {
-        if self.gate.as_ref().is_none_or(Gate::is_open) {
-            self.owed
-        } else {
+        if self.holds.holding(self.owed, self.decodes) {
             0
+        } else {
+            self.owed + self.decodes
         }
     }
 
@@ -311,12 +466,13 @@ impl Imports {
     #[cfg(feature = "testing")]
     pub(crate) fn debug_owed(&self) -> String {
         format!(
-            "{} of {} files owed ({} added, {} failed), gate {:?}, worker {}",
+            "{} of {} files owed ({} added, {} failed), {} decodes owed, holds {:?}, worker {}",
             self.owed,
             self.total,
             self.added,
             self.failed,
-            self.gate,
+            self.decodes,
+            self.holds,
             if self.worker.is_some() { "running" } else { "none" }
         )
     }
@@ -333,5 +489,50 @@ impl Imports {
     #[cfg(feature = "testing")]
     pub(crate) fn taken(&self) -> u64 {
         self.taken
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use super::*;
+
+    /// A window resized by dragging asks for a cover at many sizes; the worker decodes only the
+    /// latest one queued and answers the others as superseded, so a drag doesn't queue seconds of
+    /// stale decodes. Every decode is still answered (what `testing::settle` counts on).
+    #[test]
+    fn only_the_latest_decode_queued_for_a_cover_is_done() {
+        let library = crate::testing::TestLibrary::new();
+        let config = library.config();
+        std::fs::create_dir_all(&config.books_dir).unwrap();
+        let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="2" height="3"><rect width="2" height="3" fill="red"/></svg>"#;
+        let path = config.books_dir.join("a.cover.svg");
+        std::fs::write(&path, svg).unwrap();
+        let (jobs, job_rx) = channel();
+        let (done_tx, done) = channel();
+        for size in [ImageBox::new(10, 15), ImageBox::new(20, 30)] {
+            let (name, path) = ("a.cover.svg".to_owned(), path.clone());
+            jobs.send(Job::Decode { name, path, size }).unwrap();
+        }
+        drop(jobs);
+        run(
+            library.library().importer(),
+            Holds::default(),
+            job_rx,
+            done_tx,
+            Arc::new(|| {}),
+        );
+        let answers: Vec<(ImageBox, Option<(u32, u32)>)> = done
+            .try_iter()
+            .map(|done| match done {
+                Done::Decoded(d) => (d.size, d.raster.map(|r| r.map(|r| (r.width, r.height)).unwrap())),
+                Done::Staged { .. } => panic!("nothing was imported"),
+            })
+            .collect();
+        assert_eq!(
+            answers,
+            [(ImageBox::new(10, 15), None), (ImageBox::new(20, 30), Some((20, 30)))]
+        );
     }
 }

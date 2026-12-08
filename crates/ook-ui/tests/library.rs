@@ -78,8 +78,16 @@ fn grid_titles(rt: &Rt) -> Vec<String> {
     covers.into_iter().map(|(_, t)| t).collect()
 }
 
-/// An EPUB of two short chapters titled `title`, by `author`.
+/// An EPUB of two short chapters titled `title`, by `author`, with no cover.
 fn epub(title: &str, author: &str) -> Vec<u8> {
+    epub_with_cover(title, author, None)
+}
+
+/// A cover image in an EPUB: its file name, media type and bytes.
+type CoverFile<'a> = (&'a str, &'a str, &'a [u8]);
+
+/// [`epub`] with `cover` as its cover image (EPUB 2's `<meta name="cover">`).
+fn epub_with_cover(title: &str, author: &str, cover: Option<CoverFile>) -> Vec<u8> {
     use std::io::Write;
     let chapter = |heading: &str| {
         format!(
@@ -94,7 +102,11 @@ fn epub(title: &str, author: &str) -> Vec<u8> {
         (
             "content.opf",
             format!(
-                r#"<?xml version="1.0" encoding="utf-8"?><package xmlns="http://www.idpf.org/2007/opf" version="2.0" unique-identifier="id"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">{title}</dc:identifier><dc:title>{title}</dc:title><dc:creator>{author}</dc:creator><dc:language>en</dc:language></metadata><manifest><item id="one" href="one.xhtml" media-type="application/xhtml+xml"/><item id="two" href="two.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="one"/><itemref idref="two"/></spine></package>"#
+                r#"<?xml version="1.0" encoding="utf-8"?><package xmlns="http://www.idpf.org/2007/opf" version="2.0" unique-identifier="id"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">{title}</dc:identifier><dc:title>{title}</dc:title><dc:creator>{author}</dc:creator><dc:language>en</dc:language>{cover_meta}</metadata><manifest><item id="one" href="one.xhtml" media-type="application/xhtml+xml"/><item id="two" href="two.xhtml" media-type="application/xhtml+xml"/>{cover_item}</manifest><spine><itemref idref="one"/><itemref idref="two"/></spine></package>"#,
+                cover_meta = if cover.is_some() { r#"<meta name="cover" content="cover"/>"# } else { "" },
+                cover_item = cover.map_or(String::new(), |(href, media_type, _)| format!(
+                    r#"<item id="cover" href="{href}" media-type="{media_type}"/>"#
+                )),
             ),
         ),
         ("one.xhtml", chapter("One")),
@@ -107,6 +119,10 @@ fn epub(title: &str, author: &str) -> Vec<u8> {
     for (name, body) in files {
         zip.start_file(name, stored).unwrap();
         zip.write_all(body.as_bytes()).unwrap();
+    }
+    if let Some((href, _, bytes)) = cover {
+        zip.start_file(href, stored).unwrap();
+        zip.write_all(bytes).unwrap();
     }
     zip.finish().unwrap().into_inner()
 }
@@ -501,8 +517,8 @@ fn ink_in(rt: &mut Rt, scale: f32, [x, y, w, h]: [f32; 4]) -> u8 {
     min
 }
 
-/// A cover with no art (all of them until #110) is a tinted card with the title and author on
-/// it, in the ink, inside the cover's cell.
+/// A cover with no art (a book without a cover image) is a tinted card with the title and author
+/// on it, in the ink, inside the cover's cell.
 #[test]
 fn placeholder_cover_shows_title_and_author() {
     let library = TestLibrary::new();
@@ -1279,8 +1295,8 @@ fn assert_still_for(rt: &mut Rt, seconds: f64, state: &str) {
 /// (about 0.7 s: see `TRANSITION_FRAMES`).
 const PRESS_FEEDBACK_FRAMES: usize = TRANSITION_FRAMES;
 
-/// The library draws nothing at rest: empty, with covers, after coming back from a book, in edit
-/// mode and with the delete dialog open.
+/// The library draws nothing at rest: empty, with a cover decoding and decoded, after coming back
+/// from a book, in edit mode and with the delete dialog open.
 #[test]
 fn not_animating_in_library_states() {
     let library = TestLibrary::new();
@@ -1289,6 +1305,16 @@ fn not_animating_in_library_states() {
     assert_still_for(&mut rt, 10.0, "the empty library");
 
     let id = library.seed_fixture("holmes");
+    // Its cover decoding, held, and then decoded (#110).
+    let mut rt = testing::headless(testing::hold_covers(library.services()), PHONE, 3.0);
+    rt.set_safe_area(PORTRAIT_INSETS);
+    rt.set_titlebar_inset(0.0);
+    settle(&mut rt);
+    assert_still_for(&mut rt, 10.0, "a cover decoding");
+    testing::release_covers(&mut rt);
+    settle(&mut rt);
+    assert!(shows_holmes(&mut rt, 3.0, &cover(id)) < SAME_ART, "the art didn't land");
+    assert_still_for(&mut rt, 10.0, "the grid with its art");
     let mut rt = phone(&library);
     assert_still_for(&mut rt, 10.0, "the grid");
 
@@ -1785,4 +1811,397 @@ fn an_import_landing_under_the_delete_dialog() {
         rt.presented(&delete_badge(first)).is_none(),
         "Escape didn't leave edit mode"
     );
+}
+
+// Covers (#110): the book's own art, decoded on the library worker to fill the cell at the
+// display's scale, and the placeholder until then, or when the art can't be had.
+
+/// The pixels of the cover keyed `key` as drawn at `scale`: (width, height, RGBA) in device
+/// pixels, from the cell's top-left.
+fn drawn_cover(rt: &mut Rt, scale: f32, key: &str) -> (usize, usize, Vec<u8>) {
+    let [x, y, w, h] = rect(rt, key);
+    let pixels = rt.capture_subtree_pixels("library").expect("the library draws");
+    let (width, _, rgba) = pixels.to_rgba().expect("CPU pixels");
+    let (x0, y0) = ((x * scale).round() as usize, (y * scale).round() as usize);
+    let (cw, ch) = ((w * scale).round() as usize, (h * scale).round() as usize);
+    let mut out = Vec::with_capacity(cw * ch * 4);
+    for py in y0..y0 + ch {
+        let row = (py * width as usize + x0) * 4;
+        out.extend_from_slice(&rgba[row..row + cw * 4]);
+    }
+    (cw, ch, out)
+}
+
+/// The mean difference per channel between the cover drawn in `key`'s cell and `want`, over the
+/// cell less a 6 pt margin (the rounded corners).
+fn cover_differs_by(rt: &mut Rt, scale: f32, key: &str, want: &ook_layout::Raster) -> f32 {
+    let (cw, ch, got) = drawn_cover(rt, scale, key);
+    let margin = (6.0 * scale) as usize;
+    let (mut sum, mut n) = (0u64, 0u64);
+    for y in margin..ch - margin {
+        for x in margin..cw - margin {
+            let g = &got[(y * cw + x) * 4..][..3];
+            let (wx, wy) = (x.min(want.width as usize - 1), y.min(want.height as usize - 1));
+            let w = &want.rgba[(wy * want.width as usize + wx) * 4..][..3];
+            sum += g.iter().zip(w).map(|(a, b)| u64::from(a.abs_diff(*b))).sum::<u64>();
+            n += 3;
+        }
+    }
+    sum as f32 / n as f32
+}
+
+/// The mean RGB over the cover in `key`'s cell, its corners left out.
+fn cover_colour(rt: &mut Rt, scale: f32, key: &str) -> [u8; 3] {
+    let (cw, ch, got) = drawn_cover(rt, scale, key);
+    let margin = (6.0 * scale) as usize;
+    let mut sum = [0u64; 3];
+    let mut n = 0u64;
+    for y in margin..ch - margin {
+        for x in margin..cw - margin {
+            for c in 0..3 {
+                sum[c] += u64::from(got[(y * cw + x) * 4 + c]);
+            }
+            n += 1;
+        }
+    }
+    sum.map(|v| (v / n) as u8)
+}
+
+/// pg1661's cover decoded to fill a box the size of `key`'s cell at `scale`, as the decoder makes
+/// it (#104).
+fn holmes_cover_for(rt: &Rt, scale: f32, key: &str) -> ook_layout::Raster {
+    let [_, _, w, h] = rect(rt, key);
+    let book = ook_core::Publication::open(ook_testkit::fixture("pg1661.epub")).unwrap();
+    let cover = book.metadata().cover.expect("pg1661 has a cover");
+    let size = ook_layout::ImageBox::new((w * scale).round() as u32, (h * scale).round() as u32);
+    ook_layout::decode_image_filling(&cover.bytes, Some(&cover.media_type), size).unwrap()
+}
+
+/// How close a cover drawn from the decoder's raster at its cell's size comes to it. The cell is
+/// a whole number of device pixels, so the art is drawn a pixel to a pixel and the difference is
+/// 0; the 2× raster stretched over a 3× cell is about 1.8 off, and the placeholder far more.
+const SAME_ART: f32 = 0.5;
+
+/// Whether `key`'s cell shows Sherlock Holmes's cover, decoded for that cell at `scale`.
+fn shows_holmes(rt: &mut Rt, scale: f32, key: &str) -> f32 {
+    let want = holmes_cover_for(rt, scale, key);
+    cover_differs_by(rt, scale, key, &want)
+}
+
+/// A cover shows the book's own art, sharp at the screen's scale (#102 story 5): pg1661's cell
+/// holds the cover decoded at the cell's size at the Mac's 2×, at 3× once the window moves to a
+/// 3× display (decoded again for it), and on the phone at 3×. Its title isn't drawn over it.
+#[test]
+fn cover_shows_book_art() {
+    let library = TestLibrary::new();
+    let id = library.seed_fixture("holmes");
+    let mut rt = mac(&library);
+    let at_2x = shows_holmes(&mut rt, 2.0, &cover(id));
+    assert!(at_2x < SAME_ART, "at 2× the cell is {at_2x} from the art");
+    assert!(
+        rt.presented(&format!("cover-{id}-title")).is_none(),
+        "the title is drawn over the art"
+    );
+
+    rt.set_viewport(MAC, 3.0);
+    settle(&mut rt);
+    let at_3x = shows_holmes(&mut rt, 3.0, &cover(id));
+    assert!(
+        at_3x < SAME_ART,
+        "at 3× the cell is {at_3x} from the art decoded for 3×"
+    );
+
+    let mut rt = phone(&library);
+    let phone_3x = shows_holmes(&mut rt, 3.0, &cover(id));
+    assert!(phone_3x < SAME_ART, "on the phone the cell is {phone_3x} from the art");
+}
+
+/// A square cover would lose a third of its width to a crop, and with it its title: it's fitted
+/// whole in the middle of its cell, on the placeholder's tint, with no title drawn over it.
+#[test]
+fn a_cover_of_another_shape_is_fitted_whole() {
+    let library = TestLibrary::new();
+    let square = r##"<svg xmlns="http://www.w3.org/2000/svg" width="300" height="300"><rect width="300" height="300" fill="#d02010"/></svg>"##;
+    let id = library.seed(
+        "square",
+        &epub_with_cover(
+            "Square Art",
+            "A. Painter",
+            Some(("cover.svg", "image/svg+xml", square.as_bytes())),
+        ),
+    );
+    let mut rt = mac(&library);
+    assert!(
+        rt.presented(&format!("cover-{id}-title")).is_none(),
+        "the title is drawn"
+    );
+    let [x, y, w, h] = rect(&rt, &cover(id));
+    let (cw, ch, got) = drawn_cover(&mut rt, 2.0, &cover(id));
+    let at = |fx: f32, fy: f32| {
+        let (px, py) = ((fx * cw as f32) as usize, (fy * ch as f32) as usize);
+        let p = &got[(py * cw + px) * 4..][..3];
+        [p[0], p[1], p[2]]
+    };
+    let red = at(0.5, 0.5);
+    assert!(red[0] > 180 && red[1] < 80, "the middle isn't the art: {red:?}");
+    // The art is as wide as the cell, so a sixth of the height above and below is the tint.
+    for (what, p) in [("above", at(0.5, 0.06)), ("below", at(0.5, 0.94))] {
+        assert!(
+            p.iter().all(|&c| (200..255).contains(&c)),
+            "{what} the art is {p:?}, not the tint ({x}, {y}, {w}, {h})"
+        );
+    }
+    // A pixel in from the side: the art runs to the edge, crisp (no soft clip fading it).
+    let edge = at(1.5 / cw as f32, 0.5);
+    eprintln!(
+        "[DEBUG] {:?} {:?}",
+        (0..12).map(|i| at(i as f32 / cw as f32, 0.5)).collect::<Vec<_>>(),
+        at(0.5, 0.5)
+    );
+    assert!(
+        edge[0] > 180 && edge[1] < 80,
+        "the art doesn't reach the cell's sides: {edge:?}"
+    );
+}
+
+/// A cover SVG of one colour, 2:3, behind a licence comment longer than a kilobyte, so only its
+/// media type says it's an SVG (#104's sniffing reads the first kilobyte).
+fn solid_svg(colour: &str) -> Vec<u8> {
+    format!(r#"<?xml version="1.0"?><!-- {} --><svg xmlns="http://www.w3.org/2000/svg" width="200" height="300"><rect width="200" height="300" fill="{colour}"/></svg>"#, "Licensed to the reader. ".repeat(50)).into_bytes()
+}
+
+/// A PNG's signature and a header claiming `width × height` 8-bit grey, and no pixels: too large
+/// to be a cover, refused from its header (#104's limits).
+fn png_header(width: u32, height: u32) -> Vec<u8> {
+    let crc = |bytes: &[u8]| {
+        let mut crc = 0xFFFF_FFFFu32;
+        for &b in bytes {
+            crc ^= u32::from(b);
+            for _ in 0..8 {
+                crc = if crc & 1 == 1 {
+                    (crc >> 1) ^ 0xEDB8_8320
+                } else {
+                    crc >> 1
+                };
+            }
+        }
+        !crc
+    };
+    let chunk = |kind: &[u8], data: &[u8]| {
+        let body = [kind, data].concat();
+        [&(data.len() as u32).to_be_bytes()[..], &body, &crc(&body).to_be_bytes()].concat()
+    };
+    let ihdr = [&width.to_be_bytes()[..], &height.to_be_bytes(), &[8, 0, 0, 0, 0]].concat();
+    [
+        &b"\x89PNG\r\n\x1a\n"[..],
+        &chunk(b"IHDR", &ihdr),
+        &chunk(b"IDAT", &[]),
+        &chunk(b"IEND", &[]),
+    ]
+    .concat()
+}
+
+/// A cover that can't be had shows the placeholder, its title and author on the tint (#104's
+/// `Corrupt` and `TooLarge`, and a cover file gone from the data folder), beside a book whose art
+/// shows. The library still comes to rest.
+#[test]
+fn undecodable_cover_shows_placeholder() {
+    let library = TestLibrary::new();
+    let holmes = library.seed_fixture("holmes");
+    let corrupt = library.seed(
+        "corrupt",
+        &epub_with_cover(
+            "Corrupt Cover",
+            "A. Writer",
+            Some(("cover.jpg", "image/jpeg", b"not a JPEG at all")),
+        ),
+    );
+    let huge = library.seed(
+        "huge",
+        &epub_with_cover(
+            "Huge Cover",
+            "A. Writer",
+            Some(("cover.png", "image/png", &png_header(9000, 9000))),
+        ),
+    );
+    let gone = library.seed(
+        "gone",
+        &epub_with_cover(
+            "Gone Cover",
+            "A. Writer",
+            Some(("cover.svg", "image/svg+xml", &solid_svg("#c03020"))),
+        ),
+    );
+    let books = library.library().list().unwrap();
+    let gone_cover = books
+        .iter()
+        .find(|b| b.id == gone)
+        .unwrap()
+        .cover_name
+        .clone()
+        .expect("a cover was written");
+    std::fs::remove_file(library.config().books_dir.join(gone_cover)).unwrap();
+    for id in [corrupt, huge, gone] {
+        let name = &books.iter().find(|b| b.id == id).unwrap().cover_name;
+        assert!(name.is_some(), "book {id}'s cover wasn't stored, so this tests nothing");
+    }
+
+    let mut rt = mac(&library);
+    assert!(
+        shows_holmes(&mut rt, 2.0, &cover(holmes)) < SAME_ART,
+        "the good cover shows its art"
+    );
+    for (id, title) in [(corrupt, "Corrupt Cover"), (huge, "Huge Cover"), (gone, "Gone Cover")] {
+        assert!(
+            rt.presented(&format!("cover-{id}-title")).is_some(),
+            "{title}: no placeholder title"
+        );
+        let [r, g, b] = cover_colour(&mut rt, 2.0, &cover(id));
+        assert!(
+            (200..250).contains(&r) && (200..250).contains(&g) && (200..255).contains(&b),
+            "{title}: the cell is {:?}, not the placeholder's tint",
+            [r, g, b]
+        );
+    }
+    assert_still_for(&mut rt, 10.0, "the library with undecodable covers");
+}
+
+/// Importing a book again with new art shows the new art (#110: the cover file changed, so it's
+/// decoded again), by a finger on the phone.
+#[test]
+fn reimport_redecodes_cover() {
+    let library = TestLibrary::new();
+    let files = tempfile::tempdir().unwrap();
+    let mut rt = phone(&library);
+    let red = epub_with_cover(
+        "Art Book",
+        "A. Painter",
+        Some(("cover.svg", "image/svg+xml", &solid_svg("#d02010"))),
+    );
+    let source = file(files.path(), "art.epub", &red);
+    press_add(&mut rt, tap);
+    pick(&mut rt, Some(vec![source.clone()]));
+    let id = rt.state.library_books()[0].id;
+    let [r, g, b] = cover_colour(&mut rt, 3.0, &cover(id));
+    assert!(r > 180 && g < 80 && b < 80, "the first art isn't red: {:?}", [r, g, b]);
+
+    let blue = epub_with_cover(
+        "Art Book",
+        "A. Painter",
+        Some(("cover.svg", "image/svg+xml", &solid_svg("#1040d0"))),
+    );
+    file(files.path(), "art.epub", &blue);
+    press_add(&mut rt, tap);
+    pick(&mut rt, Some(vec![source]));
+    assert_eq!(rt.state.library_books()[0].id, id, "the re-import made a new book");
+    let [r, g, b] = cover_colour(&mut rt, 3.0, &cover(id));
+    assert!(b > 180 && r < 80, "the re-imported art isn't blue: {:?}", [r, g, b]);
+}
+
+/// A memory warning while a book is open drops the library's decoded covers (#102), and they're
+/// decoded again when the library shows: until then the placeholder shows. Without the warning
+/// the art is there the moment the book closes. The library worker's decodes are held, so what
+/// shows in between doesn't depend on timing.
+#[test]
+fn memory_warning_drops_covers_while_reading() {
+    let library = TestLibrary::new();
+    let id = library.seed_fixture("holmes");
+    let mut rt = testing::headless(testing::hold_covers(library.services()), PHONE, 3.0);
+    rt.set_safe_area(PORTRAIT_INSETS);
+    rt.set_titlebar_inset(0.0);
+    settle(&mut rt);
+    assert!(
+        rt.presented(&format!("cover-{id}-title")).is_some(),
+        "a held decode shows the placeholder"
+    );
+    testing::release_covers(&mut rt);
+    settle(&mut rt);
+    assert!(shows_holmes(&mut rt, 3.0, &cover(id)) < SAME_ART, "the art shows");
+
+    // Read and come back: the art is kept.
+    testing::hold_covers_again(&mut rt);
+    open_book(&mut rt, id);
+    close_book(&mut rt);
+    assert!(
+        shows_holmes(&mut rt, 3.0, &cover(id)) < SAME_ART,
+        "the art went without a warning"
+    );
+
+    // Read, a memory warning, and come back: the placeholder, until the art is decoded again.
+    open_book(&mut rt, id);
+    rt.update_if(ook_ui::on_memory_warning);
+    close_book(&mut rt);
+    assert!(
+        rt.presented(&format!("cover-{id}-title")).is_some(),
+        "the art was kept through the memory warning"
+    );
+    testing::release_covers(&mut rt);
+    settle(&mut rt);
+    assert!(
+        shows_holmes(&mut rt, 3.0, &cover(id)) < SAME_ART,
+        "the art wasn't decoded again"
+    );
+}
+
+/// While covers are still decoding the library takes input (#102 story 22's rule for covers):
+/// Edit and Done work and a cover opens its book, and the art shows once the decodes land.
+#[test]
+fn library_takes_input_while_covers_decode() {
+    let library = TestLibrary::new();
+    let id = library.seed_fixture("holmes");
+    let mut rt = testing::headless(testing::hold_covers(library.services()), PHONE, 3.0);
+    rt.set_safe_area(PORTRAIT_INSETS);
+    rt.set_titlebar_inset(0.0);
+    settle(&mut rt);
+    let edit = centre_of(&rt, "edit-toggle");
+    act(&mut rt, tap, edit);
+    assert!(rt.presented(&delete_badge(id)).is_some(), "Edit didn't open edit mode");
+    act(&mut rt, tap, edit);
+    assert!(rt.presented(&delete_badge(id)).is_none(), "Done didn't leave edit mode");
+    open_book(&mut rt, id);
+    close_book(&mut rt);
+    assert!(
+        rt.presented(&format!("cover-{id}-title")).is_some(),
+        "the decode wasn't held"
+    );
+    testing::release_covers(&mut rt);
+    settle(&mut rt);
+    assert!(shows_holmes(&mut rt, 3.0, &cover(id)) < SAME_ART, "the art didn't land");
+}
+
+/// A finger drag up the phone's grid by `dy` points from `(x, y)`, as the phone sends it, then
+/// the scroll's glide runs out and the decodes it asked for land.
+fn swipe_up(rt: &mut Rt, (x, y): (f32, f32), dy: f32) {
+    rt.touch(1, TouchPhase::Started, x, y, 0.0);
+    for step in 1..=10 {
+        rt.frame(1.0 / 60.0);
+        let t = step as f64 / 60.0;
+        rt.touch(1, TouchPhase::Moved, x, y - dy * step as f32 / 10.0, t);
+    }
+    rt.touch(1, TouchPhase::Ended, x, y - dy, 11.0 / 60.0);
+    for _ in 0..180 {
+        rt.frame(1.0 / 60.0);
+    }
+    settle(rt);
+}
+
+/// Only the covers near the grid's viewport are decoded (the memory bound): a cover far down a
+/// long library gets its art when a swipe brings it near, as the phone scrolls.
+#[test]
+fn scrolling_brings_far_covers_their_art() {
+    let library = TestLibrary::new();
+    for i in 0..14 {
+        library.seed_fixture(&format!("copy-{i}"));
+    }
+    let mut rt = phone(&library);
+    // The grid's last cover, seven rows down, past what counts as near.
+    let last = cover(rt.state.library_books().last().unwrap().id);
+    assert!(rect(&rt, &last)[1] > 2.0 * PHONE.1, "the last cover isn't far down");
+    while rect(&rt, &last)[1] + rect(&rt, &last)[3] > PHONE.1 - PORTRAIT_INSETS[2] {
+        let before = rect(&rt, &last)[1];
+        swipe_up(&mut rt, (PHONE.0 * 0.5, 600.0), 400.0);
+        assert!(rect(&rt, &last)[1] < before, "the swipe didn't scroll");
+    }
+    let off = shows_holmes(&mut rt, 3.0, &last);
+    assert!(off < SAME_ART, "the cover scrolled into view is {off} from its art");
 }

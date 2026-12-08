@@ -25,7 +25,7 @@ pub use blocks::{Block, BlockTree, ContainerBlock, ElementPath, TextBlock};
 pub use cache::{ChapterCache, LayoutKey};
 pub use chapter::Chapter;
 pub use fonts::FontLibrary;
-pub use image::{ImageBox, ImageError, decode_image};
+pub use image::{ImageBox, ImageError, MAX_CROP, decode_image, decode_image_filling};
 pub use page::{Glyph, GlyphRun, Page, Segment};
 pub use parse::ParseError;
 pub use raster::{Raster, RasterContext, raster};

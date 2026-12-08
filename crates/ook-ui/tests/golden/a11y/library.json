@@ -118,8 +118,8 @@
               "bounds": [
                 16.0,
                 88.0,
-                140.8,
-                211.2
+                140.5,
+                211.0
               ],
               "key": "cover-2",
               "name": "Open Second Book",
@@ -132,10 +132,10 @@
                 "scroll-into-view"
               ],
               "bounds": [
-                172.8,
+                172.5,
                 88.0,
-                140.8,
-                211.2
+                140.5,
+                211.0
               ],
               "key": "cover-1",
               "name": "Open First Book",

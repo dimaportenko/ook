@@ -9,18 +9,23 @@
 //! Add opens the system file picker, and the picked files are imported on the library worker
 //! (`import`, #107), with their progress and then a summary in the header's status line. Add
 //! leaves edit mode, and opening edit mode clears the status line. Edit shows a delete button on
-//! each cover, and deleting asks first (#109). Covers get their art in #110.
+//! each cover, and deleting asks first (#109). A cover shows the book's art once the library
+//! worker has decoded it for the cell (`covers`, #110), and the placeholder until then.
+
+use std::collections::HashSet;
 
 use ook_core::Position;
 use ook_core::library::{self, Library};
+use ook_layout::ImageBox;
 use rune::{
-    Align, Cx, El, FileDialogFilesResult, FileDialogOptions, Icon, Key, KeyEvent, ScrollSpec, TextStyle, Tx, col, el,
-    oklch, row, text,
+    Align, Cx, El, FileDialogFilesResult, FileDialogOptions, Icon, Key, KeyEvent, Pixels, ScrollSpec, SurfaceFit,
+    TextStyle, Tx, col, el, oklch, row, text,
 };
 use rune_kit::{Button, ButtonVariant, ControlSize, Dialog, IconButton, IconButtonVariant};
 
 use crate::book::Opening;
-use crate::import::Imports;
+use crate::covers::Covers;
+use crate::import::{Holds, Imports};
 use crate::{Source, State, ink, kit, paper};
 
 /// What the reader is doing on the library screen (#109).
@@ -45,6 +50,8 @@ pub(crate) enum Shelf {
         mode: Mode,
         /// The library worker, its imports and the status line (boxed: it's most of the size).
         imports: Box<Imports>,
+        /// The covers' decoded art.
+        covers: Box<Covers>,
     },
     /// The database won't open or is newer than this Ook, or there's no data folder: the
     /// message shows in place of the grid, and nothing else here works until it's fixed by hand.
@@ -57,6 +64,19 @@ impl Shelf {
         match self {
             Shelf::Open { books, .. } => books,
             Shelf::Closed | Shelf::Failed(_) => &[],
+        }
+    }
+
+    /// Whether a cover decode is asked for and unanswered (`--snap --settle` waits for them).
+    pub(crate) fn decoding(&self) -> bool {
+        matches!(self, Shelf::Open { covers, .. } if covers.decoding())
+    }
+
+    /// A memory warning: drops the covers that aren't near the library's viewport, which with a
+    /// book open is all of them (#102).
+    pub(crate) fn trim_covers(&mut self) {
+        if let Shelf::Open { covers, .. } = self {
+            covers.trim();
         }
     }
 
@@ -177,7 +197,11 @@ pub(crate) fn show(s: &mut State) {
 /// (#122's review): no dialog is drawn for it, and Escape would otherwise do nothing.
 fn reload(s: &mut State) {
     if let Shelf::Open {
-        library, books, mode, ..
+        library,
+        books,
+        mode,
+        covers,
+        ..
     } = &mut s.shelf
     {
         match library.list() {
@@ -187,6 +211,12 @@ fn reload(s: &mut State) {
                 return;
             }
         }
+        covers.keep(
+            &books
+                .iter()
+                .filter_map(|b| b.cover_name.as_deref())
+                .collect::<HashSet<_>>(),
+        );
         if let Mode::Deleting(id) = *mode
             && !books.iter().any(|b| b.id == id)
         {
@@ -239,26 +269,83 @@ fn picked(s: &mut State, answer: FileDialogFilesResult, tx: &mut Tx) {
     tx.instant();
 }
 
-/// Commits what the library worker has staged, and reads the list again when a run ends. True
-/// when something on screen changed. Runs whichever screen shows: a run goes on while a book is
-/// open.
+/// Commits what the library worker has staged, and reads the list again when a run ends; takes
+/// in the covers it decoded. True when something on screen changed. Runs whichever screen shows:
+/// a run goes on while a book is open.
 pub(crate) fn poll(s: &mut State) -> bool {
     let clock = s.services.clock.clone();
-    let Shelf::Open { library, imports, .. } = &mut s.shelf else {
+    let Shelf::Open {
+        library,
+        imports,
+        covers,
+        ..
+    } = &mut s.shelf
+    else {
         return false;
     };
     if !imports.owes() {
         return false;
     }
-    match imports.poll(library, clock()) {
-        None => false,
-        Some(ended) => {
-            if ended {
-                reload(s);
-            }
-            true
-        }
+    let polled = imports.poll(library, clock());
+    let art = covers.took(imports.take_decoded());
+    // A worker that died took its decodes with it: the near covers are asked for again.
+    //
+    // **No headless test reaches this:** `testing::fault` kills the worker on a picked file only,
+    // and a cover fault would kill each new worker in turn. By hand: none (a worker dying is a bug
+    // in its own right); `a_dead_worker_ends_its_run_and_the_next_add_starts_another` covers the
+    // respawn.
+    let again = if imports.lost_decodes() {
+        covers.lost();
+        covers.wants()
+    } else {
+        Vec::new()
+    };
+    if polled == Some(true) {
+        reload(s);
     }
+    ask(s, again);
+    polled.is_some() || art
+}
+
+/// Asks the library worker for the covers in `wants`, each decoded to fill its size.
+fn ask(s: &mut State, wants: Vec<(String, ImageBox)>) {
+    if wants.is_empty() {
+        return;
+    }
+    let Some(wake) = s.wake.clone() else {
+        // Only before `setup`: nothing is laid out before the first frame.
+        debug_assert!(false, "covers asked for before setup");
+        return;
+    };
+    let now = (s.services.clock)();
+    let Shelf::Open { library, imports, .. } = &mut s.shelf else {
+        return;
+    };
+    for (name, size) in wants {
+        imports.decode(name, size, library, now, &wake);
+    }
+}
+
+/// The cover `name` is laid out at `rect`: asks for its art if it's near the grid's viewport and
+/// isn't decoded for this size and scale. A report changes nothing on screen.
+fn cover_laid_out(s: &mut State, name: &str, rect: [f32; 4], tx: &mut Tx) {
+    tx.live_only();
+    let Shelf::Open { covers, .. } = &mut s.shelf else {
+        return;
+    };
+    if let Some(size) = covers.laid_out(name, rect, tx.scale()) {
+        ask(s, vec![(name.to_owned(), size)]);
+    }
+}
+
+/// The grid's viewport is `rect`: asks for the art of the covers that came near.
+fn grid_laid_out(s: &mut State, rect: [f32; 4], tx: &mut Tx) {
+    tx.live_only();
+    let Shelf::Open { covers, .. } = &mut s.shelf else {
+        return;
+    };
+    let wants = covers.viewport(rect);
+    ask(s, wants);
 }
 
 fn open(services: &crate::Services) -> Shelf {
@@ -270,7 +357,11 @@ fn open(services: &crate::Services) -> Shelf {
             library,
             books: Vec::new(),
             mode: Mode::Browsing,
-            imports: Box::new(Imports::new(services.import_gate.clone())),
+            imports: Box::new(Imports::new(Holds {
+                imports: services.import_gate.clone(),
+                covers: services.cover_gate.clone(),
+            })),
+            covers: Box::default(),
         },
         Err(e) => {
             log::error!("{e}");
@@ -286,12 +377,14 @@ fn open_book(s: &mut State, id: i64, tx: &mut Tx) {
         library,
         books,
         imports,
+        covers,
         ..
     } = &mut s.shelf
     else {
         return;
     };
     imports.clear_status();
+    covers.hide();
     let Some(book) = books.iter().find(|b| b.id == id) else {
         return;
     };
@@ -432,7 +525,7 @@ pub(crate) fn view(s: &State, cx: &mut Cx<State>) -> El {
         Shelf::Closed => el().grow(1.0),
         Shelf::Failed(message) => notice(message.clone()),
         Shelf::Open { books, .. } if books.is_empty() => notice("No books yet".into()),
-        Shelf::Open { books, .. } => grid(books, width, mode != Mode::Browsing),
+        Shelf::Open { books, covers, .. } => grid(books, covers, width, cx.env().scale, mode != Mode::Browsing),
     };
     let screen = col()
         .pin(Some(left), Some(top + band), Some(right), Some(bottom))
@@ -515,17 +608,27 @@ fn notice(message: String) -> El {
     )
 }
 
-/// The covers in rows, as many columns as fit `width` (at least two), scrolling vertically.
-fn grid(books: &[library::Book], width: f32, editing: bool) -> El {
+/// The covers in rows, as many columns as fit `width` (at least two), scrolling vertically. A
+/// cover is a whole number of device pixels (at `scale`) wide and high, so its art, decoded to
+/// that size, is drawn a pixel to a pixel; what's left over goes to the right margin.
+fn grid(books: &[library::Book], covers: &Covers, width: f32, scale: f32, editing: bool) -> El {
     let columns = (((width - 2.0 * PAD + GAP) / (MIN_COVER + GAP)).floor() as usize).max(2);
     let cover_width = ((width - 2.0 * PAD - GAP * (columns - 1) as f32) / columns as f32).max(1.0);
+    let scale = scale.max(1.0);
+    let size = (
+        ((cover_width * scale).floor() / scale).max(1.0),
+        (cover_width * 1.5 * scale).round() / scale,
+    );
     let rows = books.chunks(columns).map(|chunk| {
-        row()
-            .gap(GAP)
-            .children(chunk.iter().map(|book| cover(book, cover_width, editing)))
+        row().gap(GAP).children(chunk.iter().map(|book| {
+            let art = book.cover_name.as_deref().and_then(|name| covers.pixels(name));
+            cover(book, art, size, editing)
+        }))
     });
     col()
         .key("library-grid")
+        // Where the covers come near, so their art is asked for (`covers`).
+        .on_layout_tx(grid_laid_out)
         .role("list")
         .grow(1.0)
         .min_h(0.0)
@@ -556,22 +659,38 @@ static TRASH: Icon = Icon {
     body: r#"<path d="M3 4.5H13M6.5 4.5V3H9.5V4.5M4.5 4.5L5 13H11L11.5 4.5M7 7V11M9 7V11" fill="none" stroke="currentColor" stroke-width="1.2"/>"#,
 };
 
-/// A book's cover, 2:3: for now always the placeholder, its title and author on a quiet tint
-/// (#110 draws the book's art). The whole cover is one button, "Open <title>"; in edit mode it
-/// is none (a tap does nothing) and carries a delete button, "Delete <title>", instead.
-fn cover(book: &library::Book, width: f32, editing: bool) -> El {
+/// A book's cover, 2:3: its `art` filling the cell, cropped centred (decoded to the cell's size,
+/// so drawn a pixel to a pixel) or, for a cover of another shape, fitted whole on the tint; until
+/// then, or when it has none, the placeholder: its title and author on a quiet tint. The whole cover is one button, "Open <title>"; in edit mode it is
+/// none (a tap does nothing) and carries a delete button, "Delete <title>", instead.
+fn cover(book: &library::Book, art: Option<&Pixels>, (width, height): (f32, f32), editing: bool) -> El {
     let id = book.id;
     let mut cover = col()
         .key(cover_key(id))
-        .size(width, width * 1.5)
-        .padding(12.0)
-        .gap(6.0)
+        .size(width, height)
         .radius(4.0)
-        .fill(tint())
-        .clip_soft(4.0);
+        // A crisp rounded edge: a soft clip would fade the art's outer 4 pt.
+        .clip_rounded(4.0);
+    cover = match art {
+        // A cover of another shape is fitted whole, on the tint (`ook_layout::MAX_CROP`).
+        Some(_) => cover.fill(tint()),
+        None => placeholder(cover, book, editing),
+    };
+    // The art fills the cover. It's keyed on the cover file's name, so a re-imported cover is a
+    // new element, which reports where it's laid out and so asks for its art (`covers`).
+    if let Some(name) = book.cover_name.clone() {
+        let mut layer = el()
+            .key(format!("art-{name}"))
+            .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+            .a11y_hidden()
+            .on_layout_tx(move |s: &mut State, rect, tx: &mut Tx| cover_laid_out(s, &name, rect, tx));
+        if let Some(art) = art {
+            layer = layer.pixels_fit(art, SurfaceFit::Fit);
+        }
+        cover = cover.child(layer);
+    }
     cover = if editing {
-        // Room above the title for the delete button, which sits in the corner.
-        cover.pt(40.0).role("group").label(book.title.clone())
+        cover.role("group").label(book.title.clone())
     } else {
         cover
             .role("button")
@@ -579,6 +698,40 @@ fn cover(book: &library::Book, width: f32, editing: bool) -> El {
             .focusable(true)
             .on_press_tx(move |s: &mut State, tx: &mut Tx| open_book(s, id, tx))
     };
+    if editing {
+        // A 28 pt button in a 44 pt hit area (the iOS touch minimum): the wrapper takes the
+        // press, labelled and focusable, and the drawn button inside is just the look. It sits
+        // in the corner, over the art or above the placeholder's title.
+        let look = IconButton::new(&TRASH)
+            .variant(IconButtonVariant::Danger)
+            .control_size(ControlSize::Large)
+            .build(&kit())
+            .a11y_hidden()
+            .focusable(false);
+        cover = cover.child(
+            el().key(delete_key(id))
+                .role("button")
+                .label(format!("Delete {}", book.title))
+                .focusable(true)
+                .size(DELETE_HIT, DELETE_HIT)
+                .center()
+                .pin(None, Some(0.0), Some(0.0), None)
+                .on_press(move |s: &mut State| s.shelf.set_mode(Mode::Deleting(id)))
+                .child(look),
+        );
+    }
+    cover
+}
+
+/// The placeholder in `cover`: the book's title and author on the tint, with room above the
+/// title for the delete button in edit mode.
+fn placeholder(cover: El, book: &library::Book, editing: bool) -> El {
+    let id = book.id;
+    let mut cover = cover
+        .padding(12.0)
+        .gap(6.0)
+        .fill(tint())
+        .pt(if editing { 40.0 } else { 12.0 });
     cover = cover.child(
         text(book.title.clone())
             .key(format!("cover-{id}-title"))
@@ -597,27 +750,6 @@ fn cover(book: &library::Book, width: f32, editing: bool) -> El {
                 .color(quiet())
                 .wrap()
                 .shrink(),
-        );
-    }
-    if editing {
-        // A 28 pt button in a 44 pt hit area (the iOS touch minimum): the wrapper takes the
-        // press, labelled and focusable, and the drawn button inside is just the look.
-        let look = IconButton::new(&TRASH)
-            .variant(IconButtonVariant::Danger)
-            .control_size(ControlSize::Large)
-            .build(&kit())
-            .a11y_hidden()
-            .focusable(false);
-        cover = cover.child(
-            el().key(delete_key(id))
-                .role("button")
-                .label(format!("Delete {}", book.title))
-                .focusable(true)
-                .size(DELETE_HIT, DELETE_HIT)
-                .center()
-                .pin(None, Some(0.0), Some(0.0), None)
-                .on_press(move |s: &mut State| s.shelf.set_mode(Mode::Deleting(id)))
-                .child(look),
         );
     }
     cover
