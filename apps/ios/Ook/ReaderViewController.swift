@@ -11,5 +11,8 @@ final class ReaderViewController: UIViewController {
         runeView.frame = view.bounds
         runeView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         view.addSubview(runeView)
+        #if DEBUG || OOK_PROBE
+        TapProbe.start(on: runeView)
+        #endif
     }
 }
