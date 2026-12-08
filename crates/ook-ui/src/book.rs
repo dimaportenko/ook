@@ -615,6 +615,9 @@ impl Book {
                 self.toc = toc;
                 // Opening the book awaits its stored position, or the start of its first chapter.
                 let at = start.spine_index;
+                // A layout asked for before this carried the placeholder focus 0, and the worker
+                // took it; tell it where the book opened, or it never lays that chapter out (#125).
+                let _ = self.jobs.send(Job::Focus(at));
                 self.nav = Some(Navigator::open(spine_count, Some(start)));
                 (self.opened_at, self.focus, self.spine_count) = (at, at, spine_count);
             }
