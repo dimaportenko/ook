@@ -1,0 +1,136 @@
+#111's throwaway Rust probe, for device measurements (docs/agents/measuring-on-device.md, step 2).
+Apply it in a measuring worktree only, never commit the result:  git apply docs/agents/probe-rust.patch
+Made against main @ 0473f66; if it no longer applies, apply by hand and refresh this file.
+- build-rust.sh: OOK_DEV_BUILD=1, so the build reads com.dimaportenko.ook.dev/
+- ook-ios app(): OOK_PROBE_DIR=<name> opens .dev/probe/<name>; OOK_PROBE_CLEAN removes .dev/probe and exits
+- library::add: OOK_PROBE_IMPORT=<folder under HOME> imports its EPUBs as if picked
+- [PROBE] eprintln!s: save_us, decode_ms, stage_ms, "art landed", "import start", "import run ended",
+  times in ms from the view's creation (ook_ui::probe_ms)
+
+diff --git a/apps/ios/build-rust.sh b/apps/ios/build-rust.sh
+index 75c420f..cb9181a 100755
+--- a/apps/ios/build-rust.sh
++++ b/apps/ios/build-rust.sh
+@@ -12,7 +12,7 @@ profile=""
+ # PATH) picks the toolchain from rust-toolchain.toml; .cargo/config.toml sets the iOS minimum.
+ cd "$SRCROOT/../.."
+ exec env -i \
+-    HOME="$HOME" \
++    HOME="$HOME" OOK_DEV_BUILD=1 \
+     PATH="${CARGO_HOME:-$HOME/.cargo}/bin:/usr/bin:/bin:/usr/sbin:/sbin" \
+     ${CARGO_HOME:+CARGO_HOME="$CARGO_HOME"} \
+     ${RUSTUP_HOME:+RUSTUP_HOME="$RUSTUP_HOME"} \
+diff --git a/apps/ios/ook-ios/src/lib.rs b/apps/ios/ook-ios/src/lib.rs
+index a865a45..7249c73 100644
+--- a/apps/ios/ook-ios/src/lib.rs
++++ b/apps/ios/ook-ios/src/lib.rs
+@@ -11,7 +11,17 @@ use rune::{App, GpuBackend};
+ /// container on iOS, so the folder is its Application Support, ADR-0006). Books come in through
+ /// Add and the Files picker (#107); nothing is compiled in.
+ pub fn app() -> App<State> {
+-    build(ook_ui::data_folder(None, std::env::home_dir().as_deref()))
++    let _ = ook_ui::probe_ms();
++    let home = std::env::home_dir();
++    let probe = home.as_ref().map(|h| h.join("Library/Application Support/com.dimaportenko.ook.dev/probe"));
++    if std::env::var_os("OOK_PROBE_CLEAN").is_some() {
++        let r = std::fs::remove_dir_all(probe.as_ref().unwrap());
++        eprintln!("[PROBE] cleaned probe dir: {r:?}");
++        std::process::exit(0);
++    }
++    let dir = std::env::var("OOK_PROBE_DIR").ok().map(|d| probe.unwrap().join(d));
++    eprintln!("[PROBE] data dir {dir:?}");
++    build(ook_ui::data_folder(dir, home.as_deref()))
+ }
+ 
+ /// The app over `data`, drawn with Rune's native Metal backend (#24: wgpu's start-up is slow on
+diff --git a/crates/ook-ui/src/import.rs b/crates/ook-ui/src/import.rs
+index 5f01d2c..6e840dd 100644
+--- a/crates/ook-ui/src/import.rs
++++ b/crates/ook-ui/src/import.rs
+@@ -219,8 +219,10 @@ fn decode(
+         if let Some(gate) = &holds.covers {
+             gate.wait_open();
+         }
+-        catch_unwind(AssertUnwindSafe(|| decode_cover(&path, size)))
+-            .unwrap_or_else(|panic| Err(format!("decoding panicked: {}", panic_message(&panic))))
++        let probe_start = std::time::Instant::now();
++        let r = catch_unwind(AssertUnwindSafe(|| decode_cover(&path, size)));
++        eprintln!("[PROBE] t={:.1} decode_ms {:.2} {}x{} {}", crate::probe_ms(), probe_start.elapsed().as_secs_f64() * 1e3, size.width, size.height, name);
++        r.unwrap_or_else(|panic| Err(format!("decoding panicked: {}", panic_message(&panic))))
+     });
+     if done.send(Done::Decoded(Decoded { name, size, raster })).is_err() {
+         return false;
+@@ -236,12 +238,14 @@ fn stage(importer: &Importer, source: PathBuf, holds: &Holds, done: &Sender<Done
+     }
+     #[cfg(feature = "testing")]
+     crate::testing::fault::kill_worker_on(&source);
++    let probe_start = std::time::Instant::now();
+     let staged = catch_unwind(AssertUnwindSafe(|| {
+         #[cfg(feature = "testing")]
+         crate::testing::fault::panic_on(&source);
+         importer.stage(&source).map_err(|e| e.to_string())
+     }))
+     .unwrap_or_else(|panic| Err(format!("staging panicked: {}", panic_message(&panic))));
++    eprintln!("[PROBE] t={:.1} stage_ms {:.1}", crate::probe_ms(), probe_start.elapsed().as_secs_f64() * 1e3);
+     if done.send(Done::Staged { source, staged }).is_err() {
+         return false;
+     }
+diff --git a/crates/ook-ui/src/lib.rs b/crates/ook-ui/src/lib.rs
+index 933ba74..c30d860 100644
+--- a/crates/ook-ui/src/lib.rs
++++ b/crates/ook-ui/src/lib.rs
+@@ -142,6 +142,10 @@ impl std::fmt::Debug for Services {
+     }
+ }
+ 
++/// [PROBE] throwaway: ms since the probe clock started.
++pub static PROBE_T0: std::sync::LazyLock<std::time::Instant> = std::sync::LazyLock::new(std::time::Instant::now);
++pub fn probe_ms() -> f64 { PROBE_T0.elapsed().as_secs_f64() * 1000.0 }
++
+ /// The short commit this build was made from, `-dirty` if the tree had changes, `unknown`
+ /// outside git (`build.rs`).
+ #[allow(clippy::disallowed_macros, reason = "a build-stamp value from build.rs, not a path")]
+diff --git a/crates/ook-ui/src/library.rs b/crates/ook-ui/src/library.rs
+index b65de85..d6b8abe 100644
+--- a/crates/ook-ui/src/library.rs
++++ b/crates/ook-ui/src/library.rs
+@@ -180,7 +180,11 @@ pub(crate) fn save_position(s: &mut State) {
+     if reading.stored.as_ref() == Some(position) {
+         return;
+     }
+-    if let Err(e) = library.save_position(reading.id, position, (s.services.clock)()) {
++    let probe_now = (s.services.clock)();
++    let probe_start = std::time::Instant::now();
++    let probe_r = library.save_position(reading.id, position, probe_now);
++    eprintln!("[PROBE] save_us {:.1}", probe_start.elapsed().as_secs_f64() * 1e6);
++    if let Err(e) = probe_r {
+         log::warn!("couldn't save book {}'s reading position: {e}", reading.id);
+     }
+     reading.stored = Some(position.clone());
+@@ -250,6 +254,14 @@ fn add(s: &mut State, tx: &mut Tx) {
+         ..FileDialogOptions::default()
+     }
+     .filter("EPUB books", &["epub"]);
++    if let Some(dir) = std::env::var_os("OOK_PROBE_IMPORT") {
++        let mut files: Vec<std::path::PathBuf> = std::fs::read_dir(std::env::home_dir().unwrap().join(dir))
++            .unwrap().map(|e| e.unwrap().path()).collect();
++        files.sort();
++        eprintln!("[PROBE] t={:.1} import start {}", crate::probe_ms(), files.len());
++        picked(s, Ok(Some(files)), tx);
++        return;
++    }
+     tx.open_files(options, picked);
+ }
+ 
+@@ -306,7 +318,11 @@ pub(crate) fn poll(s: &mut State) -> bool {
+     } else {
+         Vec::new()
+     };
++    if art {
++        eprintln!("[PROBE] t={:.1} art landed", crate::probe_ms());
++    }
+     if polled == Some(true) {
++        eprintln!("[PROBE] t={:.1} import run ended", crate::probe_ms());
+         reload(s);
+     }
+     ask(s, again);

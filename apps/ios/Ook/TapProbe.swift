@@ -25,9 +25,13 @@ import os
 /// point, phase and timestamp.
 @MainActor enum TapProbe {
     private static var timers: [DispatchSourceTimer] = []
+    private static var started = false
     private static let log = OSLog(subsystem: "com.dimaportenko.ook", category: .pointsOfInterest)
 
     static func start(on view: UIView) {
+        // Once per process: a second reader view would fire the plan twice.
+        guard !started else { return }
+        started = true
         guard let plan = ProcessInfo.processInfo.environment["OOK_PROBE"], !plan.isEmpty else { return }
         let start = DispatchTime.now()
         for step in plan.split(separator: ";") {
