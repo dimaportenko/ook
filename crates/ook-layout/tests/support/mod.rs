@@ -4,12 +4,19 @@
 #![allow(dead_code)]
 
 use ook_core::ReadingSettings;
-use ook_layout::{BlockTree, BookEngine, Chapter, ContentDocument, NoResources, Page, ReaderEngine, Viewport};
+use ook_layout::{
+    BlockTree, BookEngine, Chapter, ContentDocument, ImageBox, NoResources, Page, ReaderEngine, Viewport,
+};
 
 pub const VIEWPORT: Viewport = Viewport {
     width: 600.0,
     height: 860.0,
 };
+
+/// The library's cover cell in device pixels (#110): a Mac's default 900 pt window has five
+/// columns of 160.5 × 241 pt cells, at 2×; an iPhone in portrait two of 171 × 256.5 pt, at 3×.
+pub const MAC_CELL: ImageBox = ImageBox::new(321, 482);
+pub const PHONE_CELL: ImageBox = ImageBox::new(513, 770);
 
 pub fn fixture(name: &str) -> Vec<u8> {
     std::fs::read(ook_testkit::fixture(name)).unwrap()

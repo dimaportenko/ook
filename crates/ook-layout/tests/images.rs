@@ -4,7 +4,7 @@
 mod support;
 
 use ook_core::Publication;
-use ook_layout::{ImageBox, ImageError, decode_image};
+use ook_layout::{ImageBox, ImageError, decode_image, decode_image_filling};
 use support::fixture;
 
 const RED: [u8; 3] = [255, 0, 0];
@@ -134,6 +134,98 @@ fn aspect_kept_and_never_upscaled() {
     let rule = png(image::RgbaImage::from_pixel(300, 2, image::Rgba([0, 0, 0, 255])));
     let r = decode_image(&rule, None, ImageBox::new(30, 30)).unwrap();
     assert_eq!((r.width, r.height), (30, 1), "a hairline stays visible");
+}
+
+/// A library cover fills its 2:3 cell (#110): cropped centred to the box's shape and scaled to
+/// it, so it's drawn one image pixel to one device pixel, when the crop takes at most
+/// `MAX_CROP` (15 %) of a side; a cover of another shape is fitted whole instead, so it keeps its
+/// title. A raster is never grown. The fixtures are 20×30, red over blue.
+#[test]
+fn filling_covers_the_box_cropped_centred() {
+    // Either side of `MAX_CROP` (15 %), on the exact crop: 100×130 needs 13.3 % off its width and
+    // fills the box; 100×125 needs 16.7 % and is shown whole.
+    let plain = |w, h| png(image::RgbaImage::from_pixel(w, h, image::Rgba([0, 0, 255, 255])));
+    let r = decode_image_filling(&plain(100, 130), None, ImageBox::new(20, 30)).unwrap();
+    assert_eq!((r.width, r.height), (20, 30), "13 % to crop: filled");
+    let r = decode_image_filling(&plain(100, 125), None, ImageBox::new(20, 30)).unwrap();
+    assert_eq!((r.width, r.height), (20, 25), "17 % to crop: whole");
+    let r = decode_image_filling(&plain(20, 25), None, ImageBox::new(200, 300)).unwrap();
+    assert_eq!(
+        (r.width, r.height),
+        (20, 25),
+        "17 % to crop, a raster smaller than the box: whole"
+    );
+    // A crop is shrunk to the box exactly, not a pixel short (#126's review: 459×689 into 422×634
+    // came out 422×633), and an SVG's crop is drawn to the box exactly too.
+    let r = decode_image_filling(&plain(459, 689), None, ImageBox::new(422, 634)).unwrap();
+    assert_eq!((r.width, r.height), (422, 634), "a raster's crop");
+    let r = decode_image_filling(&fixture("images/two-tone.svg"), None, ImageBox::new(422, 634)).unwrap();
+    assert_eq!((r.width, r.height), (422, 634), "an SVG's crop");
+    let fill = |name: &str, width, height| {
+        decode_image_filling(&fixture(&format!("images/{name}")), None, ImageBox::new(width, height)).unwrap()
+    };
+    for name in ["two-tone.png", "two-tone.jpg"] {
+        // A box a little wider: 20×28 from the middle, halved.
+        let r = fill(name, 10, 14);
+        assert_eq!((r.width, r.height), (10, 14), "{name}: a wider box");
+        assert_pixel(&r, 5, 0, RED, name);
+        assert_pixel(&r, 5, 13, BLUE, name);
+        // A box a little narrower: 18×30 from the middle, halved.
+        let r = fill(name, 9, 15);
+        assert_eq!((r.width, r.height), (9, 15), "{name}: a narrower box");
+        assert_pixel(&r, 0, 1, RED, name);
+        assert_pixel(&r, 8, 13, BLUE, name);
+        // A square box would crop a third: the whole image, fitted, instead.
+        let r = fill(name, 30, 30);
+        assert_eq!(
+            (r.width, r.height),
+            (20, 30),
+            "{name}: a square box keeps the whole image"
+        );
+        assert_pixel(&r, 10, 1, RED, name);
+        assert_pixel(&r, 10, 28, BLUE, name);
+    }
+    // The crop is centred: a 2-pixel red edge and a 2-pixel blue edge around green, cropped by 4
+    // to the box, keep only green, across and down.
+    let edges = |x: u32, len: u32| match x {
+        0 | 1 => image::Rgba([255, 0, 0, 255]),
+        x if x + 2 >= len => image::Rgba([0, 0, 255, 255]),
+        _ => image::Rgba([0, 255, 0, 255]),
+    };
+    let across = png(image::RgbaImage::from_fn(30, 10, |x, _| edges(x, 30)));
+    let r = decode_image_filling(&across, None, ImageBox::new(26, 10)).unwrap();
+    assert_eq!((r.width, r.height), (26, 10));
+    assert_pixel(&r, 0, 5, [0, 255, 0], "left edge, across");
+    assert_pixel(&r, 25, 5, [0, 255, 0], "right edge, across");
+    let down = png(image::RgbaImage::from_fn(10, 30, |_, y| edges(y, 30)));
+    let r = decode_image_filling(&down, None, ImageBox::new(10, 26)).unwrap();
+    assert_eq!((r.width, r.height), (10, 26));
+    assert_pixel(&r, 5, 0, [0, 255, 0], "top edge, down");
+    assert_pixel(&r, 5, 25, [0, 255, 0], "bottom edge, down");
+    let svg = br##"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="30"><rect width="10" height="30" fill="#00ff00"/><rect width="10" height="2" fill="#ff0000"/><rect y="28" width="10" height="2" fill="#0000ff"/></svg>"##;
+    let r = decode_image_filling(svg, None, ImageBox::new(10, 26)).unwrap();
+    assert_eq!((r.width, r.height), (10, 26));
+    assert_pixel(&r, 5, 0, [0, 255, 0], "top edge, an SVG");
+    assert_pixel(&r, 5, 25, [0, 255, 0], "bottom edge, an SVG");
+    // A raster smaller than the box keeps its pixels: 20×28 from the middle.
+    let r = fill("two-tone.png", 200, 280);
+    assert_eq!((r.width, r.height), (20, 28), "a raster never grows");
+    // An SVG is drawn to the box: its middle 20×28 at 1.5, or the whole of it fitted.
+    let r = fill("two-tone.svg", 30, 42);
+    assert_eq!((r.width, r.height), (30, 42), "an SVG fills the box");
+    assert_pixel(&r, 15, 1, RED, "SVG");
+    assert_pixel(&r, 15, 40, BLUE, "SVG");
+    let r = fill("two-tone.svg", 60, 60);
+    assert_eq!((r.width, r.height), (40, 60), "a square box keeps the whole SVG");
+    // The same refusals as `decode_image`.
+    assert!(matches!(
+        decode_image_filling(&png_header(9000, 1, 8), None, ImageBox::new(240, 360)),
+        Err(ImageError::TooLarge)
+    ));
+    assert!(matches!(
+        decode_image_filling(b"not an image", Some("image/jpeg"), ImageBox::new(240, 360)),
+        Err(ImageError::Unsupported)
+    ));
 }
 
 /// The raster is straight alpha, as Rune's `Pixels` takes it: a half-transparent red stays red

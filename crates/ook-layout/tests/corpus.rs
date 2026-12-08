@@ -14,10 +14,10 @@ use std::time::{Duration, Instant};
 
 use ook_core::{Publication, ReadingSettings, Theme};
 use ook_layout::{
-    BookEngine, Chapter, ContentDocument, ImageBox, LayoutError, NoResources, ParseError, RasterContext, ReaderEngine,
-    Viewport, decode_image, raster,
+    BookEngine, Chapter, ContentDocument, LayoutError, NoResources, ParseError, RasterContext, ReaderEngine, Viewport,
+    decode_image_filling, raster,
 };
-use support::invariants;
+use support::{MAC_CELL, PHONE_CELL, invariants};
 
 /// A phone held upright and a laptop window: the narrowest and widest pages the reader shows.
 const VIEWPORTS: [Viewport; 2] = [
@@ -110,7 +110,7 @@ fn corpus_books() -> Vec<PathBuf> {
     books
 }
 
-/// Every corpus book's cover decodes into a 2× and a 3× cover cell, or errors, and never panics
+/// Every corpus book's cover decodes to fill a 2× and a 3× cover cell, or errors, and never panics
 /// (#104). An error is reported, not failed: a book may ship a cover the reader can't read, and
 /// the library shows the placeholder for it.
 #[test]
@@ -120,6 +120,7 @@ fn corpus_covers_decode() {
     let quiet = quiet_panics();
     let start = Instant::now();
     let (mut decoded, mut coverless, mut errors, mut panics) = (0, 0, 0, 0);
+    let mut slowest = 0f64;
     for book in &books {
         let name = book.file_stem().unwrap().to_string_lossy();
         let Ok(publication) = Publication::open(book) else {
@@ -131,11 +132,14 @@ fn corpus_covers_decode() {
             eprintln!("{name:<62} no cover");
             continue;
         };
-        for target in [ImageBox::new(240, 360), ImageBox::new(360, 540)] {
+        // The library's cells (#110): a Mac's default window at 2× and an iPhone in portrait at 3×,
+        // each cover decoded to fill its cell.
+        for target in [MAC_CELL, PHONE_CELL] {
             let t = Instant::now();
-            match catch(|| decode_image(&cover.bytes, Some(&cover.media_type), target)) {
+            match catch(|| decode_image_filling(&cover.bytes, Some(&cover.media_type), target)) {
                 Ok(Ok(raster)) => {
                     decoded += 1;
+                    slowest = slowest.max(t.elapsed().as_secs_f64() * 1e3);
                     let fits = raster.width <= target.width && raster.height <= target.height;
                     eprintln!(
                         "{name:<62} {:<14} {:>5} KB → {}×{} in {:.1} ms{}",
@@ -163,7 +167,7 @@ fn corpus_covers_decode() {
     }
     panic::set_hook(quiet);
     eprintln!(
-        "corpus covers: {} books, {coverless} without a cover, {decoded} decodes, {errors} errors, {panics} panics or oversize, in {:.1} s",
+        "corpus covers: {} books, {coverless} without a cover, {decoded} decodes, {errors} errors, {panics} panics or oversize, the slowest {slowest:.1} ms, in {:.1} s",
         books.len(),
         start.elapsed().as_secs_f64()
     );

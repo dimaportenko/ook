@@ -5,8 +5,8 @@ mod support;
 use std::time::Instant;
 
 use ook_core::{Publication, ReadingSettings, Theme};
-use ook_layout::{BookEngine, ImageBox, NoResources, RasterContext, ReaderEngine, decode_image, raster};
-use support::{VIEWPORT, doc, fixture};
+use ook_layout::{BookEngine, NoResources, RasterContext, ReaderEngine, decode_image_filling, raster};
+use support::{MAC_CELL, PHONE_CELL, VIEWPORT, doc, fixture};
 
 #[test]
 #[ignore = "timing: run with `just perf`"]
@@ -53,18 +53,18 @@ fn layout_red_headed_league_under_200ms() {
     );
 }
 
-/// pg1661's cover (a 668×1000 JPEG) decoded into a 120×180 pt cover cell at the Mac's 2× and the
-/// iPhone's 3× (#104). Decoding runs on the library worker, once per book and size.
+/// pg1661's cover (a 668×1000 JPEG) decoded to fill the library's cover cell (#110) at the Mac's
+/// 2× and the iPhone's 3×. Decoding runs on the library worker, once per book and size.
 #[test]
 #[ignore = "timing: run with `just perf`"]
 fn decode_cover_timing() {
     let book = Publication::open(ook_testkit::fixture("pg1661.epub")).unwrap();
     let cover = book.metadata().cover.expect("pg1661 declares a cover");
-    for (scale, target) in [("2×", ImageBox::new(240, 360)), ("3×", ImageBox::new(360, 540))] {
+    for (scale, target) in [("2×", MAC_CELL), ("3×", PHONE_CELL)] {
         let times: Vec<String> = (0..5)
             .map(|_| {
                 let t = Instant::now();
-                let raster = decode_image(&cover.bytes, Some(&cover.media_type), target).unwrap();
+                let raster = decode_image_filling(&cover.bytes, Some(&cover.media_type), target).unwrap();
                 std::hint::black_box(raster);
                 format!("{:.1}", t.elapsed().as_secs_f64() * 1e3)
             })
