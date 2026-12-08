@@ -248,7 +248,7 @@ parley follows the version the pinned Rune uses (0.12 with the spike's pin). `oo
 - A turn accepted mid-flight retargets. The position commits when the turn is accepted.
 - Trackpad: live drag while the phase is Began or Moved, the commit rule on Ended, and momentum ignored.
 - Mouse wheel: horizontal deltas add up to 40 pt for one turn, with 160 ms of quiet before the next. A vertical wheel does nothing.
-- Reduced motion: the drag follows the finger, and everything else snaps. A turn that no input caused uses `tx.animated()`.
+- Reduced motion: the drag follows the finger, and everything else snaps. A turn that no input caused uses `tx.animated()`. (Superseded by #135: an awaited landing slides the strip's `Live` offset like any turn, and its commit stays instant.)
 - In this slice taps fire at once. Slice 9 adds the double-tap deferral.
 
 **Tests:**

@@ -2305,6 +2305,7 @@ dependencies = [
  "rune",
  "rune-kit",
  "rune-mac",
+ "rune-motion",
  "rusqlite",
  "serde_json",
  "tempfile",

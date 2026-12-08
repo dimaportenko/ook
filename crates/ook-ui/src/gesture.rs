@@ -26,7 +26,8 @@
 //!    centre, which toggles the chrome.
 //! 6. **Turn keys turn** unless a surface holds the keyboard.
 //!
-//! Rule 5 (the swipe) and the wheel are slice 5's rows.
+//! Rule 5 (the swipe) and the wheel are slice 5's rows (#137, #138). Both decide a release with
+//! [`commit`], the swipe commit rule, here already.
 
 /// Rune's mouse click slop (`CLICK_SLOP`, 4 pt along each axis at `2e4cf2c`,
 /// `runtime/input/press_run.rs`): a mouse press that travels further is a drag, never a tap.
@@ -38,6 +39,14 @@ const TOUCH_SLOP: f32 = 8.0;
 /// The share of the page's width at either edge where a tap turns the page (ook-reader's turn
 /// zones). The centre between them toggles the chrome.
 const EDGE_ZONE: f32 = 0.2;
+/// How far a swipe has to go sideways to turn when it's let go (ook-reader's `SWIPE_MIN_PX`).
+const SWIPE_MIN: f32 = 40.0;
+/// How fast a release has to move sideways, in points per second, to turn however short the
+/// swipe was: a flick. A starting value (#135); the walk tunes it.
+const FLICK: f32 = 300.0;
+/// How fast a release moving back toward where the swipe started, in points per second, cancels
+/// it: slower than this is a finger coming to rest. A starting value (#135); the walk tunes it.
+const REVERSING: f32 = 50.0;
 
 /// What the primary pointer is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -46,15 +55,16 @@ pub(crate) enum Pointer {
     Touch,
 }
 
-/// One input on the page, in window points.
+/// One input on the page, in window points. `t` is when it happened, in seconds on the window's
+/// clock: the swipe's velocity comes from it (#137).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Input {
     /// The primary pointer went down: a pointer sequence starts.
-    Down { at: [f32; 2], pointer: Pointer },
+    Down { at: [f32; 2], t: f64, pointer: Pointer },
     /// The pointer moved while down.
-    Move { at: [f32; 2] },
+    Move { at: [f32; 2], t: f64 },
     /// The pointer went up on the page, and Rune counted it as a press there.
-    Up { at: [f32; 2] },
+    Up { at: [f32; 2], t: f64 },
     /// The window's content is at this origin on screen (its top-left, in global points), as
     /// the system reports it. A change from the last report is a window move; the first report
     /// isn't. The system reports a position only once it has moved by its own threshold, so any
@@ -120,7 +130,7 @@ impl Arbiter {
     /// One input, what the page looks like now, and what the reader asked for.
     pub(crate) fn step(&mut self, input: Input, scene: &Scene) -> Verdict {
         match input {
-            Input::Down { at, pointer } => {
+            Input::Down { at, pointer, .. } => {
                 self.pending = Some(Pending {
                     from: at,
                     pointer,
@@ -128,13 +138,13 @@ impl Arbiter {
                 });
                 Verdict::Nothing
             }
-            Input::Move { at } => {
+            Input::Move { at, .. } => {
                 if self.pending.as_ref().is_some_and(|p| !p.within_slop(at)) {
                     self.pending = None;
                 }
                 Verdict::Nothing
             }
-            Input::Up { at } => match self.pending.take() {
+            Input::Up { at, .. } => match self.pending.take() {
                 Some(p) if p.within_slop(at) => tap(at, p.selection, scene),
                 _ => Verdict::Nothing,
             },
@@ -164,9 +174,29 @@ fn tap([x, _]: [f32; 2], selection: bool, scene: &Scene) -> Verdict {
     }
 }
 
+/// The swipe commit rule (#135), one rule for the finger swipe (#137) and the trackpad (#138):
+/// what letting go after travelling `dx`, `dy` points, moving at `v` points per second along x,
+/// asks for. A turn forward (1, a swipe to the left), back (-1), or none (0).
+///
+/// A release moving back faster than [`REVERSING`] cancels: the reader changed their mind. Else a
+/// mostly horizontal swipe turns its way once it's gone [`SWIPE_MIN`], or is let go at
+/// [`FLICK`] or faster. Anything else springs back.
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "the swipe's and the trackpad's rows, #137 and #138")
+)]
+pub(crate) fn commit(dx: f32, dy: f32, v: f32) -> isize {
+    let reversing = v * dx < 0.0 && v.abs() > REVERSING;
+    let far_or_fast = dx.abs() >= SWIPE_MIN || v.abs() >= FLICK;
+    if reversing || !far_or_fast || dx.abs() <= dy.abs() {
+        return 0;
+    }
+    if dx < 0.0 { 1 } else { -1 }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{Arbiter, Input, Pointer, Scene, Verdict};
+    use super::{Arbiter, Input, Pointer, Scene, Verdict, commit};
 
     /// An 800 × 600 page at the window's origin: the edge zones are its outer 160 pt.
     fn scene() -> Scene {
@@ -187,7 +217,23 @@ mod tests {
     }
 
     fn tap(pointer: Pointer, x: f32, y: f32) -> [Input; 2] {
-        [Input::Down { at: [x, y], pointer }, Input::Up { at: [x, y] }]
+        [down(pointer, x, y), up(x, y)]
+    }
+
+    fn down(pointer: Pointer, x: f32, y: f32) -> Input {
+        Input::Down {
+            at: [x, y],
+            t: 0.0,
+            pointer,
+        }
+    }
+
+    fn to(x: f32, y: f32) -> Input {
+        Input::Move { at: [x, y], t: 0.0 }
+    }
+
+    fn up(x: f32, y: f32) -> Input {
+        Input::Up { at: [x, y], t: 0.0 }
     }
 
     #[test]
@@ -224,36 +270,30 @@ mod tests {
     /// it comes back to where it went down. Within the slop it's still a click.
     #[test]
     fn tap_after_mouse_travel_is_nothing() {
-        let down = Input::Down {
-            at: [780.0, 590.0],
-            pointer: Pointer::Mouse,
-        };
-        let away = Input::Up { at: [740.0, 590.0] };
+        let down = down(Pointer::Mouse, 780.0, 590.0);
+        let away = up(740.0, 590.0);
         assert_eq!(verdict(&[down, away], &scene()), Verdict::Nothing);
-        let out = Input::Move { at: [775.0, 590.0] };
-        let back = Input::Up { at: [780.0, 590.0] };
+        let out = to(775.0, 590.0);
+        let back = up(780.0, 590.0);
         assert_eq!(verdict(&[down, out, back], &scene()), Verdict::Nothing);
-        let wobble = Input::Move { at: [783.0, 592.0] };
-        let near = Input::Up { at: [782.0, 591.0] };
+        let wobble = to(783.0, 592.0);
+        let near = up(782.0, 591.0);
         assert_eq!(verdict(&[down, wobble, near], &scene()), Verdict::Turn(1));
         // Rune's click slop is 4 pt along each axis, not a disc: a (3.5, 3.5) drift is a click.
-        let drift = Input::Up { at: [783.5, 593.5] };
+        let drift = up(783.5, 593.5);
         assert_eq!(verdict(&[down, drift], &scene()), Verdict::Turn(1));
-        for at in [[784.5, 590.0], [780.0, 594.5]] {
-            assert_eq!(verdict(&[down, Input::Up { at }], &scene()), Verdict::Nothing, "{at:?}");
+        for [x, y] in [[784.5, 590.0], [780.0, 594.5]] {
+            assert_eq!(verdict(&[down, up(x, y)], &scene()), Verdict::Nothing, "{x}, {y}");
         }
     }
 
     /// A finger has Rune's 8 pt slop: 6 pt of wobble is still a tap, 10 pt is not.
     #[test]
     fn touch_past_slop_is_not_a_tap() {
-        let down = Input::Down {
-            at: [10.0, 300.0],
-            pointer: Pointer::Touch,
-        };
-        let wobble = [down, Input::Move { at: [16.0, 300.0] }, Input::Up { at: [16.0, 300.0] }];
+        let down = down(Pointer::Touch, 10.0, 300.0);
+        let wobble = [down, to(16.0, 300.0), up(16.0, 300.0)];
         assert_eq!(verdict(&wobble, &scene()), Verdict::Turn(-1));
-        let slid = [down, Input::Move { at: [20.0, 300.0] }, Input::Up { at: [12.0, 300.0] }];
+        let slid = [down, to(20.0, 300.0), up(12.0, 300.0)];
         assert_eq!(verdict(&slid, &scene()), Verdict::Nothing);
     }
 
@@ -331,5 +371,45 @@ mod tests {
             assert_eq!(arbiter.step(down, &selected), Verdict::Nothing);
             assert_eq!(arbiter.step(up, &scene()), Verdict::ClearSelection, "a tap at x = {x}");
         }
+    }
+
+    /// A swipe that's gone 40 pt sideways turns when it's let go, however slowly: left is forward.
+    /// Under 40 pt and slow, it springs back.
+    #[test]
+    fn commit_on_40pt() {
+        assert_eq!(commit(-40.0, 0.0, 0.0), 1);
+        assert_eq!(commit(40.0, 10.0, 0.0), -1);
+        assert_eq!(commit(-39.0, 0.0, -20.0), 0);
+        assert_eq!(commit(39.0, 0.0, 20.0), 0);
+    }
+
+    /// A short swipe let go at the flick speed or faster turns its way.
+    #[test]
+    fn commit_on_flick() {
+        assert_eq!(commit(-12.0, 3.0, -300.0), 1);
+        assert_eq!(commit(15.0, 0.0, 900.0), -1);
+        assert_eq!(commit(-12.0, 3.0, -299.0), 0);
+    }
+
+    /// A swipe moving back as it's let go cancels, however far it went; a finger coming to rest
+    /// (slower than the dead band) doesn't.
+    #[test]
+    fn cancel_when_reversing() {
+        assert_eq!(commit(-200.0, 0.0, 120.0), 0);
+        assert_eq!(commit(200.0, 0.0, -600.0), 0);
+        assert_eq!(commit(-200.0, 0.0, 40.0), 1, "within the dead band");
+    }
+
+    /// ook-reader's `Turn::of_swipe` tests, ported: they hold with the release at rest. What the
+    /// rule adds is the flick and the reversing cancel (above). Its `selected` veto isn't the
+    /// commit rule's: a swipe with text selected is never a swipe at all, at the slop (#137).
+    #[test]
+    fn of_swipe_cases_still_hold() {
+        assert_eq!(commit(0.0, 0.0, 0.0), 0);
+        assert_eq!(commit(-12.0, 3.0, 0.0), 0, "under 40 pt and slow");
+        assert_eq!(commit(-140.0, 220.0, 0.0), 0, "mostly vertical");
+        assert_eq!(commit(-140.0, 6.0, 0.0), 1);
+        assert_eq!(commit(140.0, -6.0, 0.0), -1);
+        assert_eq!(commit(f32::MIN, 0.0, 0.0), 1);
     }
 }
