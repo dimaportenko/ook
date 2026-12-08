@@ -18,7 +18,7 @@ pub(crate) const SPRING: Spring = Spring::new(0.3, 0.0);
 /// drawn edge, rounded to the pixel grid, has stopped moving.
 const REST_PIXELS: f32 = 0.5;
 
-/// How finely [`Slide::rest_at`] looks for the last moment the offset was out of its rest band.
+/// How finely the rest time is searched for: the last moment the offset was out of its band.
 const REST_STEP: f32 = 0.001;
 
 /// What the strip is doing.
@@ -26,21 +26,23 @@ const REST_STEP: f32 = 0.001;
 enum Motion {
     /// Still at `offset`: at rest at 0, or held there by a finger (#137).
     Held { offset: f32 },
-    /// Still at `offset` for a frame, after a rebase went past one page and was clamped, then
-    /// springing on at `velocity` ([`Slide::launch`]). Rune can't land a value and spring from it
-    /// in one frame: its binding reads only the last value set in a frame.
-    Clamped { offset: f32, velocity: f32 },
-    /// Springing to 0, from `from` at `velocity` at `since`.
-    Springing { from: f32, velocity: f32, since: f64 },
+    /// Springing to 0, from `from` at `velocity` at `since`, within half a device pixel of 0 for
+    /// good from `rest` on.
+    Springing {
+        from: f32,
+        velocity: f32,
+        since: f64,
+        rest: f64,
+    },
 }
 
-/// What a [`Slide::rebase`] asks of the strip's binding.
+/// What a [`Slide::rebase`] did at its start time.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) enum Rebased {
-    /// Retarget the spring, from where it is, at `velocity`.
-    Retarget { velocity: f32 },
-    /// Land at `offset` this frame, and [`Slide::launch`] next frame.
-    Clamp { offset: f32 },
+pub(crate) struct Rebased {
+    /// How far the page on screen jumped, in points: 0 unless the clamp took some of the turn.
+    pub jump: f32,
+    /// The velocity the spring carries on at, in points per second.
+    pub velocity: f32,
 }
 
 /// The page strip's motion, for pages `width` points wide on a screen of `scale` device pixels per
@@ -70,10 +72,10 @@ impl Slide {
     /// The offset and its velocity (points per second) at `now`.
     pub(crate) fn sample(&self, now: f64) -> (f32, f32) {
         match self.motion {
-            Motion::Held { offset } | Motion::Clamped { offset, .. } => (offset, 0.0),
-            Motion::Springing { from, velocity, since } => {
-                SPRING.sample(from, velocity, 0.0, (now - since).max(0.0) as f32)
-            }
+            Motion::Held { offset } => (offset, 0.0),
+            Motion::Springing {
+                from, velocity, since, ..
+            } => SPRING.sample(from, velocity, 0.0, (now - since).max(0.0) as f32),
         }
     }
 
@@ -83,69 +85,50 @@ impl Slide {
         self.motion = Motion::Held { offset };
     }
 
-    /// Lets go of the strip where it is at `now`, springing to 0 at `velocity` (#137).
+    /// Lets go of the strip where it is at `start`, springing to 0 from there at `velocity` (#137).
     #[expect(dead_code, reason = "the finger swipe drives it, #137")]
-    pub(crate) fn release(&mut self, velocity: f32, now: f64) {
-        let (from, _) = self.sample(now);
-        self.motion = Motion::Springing {
-            from,
-            velocity,
-            since: now,
-        };
+    pub(crate) fn release(&mut self, velocity: f32, start: f64) {
+        let (from, _) = self.sample(start);
+        self.spring(from, velocity, start);
     }
 
-    /// A turn of `pages` was accepted at `now`: the page on screen moved that many pages along the
-    /// strip, so the offset shifts by as many page widths to keep the pixels still, and springs to
-    /// 0 from there, keeping its velocity. It's clamped to one page either side: the strip mounts
-    /// two pages each way, so a third quick turn would otherwise show one that isn't mounted.
-    pub(crate) fn rebase(&mut self, pages: isize, now: f64) -> Rebased {
-        let (at, velocity) = self.sample(now);
-        let from = at + pages as f32 * self.width;
-        let offset = from.clamp(-self.width, self.width);
-        if offset != from {
-            self.motion = Motion::Clamped { offset, velocity };
-            return Rebased::Clamp { offset };
+    /// A turn of `pages` was accepted, and the spring takes it from `start`: the page on screen
+    /// moved that many pages along the strip, so the offset shifts by as many page widths to keep
+    /// the pixels still, and springs to 0 from there, keeping its velocity.
+    ///
+    /// The offset is clamped to one page either side (#135's decision 4: the strip trails the
+    /// page on screen by at most one page, so it never shows one that isn't mounted). A second
+    /// quick turn the same way always reaches the clamp: the page jumps by what's left of the
+    /// last slide, then slides the last page, at the speed it had.
+    pub(crate) fn rebase(&mut self, pages: isize, start: f64) -> Rebased {
+        let (at, velocity) = self.sample(start);
+        let shifted = at + pages as f32 * self.width;
+        let from = shifted.clamp(-self.width, self.width);
+        self.spring(from, velocity, start);
+        Rebased {
+            jump: from - shifted,
+            velocity,
         }
+    }
+
+    fn spring(&mut self, from: f32, velocity: f32, since: f64) {
+        let rest = since + f64::from(rest_after(from, velocity, REST_PIXELS / self.scale));
         self.motion = Motion::Springing {
             from,
             velocity,
-            since: now,
+            since,
+            rest,
         };
-        Rebased::Retarget { velocity }
-    }
-
-    /// After a clamp, springs on from the clamped offset at `now`, at the velocity it had. The
-    /// velocity it hands the binding, if it was clamped.
-    pub(crate) fn launch(&mut self, now: f64) -> Option<f32> {
-        let Motion::Clamped { offset, velocity } = self.motion else {
-            return None;
-        };
-        self.motion = Motion::Springing {
-            from: offset,
-            velocity,
-            since: now,
-        };
-        Some(velocity)
     }
 
     /// When the spring is within half a device pixel of 0 for good, while it springs. Rune's
-    /// binding settles much later (gap 2 in #135: a fixed 1/128 px for any offset), so the strip
-    /// snaps it here. `Spring::settling_duration_from` also waits for the velocity to drop below
-    /// 10 × that band per second, frames after the drawn edge has stopped, so it's only the
-    /// bound this searches back from.
+    /// binding settles much later (anomalyco/rune#4546: a fixed 1/128 px for any offset), so the
+    /// strip lands it here.
     pub(crate) fn rest_at(&self) -> Option<f64> {
-        let Motion::Springing { from, velocity, since } = self.motion else {
-            return None;
-        };
-        let band = REST_PIXELS / self.scale;
-        let end = SPRING.settling_duration_from(from, velocity, 0.0, band);
-        let out = |t: f32| SPRING.sample(from, velocity, 0.0, t).0.abs() > band;
-        // The last moment it's out of the band, stepping back from the bound.
-        let mut t = end;
-        while t > 0.0 && !out(t) {
-            t -= REST_STEP;
+        match self.motion {
+            Motion::Springing { rest, .. } => Some(rest),
+            Motion::Held { .. } => None,
         }
-        Some(since + f64::from((t + REST_STEP).min(end)))
     }
 
     /// Lands the strip at rest if it's springing and `now` is at or past [`Slide::rest_at`]. True
@@ -168,6 +151,20 @@ impl Slide {
     pub(crate) fn snap(&mut self) {
         self.motion = Motion::Held { offset: 0.0 };
     }
+}
+
+/// Seconds until a spring from `from` at `velocity` stays within `band` of 0 for good: the last
+/// moment it's out of the band. `Spring::settling_duration_from` also waits for the velocity to
+/// drop below 10 × `band` per second, frames after the drawn edge has stopped, so it's only the
+/// bound this searches back from. Once per spring, not per frame.
+fn rest_after(from: f32, velocity: f32, band: f32) -> f32 {
+    let end = SPRING.settling_duration_from(from, velocity, 0.0, band);
+    let out = |t: f32| SPRING.sample(from, velocity, 0.0, t).0.abs() > band;
+    let mut t = end;
+    while t > 0.0 && !out(t) {
+        t -= REST_STEP;
+    }
+    (t + REST_STEP).min(end)
 }
 
 #[cfg(test)]
@@ -233,13 +230,25 @@ mod tests {
     #[test]
     fn rebase_keeps_pixels_still() {
         let mut slide = Slide::new(WIDTH, 2.0);
-        assert_eq!(slide.rebase(1, 1.0), Rebased::Retarget { velocity: 0.0 });
+        assert_eq!(
+            slide.rebase(1, 1.0),
+            Rebased {
+                jump: 0.0,
+                velocity: 0.0
+            }
+        );
         assert_eq!(slide.sample(1.0), (WIDTH, 0.0), "the next page sat a page to the right");
         let (at, v) = slide.sample(1.1);
         assert!(at > 0.0 && at < WIDTH && v < 0.0, "it springs to 0: {at} at {v}");
         // Back the other way, mid-flight: the old page comes back from the left, still moving.
         let before = slide.sample(1.1);
-        assert_eq!(slide.rebase(-1, 1.1), Rebased::Retarget { velocity: before.1 });
+        assert_eq!(
+            slide.rebase(-1, 1.1),
+            Rebased {
+                jump: 0.0,
+                velocity: before.1
+            }
+        );
         let after = slide.sample(1.1);
         assert!((after.0 - (before.0 - WIDTH)).abs() < 1e-3, "{after:?} vs {before:?}");
         assert!((after.1 - before.1).abs() < 1e-3, "{after:?} vs {before:?}");
@@ -255,7 +264,7 @@ mod tests {
         let first_rest = slide.rest_at().unwrap();
         let (at, v) = slide.sample(0.1);
         assert!(v < 0.0, "under way: {v}");
-        assert_eq!(slide.rebase(-1, 0.1), Rebased::Retarget { velocity: v });
+        assert_eq!(slide.rebase(-1, 0.1), Rebased { jump: 0.0, velocity: v });
         let (now_at, now_v) = slide.sample(0.1);
         assert!((now_at - (at - WIDTH)).abs() < 1e-3 && (now_v - v).abs() < 1e-3);
         let rest = slide.rest_at().unwrap();
@@ -268,24 +277,31 @@ mod tests {
         assert_eq!(slide.rest_at(), None, "at rest it asks for nothing");
     }
 
-    /// The offset never goes past one page either side (#135's decision 4: the strip shows the
-    /// neighbour it slides from, never more): a second quick turn the same way lands it a page
-    /// away for a frame, then it springs on from there at the speed it had.
+    /// The offset never goes past one page either side (#135's decision 4): a second quick turn
+    /// the same way jumps by what was left of the last slide, and springs on from a page away at
+    /// the speed it had, in the same step.
     #[test]
     fn offset_clamped_to_one_page() {
         let mut slide = Slide::new(WIDTH, 2.0);
         slide.rebase(1, 0.0);
-        let (_, v) = slide.sample(0.02);
-        assert_eq!(slide.rebase(1, 0.02), Rebased::Clamp { offset: WIDTH });
-        assert_eq!(slide.sample(0.025), (WIDTH, 0.0), "held for the frame");
-        assert_eq!(slide.rest_at(), None);
-        assert_eq!(slide.launch(0.03), Some(v));
-        assert_eq!(slide.sample(0.03), (WIDTH, v));
+        let (at, v) = slide.sample(0.03);
+        assert_eq!(
+            slide.rebase(1, 0.03),
+            Rebased {
+                jump: WIDTH - (at + WIDTH),
+                velocity: v
+            }
+        );
+        let (from, launched) = slide.sample(0.03);
+        assert!(
+            from == WIDTH && (launched - v).abs() < 1e-2,
+            "{from} at {launched}, not {v}"
+        );
         assert!(slide.rest_at().is_some());
-        assert_eq!(slide.launch(0.04), None, "once");
         // And the other way.
         let mut slide = Slide::new(WIDTH, 2.0);
         slide.rebase(-1, 0.0);
-        assert_eq!(slide.rebase(-1, 0.0), Rebased::Clamp { offset: -WIDTH });
+        assert_eq!(slide.rebase(-1, 0.0).jump, WIDTH);
+        assert_eq!(slide.sample(0.0).0, -WIDTH);
     }
 }

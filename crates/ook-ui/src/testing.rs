@@ -272,7 +272,9 @@ impl WakeProbe {
 /// out. Then it runs another frame instead of waiting.
 ///
 /// Then it waits out a page strip's slide (#135) at 120 Hz on the virtual clock, so the page on
-/// screen is where it rests.
+/// screen is where it rests. That advances the virtual clock by up to a second (a slide is about
+/// 0.5 s): tests of timers (#138's 160 ms wheel pause) use [`settle_workers`], which never moves
+/// it.
 ///
 /// Panics if a worker sends nothing for 30 s, the app asks the layout worker for nothing for
 /// `APP_FRAMES` frames, or a slide is still going after a virtual second.
@@ -288,6 +290,17 @@ pub fn settle(rt: &mut Runtime<State>) {
         // A landing the slide's frames brought in.
         settle_workers(rt);
     }
+}
+
+/// Where the motion model puts the page on screen now, in points from its rest (#135): what a
+/// finger catching the slide starts from (#137). It has to be where Rune draws it.
+pub fn strip_offset(rt: &mut Runtime<State>) -> f32 {
+    let mut now = 0.0;
+    rt.update_if(|_, tx| {
+        now = tx.clock();
+        false
+    });
+    rt.state.strip.offset(now)
 }
 
 /// Whether the page strip is sliding (#135): springing, or about to.

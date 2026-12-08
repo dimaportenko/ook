@@ -224,6 +224,9 @@ pub struct State {
     page_rect: [f32; 4],
     /// The page strip's motion (#135).
     strip: strip::Strip,
+    /// Whether the system asks for reduced motion, as the view last read it (`Cx` has the reader,
+    /// `Tx` doesn't): the strip lands turns at once then, as Rune would jump its spring.
+    reduced_motion: std::cell::Cell<bool>,
     /// Whether the window's frame autosave is set up (`Services::frame_autosave`).
     framed: bool,
 }
@@ -247,6 +250,7 @@ impl State {
             gesture: Arbiter::default(),
             page_rect: [0.0; 4],
             strip: strip::Strip::default(),
+            reduced_motion: std::cell::Cell::new(false),
             framed: false,
         };
         if s.launch.is_none() {
@@ -402,7 +406,8 @@ fn follow_strip(s: &mut State, tx: &mut Tx) -> bool {
         }
         None => (None, None, false),
     };
-    let moved = s.strip.follow(spot, size, landed_turn, tx);
+    let reduced = s.reduced_motion.get();
+    let moved = s.strip.follow(spot, size, landed_turn, reduced, tx);
     if moved {
         // The pages move in the strip element at once; only the strip's offset springs.
         tx.instant();
@@ -534,11 +539,15 @@ fn on_pointer_down(s: &mut State, _: PointerButton, p: rune::PointerEvent, tx: &
 /// Covered by hand: the device's swipe velocity in #137's walk. Once Rune puts the event's time on
 /// the window clock on `Drag` and `WheelEvent`, read that here instead.
 fn input_time(tx: &Tx) -> f64 {
-    let clock = tx.clock();
-    match tx.input_time() {
-        Some(at) => clock - rune::time::now().saturating_duration_since(at).as_secs_f64(),
-        None => clock,
-    }
+    let age = tx
+        .input_time()
+        .map(|at| rune::time::now().saturating_duration_since(at));
+    on_window_clock(tx.clock(), age)
+}
+
+/// When an input `age` old (`None`: no event time) happened, on a window clock reading `clock`.
+fn on_window_clock(clock: f64, age: Option<std::time::Duration>) -> f64 {
+    clock - age.map_or(0.0, |age| age.as_secs_f64())
 }
 
 /// The pointer moved over the window (the arbiter ignores a move with no sequence under way).
@@ -615,6 +624,10 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     let Some(book) = &s.book else {
         return library::view(s, cx);
     };
+    // `poll` runs before the view, so a change of the setting reaches the strip a frame late:
+    // the turn of that frame slides (or lands) as the old setting said. Rune's own reader is
+    // `Cx`'s; `Tx` has none (gap 3 in #135).
+    s.reduced_motion.set(cx.is_reduced_motion());
     let [top, right, bottom, left] = cx.safe_area();
     // The page's viewport: its size is what the chapter is laid out at, so a change of insets
     // (a rotation, the status bar appearing) is a resize. It clips, so the mounted neighbours
@@ -1023,6 +1036,17 @@ mod tests {
 
     /// The stamp is `<hex commit>[-dirty]` whenever the build was made in a git checkout, and
     /// `unknown` only without git (`OOK_GIT` is 0).
+    /// An input's event time goes onto the window clock by its age: 20 ms old at 1.0 s is
+    /// 0.98 s, and one with no event time (headless) is the clock's. A time after `now` reaches
+    /// here as age 0 (`saturating_duration_since`), so it's the clock's too.
+    #[test]
+    fn input_time_is_its_age_before_the_clock() {
+        let ms = std::time::Duration::from_millis;
+        assert!((on_window_clock(1.0, Some(ms(20))) - 0.98).abs() < 1e-12);
+        assert_eq!(on_window_clock(1.0, Some(ms(0))), 1.0);
+        assert_eq!(on_window_clock(1.0, None), 1.0);
+    }
+
     #[test]
     #[allow(clippy::disallowed_macros, reason = "a build-stamp flag from build.rs, not a path")]
     fn the_build_stamp_is_a_commit_when_built_in_git() {

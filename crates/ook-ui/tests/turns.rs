@@ -157,6 +157,49 @@ fn assert_slides_then_stops(rt: &mut Rt, scale: f32, rest: f32) {
     assert_eq!(rt.wake_deadline(), None, "a wake left at rest");
 }
 
+/// The model's offset is where Rune draws the page on screen, every frame from the one that
+/// hears the turn until it rests, within half a device pixel: a finger catching the slide (#137)
+/// starts from the model's offset, so any gap is a jump under the finger. A tap on an iPhone at
+/// 3×, and a key, a second key the same way mid-slide (the clamp) and one back (a retarget) on a
+/// Mac at 2×.
+#[test]
+fn model_tracks_the_drawn_strip() {
+    fn track(rt: &mut Rt, scale: f32, what: &str) {
+        for frame in 0..90 {
+            rt.frame(FRAME);
+            let (_, drawn) = current_edge(rt);
+            let model = testing::strip_offset(rt);
+            assert!(
+                (drawn - model).abs() <= 0.5 / scale,
+                "{what}, frame {frame}: drawn at {drawn}, the model says {model}"
+            );
+            if !sliding(rt) {
+                return;
+            }
+        }
+        panic!("{what}: still sliding after 90 frames");
+    }
+    let mut rt = phone();
+    touch_tap(&mut rt, 380.0, 400.0);
+    track(&mut rt, 3.0, "a tap");
+
+    let mut rt = mac(testing::services(), 3);
+    key(&mut rt, Key::Right);
+    track(&mut rt, 2.0, "a key");
+    key(&mut rt, Key::Right);
+    for _ in 0..4 {
+        rt.frame(FRAME);
+    }
+    key(&mut rt, Key::Right);
+    track(&mut rt, 2.0, "a second key mid-slide");
+    key(&mut rt, Key::Right);
+    for _ in 0..6 {
+        rt.frame(FRAME);
+    }
+    key(&mut rt, Key::Left);
+    track(&mut rt, 2.0, "a key back mid-slide");
+}
+
 /// An edge tap and a turn key slide the next page in, and the app stops drawing within two
 /// frames of its last visible movement: by touch on an iPhone at 3×, by key on a Mac at 2×.
 #[test]
@@ -174,20 +217,25 @@ fn tap_turn_slides_and_stops_animating() {
     assert_eq!(rt.state.book().unwrap().current(), 0);
 }
 
+/// The next page's drawn edge in a turn's first frame, at 2×: a page width on, less one 120 Hz
+/// frame of the spring from rest (`Spring::new(0.3, 0)`: 10.9 pt of 800). Anything nearer is a
+/// jump; anything at the page width, a frame that didn't move.
+fn first_frame(width: f32) -> std::ops::Range<f32> {
+    width - 11.5..width - 10.0
+}
+
 /// A turn is accepted in the frame that hears it (the label says so), and in that frame the page
-/// is drawn exactly where it was: the next one comes in from beside it, inside a chapter and
-/// across a chapter boundary, where every mounted page's key changes.
+/// moves by one frame of the spring and no more: the next one comes in from beside it, inside a
+/// chapter and across a chapter boundary, where every mounted page's key changes. A turn back
+/// mid-slide keeps the strip's speed: no stall, no jump.
 #[test]
 fn turn_is_continuous_across_accept() {
     let mut rt = mac(testing::services(), 3);
     key(&mut rt, Key::Right);
-    // The accept frame, with no time passing: the spring starts where the strip was.
-    rt.frame(0.0);
-    assert_eq!(rt.state.book().unwrap().current(), 1, "accepted");
-    assert_eq!((edge(&rt, "page-0"), edge(&rt, "page-1")), (0.0, 800.0));
     rt.frame(FRAME);
+    assert_eq!(rt.state.book().unwrap().current(), 1, "accepted");
     let (old, new) = (edge(&rt, "page-0"), edge(&rt, "page-1"));
-    assert!(old < 0.0 && new - old == 800.0, "it slides: {old}, {new}");
+    assert!(first_frame(800.0).contains(&new) && new - old == 800.0, "{old}, {new}");
     settle(&mut rt);
 
     let mut rt = mac(testing::services(), 2);
@@ -197,13 +245,13 @@ fn turn_is_continuous_across_accept() {
         settle(&mut rt);
     }
     key(&mut rt, Key::Right);
-    rt.frame(0.0);
+    rt.frame(FRAME);
     assert_eq!(rt.state.book().unwrap().spine_index(), Some(3), "accepted");
-    let left = format!("page-2-{last}");
-    assert_eq!((edge(&rt, &left), edge(&rt, "page-0")), (0.0, 800.0));
+    let (old, new) = (edge(&rt, &format!("page-2-{last}")), edge(&rt, "page-0"));
+    assert!(first_frame(800.0).contains(&new) && new - old == 800.0, "{old}, {new}");
 
-    // A turn back mid-slide keeps the strip's speed: the page it goes back to was moving left,
-    // and in the next frame it still is, before it springs back (no stall, no jump).
+    // Back mid-slide: the page it goes back to was moving left, and in its accept frame it still
+    // is, before it springs back.
     let mut rt = mac(testing::services(), 3);
     key(&mut rt, Key::Right);
     for _ in 0..4 {
@@ -211,17 +259,30 @@ fn turn_is_continuous_across_accept() {
     }
     let was = edge(&rt, "page-0");
     key(&mut rt, Key::Left);
-    rt.frame(0.0);
-    assert_eq!(
-        (rt.state.book().unwrap().current(), edge(&rt, "page-0")),
-        (0, was),
-        "accepted in place"
-    );
     rt.frame(FRAME);
+    assert_eq!(rt.state.book().unwrap().current(), 0, "accepted");
     let next = edge(&rt, "page-0");
     assert!(next < was, "it stalled or turned at once: {was} then {next}");
     settle(&mut rt);
     assert_eq!(edge(&rt, "page-0"), 0.0);
+}
+
+/// A second quick turn the same way jumps by what was left of the last slide (the one-page
+/// clamp), and in the same frame springs on at the speed it had, not from rest.
+#[test]
+fn clamped_turn_keeps_its_speed() {
+    let mut rt = mac(testing::services(), 3);
+    key(&mut rt, Key::Right);
+    for _ in 0..4 {
+        rt.frame(FRAME);
+    }
+    key(&mut rt, Key::Right);
+    rt.frame(FRAME);
+    let (page, x) = current_edge(&rt);
+    assert_eq!(page, "page-2");
+    let step = 800.0 - x;
+    assert!(step > 30.0 && x > 0.0, "{step} pt in its first frame: launched at rest");
+    assert_no_blank(&rt, [0.0, 800.0], 0);
 }
 
 /// Every mounted page covering the page's viewport at `[left, left + width]` (sampled every 5 pt)
@@ -475,12 +536,18 @@ fn close_mid_slide_leaves_library_still() {
     }
 }
 
-/// With Reduce Motion on, a key turn and an edge tap land in the first frame that draws them,
-/// with no slide frames after (Rune's reduced-motion rule turns the strip's spring into a jump).
-/// A key is heard before the frame's commit, so it draws in the frame that hears it; a touch's
-/// release is heard after it, so the tap's turn draws the frame after.
+/// With Reduce Motion on, every turn lands in the frame it's drawn in, with no slide frames and
+/// no wake after it: a key on a Mac, a second key 0.2 s later (inside the half second a slide
+/// would take), and an edge tap on an iPhone, each in its own frame.
 #[test]
 fn reduced_motion_lands_taps_and_keys_at_once() {
+    fn assert_still(rt: &mut Rt, page: &str, frames: usize) {
+        for frame in 0..frames {
+            rt.frame(FRAME);
+            assert_eq!(current_edge(rt), (page.to_owned(), 0.0), "frame {frame}");
+            assert!(!rt.animating && rt.wake_deadline().is_none(), "frame {frame}");
+        }
+    }
     let mut rt = mac(testing::services(), 3);
     rt.set_system_reduced_motion(true);
     rt.frame(FRAME);
@@ -491,19 +558,29 @@ fn reduced_motion_lands_taps_and_keys_at_once() {
         ("page-1".to_owned(), 0.0),
         "landed in the accept frame"
     );
-    touch_tap(&mut rt, 790.0, 300.0);
-    rt.frame(FRAME);
-    assert_eq!(edge(&rt, "page-1"), 0.0, "the release frame draws what it had");
+    assert_eq!(rt.wake_deadline(), None, "a wake after a turn that didn't slide");
+    assert_still(&mut rt, "page-1", 24);
+    key(&mut rt, Key::Right);
     rt.frame(FRAME);
     assert_eq!(
         current_edge(&rt),
         ("page-2".to_owned(), 0.0),
-        "landed in the first frame drawing it"
+        "the second landed in its frame"
     );
-    for frame in 0..60 {
-        rt.frame(FRAME);
-        assert_eq!(current_edge(&rt), ("page-2".to_owned(), 0.0), "frame {frame}");
-        assert_eq!(edge(&rt, "page-1"), -800.0, "frame {frame}");
-    }
-    assert!(!rt.animating && rt.wake_deadline().is_none());
+    assert_eq!(rt.wake_deadline(), None);
+    assert_eq!(edge(&rt, "page-1"), -800.0);
+    assert_still(&mut rt, "page-2", 60);
+
+    let mut rt = phone();
+    rt.set_system_reduced_motion(true);
+    rt.frame(FRAME);
+    touch_tap(&mut rt, 380.0, 400.0);
+    rt.frame(FRAME);
+    assert_eq!(
+        current_edge(&rt),
+        ("page-1".to_owned(), 0.0),
+        "landed in the release frame"
+    );
+    assert_eq!(rt.wake_deadline(), None);
+    assert_still(&mut rt, "page-1", 60);
 }
