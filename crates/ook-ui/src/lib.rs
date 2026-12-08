@@ -477,8 +477,11 @@ fn turn_delta(ev: &KeyEvent) -> Option<isize> {
     Some(delta)
 }
 
-/// What the page looks like to the gesture arbiter now.
+/// What the page looks like to the gesture arbiter now, but for what only an input's `Tx` can
+/// read: `text_selected` and `strip_offset` are left unset (false, 0) here, and [`step`] reads
+/// them. A window report ([`window_at`]) needs neither.
 fn scene(s: &State) -> gesture::Scene {
+    let (at_start, at_end) = s.book.as_ref().map_or((false, false), Book::ends);
     gesture::Scene {
         page: s.page_rect,
         // Not fed until slice 9's edge-tap deferral (docs/slices-to-parity.md, ADR-0005 rule 4):
@@ -491,25 +494,20 @@ fn scene(s: &State) -> gesture::Scene {
         surface_holds_keys: s.toc_open,
         text_selected: false,
         strip_offset: 0.0,
-        at_start: false,
-        at_end: false,
+        at_start,
+        at_end,
     }
 }
 
 /// Hands the gesture arbiter one input, does what it says, and returns what it said.
 fn step(s: &mut State, input: Input, tx: &mut Tx) -> Verdict {
-    let (at_start, at_end) = s.book.as_ref().map_or((false, false), Book::ends);
     let scene = gesture::Scene {
         // Read for rule 5's veto only (#137); rule 4 (a)'s `selection` stays unfed (`scene`).
-        // A backstop no headless test reaches: while text is selected Rune takes a finger's press
-        // as a selection drag and never gives the strip its drag (`claim.rs`'s `drag_handler`
-        // check at `abfa9db`), so the arbiter hears no `Drag`. The arbiter's
-        // `selection_vetoes_swipe` pins the rule; by hand, #140's walk swipes with a word
-        // selected on the device.
+        // After a long press Rune's menu and handles take the next press themselves, but with no
+        // menu up (a selection made by caret browsing, or a stray tap's, #144) Rune hands the
+        // finger to the strip and this is the only veto: `selection_without_menu_vetoes_swipe`.
         text_selected: tx.text_selection().is_some(),
         strip_offset: s.strip.offset(tx.clock()),
-        at_start,
-        at_end,
         ..scene(s)
     };
     let verdict = s.gesture.step(input, &scene);
@@ -744,8 +742,9 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
                 .size(page.width, page.height)
                 .live_offset(s.strip.binding())
                 // A finger leaving the touch slop sideways is the strip's, wherever on the page
-                // it went down (#137). A mouse press stays the text's to select: the text layers
-                // tile the page, and Rune never claims a mouse press on selectable text.
+                // it went down (#137). Rune never claims a mouse press on selectable text, or one
+                // whose selection drag is active (a margin press, #47). Where it does claim (a
+                // page with no text), the arbiter ignores a mouse `Drag` (rule 3).
                 .on_drag(on_strip_drag)
                 .claims_drag_axis(true);
             for (k, &spot) in mounted.iter().enumerate() {

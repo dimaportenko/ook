@@ -166,16 +166,24 @@ struct Swipe {
 }
 
 impl Swipe {
-    /// Where the strip draws the page on screen with the finger at `x`: 1:1 with the finger,
-    /// rubber-banded past the book's ends and past a page either side (the strip shows at most
-    /// the neighbour it's sliding to, #135's decision 4).
+    /// Where the strip draws the page on screen with the finger at `x`: 1:1 with the finger from
+    /// where it caught the strip, through [`banded`].
     fn offset(&self, x: f32, scene: &Scene) -> f32 {
-        let width = scene.page[2];
-        let raw = self.caught + (x - self.from[0]) - self.travel;
-        let min = if scene.at_end { 0.0 } else { -width };
-        let max = if scene.at_start { 0.0 } else { width };
-        rubber_band_clamp(raw, min, max, width)
+        banded(self.caught + (x - self.from[0]) - self.travel, scene)
     }
+}
+
+/// The strip's offset (points from the page on screen's rest, positive to the right) for a
+/// dragged `raw` offset: as it is within reach, and rubber-banded (`rune_motion`'s iOS curve, over
+/// a page width) past it. Out of reach is past the book's first page to the right (`at_start`)
+/// or its last to the left (`at_end`), and past one page either side anywhere: the strip shows at
+/// most the neighbour it's sliding to (#135's decision 4). For anything that drags the strip
+/// (the finger here, the trackpad, #138).
+pub(crate) fn banded(raw: f32, scene: &Scene) -> f32 {
+    let width = scene.page[2];
+    let min = if scene.at_end { 0.0 } else { -width };
+    let max = if scene.at_start { 0.0 } else { width };
+    rubber_band_clamp(raw, min, max, width)
 }
 
 /// A sequence still within its slop, so still a tap if it lifts now.
@@ -232,9 +240,18 @@ impl Arbiter {
                     swipe.tracker.add(t, at[0]);
                     let velocity = swipe.tracker.velocity();
                     let (dx, dy) = (at[0] - swipe.from[0], at[1] - swipe.from[1]);
+                    // Whether the strip can slide a turn of `turn` from where the finger left it
+                    // without the one-page clamp.
+                    let (width, offset) = (scene.page[2], swipe.offset(at[0], scene));
+                    let slides = |turn: isize| (offset + turn as f32 * width).abs() <= width;
                     let turn = match commit(dx, dy, velocity) {
                         1 if scene.at_end => 0,
                         -1 if scene.at_start => 0,
+                        // A turn the strip can't take without jumping: a finger that caught a page
+                        // sliding in and pushed it on the same way. It finishes the turn it caught
+                        // (iOS pages decide from where the page is), not a second one the
+                        // one-page clamp would jump into.
+                        turn if !slides(turn) => 0,
                         turn => turn,
                     };
                     return Verdict::Settle { turn, velocity };
@@ -664,6 +681,48 @@ mod tests {
             arbiter.step(drag(370.0, 300.0, 0.02), &sliding(0.0)),
             Verdict::Strip { offset: 100.0 }
         );
+    }
+
+    /// A finger that caught a page sliding in and pushes it on the same way settles it there,
+    /// however far or fast: a second turn would start beyond the page either side the strip can
+    /// slide from. Pulled back, it turns back as anywhere.
+    #[test]
+    fn pushing_a_caught_slide_on_turns_no_further() {
+        let mut arbiter = Arbiter::default();
+        let sliding_in = Scene {
+            strip_offset: 150.0,
+            ..scene()
+        };
+        let mut inputs = swipe(400.0, &[390.0, 370.0, 350.0, 330.0], 0.0);
+        let up = inputs.pop().unwrap();
+        for input in inputs {
+            arbiter.step(input, &sliding_in);
+        }
+        let Verdict::Settle { turn, velocity } = arbiter.step(up, &sliding_in) else {
+            panic!()
+        };
+        assert!(turn == 0 && velocity < -300.0, "turned {turn} at {velocity}");
+        let back = swipe(400.0, &[410.0, 430.0, 450.0, 470.0], 0.0);
+        let v = verdicts(&back, &sliding_in);
+        assert_eq!(settled(&v).0, -1);
+    }
+
+    /// Past a page either side the drag rubber-bands, mid-book too: a finger that caught a page
+    /// 300 pt in and drags it 200 pt further shows the page beyond it only a little.
+    #[test]
+    fn drag_past_a_page_rubber_bands() {
+        let mut arbiter = Arbiter::default();
+        let caught = Scene {
+            strip_offset: 300.0,
+            page: [0.0, 0.0, 390.0, 600.0],
+            ..scene()
+        };
+        arbiter.step(down(Pointer::Touch, 100.0, 300.0), &caught);
+        arbiter.step(drag(110.0, 300.0, 0.01), &caught);
+        let Verdict::Strip { offset } = arbiter.step(drag(310.0, 300.0, 0.02), &caught) else {
+            panic!()
+        };
+        assert!(offset > 390.0 && offset < 500.0, "{offset}");
     }
 
     /// Rule 5: with text selected as the finger went down, a sideways drag is nothing: the strip

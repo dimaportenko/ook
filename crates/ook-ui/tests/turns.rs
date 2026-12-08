@@ -865,8 +865,9 @@ fn long_press_then_drag_selects_not_turns() {
     assert!(rt.selected_text().is_some(), "the selection went");
 }
 
-/// With text selected (by long press, as the phone selects), a swipe never moves or turns the
-/// page (rule 5).
+/// With text selected by long press, as the phone selects, a swipe never moves or turns the page
+/// (rule 5). Here Rune's menu and handles take the press before the strip can claim it; the
+/// arbiter's veto is `selection_without_menu_vetoes_swipe`.
 #[test]
 fn selection_vetoes_swipe() {
     let mut rt = phone();
@@ -1028,13 +1029,17 @@ fn caught_slide_follows_the_finger_with_no_jump() {
         let drawn = tracks(&mut rt, &format!("drag {k}"));
         assert_eq!(drawn, caught + 12.0 * k as f32, "drag {k}");
     }
-    hold(&mut rt);
-    tracks(&mut rt, "held");
-    assert!(
-        !rt.animating && rt.wake_deadline().is_none(),
-        "a page held still asks for frames: wake {:?}",
-        rt.wake_deadline()
-    );
+    // Held still for `hold`'s six frames: drawn where the model says, still, asking for nothing.
+    let held = current_edge(&rt).1;
+    for frame in 0..6 {
+        rt.frame(FRAME);
+        assert_eq!(tracks(&mut rt, &format!("held {frame}")), held, "held {frame}");
+        assert!(
+            !rt.animating && rt.wake_deadline().is_none(),
+            "held {frame}: a page held still asks for frames: wake {:?}",
+            rt.wake_deadline()
+        );
+    }
     finger_up(&mut rt, at, Y);
     for frame in 0..90 {
         rt.frame(FRAME);
@@ -1046,5 +1051,70 @@ fn caught_slide_follows_the_finger_with_no_jump() {
     assert!(!sliding(&rt), "still sliding");
     // The finger let go 45 pt right of where it landed: a turn back, to the page it caught
     // sliding away.
+    assert_eq!((current(&rt), current_edge(&rt).1), (0, 0.0));
+}
+
+/// A finger that catches a page sliding in and pushes it on the same way finishes the turn it
+/// caught: the page it caught comes to rest, with no second turn and no jump to clamp one (the
+/// strip can't slide two pages, #135's decision 4). Rune draws it where the model says, every
+/// frame, and no frame moves it further than the spring's own step.
+#[test]
+fn caught_slide_pushed_on_finishes_its_turn() {
+    let mut rt = phone();
+    touch_tap(&mut rt, 380.0, Y);
+    for _ in 0..8 {
+        rt.frame(FRAME);
+    }
+    assert_eq!(current(&rt), 1);
+    let mut last = edge(&rt, "page-1");
+    assert!(last > 60.0, "the slide is under way: {last}");
+    let mut track = |rt: &mut Rt, what: &str| {
+        let (key, drawn) = current_edge(rt);
+        let model = testing::strip_offset(rt);
+        assert!(
+            (drawn - model).abs() <= 0.5 / 3.0,
+            "{what}: drawn at {drawn}, the model says {model}"
+        );
+        assert_eq!(key, "page-1", "{what}: a second turn");
+        assert!((drawn - last).abs() < 40.0, "{what}: jumped from {last} to {drawn}");
+        last = drawn;
+    };
+    finger_down(&mut rt, 200.0, Y);
+    track(&mut rt, "down");
+    let mut at = 200.0;
+    for k in 1..=5 {
+        at -= 12.0;
+        finger_to(&mut rt, at, Y);
+        track(&mut rt, &format!("push {k}"));
+    }
+    finger_up(&mut rt, at, Y);
+    for frame in 0..90 {
+        rt.frame(FRAME);
+        track(&mut rt, &format!("settle {frame}"));
+        if !sliding(&rt) {
+            break;
+        }
+    }
+    assert_eq!((current(&rt), current_edge(&rt).1), (1, 0.0));
+}
+
+/// Rule 5 for a selection with no menu up, the arbiter's own veto: a selection made the way caret
+/// browsing (#23) or a stray tap (#144) makes one, not by long press. After a long press Rune's
+/// menu and handles take the next press themselves (`selection_vetoes_swipe`); with no menu up
+/// Rune hands the finger to the strip, and only the arbiter stops it.
+#[test]
+fn selection_without_menu_vetoes_swipe() {
+    let mut rt = phone();
+    rt.update(|_, tx| tx.select_text("text-0-0", 0..30));
+    rt.frame(FRAME);
+    settle(&mut rt);
+    assert!(rt.selected_text().is_some(), "nothing selected");
+    finger_down(&mut rt, 300.0, Y);
+    for k in 1..=8 {
+        finger_to(&mut rt, 300.0 - 20.0 * k as f32, Y);
+        assert_eq!(current_edge(&rt), ("page-0".to_owned(), 0.0), "move {k}");
+    }
+    finger_up(&mut rt, 140.0, Y);
+    settle(&mut rt);
     assert_eq!((current(&rt), current_edge(&rt).1), (0, 0.0));
 }
