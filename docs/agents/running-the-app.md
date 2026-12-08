@@ -29,6 +29,7 @@ dirname "$(cargo metadata --format-version 1 | jq -r '.packages[] | select(.name
 
 ## iOS simulator
 
+- Boot **`Ook iPhone 16 Pro`** (iOS 27.2): `xcrun simctl boot "Ook iPhone 16 Pro"`, then `xcrun simctl bootstatus "Ook iPhone 16 Pro" -b`. The simulators were reinstalled after slice 4, and the stock devices listed from before that fail with "cannot be located on disk"; leave them, and don't delete or erase devices you didn't create. Shut it down when you're done.
 - Build with `just check-ios`; the app lands in `target/xcode/Build/Products/Debug-iphonesimulator/Ook.app`.
 - `xcrun simctl install booted <app>`, then a plain `xcrun simctl launch booted com.dimaportenko.ook`. `--console-pty` never returns: it hung a run for 15 minutes.
 - Screenshot with `xcrun simctl io booted screenshot out.png`.
