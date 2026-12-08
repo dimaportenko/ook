@@ -27,8 +27,8 @@ use ook_core::page_label;
 use ook_core::{Spot, TocEntry};
 use ook_layout::Viewport;
 use rune::{
-    Align, App, AppSpec, Current, Cx, El, Icon, Key, KeyEvent, PointerButton, TextStyle, Tx, WakeKey, Waker, col, el,
-    oklch, positioned_text, row, text,
+    Align, App, AppSpec, Current, Cx, El, GesturePhase, Icon, Key, KeyEvent, PointerButton, TextStyle, Tx, WakeKey,
+    Waker, WheelEvent, col, el, oklch, positioned_text, row, text,
 };
 use rune_kit::{ControlSize, IconButton, IconButtonVariant, Kit, PaletteSeed, Placement, Popover, popover};
 
@@ -46,7 +46,7 @@ pub mod testing;
 pub use book::{Book, Opening, Status};
 #[doc(hidden)]
 pub use gate::Gate;
-use gesture::{Arbiter, Input, Pointer, Verdict};
+use gesture::{Arbiter, Input, Phase, Pointer, Verdict};
 
 /// Unix seconds now: the wall clock in the apps (`ook_core::clock::now_secs`), a settable one in
 /// tests (`testing::TestLibrary`), so no test reads the wall clock.
@@ -521,6 +521,7 @@ fn step(s: &mut State, input: Input, tx: &mut Tx) -> Verdict {
         }
         // Not reached until the scene's `selection` is fed (slice 9, see `scene`).
         Verdict::ClearSelection => tx.clear_text_selection(),
+        Verdict::Declined => {}
         // A finger drags the strip: only its live offset moves, so the view doesn't run again.
         Verdict::Strip { offset } => {
             s.strip.drag_to(offset, tx);
@@ -647,6 +648,39 @@ fn turn(s: &mut State, delta: isize, tx: &mut Tx) {
     }
 }
 
+/// A wheel or trackpad delta over the page strip (macOS): the arbiter's row 6. Returns whether the
+/// page takes it: a phased horizontal swipe (its coast too, so the coast stays ours) and a
+/// sideways wheel do; a vertical one doesn't, and neither does a touch screen's two-finger pan
+/// (`touch`: the finger swipe is the strip's `on_drag`, #137).
+///
+/// **No headless test reaches AppKit's own phase and momentum sequence**: tests send synthetic
+/// events through `Runtime::wheel_event` that follow Rune's contract (`Began`, `Moved`, `Ended`,
+/// then `momentum` events; a mouse wheel's `Moved` alone). What AppKit really sends, and whether
+/// Rune reports an `Ended` for a system-cancelled gesture, is the walk's trackpad step (#140).
+fn on_wheel(s: &mut State, ev: WheelEvent, tx: &mut Tx) -> bool {
+    if ev.touch {
+        return false;
+    }
+    let phase = match ev.phase {
+        GesturePhase::Began => Phase::Began,
+        GesturePhase::Moved => Phase::Moved,
+        GesturePhase::Ended => Phase::Ended,
+    };
+    let input = Input::Wheel {
+        dx: ev.dx,
+        dy: ev.dy,
+        phase,
+        momentum: ev.momentum,
+        t: input_time(tx),
+    };
+    let verdict = step(s, input, tx);
+    // An event that asks for nothing doesn't run the view.
+    if matches!(verdict, Verdict::Nothing | Verdict::Declined) {
+        tx.live_only();
+    }
+    verdict != Verdict::Declined
+}
+
 /// If a page holds focus and isn't the page on screen any more, the page on screen takes it
 /// (#86): only that page is focusable, and a turn across a chapter boundary renames the page
 /// that held focus, which leaves nothing focused. Keys and VoiceOver stay on the page the reader
@@ -746,7 +780,8 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
                 // whose selection drag is active (a margin press, #47). Where it does claim (a
                 // page with no text), the arbiter ignores a mouse `Drag` (rule 3).
                 .on_drag(on_strip_drag)
-                .claims_drag_axis(true);
+                .claims_drag_axis(true)
+                .on_wheel(on_wheel);
             for (k, &spot) in mounted.iter().enumerate() {
                 let dx = base + (k as f32 - here as f32) * page.width;
                 strip = strip.child(page_el(book, current, spot, dx));

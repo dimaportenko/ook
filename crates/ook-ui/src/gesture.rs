@@ -33,7 +33,11 @@
 //!    touch machine sends the rest of the sequence nowhere): rule 3.
 //! 6. **Turn keys turn** unless a surface holds the keyboard.
 //!
-//! The wheel is slice 5's other row (#138). It decides a release with [`commit`] too.
+//!    **Wheel and trackpad (macOS, #138)** are rule 6's other rows: a phased two-finger swipe
+//!    drags the strip and its release is decided by [`commit`] too; its momentum is nothing; a
+//!    mostly vertical one is nothing; a plain wheel adds its sideways deltas up to
+//!    [`WHEEL_TURN`] for one turn, then needs [`WHEEL_QUIET`] between events before the next. See
+//!    [`Input::Wheel`].
 
 /// Rune's mouse click slop (`CLICK_SLOP`, 4 pt along each axis at `2e4cf2c`,
 /// `runtime/input/press_run.rs`): a mouse press that travels further is a drag, never a tap.
@@ -53,6 +57,12 @@ const FLICK: f32 = 300.0;
 /// How fast a release moving back toward where the swipe started, in points per second, cancels
 /// it: slower than this is a finger coming to rest. A starting value (#135); the walk tunes it.
 const REVERSING: f32 = 50.0;
+
+/// How much sideways wheel travel turns one page (ook-reader's `SWIPE_MIN_PX` too).
+const WHEEL_TURN: f32 = 40.0;
+/// How long a plain wheel has to be quiet after a turn before the next one: every event inside
+/// the window restarts it and adds nothing (ook-reader's debounce).
+const WHEEL_QUIET: f64 = 0.160;
 
 use rune_motion::{VelocityTracker, rubber_band_clamp};
 
@@ -87,6 +97,28 @@ pub(crate) enum Input {
     WindowAt([f32; 2]),
     /// A page-turn key: a page forward (1) or back (-1).
     TurnKey(isize),
+    /// A wheel or trackpad delta (macOS, #138), in points, positive moving the content right and
+    /// down (the fingers' direction). A trackpad gives phases (`Began`, `Moved`, `Ended`, then
+    /// `momentum` events for the coast); a mouse wheel gives only `Moved`, with no `Began` first.
+    /// Shift + wheel arrives with its vertical delta already in `dx`.
+    Wheel {
+        dx: f32,
+        dy: f32,
+        phase: Phase,
+        momentum: bool,
+        t: f64,
+    },
+}
+
+/// Where a trackpad gesture is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Phase {
+    Began,
+    Moved,
+    /// The fingers lifted, or the system cancelled the gesture: Rune folds the two
+    /// (`TouchPhase::Cancelled` into `Ended`, `input/host_events.rs` at `abfa9db`), so a swipe the
+    /// system takes away after 40 pt turns. #140's walk checks it by hand.
+    Ended,
 }
 
 /// What the page looks like as the input arrives.
@@ -129,6 +161,10 @@ pub(crate) enum Verdict {
         turn: isize,
         velocity: f32,
     },
+    /// A wheel the page doesn't take (a vertical one, or one over a surface that holds the
+    /// keyboard): Rune lets it go on, and the wheel handler returns `false`. Every other verdict
+    /// takes it.
+    Declined,
 }
 
 /// The pointer sequence under way, if any, and what it can still become.
@@ -142,6 +178,52 @@ pub(crate) struct Arbiter {
     finger: Option<Finger>,
     /// The swipe under way.
     swipe: Option<Swipe>,
+    /// The trackpad swipe under way, or coasting (#138).
+    trackpad: Option<Trackpad>,
+    /// The plain wheel's sum and quiet window (#138).
+    wheel: Wheel,
+}
+
+/// A trackpad swipe (#138): from `Began` to `Ended`, then its coast.
+#[derive(Debug)]
+struct Trackpad {
+    /// The fingers' travel so far, in points.
+    travel: [f32; 2],
+    /// What it is once it's gone [`TOUCH_SLOP`]: decided once and never revisited.
+    axis: Option<Axis>,
+    /// Where the strip drew the page on screen, and how far the fingers had travelled along x,
+    /// when it was decided: the strip follows from there, as a finger's swipe does, so a swipe
+    /// whose first deltas are small never jumps the page.
+    caught: f32,
+    origin: f32,
+    /// The travel along x at the events' times, for the release velocity.
+    tracker: VelocityTracker<f32>,
+    /// The fingers have lifted: what still arrives is momentum.
+    lifted: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Axis {
+    /// Mostly sideways: it drags the strip.
+    Horizontal,
+    /// Mostly vertical: nothing, the whole gesture and its coast.
+    Vertical,
+}
+
+impl Trackpad {
+    /// Where the strip draws the page on screen with the fingers having travelled `x`.
+    fn offset(&self, x: f32, scene: &Scene) -> f32 {
+        banded(self.caught + (x - self.origin), scene)
+    }
+}
+
+/// The plain wheel's state: what its deltas have added up to, and when it last spoke.
+#[derive(Debug, Default)]
+struct Wheel {
+    sum: f32,
+    last: Option<f64>,
+    /// A turn fired and the wheel hasn't been quiet since.
+    spent: bool,
 }
 
 /// A finger that went down, not yet heard by the strip's drag.
@@ -240,21 +322,7 @@ impl Arbiter {
                     swipe.tracker.add(t, at[0]);
                     let velocity = swipe.tracker.velocity();
                     let (dx, dy) = (at[0] - swipe.from[0], at[1] - swipe.from[1]);
-                    // Whether the strip can slide a turn of `turn` from where the finger left it
-                    // without the one-page clamp.
-                    let (width, offset) = (scene.page[2], swipe.offset(at[0], scene));
-                    let slides = |turn: isize| (offset + turn as f32 * width).abs() <= width;
-                    let turn = match commit(dx, dy, velocity) {
-                        1 if scene.at_end => 0,
-                        -1 if scene.at_start => 0,
-                        // A turn the strip can't take without jumping: a finger that caught a page
-                        // sliding in and pushed it on the same way. It finishes the turn it caught
-                        // (iOS pages decide from where the page is), not a second one the
-                        // one-page clamp would jump into.
-                        turn if !slides(turn) => 0,
-                        turn => turn,
-                    };
-                    return Verdict::Settle { turn, velocity };
+                    return release(dx, dy, velocity, swipe.offset(at[0], scene), scene);
                 }
                 match self.pending.take() {
                     Some(p) if p.within_slop(at) => tap(at, p.selection, scene),
@@ -303,8 +371,134 @@ impl Arbiter {
             }
             Input::TurnKey(delta) if !scene.surface_holds_keys => Verdict::Turn(delta),
             Input::TurnKey(_) => Verdict::Nothing,
+            Input::Wheel {
+                dx,
+                dy,
+                phase,
+                momentum,
+                t,
+            } => self.wheel(dx, dy, phase, momentum, t, scene),
         }
     }
+    /// Rule 6, wheel and trackpad. `Declined` is a delta that isn't the page's; every other
+    /// verdict takes it (the adapter returns `true`, which also keeps a phased gesture's coast).
+    fn wheel(&mut self, dx: f32, dy: f32, phase: Phase, momentum: bool, t: f64, scene: &Scene) -> Verdict {
+        let swiping = self.trackpad.as_ref().is_some_and(|pad| !pad.lifted);
+        // A surface that holds the keyboard (the ToC) takes the wheel too, unless a swipe is
+        // already under way: that one's release must still come.
+        if scene.surface_holds_keys && !swiping {
+            return Verdict::Declined;
+        }
+        // The coast after the fingers lifted is nothing, whatever it carries. Whether it's ours
+        // (a horizontal swipe's) says whether Rune keeps it from scrolling.
+        if momentum && let Some(pad) = &self.trackpad {
+            return if pad.axis == Some(Axis::Vertical) {
+                Verdict::Declined
+            } else {
+                Verdict::Nothing
+            };
+        }
+        if phase == Phase::Began {
+            let unfinished = self
+                .trackpad
+                .take()
+                .filter(|pad| !pad.lifted && pad.axis == Some(Axis::Horizontal));
+            self.trackpad = Some(Trackpad {
+                travel: [0.0; 2],
+                axis: None,
+                caught: 0.0,
+                origin: 0.0,
+                tracker: VelocityTracker::new(),
+                lifted: false,
+            });
+            // A swipe whose `Ended` never came (Rune sends none when the pointer left the window)
+            // lets go of the strip where it is; this `Began` is that release.
+            if unfinished.is_some() {
+                return Verdict::Settle { turn: 0, velocity: 0.0 };
+            }
+        }
+        // A delta with a swipe under way (its `Began` is how a trackpad's is told from a wheel).
+        let Some(pad) = self.trackpad.as_mut().filter(|pad| !pad.lifted) else {
+            return self.plain_wheel(dx, dy, t);
+        };
+        pad.travel[0] += dx;
+        pad.travel[1] += dy;
+        let [x, y] = pad.travel;
+        if pad.axis.is_none() && x.hypot(y) >= TOUCH_SLOP {
+            pad.axis = Some(if x.abs() > y.abs() {
+                Axis::Horizontal
+            } else {
+                Axis::Vertical
+            });
+            (pad.caught, pad.origin) = (scene.strip_offset, x);
+        }
+        match pad.axis {
+            Some(Axis::Vertical) => {
+                pad.lifted = phase == Phase::Ended;
+                Verdict::Declined
+            }
+            None => {
+                // Still under the slop: ours until it says what it is, but nothing yet. A swipe
+                // that lifts here is too short to be anything, and its coast is nothing too.
+                pad.lifted = phase == Phase::Ended;
+                Verdict::Nothing
+            }
+            Some(Axis::Horizontal) => {
+                pad.tracker.add(t, x);
+                let offset = pad.offset(x, scene);
+                if phase != Phase::Ended {
+                    return Verdict::Strip { offset };
+                }
+                pad.lifted = true;
+                release(x, y, pad.tracker.velocity(), offset, scene)
+            }
+        }
+    }
+
+    /// An unphased wheel: its horizontal deltas add up to [`WHEEL_TURN`] for one turn, and then
+    /// the wheel has to be quiet for [`WHEEL_QUIET`], measured between events' times (no timer),
+    /// before the next. Any event inside the window restarts it and adds nothing.
+    fn plain_wheel(&mut self, dx: f32, dy: f32, t: f64) -> Verdict {
+        // A wheel after a swipe's coast is the wheel's own.
+        self.trackpad = None;
+        if dx.abs() <= dy.abs() {
+            return Verdict::Declined;
+        }
+        let wheel = &mut self.wheel;
+        if wheel.last.is_none_or(|last| t - last >= WHEEL_QUIET) {
+            *wheel = Wheel::default();
+        }
+        wheel.last = Some(t);
+        if wheel.spent {
+            return Verdict::Nothing;
+        }
+        wheel.sum += dx;
+        if wheel.sum.abs() < WHEEL_TURN {
+            return Verdict::Nothing;
+        }
+        wheel.spent = true;
+        // Content moving left (negative) is forward, as for a swipe.
+        Verdict::Turn(if wheel.sum < 0.0 { 1 } else { -1 })
+    }
+}
+
+/// What letting go of a swipe means, after the fingers travelled `dx`, `dy` and left the strip at
+/// `offset`, moving at `velocity`: [`commit`], less a turn the book or the strip can't take.
+fn release(dx: f32, dy: f32, velocity: f32, offset: f32, scene: &Scene) -> Verdict {
+    // Whether the strip can slide a turn of `turn` from where the fingers left it without the
+    // one-page clamp.
+    let width = scene.page[2];
+    let slides = |turn: isize| (offset + turn as f32 * width).abs() <= width;
+    let turn = match commit(dx, dy, velocity) {
+        1 if scene.at_end => 0,
+        -1 if scene.at_start => 0,
+        // A turn the strip can't take without jumping: fingers that caught a page sliding in and
+        // pushed it on the same way. It finishes the turn it caught (iOS pages decide from where
+        // the page is), not a second one the one-page clamp would jump into.
+        turn if !slides(turn) => 0,
+        turn => turn,
+    };
+    Verdict::Settle { turn, velocity }
 }
 
 /// Rule 4: what a tap at `at` means.
@@ -339,7 +533,7 @@ pub(crate) fn commit(dx: f32, dy: f32, v: f32) -> isize {
 
 #[cfg(test)]
 mod tests {
-    use super::{Arbiter, Input, Pointer, Scene, Verdict, commit};
+    use super::{Arbiter, Input, Phase, Pointer, Scene, Verdict, commit};
 
     /// An 800 × 600 page at the window's origin: the edge zones are its outer 160 pt.
     fn scene() -> Scene {
@@ -377,6 +571,305 @@ mod tests {
 
     fn up(x: f32, y: f32) -> Input {
         Input::Up { at: [x, y], t: 0.0 }
+    }
+
+    fn wheel(dx: f32, dy: f32, phase: Phase, momentum: bool, t: f64) -> Input {
+        Input::Wheel {
+            dx,
+            dy,
+            phase,
+            momentum,
+            t,
+        }
+    }
+
+    /// An unphased wheel: 40 pt of sideways travel in several deltas is one turn (left is
+    /// forward, as for a swipe); what comes within 160 ms of the last event adds nothing and
+    /// restarts the window, however long it goes on; after 160 ms of quiet the next 40 pt turns.
+    #[test]
+    fn wheel_accumulates_and_debounces() {
+        let m = |dx: f32, t: f64| wheel(dx, 0.0, Phase::Moved, false, t);
+        let got = verdicts(
+            &[
+                m(-15.0, 0.0),
+                m(-15.0, 0.01),
+                m(-15.0, 0.02), // 45: turn forward
+                m(-60.0, 0.05), // inside the window: nothing, and restarts it
+                m(-60.0, 0.15), // 130 ms after the last: still inside
+                m(-60.0, 0.29), // 140 ms after the last
+                m(-60.0, 0.40), // 110 ms after the last: nothing, still the same window
+                m(-30.0, 0.57), // 170 ms of quiet: the window is over, but 30 pt isn't 40
+                m(-10.0, 0.58), // 40: forward again
+                m(25.0, 0.85),  // quiet again, then the other way: 25
+                m(20.0, 0.86),  // 45: back
+            ],
+            &scene(),
+        );
+        let nothing = Verdict::Nothing;
+        let turn = Verdict::Turn;
+        assert_eq!(
+            got,
+            [
+                nothing,
+                nothing,
+                turn(1),
+                nothing,
+                nothing,
+                nothing,
+                nothing,
+                nothing,
+                turn(1),
+                nothing,
+                turn(-1)
+            ]
+        );
+        // The quiet is measured between events, not from the turn: 159 ms isn't enough (and
+        // restarts the window), 161 ms is.
+        let edge = verdicts(&[m(-40.0, 1.0), m(-40.0, 1.159), m(-40.0, 1.320)], &scene());
+        assert_eq!(edge, [turn(1), nothing, turn(1)]);
+    }
+
+    /// A trackpad's coast after the fingers lift is nothing, however far or long it goes: one
+    /// swipe is one turn. The page still takes it (the coast stays ours).
+    #[test]
+    fn trackpad_momentum_ignored() {
+        let mut inputs = vec![
+            wheel(-5.0, 0.0, Phase::Began, false, 0.0),
+            wheel(-20.0, 0.0, Phase::Moved, false, 0.016),
+            wheel(-20.0, 0.0, Phase::Moved, false, 0.032),
+            wheel(0.0, 0.0, Phase::Ended, false, 0.033),
+            wheel(-80.0, 0.0, Phase::Began, true, 0.05),
+        ];
+        for k in 0..30 {
+            inputs.push(wheel(-60.0, 0.0, Phase::Moved, true, 0.06 + 0.016 * k as f64));
+        }
+        inputs.push(wheel(0.0, 0.0, Phase::Ended, true, 1.0));
+        let got = verdicts(&inputs, &scene());
+        assert_eq!(got[0], Verdict::Nothing, "under the slop");
+        // It follows from where it decided (the first 25 pt were under the slop and count for
+        // the release only).
+        assert_eq!(got[1], Verdict::Strip { offset: 0.0 });
+        assert_eq!(got[2], Verdict::Strip { offset: -20.0 });
+        assert!(matches!(got[3], Verdict::Settle { turn: 1, .. }), "{:?}", got[3]);
+        assert!(got[4..].iter().all(|v| *v == Verdict::Nothing), "{got:?}");
+        // A wheel after a coast is the wheel's own again.
+        let mut arbiter = Arbiter::default();
+        for input in &inputs {
+            arbiter.step(*input, &scene());
+        }
+        let after = wheel(-50.0, 0.0, Phase::Moved, false, 2.0);
+        assert_eq!(arbiter.step(after, &scene()), Verdict::Turn(1));
+    }
+
+    /// A vertical wheel (or a diagonal one that's mostly vertical) is nothing and isn't taken, and
+    /// doesn't restart a sideways wheel's quiet window or add to its sum.
+    #[test]
+    fn vertical_wheel_ignored() {
+        let m = |dx: f32, dy: f32, t: f64| wheel(dx, dy, Phase::Moved, false, t);
+        let got = verdicts(
+            &[
+                m(0.0, -50.0, 0.0),
+                m(-30.0, 40.0, 0.01),
+                m(-30.0, 0.0, 0.02),
+                m(0.0, -50.0, 0.1),
+                m(-10.0, 0.0, 0.11),
+            ],
+            &scene(),
+        );
+        let (no, nothing) = (Verdict::Declined, Verdict::Nothing);
+        assert_eq!(got, [no, no, nothing, no, Verdict::Turn(1)]);
+    }
+
+    /// A trackpad swipe that's mostly vertical over its first 8 pt is nothing for the rest of the
+    /// gesture, however sideways it turns later, and its coast: all of it declined.
+    #[test]
+    fn trackpad_vertical_gesture_ignored() {
+        let got = verdicts(
+            &[
+                wheel(1.0, -6.0, Phase::Began, false, 0.0),
+                wheel(2.0, -6.0, Phase::Moved, false, 0.016), // 12 pt travelled, 3 sideways
+                wheel(-90.0, -1.0, Phase::Moved, false, 0.032),
+                wheel(0.0, 0.0, Phase::Ended, false, 0.033),
+                wheel(-50.0, 0.0, Phase::Moved, true, 0.05),
+            ],
+            &scene(),
+        );
+        assert_eq!(got[0], Verdict::Nothing, "under the slop");
+        assert!(got[1..].iter().all(|v| *v == Verdict::Declined), "{got:?}");
+    }
+
+    /// A phased swipe that's under 40 pt and slow springs back (the commit rule's `commit_on_40pt`,
+    /// through the trackpad), and one that's let go moving back does too, however far.
+    #[test]
+    fn trackpad_short_slow_swipe_cancels() {
+        let ended = |dx| {
+            verdicts(
+                &[
+                    wheel(dx, 0.0, Phase::Began, false, 0.0),
+                    wheel(dx, 0.0, Phase::Moved, false, 0.05),
+                    wheel(0.0, 0.0, Phase::Ended, false, 0.3),
+                ],
+                &scene(),
+            )[2]
+        };
+        assert_eq!(ended(-15.0), Verdict::Settle { turn: 0, velocity: 0.0 });
+        assert_eq!(ended(-21.0), Verdict::Settle { turn: 1, velocity: 0.0 }, "42 pt, slow");
+        // Dragged left, then back right fast, then let go: cancelled.
+        let back = verdicts(
+            &[
+                wheel(-60.0, 0.0, Phase::Began, false, 0.0),
+                wheel(30.0, 0.0, Phase::Moved, false, 0.016),
+                wheel(30.0, 0.0, Phase::Moved, false, 0.032),
+                wheel(0.0, 0.0, Phase::Ended, false, 0.033),
+            ],
+            &scene(),
+        );
+        assert!(
+            matches!(back[3], Verdict::Settle { turn: 0, velocity } if velocity > 0.0),
+            "{back:?}"
+        );
+    }
+
+    /// A fast flick that's short turns, and carries its speed into the spring.
+    #[test]
+    fn trackpad_flick_turns() {
+        let got = verdicts(
+            &[
+                wheel(-6.0, 0.0, Phase::Began, false, 0.0),
+                wheel(-6.0, 0.0, Phase::Moved, false, 0.016),
+                wheel(-6.0, 0.0, Phase::Moved, false, 0.032),
+                wheel(0.0, 0.0, Phase::Ended, false, 0.033),
+            ],
+            &scene(),
+        );
+        assert!(
+            matches!(got[3], Verdict::Settle { turn: 1, velocity } if velocity < -300.0),
+            "{got:?}"
+        );
+    }
+
+    /// At the book's last page a swipe left, and at its first one right, follows the fingers
+    /// through the rubber band and always settles back, flicked or not; the other way it moves
+    /// 1:1 and turns.
+    #[test]
+    fn trackpad_at_book_end_rubber_bands() {
+        let swipe = |dx: f32, scene: &Scene| {
+            verdicts(
+                &[
+                    wheel(dx, 0.0, Phase::Began, false, 0.0),
+                    wheel(dx, 0.0, Phase::Moved, false, 0.016),
+                    wheel(dx, 0.0, Phase::Moved, false, 0.032),
+                    wheel(0.0, 0.0, Phase::Ended, false, 0.033),
+                ],
+                scene,
+            )
+        };
+        let last = Scene {
+            at_end: true,
+            ..scene()
+        };
+        let got = swipe(-100.0, &last);
+        let Verdict::Strip { offset } = got[2] else {
+            panic!("{got:?}")
+        };
+        assert!(
+            offset < 0.0 && offset > -300.0 * 0.55,
+            "stretched with resistance: {offset} of -300"
+        );
+        assert!(offset > -300.0, "{offset}");
+        assert!(matches!(got[3], Verdict::Settle { turn: 0, .. }), "{got:?}");
+        let first = Scene {
+            at_start: true,
+            ..scene()
+        };
+        assert!(matches!(swipe(100.0, &first)[3], Verdict::Settle { turn: 0, .. }));
+        // Toward the page the book has, at its end: 1:1, and it turns.
+        assert_eq!(swipe(100.0, &last)[2], Verdict::Strip { offset: 200.0 });
+        assert!(matches!(swipe(100.0, &last)[3], Verdict::Settle { turn: -1, .. }));
+        assert!(matches!(swipe(-100.0, &first)[3], Verdict::Settle { turn: 1, .. }));
+    }
+
+    /// A trackpad swipe starts with small deltas. The strip follows from where it decided (the
+    /// fingers' travel since the slop, from where the strip was), not by the whole travel so far:
+    /// no jump of up to 8 pt when it leaves the slop. The release still counts the whole travel.
+    #[test]
+    fn trackpad_follows_from_where_it_decided() {
+        let caught = Scene {
+            strip_offset: 120.0,
+            ..scene()
+        };
+        let m = |dx: f32, t: f64| wheel(dx, 0.0, if t == 0.0 { Phase::Began } else { Phase::Moved }, false, t);
+        let got = verdicts(
+            &[m(-3.0, 0.0), m(-3.0, 0.01), m(-3.0, 0.02), m(-3.0, 0.03), m(-3.0, 0.04)],
+            &caught,
+        );
+        let nothing = Verdict::Nothing;
+        // 9 pt decides it: the strip is where it was, then moves with the fingers.
+        let at = |offset| Verdict::Strip { offset };
+        assert_eq!(got, [nothing, nothing, at(120.0), at(117.0), at(114.0)]);
+        // The release counts all of it: 3 × 14 pt = 42 pt, slow, is a turn.
+        let mut arbiter = Arbiter::default();
+        let mut last = Verdict::Nothing;
+        for k in 0..14 {
+            last = arbiter.step(m(-3.0, k as f64 * 0.01), &scene());
+        }
+        let end = wheel(0.0, 0.0, Phase::Ended, false, 1.0);
+        assert!(
+            matches!(arbiter.step(end, &scene()), Verdict::Settle { turn: 1, .. }),
+            "{last:?}"
+        );
+    }
+
+    /// The strip never follows more than the band's reach past a page: a 3-page delta is
+    /// stretched, not drawn 3 pages out (only pages ±2 are mounted).
+    #[test]
+    fn trackpad_drag_is_clamped_to_a_page() {
+        let got = verdicts(
+            &[
+                wheel(-10.0, 0.0, Phase::Began, false, 0.0),
+                wheel(-2400.0, 0.0, Phase::Moved, false, 0.01),
+            ],
+            &scene(),
+        );
+        let Verdict::Strip { offset } = got[1] else {
+            panic!("{got:?}")
+        };
+        assert!(offset < -800.0 && offset > -1600.0, "{offset}");
+    }
+
+    /// A swipe whose `Ended` never came (Rune sends none when the pointer left the window) lets
+    /// go of the strip at the next `Began`, rather than holding it for good.
+    #[test]
+    fn trackpad_swipe_without_an_end_is_released_by_the_next() {
+        let got = verdicts(
+            &[
+                wheel(-30.0, 0.0, Phase::Began, false, 0.0),
+                wheel(-30.0, 0.0, Phase::Moved, false, 0.01),
+                wheel(-3.0, 0.0, Phase::Began, false, 5.0),
+            ],
+            &scene(),
+        );
+        assert_eq!(got[2], Verdict::Settle { turn: 0, velocity: 0.0 });
+    }
+
+    /// A surface that holds the keyboard (the ToC) takes the wheel: it turns nothing under it,
+    /// but a swipe that began before it opened still gets its release.
+    #[test]
+    fn wheel_ignored_while_surface_holds_keys() {
+        let toc = Scene {
+            surface_holds_keys: true,
+            ..scene()
+        };
+        assert_eq!(
+            verdicts(&[wheel(-90.0, 0.0, Phase::Moved, false, 0.0)], &toc),
+            [Verdict::Declined]
+        );
+        let mut arbiter = Arbiter::default();
+        arbiter.step(wheel(-45.0, 0.0, Phase::Began, false, 0.0), &scene());
+        assert!(matches!(
+            arbiter.step(wheel(0.0, 0.0, Phase::Ended, false, 0.01), &toc),
+            Verdict::Settle { turn: 1, .. }
+        ));
     }
 
     #[test]
