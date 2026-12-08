@@ -32,9 +32,14 @@ fn mac(services: Services, spine: usize) -> Rt {
 
 /// The Red-Headed League (spine 3) on an iPhone-sized runtime, settled.
 fn phone() -> Rt {
+    phone_at(3)
+}
+
+/// Spine item `spine` of the fixture on an iPhone-sized runtime, settled.
+fn phone_at(spine: usize) -> Rt {
     let mut rt = testing::headless(
         Services {
-            spine: Some(3),
+            spine: Some(spine),
             ..testing::services()
         },
         PHONE,
@@ -583,4 +588,463 @@ fn reduced_motion_lands_taps_and_keys_at_once() {
     );
     assert_eq!(rt.wake_deadline(), None);
     assert_still(&mut rt, "page-1", 60);
+}
+
+// ── The finger swipe (#137): a finger on an iPhone at 3×, one 120 Hz frame per move ─────────
+
+/// Where a finger goes down on the phone's page, on its text. Not at y 350–410 or 470: a tap
+/// there leaves a selection on the page (a selection bug at `main` too, noted in #137's PR),
+/// which vetoes the next swipe.
+const Y: f32 = 500.0;
+
+/// A finger goes down at (`x`, `y`), heard in its own frame.
+fn finger_down(rt: &mut Rt, x: f32, y: f32) {
+    rt.touch(1, TouchPhase::Started, x, y, 0.0);
+    rt.frame(FRAME);
+}
+
+/// The finger moves to (`x`, `y`), heard in its own frame.
+fn finger_to(rt: &mut Rt, x: f32, y: f32) {
+    rt.touch(1, TouchPhase::Moved, x, y, 0.0);
+    rt.frame(FRAME);
+}
+
+/// The finger lifts at (`x`, `y`). Heard on the next frame.
+fn finger_up(rt: &mut Rt, x: f32, y: f32) {
+    rt.touch(1, TouchPhase::Ended, x, y, 0.0);
+}
+
+/// Frames with the finger held still: 50 ms of them is past the velocity tracker's 40 ms stop,
+/// so a release after them is let go at rest.
+fn hold(rt: &mut Rt) {
+    for _ in 0..6 {
+        rt.frame(FRAME);
+    }
+}
+
+/// A finger down at `x`, moved `step` points along x a frame for `steps` frames, not yet lifted.
+/// Returns where it is.
+fn drag_by(rt: &mut Rt, x: f32, step: f32, steps: usize) -> f32 {
+    finger_down(rt, x, Y);
+    let mut at = x;
+    for _ in 0..steps {
+        at += step;
+        finger_to(rt, at, Y);
+    }
+    at
+}
+
+fn current(rt: &Rt) -> usize {
+    rt.state.book().unwrap().current()
+}
+
+/// A finger drags the page with it, 1:1 from where it left the slop. Let go after 40 pt at rest,
+/// it turns: the next page slides in from where the finger left it, and the app stops drawing
+/// within two frames of its last visible movement.
+#[test]
+fn drag_turn_settles_and_stops_animating() {
+    let mut rt = phone();
+    finger_down(&mut rt, 300.0, Y);
+    for k in 1..=10 {
+        finger_to(&mut rt, 300.0 - 15.0 * k as f32, Y);
+        // It left the slop at the first move: from there the page is the finger's.
+        assert_eq!(
+            current_edge(&rt),
+            ("page-0".to_owned(), -15.0 * (k - 1) as f32),
+            "move {k}"
+        );
+    }
+    hold(&mut rt);
+    finger_up(&mut rt, 150.0, Y);
+    rt.frame(FRAME);
+    assert_eq!(current(&rt), 1, "turned on the release");
+    let (_, x) = current_edge(&rt);
+    assert!(
+        x > 255.0 - 15.0 && x < 255.0,
+        "the next page springs from where it was (-135 + 390): {x}"
+    );
+    assert_slides_then_stops(&mut rt, 3.0, 0.0);
+    assert_eq!(current(&rt), 1);
+}
+
+/// A short flick (28 pt, let go moving) turns; the same 28 pt let go at rest springs back.
+#[test]
+fn flick_turns_and_a_slow_short_drag_does_not() {
+    let mut rt = phone();
+    let at = drag_by(&mut rt, 300.0, -7.0, 4);
+    finger_up(&mut rt, at, Y);
+    rt.frame(FRAME);
+    assert_eq!(current(&rt), 1, "the flick turned");
+    settle(&mut rt);
+
+    // The drag and its spring back move only the strip's live offset: the view never runs.
+    let mut rt = phone();
+    finger_down(&mut rt, 300.0, Y);
+    let commits = rt.stats.commits;
+    let mut at = 300.0;
+    for _ in 0..4 {
+        at -= 7.0;
+        finger_to(&mut rt, at, Y);
+    }
+    hold(&mut rt);
+    finger_up(&mut rt, at, Y);
+    rt.frame(FRAME);
+    assert_eq!(current(&rt), 0, "the slow drag turned");
+    settle(&mut rt);
+    assert_eq!(current_edge(&rt), ("page-0".to_owned(), 0.0));
+    assert_eq!(rt.stats.commits, commits, "the drag or its spring back ran the view");
+}
+
+/// The finger's speed carries into the slide: let go moving, the next page comes in faster than
+/// let go at rest from the same place, and Rune draws it where the model says every frame.
+#[test]
+fn release_velocity_carries_into_the_slide() {
+    fn first_step(flick: bool) -> f32 {
+        let mut rt = phone();
+        let at = drag_by(&mut rt, 300.0, -15.0, 4);
+        if !flick {
+            hold(&mut rt);
+        }
+        finger_up(&mut rt, at, Y);
+        rt.frame(FRAME);
+        assert_eq!(current(&rt), 1);
+        let (_, from) = current_edge(&rt);
+        let mut step = None;
+        while sliding(&rt) {
+            rt.frame(FRAME);
+            let (_, drawn) = current_edge(&rt);
+            let model = testing::strip_offset(&mut rt);
+            assert!(
+                (drawn - model).abs() <= 0.5 / 3.0,
+                "drawn at {drawn}, the model says {model}"
+            );
+            step = step.or(Some(from - drawn));
+        }
+        step.expect("it slid")
+    }
+    let (flicked, held) = (first_step(true), first_step(false));
+    assert!(
+        flicked > held + 5.0,
+        "a flick's first frame moved {flicked} pt, a held release's {held}"
+    );
+}
+
+/// At the book's first page a swipe back, and at its last a swipe forward, stretches the page less
+/// than the finger moved, turns nothing, and springs back. A swipe the other way turns there.
+#[test]
+fn swipe_at_book_ends_rubber_bands() {
+    let mut rt = phone_at(0);
+    assert_eq!((rt.state.book().unwrap().spine_index(), current(&rt)), (Some(0), 0));
+    let at = drag_by(&mut rt, 100.0, 20.0, 8);
+    let (_, x) = current_edge(&rt);
+    assert!(
+        x > 10.0 && x < 140.0 - 40.0,
+        "the first page stretched to {x} for 140 pt"
+    );
+    // Let go moving: it springs back at the finger's speed, drawn where the model says.
+    finger_up(&mut rt, at, Y);
+    rt.frame(FRAME);
+    while sliding(&rt) {
+        rt.frame(FRAME);
+        let (_, drawn) = current_edge(&rt);
+        let model = testing::strip_offset(&mut rt);
+        assert!(
+            (drawn - model).abs() <= 0.5 / 3.0,
+            "drawn at {drawn}, the model says {model}"
+        );
+    }
+    assert_eq!((current(&rt), current_edge(&rt).1), (0, 0.0));
+
+    let spines = ook_core::Publication::open(ook_testkit::fixture("pg1661.epub"))
+        .expect("the fixture opens")
+        .spine()
+        .len();
+    let mut rt = phone_at(spines - 1);
+    let last = rt.state.book().unwrap().pages().len() - 1;
+    for _ in 0..last {
+        key(&mut rt, Key::Right);
+    }
+    settle(&mut rt);
+    assert_eq!(current(&rt), last);
+    let at = drag_by(&mut rt, 300.0, -20.0, 8);
+    let (_, x) = current_edge(&rt);
+    assert!(x < -10.0 && x > -100.0, "the last page stretched to {x} for 140 pt");
+    finger_up(&mut rt, at, Y);
+    settle(&mut rt);
+    assert_eq!((current(&rt), current_edge(&rt).1), (last, 0.0));
+    let at = drag_by(&mut rt, 100.0, 20.0, 8);
+    finger_up(&mut rt, at, Y);
+    settle(&mut rt);
+    assert_eq!(current(&rt), last - 1, "a swipe back from the last page");
+}
+
+/// A swipe the system takes (a notification pulled down, a call) springs back and turns nothing,
+/// however far it went.
+#[test]
+fn cancelled_swipe_springs_back() {
+    let mut rt = phone();
+    let at = drag_by(&mut rt, 300.0, -20.0, 8);
+    rt.touch(1, TouchPhase::Cancelled, at, Y, 0.0);
+    assert_slides_then_stops(&mut rt, 3.0, 0.0);
+    assert_eq!(current(&rt), 0);
+}
+
+/// A swipe that starts in an edge zone turns once, as a swipe; one that comes back to where it
+/// started in the zone is a swipe pulled back, not a tap there.
+#[test]
+fn swipe_from_edge_zone_turns_once() {
+    let mut rt = phone();
+    let at = drag_by(&mut rt, 380.0, -20.0, 5);
+    finger_up(&mut rt, at, Y);
+    settle(&mut rt);
+    assert_eq!(current(&rt), 1);
+
+    let mut rt = phone();
+    let at = drag_by(&mut rt, 380.0, -20.0, 2);
+    for x in [350.0, 360.0, 370.0, 378.0] {
+        finger_to(&mut rt, x, Y);
+    }
+    finger_up(&mut rt, 378.0, Y);
+    settle(&mut rt);
+    assert!(at < 350.0);
+    assert_eq!(current(&rt), 0, "the swipe back was a tap in the edge zone");
+}
+
+/// A swipe from a chapter's last page lands on the next chapter's first, as a turn does.
+#[test]
+fn swipe_across_chapter_lands_on_first_page() {
+    let mut rt = phone();
+    let last = rt.state.book().unwrap().pages().len() - 1;
+    for _ in 0..last {
+        key(&mut rt, Key::Right);
+    }
+    settle(&mut rt);
+    assert_eq!(current(&rt), last);
+    let at = drag_by(&mut rt, 300.0, -20.0, 5);
+    finger_up(&mut rt, at, Y);
+    settle(&mut rt);
+    let book = rt.state.book().unwrap();
+    assert_eq!((book.spine_index(), book.current()), (Some(4), 0));
+    assert_eq!(current_edge(&rt), ("page-0".to_owned(), 0.0));
+}
+
+/// A word under the finger on the phone's page, in window points.
+fn word_at(rt: &Rt, word: &str) -> (f32, f32) {
+    let book = rt.state.book().unwrap();
+    let page = &book.pages()[book.current()];
+    let at = page.text.find(word).unwrap_or_else(|| panic!("{word:?} on the page")) + 1;
+    let [x, y, w, h] = page.rects[page.text[..at].chars().count()];
+    let ([left, top, _, _], _) = rt.presented("page-0").expect("page-0");
+    (left + x + w * 0.5, top + y + h * 0.5)
+}
+
+/// A finger held still on a word for Rune's long press selects it, as the phone does.
+fn long_press(rt: &mut Rt, (x, y): (f32, f32)) {
+    rt.touch(1, TouchPhase::Started, x, y, 0.0);
+    for _ in 0..72 {
+        rt.frame(FRAME);
+    }
+}
+
+/// A long press selects, and dragging after it never moves or turns the page: Rune's long press
+/// takes the rest of the sequence, and the strip's drag never hears it (#137's finding).
+#[test]
+fn long_press_then_drag_selects_not_turns() {
+    let mut rt = phone();
+    let (x, y) = word_at(&rt, "pulled");
+    long_press(&mut rt, (x, y));
+    let selected = rt.selected_text();
+    assert!(selected.is_some(), "the long press selected nothing");
+    for k in 1..=10 {
+        finger_to(&mut rt, x - 15.0 * k as f32, y);
+        assert_eq!(current_edge(&rt), ("page-0".to_owned(), 0.0), "move {k}");
+    }
+    finger_up(&mut rt, x - 150.0, y);
+    settle(&mut rt);
+    assert_eq!((current(&rt), current_edge(&rt).1), (0, 0.0));
+    assert!(rt.selected_text().is_some(), "the selection went");
+}
+
+/// With text selected (by long press, as the phone selects), a swipe never moves or turns the
+/// page (rule 5).
+#[test]
+fn selection_vetoes_swipe() {
+    let mut rt = phone();
+    let (x, y) = word_at(&rt, "pulled");
+    long_press(&mut rt, (x, y));
+    finger_up(&mut rt, x, y);
+    settle(&mut rt);
+    assert!(rt.selected_text().is_some(), "the long press selected nothing");
+    finger_down(&mut rt, 300.0, Y);
+    for k in 1..=8 {
+        finger_to(&mut rt, 300.0 - 20.0 * k as f32, Y);
+        assert_eq!(current_edge(&rt), ("page-0".to_owned(), 0.0), "move {k}");
+    }
+    finger_up(&mut rt, 140.0, Y);
+    settle(&mut rt);
+    assert_eq!((current(&rt), current_edge(&rt).1), (0, 0.0));
+}
+
+/// A mouse drag on the page (from the margin and across the text) selects, as on the Mac (#47),
+/// and never moves the strip or turns: a mouse never swipes (rule 3).
+#[test]
+fn mouse_drag_never_moves_the_strip() {
+    let mut rt = mac(testing::services(), 3);
+    for (from, to) in [((10.0, 300.0), (600.0, 300.0)), ((600.0, 300.0), (50.0, 310.0))] {
+        rt.pointer_move(from.0, from.1);
+        rt.pointer_down(from.0, from.1);
+        rt.frame(FRAME);
+        for k in 1..=10 {
+            let t = k as f32 / 10.0;
+            rt.pointer_move(from.0 + (to.0 - from.0) * t, from.1 + (to.1 - from.1) * t);
+            rt.frame(FRAME);
+            assert_eq!(current_edge(&rt), ("page-0".to_owned(), 0.0), "{from:?}, step {k}");
+        }
+        rt.pointer_up(to.0, to.1);
+        settle(&mut rt);
+        assert_eq!(current(&rt), 0);
+        assert!(
+            rt.selected_text().is_some_and(|t| t.len() > 20),
+            "{from:?} selected nothing"
+        );
+    }
+}
+
+/// A swipe that starts on the chrome bar does nothing to the page (rule 1).
+#[test]
+fn swipe_on_chrome_bar_does_not_turn() {
+    let mut rt = phone();
+    touch_tap(&mut rt, 195.0, Y);
+    settle(&mut rt);
+    let ([_, top, _, height], _) = rt.presented("chrome").expect("the chrome shows");
+    let y = top + height * 0.5;
+    finger_down(&mut rt, 250.0, y);
+    for k in 1..=8 {
+        finger_to(&mut rt, 250.0 - 20.0 * k as f32, y);
+        assert_eq!(current_edge(&rt), ("page-0".to_owned(), 0.0), "move {k}");
+    }
+    finger_up(&mut rt, 90.0, y);
+    settle(&mut rt);
+    assert_eq!(current(&rt), 0);
+    assert!(rt.presented("chrome").is_some(), "the chrome went");
+}
+
+/// Once a swipe's slide is over, the app draws nothing: ten virtual seconds with no frame asked
+/// for.
+#[test]
+fn not_animating_after_swipe() {
+    let mut rt = phone();
+    let at = drag_by(&mut rt, 300.0, -20.0, 5);
+    finger_up(&mut rt, at, Y);
+    settle(&mut rt);
+    assert_eq!(current(&rt), 1);
+    for frame in 0..100 {
+        rt.frame(0.1);
+        assert!(
+            !rt.animating && rt.wake_deadline().is_none(),
+            "frame {frame}: animating {}, wake {:?}",
+            rt.animating,
+            rt.wake_deadline()
+        );
+    }
+}
+
+/// With Reduce Motion on, the page still follows the finger frame by frame (direct manipulation
+/// isn't motion), and the release lands at once: a turn, and a drag let go short.
+#[test]
+fn reduced_motion_snaps_but_drag_follows() {
+    let mut rt = phone();
+    rt.set_system_reduced_motion(true);
+    rt.frame(FRAME);
+    finger_down(&mut rt, 300.0, Y);
+    for k in 1..=10 {
+        finger_to(&mut rt, 300.0 - 15.0 * k as f32, Y);
+        assert_eq!(
+            current_edge(&rt),
+            ("page-0".to_owned(), -15.0 * (k - 1) as f32),
+            "move {k}"
+        );
+    }
+    finger_up(&mut rt, 150.0, Y);
+    rt.frame(FRAME);
+    assert_eq!(
+        current_edge(&rt),
+        ("page-1".to_owned(), 0.0),
+        "landed in the release frame"
+    );
+    assert!(!rt.animating && rt.wake_deadline().is_none());
+
+    let at = drag_by(&mut rt, 300.0, -10.0, 3);
+    hold(&mut rt);
+    assert_eq!(current_edge(&rt).1, -20.0);
+    finger_up(&mut rt, at, Y);
+    rt.frame(FRAME);
+    assert_eq!(current_edge(&rt), ("page-1".to_owned(), 0.0), "sprang back at once");
+    assert!(!rt.animating && rt.wake_deadline().is_none());
+}
+
+/// A finger that lands on a sliding page catches it where it's drawn, with no jump, drags it
+/// 1:1, and lets it go, which the commit rule decides from where the finger landed; and every
+/// frame of that, Rune draws the page where the model
+/// says (`model_tracks_the_drawn_strip`'s rule, through a catch, a drag, a release and a settle).
+/// A twin app that gets no finger shows where the slide would have been.
+#[test]
+fn caught_slide_follows_the_finger_with_no_jump() {
+    fn tracks(rt: &mut Rt, what: &str) -> f32 {
+        let (_, drawn) = current_edge(rt);
+        let model = testing::strip_offset(rt);
+        assert!(
+            (drawn - model).abs() <= 0.5 / 3.0,
+            "{what}: drawn at {drawn}, the model says {model}"
+        );
+        drawn
+    }
+    let (mut rt, mut twin) = (phone(), phone());
+    for rt in [&mut rt, &mut twin] {
+        touch_tap(rt, 380.0, Y);
+        for _ in 0..6 {
+            rt.frame(FRAME);
+        }
+    }
+    finger_down(&mut rt, 200.0, Y);
+    twin.frame(FRAME);
+    assert_eq!(
+        tracks(&mut rt, "down"),
+        current_edge(&twin).1,
+        "the finger's press stopped the slide"
+    );
+    finger_to(&mut rt, 195.0, Y);
+    twin.frame(FRAME);
+    assert_eq!(tracks(&mut rt, "within the slop"), current_edge(&twin).1);
+    // Out of the slop: the strip is the finger's, from where the slide drew it.
+    finger_to(&mut rt, 185.0, Y);
+    twin.frame(FRAME);
+    let caught = tracks(&mut rt, "caught");
+    assert_eq!(caught, current_edge(&twin).1, "the catch jumped the page");
+    let mut at = 185.0;
+    for k in 1..=5 {
+        at += 12.0;
+        finger_to(&mut rt, at, Y);
+        let drawn = tracks(&mut rt, &format!("drag {k}"));
+        assert_eq!(drawn, caught + 12.0 * k as f32, "drag {k}");
+    }
+    hold(&mut rt);
+    tracks(&mut rt, "held");
+    assert!(
+        !rt.animating && rt.wake_deadline().is_none(),
+        "a page held still asks for frames: wake {:?}",
+        rt.wake_deadline()
+    );
+    finger_up(&mut rt, at, Y);
+    for frame in 0..90 {
+        rt.frame(FRAME);
+        tracks(&mut rt, &format!("settle {frame}"));
+        if !sliding(&rt) {
+            break;
+        }
+    }
+    assert!(!sliding(&rt), "still sliding");
+    // The finger let go 45 pt right of where it landed: a turn back, to the page it caught
+    // sliding away.
+    assert_eq!((current(&rt), current_edge(&rt).1), (0, 0.0));
 }

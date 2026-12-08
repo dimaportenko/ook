@@ -293,6 +293,16 @@ impl Book {
             .map_or(&[], Vec::as_slice)
     }
 
+    /// Whether the page on screen is the book's first page, and whether it's its last: a swipe
+    /// past either rubber-bands (#137). The last chapter's page count is known once it's laid
+    /// out, which it is while its last page shows.
+    pub(crate) fn ends(&self) -> (bool, bool) {
+        let Some(spot) = self.spot() else { return (false, false) };
+        let first = spot.spine_index == 0 && spot.page == 0;
+        let last = spot.spine_index + 1 == self.spine_count && spot.page + 1 == self.pages().len();
+        (first, last)
+    }
+
     /// The page the reader is on, as an index into [`Book::pages`].
     pub fn current(&self) -> usize {
         self.spot().map_or(0, |s| s.page)

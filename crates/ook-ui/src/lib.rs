@@ -489,12 +489,29 @@ fn scene(s: &State) -> gesture::Scene {
         // the turn keys before the page and the window do (`toc_key`), even in the frame it opens.
         // The arbiter's `turn_key_ignored_while_surface_holds_keys` pins the rule.
         surface_holds_keys: s.toc_open,
+        text_selected: false,
+        strip_offset: 0.0,
+        at_start: false,
+        at_end: false,
     }
 }
 
 /// Hands the gesture arbiter one input, does what it says, and returns what it said.
 fn step(s: &mut State, input: Input, tx: &mut Tx) -> Verdict {
-    let scene = scene(s);
+    let (at_start, at_end) = s.book.as_ref().map_or((false, false), Book::ends);
+    let scene = gesture::Scene {
+        // Read for rule 5's veto only (#137); rule 4 (a)'s `selection` stays unfed (`scene`).
+        // A backstop no headless test reaches: while text is selected Rune takes a finger's press
+        // as a selection drag and never gives the strip its drag (`claim.rs`'s `drag_handler`
+        // check at `abfa9db`), so the arbiter hears no `Drag`. The arbiter's
+        // `selection_vetoes_swipe` pins the rule; by hand, #140's walk swipes with a word
+        // selected on the device.
+        text_selected: tx.text_selection().is_some(),
+        strip_offset: s.strip.offset(tx.clock()),
+        at_start,
+        at_end,
+        ..scene(s)
+    };
     let verdict = s.gesture.step(input, &scene);
     match verdict {
         Verdict::Nothing => {}
@@ -506,8 +523,43 @@ fn step(s: &mut State, input: Input, tx: &mut Tx) -> Verdict {
         }
         // Not reached until the scene's `selection` is fed (slice 9, see `scene`).
         Verdict::ClearSelection => tx.clear_text_selection(),
+        // A finger drags the strip: only its live offset moves, so the view doesn't run again.
+        Verdict::Strip { offset } => {
+            s.strip.drag_to(offset, tx);
+            tx.live_only();
+        }
+        Verdict::Settle { turn: pages, velocity } => {
+            let moved = s.strip.release(velocity, s.reduced_motion.get(), tx);
+            if pages != 0 {
+                // The turn rebases the released spring in this frame's `poll`, at its speed.
+                turn(s, pages, tx);
+            } else if moved {
+                tx.instant();
+            } else {
+                tx.live_only();
+            }
+        }
     }
     verdict
+}
+
+/// The page strip's drag (#137): Rune gives it a finger that leaves the touch slop mostly
+/// sideways, even one that went down on the page's text (`claims_drag_axis`). Its moves, its
+/// release and its cancel go to the arbiter; the sequence's start is the window's press
+/// (`on_pointer_down`), so its `Down` (at the press point, a frame or more late) is nothing new.
+fn on_strip_drag(s: &mut State, d: &mut rune::Drag, tx: &mut Tx) {
+    let at = d.window_point();
+    let t = input_time(tx);
+    let input = match d.phase {
+        rune::Phase::Down => {
+            tx.live_only();
+            return;
+        }
+        rune::Phase::Move => Input::Drag { at, t },
+        rune::Phase::Up if d.cancelled() => Input::Cancel,
+        rune::Phase::Up => Input::Up { at, t },
+    };
+    step(s, input, tx);
 }
 
 /// A pointer went down anywhere in the window, starting a sequence (Rune ignores a button or
@@ -690,7 +742,12 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
             let mut strip = el()
                 .absolute(0.0, 0.0)
                 .size(page.width, page.height)
-                .live_offset(s.strip.binding());
+                .live_offset(s.strip.binding())
+                // A finger leaving the touch slop sideways is the strip's, wherever on the page
+                // it went down (#137). A mouse press stays the text's to select: the text layers
+                // tile the page, and Rune never claims a mouse press on selectable text.
+                .on_drag(on_strip_drag)
+                .claims_drag_axis(true);
             for (k, &spot) in mounted.iter().enumerate() {
                 let dx = base + (k as f32 - here as f32) * page.width;
                 strip = strip.child(page_el(book, current, spot, dx));

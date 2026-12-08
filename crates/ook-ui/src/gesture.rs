@@ -24,10 +24,16 @@
 //! 4. **A tap goes to the first that applies:** (a) an existing selection, which it clears;
 //!    (b) a link region (slice 7); (c) an edge zone, which turns the page that way; (d) the
 //!    centre, which toggles the chrome.
+//! 5. **A swipe beats a tap** (#137). A finger sequence the page strip's drag hears past the
+//!    touch slop ([`Input::Drag`]: Rune's `claims_drag_axis` took it), mostly horizontal, with no
+//!    text selected when it went down, is a swipe: the strip follows it ([`Verdict::Strip`],
+//!    rubber-banded at the book's ends) and its release is never a tap. The release, or a
+//!    cancel, settles the strip ([`Verdict::Settle`]) by [`commit`]. A finger held still for
+//!    Rune's long press is a selection, and Rune never gives the strip its drag after that (its
+//!    touch machine sends the rest of the sequence nowhere): rule 3.
 //! 6. **Turn keys turn** unless a surface holds the keyboard.
 //!
-//! Rule 5 (the swipe) and the wheel are slice 5's rows (#137, #138). Both decide a release with
-//! [`commit`], the swipe commit rule, here already.
+//! The wheel is slice 5's other row (#138). It decides a release with [`commit`] too.
 
 /// Rune's mouse click slop (`CLICK_SLOP`, 4 pt along each axis at `2e4cf2c`,
 /// `runtime/input/press_run.rs`): a mouse press that travels further is a drag, never a tap.
@@ -48,6 +54,8 @@ const FLICK: f32 = 300.0;
 /// it: slower than this is a finger coming to rest. A starting value (#135); the walk tunes it.
 const REVERSING: f32 = 50.0;
 
+use rune_motion::{VelocityTracker, rubber_band_clamp};
+
 /// What the primary pointer is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Pointer {
@@ -63,8 +71,15 @@ pub(crate) enum Input {
     Down { at: [f32; 2], t: f64, pointer: Pointer },
     /// The pointer moved while down.
     Move { at: [f32; 2], t: f64 },
-    /// The pointer went up on the page, and Rune counted it as a press there.
+    /// The pointer went up on the page, and Rune counted it as a press there; or the page strip's
+    /// drag ended (#137).
     Up { at: [f32; 2], t: f64 },
+    /// The page strip's drag moved (#137): Rune gave the strip a finger past the touch slop,
+    /// mostly sideways (`claims_drag_axis`), or a mouse drag on it.
+    Drag { at: [f32; 2], t: f64 },
+    /// The page strip's drag was cancelled (#137): the system took the touch, Escape, focus loss,
+    /// a surface appearing.
+    Cancel,
     /// The window's content is at this origin on screen (its top-left, in global points), as
     /// the system reports it. A change from the last report is a window move; the first report
     /// isn't. The system reports a position only once it has moved by its own threshold, so any
@@ -83,10 +98,19 @@ pub(crate) struct Scene {
     pub selection: bool,
     /// Whether a surface over the page (the ToC) holds the keyboard.
     pub surface_holds_keys: bool,
+    /// Whether text was selected as the input arrived, for rule 5's swipe veto only (#137): rule
+    /// 4 (a) reads [`Scene::selection`].
+    pub text_selected: bool,
+    /// Where the page strip draws the page on screen, in points from its rest: a finger catching
+    /// a slide drags it from there (#137).
+    pub strip_offset: f32,
+    /// Whether the page on screen is the book's first, or its last: a swipe past it rubber-bands.
+    pub at_start: bool,
+    pub at_end: bool,
 }
 
 /// What the reader asked for.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Verdict {
     Nothing,
     /// Turn this many pages, forward if positive.
@@ -95,6 +119,16 @@ pub(crate) enum Verdict {
     ToggleChrome,
     /// Clear the selection.
     ClearSelection,
+    /// Draw the page on screen at `offset` points from its rest: a finger is dragging the strip.
+    Strip {
+        offset: f32,
+    },
+    /// Let go of the strip: turn `turn` pages (-1, 0 or 1), and spring to rest from where the
+    /// strip is at `velocity` points per second along x.
+    Settle {
+        turn: isize,
+        velocity: f32,
+    },
 }
 
 /// The pointer sequence under way, if any, and what it can still become.
@@ -103,6 +137,45 @@ pub(crate) struct Arbiter {
     pending: Option<Pending>,
     /// Where the window's content was last reported on screen.
     window: Option<[f32; 2]>,
+    /// The finger sequence under way that the strip's drag hasn't heard yet: it can still become
+    /// a swipe (#137).
+    finger: Option<Finger>,
+    /// The swipe under way.
+    swipe: Option<Swipe>,
+}
+
+/// A finger that went down, not yet heard by the strip's drag.
+#[derive(Debug)]
+struct Finger {
+    from: [f32; 2],
+    /// Whether text was selected as it went down: rule 5's veto.
+    selected: bool,
+}
+
+/// A swipe: a finger dragging the page strip.
+#[derive(Debug)]
+struct Swipe {
+    from: [f32; 2],
+    /// Where the strip drew the page on screen when the swipe took it, and how far the finger had
+    /// travelled then: the strip moves with the finger from there, so a finger that catches a
+    /// slide (or leaves the slop) never jumps it.
+    caught: f32,
+    travel: f32,
+    /// The finger's x over time, for the release's velocity.
+    tracker: VelocityTracker<f32>,
+}
+
+impl Swipe {
+    /// Where the strip draws the page on screen with the finger at `x`: 1:1 with the finger,
+    /// rubber-banded past the book's ends and past a page either side (the strip shows at most
+    /// the neighbour it's sliding to, #135's decision 4).
+    fn offset(&self, x: f32, scene: &Scene) -> f32 {
+        let width = scene.page[2];
+        let raw = self.caught + (x - self.from[0]) - self.travel;
+        let min = if scene.at_end { 0.0 } else { -width };
+        let max = if scene.at_start { 0.0 } else { width };
+        rubber_band_clamp(raw, min, max, width)
+    }
 }
 
 /// A sequence still within its slop, so still a tap if it lifts now.
@@ -136,7 +209,15 @@ impl Arbiter {
                     pointer,
                     selection: scene.selection,
                 });
-                Verdict::Nothing
+                self.finger = (pointer == Pointer::Touch).then_some(Finger {
+                    from: at,
+                    selected: scene.text_selected,
+                });
+                // A swipe whose end never arrived lets go of the strip.
+                match self.swipe.take() {
+                    Some(_) => Verdict::Settle { turn: 0, velocity: 0.0 },
+                    None => Verdict::Nothing,
+                }
             }
             Input::Move { at, .. } => {
                 if self.pending.as_ref().is_some_and(|p| !p.within_slop(at)) {
@@ -144,10 +225,59 @@ impl Arbiter {
                 }
                 Verdict::Nothing
             }
-            Input::Up { at, .. } => match self.pending.take() {
-                Some(p) if p.within_slop(at) => tap(at, p.selection, scene),
-                _ => Verdict::Nothing,
-            },
+            Input::Up { at, t } => {
+                self.finger = None;
+                if let Some(mut swipe) = self.swipe.take() {
+                    self.pending = None;
+                    swipe.tracker.add(t, at[0]);
+                    let velocity = swipe.tracker.velocity();
+                    let (dx, dy) = (at[0] - swipe.from[0], at[1] - swipe.from[1]);
+                    let turn = match commit(dx, dy, velocity) {
+                        1 if scene.at_end => 0,
+                        -1 if scene.at_start => 0,
+                        turn => turn,
+                    };
+                    return Verdict::Settle { turn, velocity };
+                }
+                match self.pending.take() {
+                    Some(p) if p.within_slop(at) => tap(at, p.selection, scene),
+                    _ => Verdict::Nothing,
+                }
+            }
+            Input::Drag { at, t } => {
+                if let Some(finger) = self.finger.take_if(|f| {
+                    let (dx, dy) = (at[0] - f.from[0], at[1] - f.from[1]);
+                    dx.hypot(dy) > TOUCH_SLOP
+                }) {
+                    let (dx, dy) = (at[0] - finger.from[0], at[1] - finger.from[1]);
+                    if !finger.selected && dx.abs() > dy.abs() {
+                        // A swipe's release is never a tap.
+                        self.pending = None;
+                        self.swipe = Some(Swipe {
+                            from: finger.from,
+                            caught: scene.strip_offset,
+                            travel: dx,
+                            tracker: VelocityTracker::new(),
+                        });
+                    }
+                }
+                match &mut self.swipe {
+                    Some(swipe) => {
+                        swipe.tracker.add(t, at[0]);
+                        Verdict::Strip {
+                            offset: swipe.offset(at[0], scene),
+                        }
+                    }
+                    None => Verdict::Nothing,
+                }
+            }
+            Input::Cancel => {
+                (self.pending, self.finger) = (None, None);
+                match self.swipe.take() {
+                    Some(_) => Verdict::Settle { turn: 0, velocity: 0.0 },
+                    None => Verdict::Nothing,
+                }
+            }
             Input::WindowAt(origin) => {
                 if self.window.replace(origin).is_some_and(|was| was != origin) {
                     self.pending = None;
@@ -181,10 +311,6 @@ fn tap([x, _]: [f32; 2], selection: bool, scene: &Scene) -> Verdict {
 /// A release moving back faster than [`REVERSING`] cancels: the reader changed their mind. Else a
 /// mostly horizontal swipe turns its way once it's gone [`SWIPE_MIN`], or is let go at
 /// [`FLICK`] or faster. Anything else springs back.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the swipe's and the trackpad's rows, #137 and #138")
-)]
 pub(crate) fn commit(dx: f32, dy: f32, v: f32) -> isize {
     let reversing = v * dx < 0.0 && v.abs() > REVERSING;
     let far_or_fast = dx.abs() >= SWIPE_MIN || v.abs() >= FLICK;
@@ -373,6 +499,204 @@ mod tests {
         }
     }
 
+    /// A finger at `x`, `y` on the strip's drag, at `t`.
+    fn drag(x: f32, y: f32, t: f64) -> Input {
+        Input::Drag { at: [x, y], t }
+    }
+
+    fn lift(x: f32, y: f32, t: f64) -> Input {
+        Input::Up { at: [x, y], t }
+    }
+
+    /// Every verdict of `inputs`, in order.
+    fn verdicts(inputs: &[Input], scene: &Scene) -> Vec<Verdict> {
+        let mut arbiter = Arbiter::default();
+        inputs.iter().map(|&input| arbiter.step(input, scene)).collect()
+    }
+
+    /// A finger from (`x`, 300) along x through `xs`, one 120 Hz frame apart, then lifted where
+    /// it last was, `hold` seconds later.
+    fn swipe(x: f32, xs: &[f32], hold: f64) -> Vec<Input> {
+        let mut inputs = vec![down(Pointer::Touch, x, 300.0)];
+        let mut t = 0.0;
+        for &x in xs {
+            t += 1.0 / 120.0;
+            inputs.push(drag(x, 300.0, t));
+        }
+        inputs.push(lift(*xs.last().unwrap(), 300.0, t + hold));
+        inputs
+    }
+
+    fn settled(verdicts: &[Verdict]) -> (isize, f32) {
+        match verdicts.last() {
+            Some(&Verdict::Settle { turn, velocity }) => (turn, velocity),
+            other => panic!("no settle: {other:?} in {verdicts:?}"),
+        }
+    }
+
+    /// Rule 5: a finger the strip's drag hears past the slop, mostly sideways, drags the strip 1:1
+    /// from where it left the slop, and its release settles by the commit rule with the finger's
+    /// velocity: 40 pt slow turns, a short flick turns, a short slow drag and a drag moving back
+    /// as it's let go spring back. Left is forward.
+    #[test]
+    fn swipe_drags_the_strip_and_settles_by_the_commit_rule() {
+        let slow = swipe(400.0, &[390.0, 380.0, 370.0, 360.0, 355.0], 0.1);
+        let v = verdicts(&slow, &scene());
+        assert_eq!(
+            &v[1..3],
+            &[Verdict::Strip { offset: 0.0 }, Verdict::Strip { offset: -10.0 }]
+        );
+        assert_eq!(settled(&v), (1, 0.0), "45 pt, let go at rest");
+        let back = swipe(400.0, &[410.0, 420.0, 430.0, 440.0, 445.0], 0.1);
+        assert_eq!(settled(&verdicts(&back, &scene())).0, -1, "right is back");
+
+        let flick = swipe(400.0, &[390.0, 385.0, 380.0], 0.0);
+        let (turn, v) = settled(&verdicts(&flick, &scene()));
+        assert!(turn == 1 && v < -300.0, "a 20 pt flick at {v} pt/s turned {turn}");
+        let short = swipe(400.0, &[390.0, 389.0, 388.0, 387.0, 386.0], 0.1);
+        assert_eq!(settled(&verdicts(&short, &scene())).0, 0, "14 pt, let go at rest");
+        // 150 pt left, then back for the tracker's last 100 ms.
+        let mut path = vec![350.0, 300.0, 250.0];
+        path.extend((1..=12).map(|k| 250.0 + k as f32 * 2.0));
+        let (turn, v) = settled(&verdicts(&swipe(400.0, &path, 0.0), &scene()));
+        assert!(turn == 0 && v > 50.0, "126 pt, moving back at {v} pt/s, turned {turn}");
+    }
+
+    /// A mostly vertical finger is nothing, however far it goes sideways after the slop: the
+    /// decision is made once, as it leaves it.
+    #[test]
+    fn vertical_drag_ignored() {
+        let mut inputs = vec![down(Pointer::Touch, 400.0, 300.0), drag(405.0, 309.0, 0.01)];
+        inputs.extend([drag(300.0, 320.0, 0.02), lift(200.0, 320.0, 0.03)]);
+        assert!(verdicts(&inputs, &scene()).iter().all(|v| *v == Verdict::Nothing));
+    }
+
+    /// At the book's first page a swipe right, and at its last a swipe left, stretches with
+    /// resistance (`rubber_band`, less than the finger's travel) and always settles back, however
+    /// far or fast. The other way it turns as anywhere.
+    #[test]
+    fn rubber_band_at_book_ends() {
+        let first = Scene {
+            at_start: true,
+            ..scene()
+        };
+        let last = Scene {
+            at_end: true,
+            ..scene()
+        };
+        let right = swipe(100.0, &[110.0, 200.0, 300.0], 0.0);
+        let left = swipe(700.0, &[690.0, 600.0, 500.0], 0.0);
+        for (scene, inputs) in [(first, &right), (last, &left)] {
+            let v = verdicts(inputs, &scene);
+            let Verdict::Strip { offset } = v[v.len() - 2] else {
+                panic!("{v:?}")
+            };
+            assert!(offset.abs() > 10.0 && offset.abs() < 100.0, "{offset} for 190 pt");
+            assert_eq!(settled(&v).0, 0, "{v:?}");
+        }
+        assert_eq!(settled(&verdicts(&left, &first)).0, 1);
+        assert_eq!(settled(&verdicts(&right, &last)).0, -1);
+    }
+
+    /// Rule 5: a swipe that started in an edge zone is never also a tap there, even where Rune
+    /// still counts the release as a press on the page, back near where it went down.
+    #[test]
+    fn swipe_from_edge_zone_is_never_a_tap() {
+        let mut inputs = swipe(790.0, &[780.0, 760.0, 790.0], 0.1);
+        inputs.push(lift(790.0, 300.0, 0.2));
+        let v = verdicts(&inputs, &scene());
+        assert_eq!(settled(&v[..v.len() - 1]).0, 0);
+        assert_eq!(v.last(), Some(&Verdict::Nothing), "a tap after the swipe");
+    }
+
+    /// Rule 3: a sequence the strip's drag never hears never moves the strip. Rune's long press
+    /// takes the rest of the finger's sequence (its moves reach nothing, and the strip's drag
+    /// never starts: `long_press_then_drag_selects_not_turns`), and the page's own moves past the
+    /// slop are nothing, as a press on a surface's are (rule 1).
+    #[test]
+    fn long_press_never_swipes() {
+        let inputs = [
+            down(Pointer::Touch, 400.0, 300.0),
+            to(300.0, 300.0),
+            to(200.0, 300.0),
+            up(200.0, 300.0),
+        ];
+        assert!(verdicts(&inputs, &scene()).iter().all(|v| *v == Verdict::Nothing));
+        // A mouse on the strip's drag is a selection drag, never a swipe.
+        let mouse = [
+            down(Pointer::Mouse, 400.0, 300.0),
+            drag(380.0, 300.0, 0.01),
+            lift(300.0, 300.0, 0.02),
+        ];
+        assert!(verdicts(&mouse, &scene()).iter().all(|v| *v == Verdict::Nothing));
+    }
+
+    /// Rule 2: a swipe that's cancelled (the system took the touch) springs back from where it is,
+    /// and turns nothing. So does one whose end never came, at the next press.
+    #[test]
+    fn cancelled_swipe_settles_back() {
+        let mut inputs = swipe(400.0, &[380.0, 300.0, 200.0], 0.0);
+        inputs.pop();
+        inputs.push(Input::Cancel);
+        let still = Verdict::Settle { turn: 0, velocity: 0.0 };
+        assert_eq!(verdicts(&inputs, &scene()).last(), Some(&still));
+        inputs.pop();
+        inputs.push(down(Pointer::Touch, 400.0, 300.0));
+        assert_eq!(verdicts(&inputs, &scene()).last(), Some(&still));
+    }
+
+    /// A finger that lands on a sliding page drags it from where it's drawn as the finger leaves
+    /// the slop, with no jump, and its release decides from there.
+    #[test]
+    fn catching_a_slide_starts_from_its_offset() {
+        let mut arbiter = Arbiter::default();
+        let sliding = |offset| Scene {
+            strip_offset: offset,
+            ..scene()
+        };
+        arbiter.step(down(Pointer::Touch, 400.0, 300.0), &sliding(150.0));
+        assert_eq!(
+            arbiter.step(drag(390.0, 300.0, 0.01), &sliding(120.0)),
+            Verdict::Strip { offset: 120.0 }
+        );
+        // The slide's offset after the catch is the swipe's own: it no longer moves the strip.
+        assert_eq!(
+            arbiter.step(drag(370.0, 300.0, 0.02), &sliding(0.0)),
+            Verdict::Strip { offset: 100.0 }
+        );
+    }
+
+    /// Rule 5: with text selected as the finger went down, a sideways drag is nothing: the strip
+    /// stays, and nothing turns.
+    #[test]
+    fn selection_vetoes_swipe() {
+        let selected = Scene {
+            text_selected: true,
+            ..scene()
+        };
+        let mut arbiter = Arbiter::default();
+        let inputs = swipe(400.0, &[380.0, 300.0, 200.0], 0.0);
+        arbiter.step(inputs[0], &selected);
+        for &input in &inputs[1..] {
+            assert_eq!(arbiter.step(input, &scene()), Verdict::Nothing, "{input:?}");
+        }
+    }
+
+    /// Rule 4 (d) mid-slide: a centre tap toggles the chrome, and leaves the slide alone (it gives
+    /// no strip verdict); an edge tap turns.
+    #[test]
+    fn centre_tap_mid_slide_toggles_chrome() {
+        let sliding = Scene {
+            strip_offset: 200.0,
+            ..scene()
+        };
+        assert_eq!(
+            verdict(&tap(Pointer::Touch, 400.0, 300.0), &sliding),
+            Verdict::ToggleChrome
+        );
+        assert_eq!(verdict(&tap(Pointer::Touch, 790.0, 300.0), &sliding), Verdict::Turn(1));
+    }
+
     /// A swipe that's gone 40 pt sideways turns when it's let go, however slowly: left is forward.
     /// Under 40 pt and slow, it springs back.
     #[test]
@@ -402,7 +726,8 @@ mod tests {
 
     /// ook-reader's `Turn::of_swipe` tests, ported: they hold with the release at rest. What the
     /// rule adds is the flick and the reversing cancel (above). Its `selected` veto isn't the
-    /// commit rule's: a swipe with text selected is never a swipe at all, at the slop (#137).
+    /// commit rule's: a swipe with text selected is never a swipe at all, at the slop
+    /// (`selection_vetoes_swipe`).
     #[test]
     fn of_swipe_cases_still_hold() {
         assert_eq!(commit(0.0, 0.0, 0.0), 0);

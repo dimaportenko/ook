@@ -64,8 +64,8 @@ impl Strip {
         !self.slide.at_rest()
     }
 
-    /// The model's offset of the page on screen at `now`.
-    #[cfg(feature = "testing")]
+    /// The model's offset of the page on screen at `now`: where Rune draws it
+    /// (`model_tracks_the_drawn_strip`), so a finger catches it there (#137).
     pub(crate) fn offset(&self, now: f64) -> f32 {
         self.slide.sample(now).0
     }
@@ -121,6 +121,31 @@ impl Strip {
         }
         if self.slide.settle(now) {
             return self.land(tx);
+        }
+        false
+    }
+
+    /// A finger holds the page on screen at `offset` points from its rest (#137): the strip
+    /// follows it 1:1, with no spring, under Reduce Motion too (Rune never reduces a snap).
+    pub(crate) fn drag_to(&mut self, offset: f32, tx: &mut Tx) {
+        self.slide.drag_to(offset);
+        self.live.snap([offset - self.base, 0.0]);
+        // A slide the finger caught asks for no rest any more.
+        tx.cancel_wake(REST);
+    }
+
+    /// The finger let go of the strip, moving at `velocity` points per second (#137): it springs
+    /// to rest from where it's held, at that speed, or lands at once under Reduce Motion
+    /// (`reduced`). A turn accepted with the release rebases this spring in this frame's
+    /// [`Strip::follow`], keeping the speed. True when the view has to run again.
+    pub(crate) fn release(&mut self, velocity: f32, reduced: bool, tx: &mut Tx) -> bool {
+        if reduced {
+            return self.land(tx);
+        }
+        self.slide.release(velocity, tx.clock() - RUNE_STEP);
+        self.live.set_with_velocity([-self.base, 0.0], [velocity, 0.0]);
+        if let Some(due) = self.slide.rest_at() {
+            tx.wake_at_key(REST, due);
         }
         false
     }

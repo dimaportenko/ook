@@ -104,3 +104,13 @@ Which Rune callbacks feed `Down`, `Move` and `Up` is the first task of the ticke
 - **Inputs carry their time.** `Down`, `Move` and `Up` carry `t`, in seconds on the window's clock: the platform event's own time where the host gives one (`Tx::input_time`, the touch's on iOS and the `NSEvent`'s on macOS), else the frame's clock (`Tx::clock`, the headless case). Rune drops the event's time from `Runtime::touch` before the handler (anomalyco/rune#4545), so headless inputs batched into one frame share a time.
 - **The selection field.** The swipe reads whether text is selected at `Down` (#137), for rule 5's veto only. Rule 4 (a), the tap that clears a selection, stays unfed until slice 9's double-tap deferral.
 - **The strip moves on a `Live` offset, not through the arbiter.** A turn is still a `Turn` verdict, accepted at once; the slide that follows is the strip's own business (`strip.rs`), landed at the model's rest because a smoothed `Live` settles far below a visible pixel (anomalyco/rune#4546).
+
+## Addendum: the finger swipe (#137)
+
+> **Approval delegated.** Written with #137 under the user's "yes" to the slice-5 check-ins.
+
+- **Which callbacks feed the swipe.** The page strip element takes `on_drag` with `claims_drag_axis(true)`: Rune gives it a finger that leaves the 8 pt slop mostly sideways, even one that went down on a text layer. Its moves are `Input::Drag`, its release `Up`, and its cancelled release `Cancel`. The sequence's `Down` stays the window-wide `on_any_press`, which is also where the swipe's selection veto is read (`Tx::text_selection`). Only a `Drag` starts a swipe, so a sequence that began on a surface (rule 1) never moves the strip, however its moves look on the stage.
+- **A mouse drag stays a selection.** The page's text layers tile it, margins included (#47), and Rune never lets `claims_drag_axis` take a mouse press on selectable text. The arbiter ignores a mouse `Drag` anyway (rule 3).
+- **The selection veto is Rune's first.** While text is selected, Rune takes a finger's press as a selection drag and never gives the strip its drag, so rule 5's veto in the arbiter (read from `Tx::text_selection` at `Down`) is a backstop no headless test reaches.
+- **The long press needs no `Input::LongPress`.** After Rune's long press the finger is in its touch machine's `Menu` mode, whose moves go nowhere, so the strip's drag never starts (`long_press_then_drag_selects_not_turns`).
+- **Catching a slide.** `Scene::strip_offset` is the slide model's offset at the input's frame. A swipe moves the strip from there, by the finger's travel since it left the slop, so neither a catch nor leaving the slop jumps the page.
