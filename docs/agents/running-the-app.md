@@ -39,7 +39,16 @@ dirname "$(cargo metadata --format-version 1 | jq -r '.packages[] | select(.name
 
 ## iPhone (device)
 
-- Build for `-destination id=<device>`, install with `xcrun devicectl device install app`, and run with `timeout 12 xcrun devicectl device process launch --console …`: it streams `eprintln!` output until the timeout.
+- **Build** a Debug build (it shows the commit stamp and reads the `.dev` data folder):
+  ```sh
+  xcodegen generate --spec apps/ios/project.yml
+  xcodebuild build -quiet -project apps/ios/Ook.xcodeproj -scheme Ook -configuration Debug -destination id=<udid> \
+    -derivedDataPath target/xcode-dev -allowProvisioningUpdates DEVELOPMENT_TEAM=F2MP7G7FM5
+  ```
+  The app lands in `target/xcode-dev/Build/Products/Debug-iphoneos/Ook.app`. Install it with `xcrun devicectl device install app --device <udid> <app>` (over the old one; never uninstall), and run it with `timeout 12 xcrun devicectl device process launch --device <udid> --terminate-existing --console com.dimaportenko.ook`: it streams `eprintln!` output until the timeout.
+- **Environment variables** reach the app through `devicectl`'s `DEVICECTL_CHILD_` prefix: `DEVICECTL_CHILD_OOK_PROBE=… xcrun devicectl device process launch …` sets `OOK_PROBE`.
+- **Tap without a finger:** `idb` lists simulators only and `devicectl` has no tap, so the device takes taps, drags and memory warnings from the committed tap probe (`apps/ios/Ook/TapProbe.swift`, in Debug builds): `DEVICECTL_CHILD_OOK_PROBE="t@1500,101,237"` taps the first cover 1.5 s after launch. Its plan format and the screen's coordinates are in `measuring-on-device.md`, step 2. They aren't a finger: they skip UIKit's gesture handling.
+- **Screenshots:** `xcrun devicectl device capture screenshot --device <udid> --destination out.png` takes the whole screen, status bar included. Never commit or upload one showing the user's own books.
 - Temporary `[DEBUG]`-tagged `eprintln!`s are the quickest trace; remove them before committing.
 - **Device numbers** (frames at rest, frames stopping, launch, power) are an agent's job, not the user's: see `measuring-on-device.md`.
 

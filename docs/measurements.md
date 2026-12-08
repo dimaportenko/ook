@@ -236,3 +236,109 @@ Measured by an agent on 2026-12-06 for [#114](https://github.com/dimaportenko/oo
 The frames 8.3 ms apart come from the native 120 Hz `CADisplayLink`: Rune's fallback pacer runs at 60 Hz (16.7 ms). Rune's `Pacer` state wasn't read directly.
 
 **Not measured:** launch and power (nothing in the bump targets them), and a real finger.
+
+## Slice 4. Library and reading position
+
+Measured by an agent on 2026-12-08 for [#111](https://github.com/dimaportenko/ook/issues/111). The budgets come from #111 and [#102](https://github.com/dimaportenko/ook/issues/102). All of it predates the user's walk (#112).
+
+### iPhone
+
+- **Device:** iPhone 13 Pro (iPhone14,2), iOS 27.2.1, on USB power and charging (Power Profiler's charging lane covers the whole trace)
+- **Builds:** both release, Xcode 27.2 (27B52), installed with `xcrun devicectl`, each a dev build (`OOK_DEV_BUILD=1`, reading `com.dimaportenko.ook.dev/`) with the tap probe (`OOK_PROBE` compilation condition) and a throwaway Rust probe:
+  - **A:** `main` @ `e486461` (before #128). Used for every row unless marked **B**.
+  - **B:** `main` @ `0473f66` (#128) plus this PR's tap probe and `synchronous = NORMAL` (`607a993`). Used for launch, power, and the save cost after the change.
+- **Rune pin:** `abfa9dbb48d3654453f2eef44dc3a12bb22eae55`
+
+**Method.** The same as slice 3's re-measure: Animation Hitches plus Points of Interest, App Launch and Power Profiler through `xcrun xctrace record --launch`, read back with `xctrace export`, and the same frame definition. A **frame** is one of Ook's Metal command buffers that presents (`metal-command-buffer-frame-assignment`, Ook's pid). The launch frame is the exception: Rune presents it with the layer's transaction, so its buffer reads `has-present 0` (`measuring-on-device.md`, Traps). A **display-link tick** is a run-loop pass on Ook's main thread (`runloop-events`). Three runs per row unless noted. What changed:
+
+- **Taps** come from the committed tap probe (`apps/ios/Ook/TapProbe.swift`, `measuring-on-device.md` step 2), not #83's throwaway one. It does the same thing: `.strict` timers, synthetic `UITouch`es into RuneView held 80 ms, a signpost per step. New steps: a drag (a move every 8 ms), a memory warning (`UIApplication.didReceiveMemoryWarningNotification`), and a footprint reading (`phys_footprint`).
+- **Libraries** are seeded on the Mac with the `ook-core` import example and copied to `com.dimaportenko.ook.dev/probe/<name>`. The throwaway Rust probe opens the one `OOK_PROBE_DIR` names. `n20` holds 19 corpus books, including the coverless `idpf-hefty-water`, plus pg1661, imported last so that it's first. `n45` holds 40 corpus books, 4 of them again under other names, plus pg1661. `n1` holds pg1661 only. `b1`–`b4` start empty. No book that #125 affects was opened.
+- **Timings** come from the Rust probe's `eprintln!`s, read with `devicectl … --console` (an `xctrace` trace doesn't keep the app's stderr). It times `Library::save_position` around the call, each cover decode on the worker, each staged import, and when art lands. Times are counted from the view's creation (`ook_ios_new_view`).
+- **Seeded import:** with `OOK_PROBE_IMPORT` set, a tap on Add imports the 10 EPUBs in `probe/batch-src` (30 MB, one of them 23.7 MB) through the same `picked` path the Files picker answers. The picker itself isn't on screen.
+- **Rest windows** last 10 s. Each starts at least 1 s after the last frame of the tap before it, and no probe step falls inside one.
+
+The traces, in ms from the view's load:
+
+- **A** (`n20`, three traces of 58 s; the first was 52 s): launch, then Edit at 13000, the first cover's delete badge at 24500, Cancel at 36000, Done at 37000, and at 38000 a drag from (195, 700) to (195, 250) pt over 300 ms, a scroll.
+- **B** (`n20`, three traces of 60–62 s): the first cover (Sherlock) at 2000, a centre tap in the top margin at 13500 (the chrome), and Close at 15000. Then Calculator was launched with `devicectl` at about 31–34 s, and Ook about 11 s later. B2 and B3 took a screenshot before and after.
+- **C** (`b1`–`b3`, three traces of 45 s): the empty library, then Add at 12500 (the seeded batch).
+
+| Measurement | Value | Budget | Tool |
+|---|---|---|---|
+| Frames and run-loop passes over 10 s at rest, empty library | frames 0 / 0 / 0, passes 0 / 0 / 0. At launch it draws only the transaction-presented launch frame | 0 / 0 | Animation Hitches (C) |
+| … the grid with every cover on screen decoded (`n20`) | 0 / 0 / 0, passes 0 / 0 / 0 | 0 / 0 | Animation Hitches (A) |
+| … the grid after a synthetic scroll | 0 / 0 / 0, passes 1 / 0 / 0 (A1's one pass was the probe's own footprint step, taken out of A2 and A3; A1's window ran 9.5 s to the trace's end) | 0 / 0 | Animation Hitches (A) |
+| … edit mode | 0 / 0 / 0, passes 0 / 0 / 0 | 0 / 0 | Animation Hitches (A) |
+| … the delete dialog open | 0 / 0 / 0, passes 0 / 0 / 0 | 0 / 0 | Animation Hitches (A) |
+| … the status line shown after a seeded 10-book batch | 0 / 0 / 0, passes 0 / 0 / 0 | 0 / 0 | Animation Hitches (C) |
+| … the library after Close from a book | 0 / 0 / 0, passes 0 / 0 / 0 | 0 / 0 | Animation Hitches (B) |
+| … a reopened book on its restored page | 0 / 0 / 0, passes 0 / 0 / 0 | 0 / 0 | Animation Hitches (B) |
+| CPU at rest on the library (`n20`, 60 s from 5 s after launch) | 3.0 ms of Ook CPU over 60 s (0.005 % of one core). Mean impact per second: CPU 0.00, GPU 0.00, display 1.97. One run (build **B**): the phone time was spent on the rows above | ~0 % | Power Profiler |
+| Cold launch to the library's first frame, 0 books | 129.4 / 104.6 / 106.8 ms, from the first launch period to the end of UIKit's "Initial Frame Rendering". Run 1 was the first launch on a fresh folder, which created the database (build **B**) | < 1 s | App Launch |
+| … 20 books | 106.5 / 109.7 / 110.6 ms (build **B**) | < 1 s | App Launch |
+| Time to decode and show the covers of a 20-book grid after launch | Ook's last launch frame came 371 / 377 / 386 ms after the view loaded (11 / 11 / 10 frames, A). On the console, the last cover's art landed 398 / 362 / 346 ms after the view was created: 11 decodes, the 6 covers on screen plus the near ones below. With 45 books: 453 / 435 / 441 ms, 12 decodes | record | Animation Hitches; `--console` |
+| Cover decode time at 3× (513 × 770 px) on the worker | Launch of `n20`: median 29.8 / 30.1 / 29.5 ms, max 46.5 / 45.0 / 46.5 ms (11 each). Scrolling `n45` end to end and back: median 39.7 / 39.0 / 39.3 ms, max 102.2 / 100.2 / 100.2 ms (97 decodes a run). The Mac's `just perf` is 11.9–12.6 ms for pg1661's cover | record | `--console` |
+| Time from a cover tap's release to the restored page drawn (its last frame) | 177 / 100 / 93 ms, 7 / 8 / 7 frames | record; flag over ~500 ms | Animation Hitches (B) |
+| Frames stop after a cover tap opens a book | The same: 177 / 100 / 93 ms after the release | ≤ ~800 ms | Animation Hitches (B) |
+| Frames stop after Close | 34 / 27 / 40 ms after the release, 7 / 9 / 11 frames | ≤ ~800 ms | Animation Hitches (B) |
+| Frames stop after the other library taps | Edit: 735 / 733 / 737 ms after the release (94 / 91 / 93 frames). Delete badge, which opens the dialog: 710 / 734 / 738 ms (76 / 76 / 78). Cancel: 303 / 301 / 297 ms (40 / 38 / 39). Done: 553 / 551 / 555 ms (75 / 75 / 76). Centre tap in a book: 15 / 9 / 11 ms (2) | ≤ ~800 ms | Animation Hitches (A, B) |
+| Frames stop after a synthetic scroll | 3641 / 3707 / 3694 ms after the finger lifts, 445 / 451 / 448 frames: the grid coasts after a 1500 pt/s fling | record | Animation Hitches (A) |
+| Import of a seeded 10-book batch | On the worker, 182 ms from Add to the run's end (one run): 123 ms staging the 23.7 MB EPUB, 4–9 ms each for the rest. The 10 covers decoded in 26–42 ms each, the last art 560 ms after Add. Frames during it: 61 / 69 / 60, from the press until 576 / 877 / 557 ms after the release, never more than 42 / 50 / 42 ms apart, so the UI stays live. Then none | record | `--console`; Animation Hitches (C) |
+| Background on the library, then foreground | Away for 11.4 / 10.7 / 10.8 s with 0 frames. One frame 19 / 21 / 16 ms after the background period ends, as in slice 2. Same screen: in B2 and B3, the screenshots before and after match below 110 pt to within 3 levels per channel (the art is redrawn) | none; same | Animation Hitches; `devicectl` screenshots |
+| Position save on the UI thread (`Library::save_position`, one upsert), `synchronous = FULL` (build **A**, `n1`, 130 edge turns a run, 250 ms apart) | median 1434 / 1694 / 1642 µs, p95 1795 / 1778 / 1788 µs, p99 2515 / 1812 / 1833 µs, max 8734 / 1830 / 2239 µs. Pooled (391 saves): median 1648, p95 1785, p99 1860, max 8734 µs | record; decides `synchronous` | `--console` |
+| … `synchronous = NORMAL` (build **B**; `n1` until its last page, then `n20` and `n45`) | 95 / 130 / 130 saves: median 700 / 673 / 669 µs, p95 754 / 738 / 739 µs, p99 766 / 752 / 773 µs, max 807 / 754 / 817 µs. Pooled (355): median 673, p95 745, p99 755, max 817 µs | record | `--console` |
+| Memory, 45 books at 3× (`n45`, `phys_footprint`) | 0.5 s after load: 184.0 / 183.9 / 183.8 MB. With the grid filled (3 s): 158.5 / 176.1 / 176.0 MB. Highest while scrolling the grid end to end and back: 193.7 / 183.9 / 183.8 MB. At rest at the bottom: 163.5 / 159.4 / 130.2 MB | record (64 MiB of decoded covers, #126) | tap probe `m@` |
+| … after a memory warning on the library | 161.6 / 133.3 / 107.9 MB 2 s later (−1.9 / −26.1 / −22.3 MB) | record | tap probe `w@`, `m@` |
+| … after a memory warning while reading | 143.7 / 152.7 / 126.9 MB 2 s later, from 169.7 / 168.5 / 143.0 MB (−26.0 / −15.8 / −16.1 MB). After Close, with the covers decoded again: 171.7 / 183.8 / 154.1 MB | record | tap probe `w@`, `m@` |
+
+**The `synchronous` decision: `NORMAL`, done in this PR.** Under SQLite's default `FULL` the save costs a median of 1.65 ms on the iPhone, against 65–89 µs on the Mac (#123). The p99 is 1.86 ms pooled and 2.5 ms in one run of three, against #111's "over about 2 ms" rule. The max is 8.7 ms, a whole 120 Hz frame. Almost all of that is the fsync. With `NORMAL` the median is 0.67 ms, the p99 0.76 ms and the max 0.82 ms. On the Mac (`just perf`, below) the median went from 65–89 µs to 14 µs. In WAL mode `NORMAL` still survives a kill, which is what #102 needs. A power loss can lose the last commits but can't corrupt the database. It applies to the whole library database (imports and deletes too), and `migrations_apply_from_empty` pins it.
+
+**Memory.** The footprint is mostly not the decoded covers. An empty library uses 31 MB. The library with the 10 imported covers uses 152 MB, while those covers' rasters are 16 MB (1.6 MB each). The rest is presumably Rune's textures and drawables. That wasn't broken down: no Allocations or VM Tracker trace. The bound holds: scrolling 45 books end to end and back never went past 194 MB, and a memory warning frees 16–26 MB while reading. No budget was set, so nothing is over one.
+
+**#125 on the device.** Build **B** opened "The Goal" once from the `.dev` library: a book whose first text is at spine 2 and which had never landed. It now has a stored position at spine 2, and a position is written only when the page lands, so it no longer stays white. There's no screenshot: it's the user's book.
+
+**Synthetic taps aren't a finger**, as before. In particular the scroll is a straight 300 ms drag, and Edit's 0.73 s of frames is timed from a press held 80 ms.
+
+**Not measured:**
+- Frames while the Files picker is up, and a real import through it: Add needs a finger. The seeded import runs the same `picked` path. The walk judges the picker.
+- A finger's scroll on the grid.
+- Rotation (see `measuring-on-device.md`, Traps).
+- Power Profiler's second and third runs, and an import of a batch from the console in three runs (one each).
+- Absolute power: the phone was charging.
+
+The seeded library from #124 stays in `com.dimaportenko.ook.dev/` on the phone (pg1661, plus books of the user's own). The `probe/` libraries were removed, and `main` @ `0473f66` (release) was installed over the probe build.
+
+### macOS
+
+- **Machine:** Apple M1 Pro, macOS 26.6.2
+- **Build:** this PR's branch @ `607a993` (`main` @ `0473f66`, the tap probe and `synchronous = NORMAL`): release for `just perf` and `just corpus`, debug for `--snap`
+- **Rune pin:** `abfa9dbb48d3654453f2eef44dc3a12bb22eae55`
+
+Frames at rest (Rune's frame stats, `--snap OUT --scene X --settle --data-dir <n20>`, the same 20-book library as the phone's, 900 × 1100 pt at 2×): `at-rest frames 0` for `library`, `library-empty`, `library-edit` and `library-delete`. One run each: the headless clock is virtual, so a run repeats exactly.
+
+A reopened library book: `--snap OUT --script open.json --settle --at 3 --data-dir <n20>`, where `open.json` sends Escape and clicks `cover-20` (Sherlock), after an earlier run had stored its position. Three runs gave `animating frames 0 … at-rest frames 180 (the window draws none; forced …)`: the 180 are the frames the tool forces to play the script's 3 s, and Rune reports that a window would draw none. A real window (`--window-script`, debug) used 0.06 / 0.01 / 0.12 / 0.21 s of CPU over the 10 s after the book opened, at a machine load of 10–30 from other agents' builds. That's not clean enough to count.
+
+`just perf` (the load average was 10–76 from other agents' builds while it compiled):
+
+| Measurement | Value | Slice 3 | Budget |
+|---|---|---|---|
+| Position save (`save_position_timing`, 500 saves, `NORMAL`) | median 14 µs, p95 15 µs, p99 17 µs, max 23 µs | #123, `FULL`: median 65–89 µs, p99 609 µs–3.46 ms | — |
+| pg1661 cover decode at 2× (321 × 482 px) | 10.8 / 9.9 / 9.5 / 9.5 / 9.7 ms | #126: 9.3–11.3 ms | — |
+| pg1661 cover decode at 3× (513 × 770 px) | 12.6 / 12.3 / 11.9 / 12.1 / 12.0 ms | #126: 11.7–12.7 ms | — |
+| Font setup | 641.542 µs | 734.125 µs | — |
+| Layout, first run | 17.051833 ms | 21.916 ms | 200 ms |
+| Layout, next runs | 15.738208 / 15.626042 / 15.495667 / 15.435708 ms | 15.576291 / 15.299667 / 15.123625 / 15.171625 ms | 200 ms |
+| Raster per page @2x | 5.7–15.4 ms, 9.6 ms median over 23 pages | 6.1–10.7 ms, 10.1 ms median | — |
+
+```text
+9.3 10.1 9.6 9.6 8.9 10.3 10.7 8.6 10.0 8.9 15.4 8.2 9.6 8.9 9.0 10.1 9.7 9.4 9.6 9.7 9.8 9.9 5.7
+```
+
+The one 15.4 ms page is load noise: slice 3's same page was 9.5 ms.
+
+`just corpus`: 0 failures, no panics.
+
+```text
+corpus: 69 books, 4755 content documents (0 skipped) at 2 viewports in 49.4 s on 10 threads: 0 failures
+corpus covers: 69 books, 6 without a cover, 126 decodes, 0 errors, 0 panics or oversize, the slowest 57.0 ms, in 2.7 s
+```
