@@ -1908,3 +1908,84 @@ fn turn_key_right_after_toc_pick_turns() {
         "← after the pick lands on the previous chapter's last page"
     );
 }
+
+/// An EPUB laid out like Calibre's (#125): `content.opf` at the root, a title page that is only
+/// an SVG image, an image page whose paragraphs are blank, and the text from spine 2 on.
+fn calibre_like_epub() -> Vec<u8> {
+    use std::io::Write;
+    let page = |body: &str| {
+        format!(
+            "<?xml version='1.0' encoding='utf-8'?><html xmlns=\"http://www.w3.org/1999/xhtml\"><head><title>t</title></head><body class=\"calibre\">{body}</body></html>"
+        )
+    };
+    let files = [
+        (
+            "META-INF/container.xml",
+            r#"<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"#.to_owned(),
+        ),
+        (
+            "content.opf",
+            r#"<?xml version="1.0" encoding="utf-8"?><package xmlns="http://www.idpf.org/2007/opf" version="2.0" unique-identifier="id"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">calibre-like</dc:identifier><dc:title>Calibre Like</dc:title><dc:language>en</dc:language></metadata><manifest><item id="t" href="titlepage.xhtml" media-type="application/xhtml+xml"/><item id="a" href="split_000.html" media-type="application/xhtml+xml"/><item id="b" href="split_001.html" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="t"/><itemref idref="a"/><itemref idref="b"/></spine></package>"#.to_owned(),
+        ),
+        (
+            "titlepage.xhtml",
+            page(r#"<div><svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 10 10"><image width="10" height="10" xlink:href="cover.jpeg"/></svg></div>"#),
+        ),
+        ("split_000.html", page(r#"<p class="calibre1"> </p><div><img src="images/1.jpg"/></div>"#)),
+        ("split_001.html", page(r#"<h2>1</h2><p class="calibre4">The first chapter.<br class="calibre1"/>It has text.</p>"#)),
+    ];
+    let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    let stored = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    zip.start_file("mimetype", stored).unwrap();
+    zip.write_all(b"application/epub+zip").unwrap();
+    for (name, body) in files {
+        zip.start_file(name, stored).unwrap();
+        zip.write_all(body.as_bytes()).unwrap();
+    }
+    zip.finish().unwrap().into_inner()
+}
+
+/// #125: a book lands where it opens, here spine 2, even when the view asks for its first
+/// layout before the book has opened: with no stored position (its first document with text)
+/// and with one (#108). On the iPhone the first layout often went out first; it carried the
+/// view's placeholder focus 0, the worker laid out spines 0 and 1, and the view waited for
+/// spine 2 on a white page forever. The headless runtime can't pin that order (the worker
+/// usually opens before the first layout report), so this drives the `Book` directly:
+/// `resize` before any `poll` always sends the layout first.
+#[test]
+fn lands_when_laid_out_before_opened() {
+    let stored = ook_core::Position {
+        spine_index: 2,
+        anchor: "1:4".parse().unwrap(),
+    };
+    for position in [None, Some(stored)] {
+        let (woke, wakes) = std::sync::mpsc::channel();
+        let wake: rune::Waker = std::sync::Arc::new(move || {
+            let _ = woke.send(());
+        });
+        let opening = ook_ui::Opening {
+            source: ook_ui::Source::CompiledIn(calibre_like_epub().leak()),
+            spine: None,
+            position: position.clone(),
+        };
+        let mut book = ook_ui::Book::open(opening, None, wake);
+        let viewport = ook_layout::Viewport {
+            width: 390.0,
+            height: 763.0,
+        };
+        book.resize(viewport, 3.0, 0.0);
+        while !matches!(book.status(), ook_ui::Status::Ready) {
+            // The timeout only bounds a failure (a book that never lands); a passing run never
+            // waits on the clock, only on the worker's wakes.
+            wakes
+                .recv_timeout(std::time::Duration::from_secs(5))
+                .unwrap_or_else(|_| panic!("{position:?}: the book never landed: {:?}", book.status()));
+            book.poll();
+        }
+        assert_eq!(book.spine_index(), Some(2), "{position:?}");
+        assert!(book.pages()[0].text.contains("The first chapter."), "{position:?}");
+        if let Some(stored) = &position {
+            assert_eq!(book.position(), Some(stored), "the stored position moved");
+        }
+    }
+}

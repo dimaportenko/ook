@@ -135,12 +135,13 @@ struct Slot {
 }
 
 enum Job {
-    /// Lay the focus window out at this size: the focus chapter first.
+    /// Lay the focus window out at this size: the focus chapter first. It carries no focus:
+    /// the worker keeps its own, from where the book opened and each `Focus` since, so the
+    /// view's placeholder before `Opened` can't reach it (#125).
     Layout {
         viewport: Viewport,
         scale: f32,
         generation: u64,
-        focus: usize,
     },
     /// Centre on another chapter: lay out what its window lacks, and evict the rest.
     Focus(usize),
@@ -579,7 +580,6 @@ impl Book {
             viewport,
             scale,
             generation: self.generation,
-            focus: self.focus,
         });
     }
 
@@ -827,7 +827,6 @@ impl Worker {
                 viewport,
                 scale,
                 generation,
-                focus,
             } => {
                 let key = LayoutKey {
                     settings: ReadingSettings::default(),
@@ -837,7 +836,7 @@ impl Worker {
                     font_set: 0,
                 };
                 self.key = Some((key, generation));
-                self.refocus(focus);
+                self.refocus(self.focus);
             }
             Job::Focus(focus) => self.refocus(focus),
             Job::Raster {
