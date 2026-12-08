@@ -1945,35 +1945,47 @@ fn calibre_like_epub() -> Vec<u8> {
     zip.finish().unwrap().into_inner()
 }
 
-/// #125: a book with no stored position opens on its first document with text, here spine 2,
-/// even when the view asks for its first layout before the book has opened. On the iPhone the
-/// first layout often went out first: it carried focus 0, the worker laid out spines 0 and 1,
-/// and the view waited for spine 2 on a white page forever. The headless runtime can't pin
-/// that order (the worker usually opens before the first layout report), so this drives the
-/// `Book` directly: `resize` before any `poll` always sends the layout first.
+/// #125: a book lands where it opens, here spine 2, even when the view asks for its first
+/// layout before the book has opened: with no stored position (its first document with text)
+/// and with one (#108). On the iPhone the first layout often went out first; it carried the
+/// view's placeholder focus 0, the worker laid out spines 0 and 1, and the view waited for
+/// spine 2 on a white page forever. The headless runtime can't pin that order (the worker
+/// usually opens before the first layout report), so this drives the `Book` directly:
+/// `resize` before any `poll` always sends the layout first.
 #[test]
-fn opens_on_the_first_text_when_laid_out_before_opened() {
-    let (woke, wakes) = std::sync::mpsc::channel();
-    let wake: rune::Waker = std::sync::Arc::new(move || {
-        let _ = woke.send(());
-    });
-    let opening = ook_ui::Opening {
-        source: ook_ui::Source::CompiledIn(calibre_like_epub().leak()),
-        spine: None,
-        position: None,
+fn lands_when_laid_out_before_opened() {
+    let stored = ook_core::Position {
+        spine_index: 2,
+        anchor: "1:4".parse().unwrap(),
     };
-    let mut book = ook_ui::Book::open(opening, None, wake);
-    let viewport = ook_layout::Viewport {
-        width: 390.0,
-        height: 763.0,
-    };
-    book.resize(viewport, 3.0, 0.0);
-    while !matches!(book.status(), ook_ui::Status::Ready) {
-        wakes
-            .recv_timeout(std::time::Duration::from_secs(5))
-            .unwrap_or_else(|_| panic!("the book never landed: {:?}", book.status()));
-        book.poll();
+    for position in [None, Some(stored)] {
+        let (woke, wakes) = std::sync::mpsc::channel();
+        let wake: rune::Waker = std::sync::Arc::new(move || {
+            let _ = woke.send(());
+        });
+        let opening = ook_ui::Opening {
+            source: ook_ui::Source::CompiledIn(calibre_like_epub().leak()),
+            spine: None,
+            position: position.clone(),
+        };
+        let mut book = ook_ui::Book::open(opening, None, wake);
+        let viewport = ook_layout::Viewport {
+            width: 390.0,
+            height: 763.0,
+        };
+        book.resize(viewport, 3.0, 0.0);
+        while !matches!(book.status(), ook_ui::Status::Ready) {
+            // The timeout only bounds a failure (a book that never lands); a passing run never
+            // waits on the clock, only on the worker's wakes.
+            wakes
+                .recv_timeout(std::time::Duration::from_secs(5))
+                .unwrap_or_else(|_| panic!("{position:?}: the book never landed: {:?}", book.status()));
+            book.poll();
+        }
+        assert_eq!(book.spine_index(), Some(2), "{position:?}");
+        assert!(book.pages()[0].text.contains("The first chapter."), "{position:?}");
+        if let Some(stored) = &position {
+            assert_eq!(book.position(), Some(stored), "the stored position moved");
+        }
     }
-    assert_eq!(book.spine_index(), Some(2));
-    assert!(book.pages()[0].text.contains("The first chapter."));
 }

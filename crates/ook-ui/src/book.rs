@@ -135,12 +135,13 @@ struct Slot {
 }
 
 enum Job {
-    /// Lay the focus window out at this size: the focus chapter first.
+    /// Lay the focus window out at this size: the focus chapter first. It carries no focus:
+    /// the worker keeps its own, from where the book opened and each `Focus` since, so the
+    /// view's placeholder before `Opened` can't reach it (#125).
     Layout {
         viewport: Viewport,
         scale: f32,
         generation: u64,
-        focus: usize,
     },
     /// Centre on another chapter: lay out what its window lacks, and evict the rest.
     Focus(usize),
@@ -579,7 +580,6 @@ impl Book {
             viewport,
             scale,
             generation: self.generation,
-            focus: self.focus,
         });
     }
 
@@ -615,9 +615,6 @@ impl Book {
                 self.toc = toc;
                 // Opening the book awaits its stored position, or the start of its first chapter.
                 let at = start.spine_index;
-                // A layout asked for before this carried the placeholder focus 0, and the worker
-                // took it; tell it where the book opened, or it never lays that chapter out (#125).
-                let _ = self.jobs.send(Job::Focus(at));
                 self.nav = Some(Navigator::open(spine_count, Some(start)));
                 (self.opened_at, self.focus, self.spine_count) = (at, at, spine_count);
             }
@@ -830,7 +827,6 @@ impl Worker {
                 viewport,
                 scale,
                 generation,
-                focus,
             } => {
                 let key = LayoutKey {
                     settings: ReadingSettings::default(),
@@ -840,7 +836,7 @@ impl Worker {
                     font_set: 0,
                 };
                 self.key = Some((key, generation));
-                self.refocus(focus);
+                self.refocus(self.focus);
             }
             Job::Focus(focus) => self.refocus(focus),
             Job::Raster {
