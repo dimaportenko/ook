@@ -7,9 +7,13 @@
 name: ci
 
 on:
+  # Docs-only changes skip CI: no code reads these files (no `include_str!` of a .md). A PR that
+  # mixes docs with anything else still runs every job.
   push:
     branches: [main]
+    paths-ignore: ["**.md", "docs/**"]
   pull_request:
+    paths-ignore: ["**.md", "docs/**"]
 
 permissions:
   contents: read
