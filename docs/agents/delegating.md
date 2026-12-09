@@ -33,6 +33,14 @@ A PR that changes only `*.md` or `docs/**` doesn't run CI (`paths-ignore` in `ci
 - Build in your worktree's own `target/`. To start warm, clone the main checkout's (`cp -c -R <main>/target .`); never point `CARGO_TARGET_DIR` at another checkout's. Cargo reuses a crate built from another checkout without rebuilding it, so `env!("CARGO_MANIFEST_DIR")` keeps that checkout's path: in #67, 15 tests failed looking for fixtures in a removed worktree until `cargo clean -p ook-testkit`.
 - Once your PR is open and CI is green, remove your worktree (`git worktree remove`) and with it its `target/`. Fix-ups after review get a fresh worktree.
 
+## Budgets say how they're measured
+
+A spec's budget names the reading, not just the number. Slice 5's "the tail is at most 2 frames" read as 2–3 frames (distance from rest) or 6–8 (per-frame motion), and #139 had to report both (#147). Write the definition next to the budget ("frames drawn ≥ 0.5 device px from rest"), so the implementer's test and the measurement agent measure the same thing.
+
+## Rune gaps: post early, bump at the next slice
+
+When a ticket needs a workaround for a Rune gap, post the Rune issue (after the user's OK) while the ticket is in review, not at the end of the slice; the workaround's comment names it. In slice 5 all five issues were fixed upstream within a day. Don't bump Rune mid-slice to pick the fixes up: file one bump ticket for the start of the next slice (#146) that drops every workaround, so the slice's measurements and walk judge one Rune pin.
+
 ## Handing a check to the user
 
 The user does only what needs a person: a finger on the phone, rotating it, a real title-bar drag, judging by eye. Everything else is a subagent's first: the check recipes, the window script (`running-the-app.md`), and every device number (`measuring-on-device.md`). In slices 2 and 3 the user skipped the Instruments half of the walks, and an agent measured it all afterwards.
