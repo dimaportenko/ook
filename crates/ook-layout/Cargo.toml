@@ -6,6 +6,11 @@ version.workspace = true
 publish.workspace = true
 license.workspace = true
 
+# No doc examples here (diagrams are ```text): rustdoc's doctest pass costs ~1.7 s a crate on every
+# `cargo test`, even with none to run. Turn it back on with the first example.
+[lib]
+doctest = false
+
 [dependencies]
 ook-core.workspace = true
 parley.workspace = true
