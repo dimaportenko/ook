@@ -22,6 +22,8 @@ A macOS job cancelled at ~15 min with no steps run means GitHub had no runner, n
 
 A job that ran steps and failed is a real failure: fix it, never merge past it.
 
+A PR that changes only `*.md` or `docs/**` doesn't run CI (`paths-ignore` in `ci.yml`): merge it after review, without waiting or running `just check`. `docs/agents/probe-rust.patch` is under `docs/` too; it's never built, so the same holds.
+
 ## What every implementer brief carries
 
 - The ticket number, and `docs/agents/running-the-app.md` for anything that needs the real app (window, clipboard, simulator, device).
