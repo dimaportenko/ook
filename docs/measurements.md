@@ -294,7 +294,7 @@ The traces, in ms from the view's load:
 
 **Memory.** The footprint is mostly not the decoded covers. An empty library uses 31 MB. The library with the 10 imported covers uses 152 MB, while those covers' rasters are 16 MB (1.6 MB each). The rest is presumably Rune's textures and drawables. That wasn't broken down: no Allocations or VM Tracker trace. The bound holds: scrolling 45 books end to end and back never went past 194 MB, and a memory warning frees 16–26 MB while reading. No budget was set, so nothing is over one. Tracing it is [#133](https://github.com/dimaportenko/ook/issues/133).
 
-**#125 on the device.** Build **B** opened "The Goal" once from the `.dev` library: a book whose first text is at spine 2 and which had never landed. It now has a stored position at spine 2, and a position is written only when the page lands, so it no longer stays white. There's no screenshot: it's the user's book.
+**#125 on the device.** Build **B** opened a user's own EPUB once from the `.dev` library: a book whose first text is at spine 2 and which had never landed. It now has a stored position at spine 2, and a position is written only when the page lands, so it no longer stays white. There's no screenshot: it's the user's book.
 
 **Synthetic taps aren't a finger**, as before. In particular the scroll is a straight 300 ms drag, and Edit's 0.73 s of frames is timed from a press held 80 ms.
 
@@ -350,7 +350,7 @@ Measured by an agent on 2026-12-09 for [#139](https://github.com/dimaportenko/oo
 
 - **Device:** iPhone 13 Pro (iPhone14,2), iOS 27.2.1, on USB power and charging (Power Profiler's charging lane covers every trace)
 - **Build:** release, `main` @ `69d1ee3` (every slice-5 ticket merged: #141, #143, #142, #145), Xcode 27.2 (27B52), installed with `xcrun devicectl`. A dev build (`OOK_DEV_BUILD=1`) with the tap probe (`OOK_PROBE` compilation condition), the Rust probe (`docs/agents/probe-rust.patch`) and three throwaway `[PROBE]` lines in `strip.rs` (each slide's start offset, velocity and rest time, and each landing), none of it committed.
-- **Rune pin:** `abfa9dbb48d3654453f2eef44dc3a12bb22eae55`. #146 will replace the rest snap (`rest_at` + `wake_at` + `snap`) with Rune's `rest_within`. The tail row below is the baseline it gets compared against.
+- **Rune pin:** `abfa9dbb48d3654453f2eef44dc3a12bb22eae55`. [#146](https://github.com/dimaportenko/ook/issues/146) will replace the rest snap (`rest_at` + `wake_at` + `snap`) with Rune's `rest_within`. The tail row below is the baseline it gets compared against.
 
 **Method.** The same as slice 4: Animation Hitches plus Points of Interest and Power Profiler through `xcrun xctrace record --launch`, read back with `xctrace export`, and the same frame definition. A **frame** is one of Ook's Metal command buffers that presents (`metal-command-buffer-frame-assignment`, Ook's pid). A **display-link tick** is a run-loop pass on Ook's main thread (`runloop-events`). A **hitch** is a row of Animation Hitches' `hitches` table. What changed:
 
@@ -368,16 +368,16 @@ The traces, in ms from the view's load:
 
 | Measurement | Value | Budget | Compare with | Tool |
 |---|---|---|---|---|
-| Animation Hitches over 20 swipe turns | 0 / 0 / 0 hitches (`sw1`–`sw3`), so the hitch time ratio is 0 ms/s and there's no longest hitch. Ook's own frames do skip: in each turn one to three gaps of 19–29 ms between presents (two missed 120 Hz refreshes), one in the drag's first frames and one about 350 ms after the lift, with the page a few points from rest. Instruments counts none of them as a hitch. | record; flag any hitch | — | Animation Hitches |
+| Animation Hitches over 21 swipe turns (the boundary back swipe and 20 forward) | 0 / 0 / 0 hitches (`sw1`–`sw3`), so the hitch time ratio is 0 ms/s and there's no longest hitch. Ook's own frames do skip: in each turn one to three gaps of 19–29 ms between presents (one or two missed 120 Hz refreshes), one in the drag's first frames and one about 350 ms after the lift, with the page a few points from rest. Instruments counts none of them as a hitch. | record; flag any hitch | — | Animation Hitches |
 | … over 20 tap turns | 0 / 0 / 0 hitches in the turns (`tp1`–`tp3`). `tp2` has one 25 ms hitch at 1.36 s, during launch, before the book opened. Gaps of 23–28 ms, two or three per turn: at touch-down, about 25 ms after the release (the turn's remount) and about 425 ms after it. | record; flag any hitch | — | Animation Hitches |
-| Frames stop after a swipe's finger lifts | 432.2–440.7 / 430.9–440.9 / 437.1–439.1 ms after the lift over 20 swipes a run (`sw1`–`sw3`), 63–68 frames from touch-down, about 50 of them after the lift. The slide springs to within half a device pixel of rest 423–424 ms after the lift (console), not the ~300 ms the spec names | ≤ ~800 ms | slice 2: 50 / 47 / 43 ms after a tap turn (a snap) | Animation Hitches |
+| Frames stop after a swipe's finger lifts | 432.2–440.7 / 429.8–440.9 / 436.1–439.1 ms after the lift over 21 swipes a run (the boundary back swipe and 20 forward; `sw1`–`sw3`), 63–68 frames from touch-down, about 50 of them after the lift. The slide springs to within half a device pixel of rest 423–424 ms after the lift (console), not the ~300 ms the spec names | ≤ ~800 ms | slice 2: 50 / 47 / 43 ms after a tap turn (a snap) | Animation Hitches |
 | Frames stop after a tap turn | 492.7–501.3 / 496.3–498.5 / 493.3–501.3 ms after the release over 20 turns a run (`tp1`–`tp3`), 57–59 frames | ≤ ~800 ms | slice 2: 50 / 47 / 43 ms; #114: 54 / 47 / 46 ms | Animation Hitches |
 | Frames stop after a cancelled (slow, short) drag | 353.8 / 349.4 / 352.8 ms after the lift, 110 / 108 / 109 frames from touch-down (`tp1`–`tp3`). No turn: the console shows a release from −21.6 pt at −53.5 pt/s and a landing back on the same page (`c1`), and no position save. **No folio screenshot** (below) | ≤ ~800 ms; no turn | — | Animation Hitches; `--console` |
 | Frames stop after three quick tap turns, 200 ms apart | 486.4 / 490.6 / 485.6 ms after the last release, 101 / 101 / 100 frames from the first touch-down (`tp1`–`tp3`). On the console (`c1`) each tap turned (three `slide pages 1`, three saves), each from the clamp at 390 pt, carrying −448 and −568 pt/s into the second and third; one landing 475 ms after the last slide began. **No folio screenshot** | ≤ ~800 ms after the last; folio +3 | — | Animation Hitches; `--console` |
 | Frames and run-loop passes over 10 s at rest after a swipe turn | 0 / 0 in each run (`sw1`–`sw3`) | 0 / 0 | slice 2: 0 / 0 | Animation Hitches |
 | … after a swipe across a chapter boundary | 0 / 0 in each run (`sw1`–`sw3`) | 0 / 0 | slice 3: 0 / 0 | Animation Hitches |
 | … after the cancelled drag, and after the three quick taps | 0 / 0 and 0 / 0 in each run (`tp1`–`tp3`) | 0 / 0 | — | Animation Hitches |
-| The tail: from the last frame whose page moved ≥ 0.5 device px to the last frame | Two readings, from the frame timestamps and the spring curve (Method). **A**, moved ≥ 0.5 px since the frame before: swipes 47–60 ms, 6–7 frames (7 in 54 of 63); taps 55–66 ms, 7–8 frames. **B**, drawn ≥ 0.5 px from rest (what `Slide::rest_at` aims for): swipes 16–25 ms, 2–3 frames (3 in 49 of 63: 17 / 11 / 21 a run, all 21 in `sw3`); taps 16–17 ms, 2 frames in all 60. Over 63 swipe turns (`sw1`–`sw3`, the boundary swipes included) and 60 tap turns (`tp1`–`tp3`). **Over budget under A, and by one frame in some swipes under B: [#147](https://github.com/dimaportenko/ook/issues/147)** | ≤ 2 frames | — | Animation Hitches; spring model |
+| The tail: from the last frame whose page moved ≥ 0.5 device px to the last frame | Two readings, from the frame timestamps and the spring curve (Method). **A**, moved ≥ 0.5 px since the frame before: swipes 47–60 ms, 6–7 frames (7 in 54 of 63); taps 55–66 ms, 7–8 frames. **B**, drawn ≥ 0.5 px from rest (what `Slide::rest_at` aims for): swipes 16–25 ms, 2–3 frames (3 in 49 of 63: 17 / 11 / 21 a run, all 21 in `sw3`); taps 16–17 ms, 2 frames in all 60. Over 63 swipe turns (`sw1`–`sw3`, the boundary swipes included) and 60 tap turns (`tp1`–`tp3`). **Over budget under A, and by one frame in most swipes under B (49 of 63): [#147](https://github.com/dimaportenko/ook/issues/147); the planned fix is [#146](https://github.com/dimaportenko/ook/issues/146)** | ≤ 2 frames | — | Animation Hitches; spring model |
 | Power Profiler, 60 s with a swipe every 10 s | Ook's CPU 1097 / 1106 / 1112 ms over 60 s (1.8 % of one core). Mean impact per second: CPU 0.0117 / 0.0117 / 0.0117, GPU 1.413 / 1.419 / 1.380, display 3.36 / 3.56 / 3.20, networking 0.0. GPU impact is 13–15 in the second of each turn and 0 in every other second | record | slice 2: CPU 459 ms / 60 s, impact CPU 0.01, GPU 0.025, display 3.0 | Power Profiler |
 | … with a tap turn every 10 s | Ook's CPU 992 / 961 / 983 ms over 60 s. Mean impact per second: CPU 0.0116 / 0.0100 / 0.0100, GPU 1.290 / 1.268 / 1.265, display 3.56 / 3.29 / 3.22, networking 0.0. GPU impact is 13 in the second of each turn and 0 otherwise | record | slice 2, as above | Power Profiler |
 | Reduce Motion on: frames after a tap turn | **Not measured**: Reduce Motion is a system setting, and `devicectl` has no accessibility switch. Moved to the walk (#140) | the turn lands in ≤ 3 frames | — | — |
@@ -409,13 +409,13 @@ Frames at rest (Rune's frame stats, `--snap OUT --scene X --settle fixtures/pg16
 | Run | Frames during the turns (1.0–2.9 s) | Last frame after the last key | Longest gap | Frames at rest (2.9–12.9 s) |
 |---|---|---|---|---|
 | 1 | 156 | 510 ms | 19.6 ms | 0 |
-| 2 | 155 | 514 ms | 34.3 ms | 1, at 4.1 s, with no commit and `animating` false: a redraw the system asked for |
+| 2 | 155 | 514 ms | 34.3 ms | 1, at 4.1 s, with no commit and `animating` false; the cause wasn't investigated |
 | 3 | discarded | | | |
 | 4 | 154 | 503 ms | 30.1 ms | 0 |
 
 Run 3 was disturbed: the window stopped drawing at 1.98 s mid-slide, then re-laid out at 11.0 s and 17.5 s (`settle-keep-scroll` commits), which a resize or a change of screen causes and the script doesn't. The machine's load average was 20–45 from other work. The window is at 120 Hz (the trace's header), so 155 frames over the 1.4 s from the first key to the last frame is about every refresh.
 
-The same script headless (`--snap OUT --script turns.json --settle --at 12.9`), Rune's line: `animating frames 84 (cpu p50 0.195 p95 1.370 ms), at-rest frames 690 (the window draws none; forced …)`. That's 84 frames at the headless 60 fps, 1.4 s from the first key, and none at rest.
+The same script headless (`--snap OUT --script turns.json --settle --at 12.9`), Rune's full line: `rune: animating frames 84 (cpu p50 0.195 p95 1.370 ms), at-rest frames 690 (the window draws none; forced cpu p50 0.288 p95 1.624 ms), layout nodes 87, glyphs 6`. The 84 are the frames the turns animate, at the headless 60 fps. The 690 are frames the headless tool forces to play the script's 12.9 s; Rune reports that a real window draws none of them, so the animating frames are the ones to count, and at rest the window draws none.
 
 `just perf` (the load average was 45 when it started):
 
@@ -433,4 +433,4 @@ The same script headless (`--snap OUT --script turns.json --settle --at 12.9`), 
 9.3 10.1 9.6 9.8 8.9 9.7 10.1 8.7 10.0 8.8 9.0 8.0 9.4 8.9 8.9 10.3 9.6 9.8 9.2 9.4 9.8 9.6 5.7
 ```
 
-Layout and raster are unchanged, as expected: nothing in slice 5 touches them. The save's max of 2.5 ms and p99 of 44 µs are one outlier under a load average of 45; the median is unchanged. The font setup's drop to 82 µs is most likely warm font caches. Nothing here needs a ticket.
+Layout and raster are unchanged, as expected: nothing in slice 5 touches them. The save's max of 2.5 ms and p99 of 44 µs are one outlier under a load average of 45; the median is unchanged. The font setup's drop to 82 µs (slice 4: 641.542 µs) is unexplained, and not investigated. Nothing here needs a ticket.
