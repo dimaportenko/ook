@@ -1,6 +1,6 @@
 //! The line text of every page (#21 Q3): greedy pagination of whole chapters.
 
-mod support;
+use crate::support;
 
 use support::{VIEWPORT, chapter, dump_pages, fixture};
 

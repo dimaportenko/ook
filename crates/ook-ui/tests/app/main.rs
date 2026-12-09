@@ -1,0 +1,8 @@
+//! `ook-ui`'s integration tests, one binary: each test binary costs a link and, on macOS, about a
+//! second on its first launch after every rebuild, and `cargo test` runs binaries one at a time.
+//! One module per area; `just stress ook-ui app headless::<test>` runs one of them.
+
+mod headless;
+mod library;
+mod turns;
+mod wheel;

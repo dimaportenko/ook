@@ -1,6 +1,6 @@
 //! Timings (#21 Q3): ignored, run in release by `just perf`. They print their numbers.
 
-mod support;
+use crate::support;
 
 use std::time::Instant;
 

@@ -1,0 +1,15 @@
+//! `ook-layout`'s integration tests, one binary: each test binary costs a link and, on macOS, up
+//! to a few seconds on its first launch after every rebuild, and `cargo test` runs binaries one at
+//! a time. One module per area. `support` is shared; the snapshots are `layout__<module>__<name>`.
+
+mod support;
+
+mod anchors;
+mod block_tree;
+mod cache;
+mod corpus;
+mod examples;
+mod golden;
+mod images;
+mod pages;
+mod perf;

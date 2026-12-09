@@ -1,6 +1,6 @@
 //! Edge rules from #13 and #14, one example each.
 
-mod support;
+use crate::support;
 
 use ook_core::TextAnchor;
 use ook_layout::{PAGE_GUTTER, Viewport};

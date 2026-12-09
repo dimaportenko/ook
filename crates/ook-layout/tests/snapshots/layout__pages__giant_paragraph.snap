@@ -1,5 +1,5 @@
 ---
-source: crates/ook-layout/tests/pages.rs
+source: crates/ook-layout/tests/layout/pages.rs
 expression: dump_pages(chapter.pages())
 ---
 --- page 1

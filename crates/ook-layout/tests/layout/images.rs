@@ -1,7 +1,7 @@
 //! The image decoder (#104): bytes in, an RGBA raster no larger than the box it will be drawn in.
 //! The fixtures are 20×30 px, red over blue, one per format (`fixtures/images/`).
 
-mod support;
+use crate::support;
 
 use ook_core::Publication;
 use ook_layout::{ImageBox, ImageError, decode_image, decode_image_filling};

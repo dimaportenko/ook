@@ -7,7 +7,7 @@
 //! (CODING_STANDARDS.md), so it covers part of the book on each run; `just soak` runs 4096
 //! (`PROPTEST_CASES`), which covers all of it.
 
-mod support;
+use crate::support;
 
 use std::cell::RefCell;
 use std::sync::LazyLock;
