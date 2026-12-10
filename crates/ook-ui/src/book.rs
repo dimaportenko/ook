@@ -64,8 +64,9 @@ pub enum Status {
     /// Opening the publication or laying out the first chapter.
     Loading,
     Ready,
-    /// The publication couldn't be opened. (A chapter that can't be laid out is a page saying
-    /// so, in the strip.)
+    /// The publication couldn't be opened, or the layout worker died (#129). The book view
+    /// shows the message and the way back. (A chapter that fails to parse is a page saying so,
+    /// in the strip, and the worker goes on.)
     Failed(String),
 }
 
@@ -232,6 +233,10 @@ impl Book {
 
     pub fn status(&self) -> &Status {
         &self.status
+    }
+
+    fn is_failed(&self) -> bool {
+        matches!(self.status, Status::Failed(_))
     }
 
     /// The page the reader is on, once one has landed. While a landing is awaited it's still
@@ -421,6 +426,10 @@ impl Book {
     /// is awaited (the old page stays) and lands when the chapter does. True when the page
     /// shown changed.
     pub fn turn(&mut self, delta: isize) -> bool {
+        // A failed book (the worker died, #129) goes nowhere: a landing would call it Ready again.
+        if self.is_failed() {
+            return false;
+        }
         let Some(nav) = &mut self.nav else { return false };
         let (before, awaiting) = (nav.spot(), nav.awaited().is_some());
         let next = nav.turn(delta);
@@ -777,6 +786,9 @@ struct Worker {
     book: StylesheetCache<Publication>,
     engine: ReaderEngine,
     gate: Option<Gate>,
+    /// What the book was opened from, for the tests' faults.
+    #[cfg(feature = "testing")]
+    source: Source,
     opened_at: usize,
     cache: ChapterCache,
     /// The latest layout asked for: its key and generation.
@@ -800,11 +812,33 @@ enum Unit {
     Raster(usize),
 }
 
+/// The worker's thread. A panic in layout or raster code (arbitrary author CSS reaches a lot of
+/// it) ends the worker, so the book view hears of it as a failed book with the way back, not a
+/// blank page it would wait on forever (#129). Dropping the channel isn't enough: the view
+/// would still be waiting on a wake that never comes.
 fn worker(opening: Opening, gate: Option<Gate>, jobs: Receiver<Job>, updates: Sender<Update>, wake: Waker) {
+    let died = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        run_worker(opening, gate, jobs, &updates, &wake)
+    }));
+    if let Err(panic) = died {
+        let detail = (panic.downcast_ref::<&str>().map(|s| s.to_string()))
+            .or_else(|| panic.downcast_ref::<String>().cloned())
+            .unwrap_or_else(|| "no reason given".into());
+        eprintln!("ook: the layout worker died: {detail}");
+        let _ = updates.send(Update::Failed(format!(
+            "This book's pages couldn't be laid out: the layout stopped ({detail})."
+        )));
+        wake();
+    }
+}
+
+fn run_worker(opening: Opening, gate: Option<Gate>, jobs: Receiver<Job>, updates: &Sender<Update>, wake: &Waker) {
     let send = |update: Update| {
         let _ = updates.send(update);
         wake();
     };
+    #[cfg(feature = "testing")]
+    let source = opening.source.clone();
     let engine = ReaderEngine::new();
     let (book, start) = match open(&opening, &engine) {
         Ok(opened) => opened,
@@ -825,6 +859,8 @@ fn worker(opening: Opening, gate: Option<Gate>, jobs: Receiver<Job>, updates: Se
         book,
         engine,
         gate,
+        #[cfg(feature = "testing")]
+        source,
         opened_at: start_spine,
         cache: ChapterCache::new(spine_count),
         key: None,
@@ -969,6 +1005,8 @@ impl Worker {
     /// Lays out content document `spine_index`, and gives its text blocks' heading levels. One
     /// that fails to parse is laid out as one page saying so (logged), so turns pass over it.
     fn lay_out(&mut self, spine_index: usize, viewport: Viewport) -> (Chapter, &[Option<u32>]) {
+        #[cfg(feature = "testing")]
+        crate::testing::fault::lay_out_panics(&self.source, spine_index, self.opened_at);
         let settings = ReadingSettings::default();
         let href = self.book.spine()[spine_index].clone();
         let bytes = self.book.content_document(spine_index).unwrap_or_default();

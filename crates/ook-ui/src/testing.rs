@@ -55,6 +55,15 @@ impl TestLibrary {
         }
     }
 
+    /// An empty library whose every managed copy is named `<name>.epub`, so a fault named by
+    /// file (see [`fault`]) reaches a book opened from the library. One copy at a time.
+    pub fn naming_every_copy(name: &'static str) -> TestLibrary {
+        TestLibrary {
+            names: Arc::new(move || name.trim_end_matches(".epub").to_owned()),
+            ..TestLibrary::new()
+        }
+    }
+
     /// The data folder.
     pub fn config(&self) -> ook_core::Config {
         ook_core::Config::from_app_dir(self.dir.path().join("data"))
@@ -201,8 +210,8 @@ pub fn hold_covers_again(rt: &mut Runtime<State>) {
     }
 }
 
-/// Files the library worker treats as faults in test builds, to show one bad file costs only
-/// itself (#107's review, S1). Picked under these names, they never reach `ook-core`.
+/// Files the workers treat as faults in test builds, to show one bad file costs only itself
+/// (#107's review, S1) and a dead layout worker shows as a failed book (#129). Picked under these names, they never reach `ook-core`.
 pub mod fault {
     use std::path::Path;
 
@@ -212,8 +221,23 @@ pub mod fault {
     /// catch), to show a dead worker ends its run and the next Add starts another.
     pub const KILLS_THE_WORKER: &str = "kills-the-library-worker.epub";
 
+    /// Laying out the book's first chapter panics, as layout code might on a hostile stylesheet
+    /// (#129). Open the committed fixture under this name (`Services::new`).
+    pub const LAYOUT_PANICS_AT_OPEN: &str = "panics-laying-out-the-first-chapter.epub";
+    /// Laying out any other chapter panics, after the first is on screen (#129).
+    pub const LAYOUT_PANICS_ON_A_NEIGHBOUR: &str = "panics-laying-out-a-neighbour.epub";
+
     fn named(source: &Path, name: &str) -> bool {
         source.file_name().is_some_and(|n| n == name)
+    }
+
+    pub(crate) fn lay_out_panics(source: &crate::Source, spine_index: usize, opened_at: usize) {
+        let crate::Source::Path(path) = source else { return };
+        if spine_index == opened_at && named(path, LAYOUT_PANICS_AT_OPEN)
+            || spine_index != opened_at && named(path, LAYOUT_PANICS_ON_A_NEIGHBOUR)
+        {
+            panic!("a test fault: laying out chapter {spine_index}");
+        }
     }
 
     pub(crate) fn panic_on(source: &Path) {

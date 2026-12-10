@@ -3,6 +3,7 @@
 //! One module per area; `just stress ook-ui app headless::<test>` runs one of them.
 
 mod headless;
+mod layout_worker;
 mod library;
 mod turns;
 mod wheel;
