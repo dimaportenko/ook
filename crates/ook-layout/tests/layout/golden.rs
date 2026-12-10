@@ -1,7 +1,7 @@
 //! Golden page PNGs at scale 2 in Day colours (#21 Q3): the raster, the bundled face and its
 //! colours, which the text snapshots can't see. `OOK_BLESS=1` rewrites them.
 
-mod support;
+use crate::support;
 
 use ook_core::Theme;
 use ook_layout::{RasterContext, raster};

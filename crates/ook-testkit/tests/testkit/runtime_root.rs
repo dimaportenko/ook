@@ -13,7 +13,7 @@ use std::process::Command;
 
 use ook_testkit::{Found, assert_json_golden, workspace_root_and_how};
 
-const CHILD: &str = "child_checks_the_root_it_was_told_to_expect";
+const CHILD: &str = "runtime_root::child_checks_the_root_it_was_told_to_expect";
 
 /// Does nothing unless a parent set `EXPECT_ROOT`; then asserts what the parent expects.
 #[test]

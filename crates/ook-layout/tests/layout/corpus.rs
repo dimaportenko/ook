@@ -3,7 +3,7 @@
 //! Ignored: `just corpus` downloads the books into `./corpus` (gitignored) and runs it in
 //! release. `OOK_CORPUS` points it at another directory.
 
-mod support;
+use crate::support;
 
 use std::cell::RefCell;
 use std::panic::{self, AssertUnwindSafe};

@@ -1,7 +1,5 @@
-//! Shared by the `ook-layout` test binaries: the fixtures laid out the one way the snapshots and
+//! Shared by the `ook-layout` test modules: the fixtures laid out the one way the snapshots and
 //! goldens fix (default reading settings on a 600×860 pt page).
-
-#![allow(dead_code)]
 
 use ook_core::ReadingSettings;
 use ook_layout::{
@@ -34,7 +32,6 @@ pub fn snapshots() -> insta::Settings {
 /// `insta::assert_snapshot!(name, value)` under [`snapshots`]. The workspace's clippy config
 /// bans `env!`, which insta's macro expands to, so a raw `insta::assert_snapshot!` fails
 /// `just check`; this is the one place it is allowed.
-#[allow(unused_macros, reason = "like the rest of support: not every test binary snapshots")]
 macro_rules! snapshot {
     ($name:expr, $value:expr $(,)?) => {
         #[allow(
@@ -44,7 +41,6 @@ macro_rules! snapshot {
         $crate::support::snapshots().bind(|| insta::assert_snapshot!($name, $value));
     };
 }
-#[allow(unused_imports, reason = "as above")]
 pub(crate) use snapshot;
 
 pub fn doc(bytes: &[u8]) -> ContentDocument<'_> {
@@ -174,7 +170,7 @@ pub mod invariants {
 }
 
 /// Each page's lines under a `--- page N` header, each after its anchor segment (the source
-/// element's path and the line's range in its source text): what the `pages__*` snapshots
+/// element's path and the line's range in its source text): what the `layout__pages__*` snapshots
 /// review.
 pub fn dump_pages(pages: &[Page]) -> String {
     let mut out = String::new();

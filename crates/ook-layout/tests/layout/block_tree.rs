@@ -1,7 +1,7 @@
 //! The block tree with computed styles (#21 Q3): container and text blocks, the RS defaults
 //! cascaded, the reading settings applied on the reader-owned properties.
 
-mod support;
+use crate::support;
 
 use std::process::Command;
 
@@ -17,7 +17,7 @@ fn giant_paragraph() {
     support::snapshot!("giant_paragraph", tree.to_string());
 }
 
-const CHILD: &str = "child_checks_a_snapshot_only_the_stand_in_checkout_has";
+const CHILD: &str = "block_tree::child_checks_a_snapshot_only_the_stand_in_checkout_has";
 
 /// Does nothing unless a parent set `OOK_SNAPSHOT_CHILD`; then checks a snapshot that exists only
 /// in the parent's stand-in checkout. The helper of the test below, not a test of its own.
@@ -43,8 +43,8 @@ fn snapshots_are_read_from_the_checkout_the_tests_run_in() {
     std::fs::create_dir_all(checkout.path().join("fixtures")).unwrap();
     std::fs::write(checkout.path().join("Cargo.toml"), "").unwrap();
     std::fs::write(
-        snapshots.join("block_tree__stand_in_only.snap"),
-        "---\nsource: crates/ook-layout/tests/block_tree.rs\n---\nthis checkout\n",
+        snapshots.join("layout__block_tree__stand_in_only.snap"),
+        "---\nsource: crates/ook-layout/tests/layout/block_tree.rs\n---\nthis checkout\n",
     )
     .unwrap();
 

@@ -425,7 +425,7 @@ fn quoted(text: &str, max: usize) -> String {
 
 impl fmt::Display for BlockTree {
     /// One line per block with its computed style, then its text and the inline runs whose
-    /// style differs from the block's: the form the `block_tree__*` snapshots review.
+    /// style differs from the block's: the form the `layout__block_tree__*` snapshots review.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         fn block(f: &mut fmt::Formatter<'_>, b: &Block, depth: usize) -> fmt::Result {
             let pad = "  ".repeat(depth);

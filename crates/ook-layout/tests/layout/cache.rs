@@ -1,6 +1,6 @@
 //! The chapter cache (#13, #62): the current chapter and its two neighbours, under one layout key.
 
-mod support;
+use crate::support;
 
 use std::sync::Arc;
 

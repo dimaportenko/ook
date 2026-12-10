@@ -27,7 +27,8 @@ soak:
     PROPTEST_CASES=4096 cargo test --release -p ook-core -p ook-layout
 
 # Reproduce a flake: run one test `runs` times, `jobs` at a time, beside a CPU burner per core.
-# e.g. `just stress ook-ui headless no_turn_past_chapter_ends`. Fails if any run failed.
+# e.g. `just stress ook-ui app headless::no_turn_past_book_ends`: each crate has one integration
+# test binary (`app`, `layout`), and a test's name starts with its module. Fails if any run failed.
 stress package target test runs="1000" jobs="16":
     scripts/stress.sh {{package}} {{target}} {{test}} {{runs}} {{jobs}}
 
@@ -39,7 +40,7 @@ bless:
 # and runs the ignored `corpus_*` tests in release, which print a line per book.
 corpus:
     scripts/fetch-corpus.sh corpus
-    cargo test --release -p ook-layout --test corpus -- --ignored --nocapture corpus_
+    cargo test --release -p ook-layout --test layout -- --ignored --nocapture corpus_
 
 # Build and run the commit under test (#89): `just walk` is origin/main, `just walk 94` is PR #94's head,
 # or give a branch, tag or commit. One persistent worktree, `ook-walk`, so rebuilds stay warm; the

@@ -50,7 +50,7 @@ fn resolve(cwd: Option<&Path>, manifest_env: Option<&Path>, compile_time: &Path)
 
 /// The workspace root and how it was found. Resolved at run time, so a build of this crate that
 /// cargo reused from another checkout can't point tests at that checkout (#90). Public only so
-/// `tests/runtime_root.rs` can reach it.
+/// `tests/testkit/runtime_root.rs` can reach it.
 #[allow(
     clippy::disallowed_macros,
     reason = "the compile-time path is the last resort, after the run-time lookups"
