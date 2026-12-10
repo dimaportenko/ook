@@ -6,7 +6,7 @@
 
 use crate::support;
 
-use ook_layout::{Chapter, GlyphRun, Page, SOFT_HYPHEN, Viewport};
+use ook_layout::{BookEngine, Chapter, GlyphRun, Page, SOFT_HYPHEN, Viewport};
 use support::drawn_hyphen;
 use swash::FontRef;
 
@@ -228,11 +228,19 @@ fn hyphenation_follows_lang() {
     );
     assert_eq!(first(r#"xml:lang="en""#, "<p>in\u{AD}formation</p>"), "in-formation");
     assert_eq!(first(r#"xml:lang="en""#, "<p>information<br/></p>"), "in-for-ma-tion");
-    // A combining mark is part of its word (a Russian stress mark).
-    assert_eq!(
-        first(r#"xml:lang="ru""#, "<p>информа\u{301}ция</p>"),
-        "ин-фор-ма\u{301}-ция"
-    );
+    // A combining mark is part of its word (a stress mark), and a break is never before one:
+    // hypher sees the word without them.
+    for (lang, word, hyphenated) in [
+        ("ru", "информа\u{301}ция", "ин-фор-ма\u{301}-ция"),
+        ("ru", "при\u{301}нципиально", "при\u{301}н-ци-пи-аль-но"),
+        ("uk", "інформа\u{301}ція", "ін-фор-ма\u{301}-ція"),
+        ("uk", "прекра\u{301}сний", "пре-кра\u{301}-сний"),
+    ] {
+        let attrs = format!(r#"xml:lang="{lang}""#);
+        assert_eq!(first(&attrs, &format!("<p>{word}</p>")), hyphenated);
+    }
+    // Five letters at least: marks don't count.
+    assert_eq!(first(r#"xml:lang="ru""#, "<p>мама ма\u{301}ма</p>"), "мама ма\u{301}ма");
 }
 
 /// An inserted soft hyphen adds no source text: it maps to the next char's source offset, and
@@ -404,16 +412,33 @@ fn last_rect(page: &Page, line: usize) -> [f32; 4] {
 /// A word that changes style at its break (`infor<u>mation</u>`): the soft hyphen is in the
 /// second style's glyph run, but one hyphen is drawn, by the glyph run of the char before it.
 /// An underline alone keeps the word in one parley run of two glyph runs; italic is another face,
-/// so another run. Swept across column widths until a line breaks there.
+/// so another run. In a right-to-left word whose last letter before the break has a glyph run
+/// of its own (`مسا<u>ف</u>`, the book's soft hyphen after it), the runs after it on the line
+/// are left of it. Swept across column widths until a line breaks there.
 #[test]
 fn one_hyphen_where_a_word_changes_style_at_its_break() {
-    for tag in ["u", "i"] {
-        let body = format!(
-            "<p>Some infor<{tag}>mation</{tag}> and more infor<{tag}>mation</{tag}> and infor<{tag}>mation</{tag}></p>"
-        );
-        let doc = xhtml(r#"xml:lang="en""#, "p { hyphens: auto }", &body);
+    let latin = |tag: &str| {
+        let word = format!("infor<{tag}>mation</{tag}>");
+        (
+            r#"xml:lang="en""#,
+            format!("<p>Some {word} and more {word} and {word}</p>"),
+            "infor",
+        )
+    };
+    let arabic = "مسا<u>ف</u>\u{AD}ر";
+    let cases = [
+        latin("u"),
+        latin("i"),
+        (
+            r#"dir="rtl""#,
+            format!("<p>{arabic} {arabic} كان {arabic} {arabic}</p>"),
+            "مساف",
+        ),
+    ];
+    for (attrs, body, before) in cases {
+        let doc = xhtml(attrs, "p { hyphens: auto }", &body);
         let mut breaks_there = 0;
-        for width in (90..300).step_by(3) {
+        for width in (60..300).step_by(3) {
             let chapter = support::chapter(
                 &doc,
                 Viewport {
@@ -432,13 +457,98 @@ fn one_hyphen_where_a_word_changes_style_at_its_break() {
             assert_eq!(
                 hyphen_glyphs,
                 drawn.len(),
-                "<{tag}> at width {width}: one hyphen per hyphenated line"
+                "{body} at width {width}: one hyphen per hyphenated line"
             );
             breaks_there += drawn
                 .iter()
-                .filter(|(l, _)| page.lines().nth(*l).unwrap().ends_with("infor"))
+                .filter(|(l, _)| page.lines().nth(*l).unwrap().ends_with(before))
                 .count();
         }
-        assert!(breaks_there > 0, "<{tag}>: no width breaks at the style change");
+        assert!(breaks_there > 0, "{body}: no width breaks at the style change");
     }
+}
+
+/// Every break inside a stress-marked word draws a hyphen, and no line starts with a lone
+/// combining mark (a break before a mark would put it on the next line's soft hyphen, with no
+/// hyphen drawn). Swept across column widths.
+#[test]
+fn every_break_in_a_marked_word_draws_a_hyphen() {
+    for (lang, text) in [
+        (
+            "ru",
+            "при\u{301}нципиально информа\u{301}ция при\u{301}нципиально информа\u{301}ция",
+        ),
+        (
+            "uk",
+            "прекра\u{301}сний інформа\u{301}ція прекра\u{301}сний інформа\u{301}ція",
+        ),
+    ] {
+        let doc = xhtml(
+            &format!(r#"xml:lang="{lang}""#),
+            "p { hyphens: auto }",
+            &format!("<p>{text}</p>"),
+        );
+        let mut breaks = 0;
+        for width in (70..260).step_by(2) {
+            let chapter = support::chapter(
+                &doc,
+                Viewport {
+                    width: width as f32,
+                    height: 860.0,
+                },
+            );
+            let page = &chapter.pages()[0];
+            let drawn: Vec<usize> = hyphens(page).into_iter().map(|(l, _)| l).collect();
+            let lines: Vec<&str> = page.lines().collect();
+            let in_word = |c: char| c.is_alphabetic() || c == '\u{301}';
+            for (l, pair) in lines.windows(2).enumerate() {
+                assert!(
+                    !pair[1].starts_with('\u{301}'),
+                    "{lang} at {width}: line {} starts with a mark",
+                    l + 1
+                );
+                if pair[0].ends_with(in_word) && pair[1].starts_with(in_word) {
+                    assert!(
+                        drawn.contains(&l),
+                        "{lang} at {width}: {:?} breaks in a word with no hyphen",
+                        pair[0]
+                    );
+                    breaks += 1;
+                }
+            }
+        }
+        assert!(breaks > 10, "{lang}: {breaks} breaks in words");
+    }
+}
+
+/// At the largest font size and the smallest margins (250 %, 50 %: a 12 pt gutter), a hyphen
+/// hanging into the margin still ends a point inside the page: the gutter grows to a body
+/// hyphen and a point (#155's decision 2).
+#[test]
+fn hanging_hyphen_stays_on_the_page() {
+    let d = support::time_machine_chapter_1();
+    let settings = ook_core::ReadingSettings {
+        font_size: 250,
+        page_margins: 50,
+        ..ook_core::ReadingSettings::default()
+    };
+    let chapter = ook_layout::ReaderEngine::new()
+        .paginate(d.document(), &d.book, &settings, support::VIEWPORT)
+        .expect("the chapter lays out");
+    let mut checked = 0;
+    for page in chapter.pages() {
+        for (line, run) in hyphens(page) {
+            let font = FontRef::from_index(run.font.data.data(), run.font.index as usize).expect("a face");
+            let g = run.glyphs[0];
+            let advance = font.glyph_metrics(&[]).scale(run.size).advance_width(g.id as u16);
+            assert!(
+                g.x + advance <= page.width - 1.0 + 0.01,
+                "line {line}: the hyphen ends at {} on a {} pt page",
+                g.x + advance,
+                page.width
+            );
+            checked += 1;
+        }
+    }
+    assert!(checked >= 10, "{checked} hyphens");
 }

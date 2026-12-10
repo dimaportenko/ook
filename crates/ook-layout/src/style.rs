@@ -11,6 +11,8 @@ use std::sync::Arc;
 
 use ook_core::ReadingSettings;
 
+use crate::hyphenate::Dictionary;
+
 /// The bundled **RS defaults** stylesheet.
 pub const RS_DEFAULTS: &str = include_str!("rs-defaults.css");
 
@@ -267,9 +269,9 @@ const PROPERTIES: &[(&str, Apply)] = &[
         }
     }),
     // Hyphenation (#160), with the prefixed names older books and Standard Ebooks write.
-    ("hyphens", |s, _, v| s.hyphens = Hyphens::parse(v).or(s.hyphens)),
-    ("-epub-hyphens", |s, _, v| s.hyphens = Hyphens::parse(v).or(s.hyphens)),
-    ("-webkit-hyphens", |s, _, v| s.hyphens = Hyphens::parse(v).or(s.hyphens)),
+    ("hyphens", hyphens),
+    ("-epub-hyphens", hyphens),
+    ("-webkit-hyphens", hyphens),
     // Adobe's own property: only its `none` is read, as `hyphens: none`.
     ("adobe-hyphenate", |s, _, v| {
         s.hyphens = (v == "none").then_some(Hyphens::None).or(s.hyphens)
@@ -281,6 +283,11 @@ const PROPERTIES: &[(&str, Apply)] = &[
         }
     }),
 ];
+
+/// `hyphens` and its prefixed names.
+fn hyphens(s: &mut Specified, _: &str, v: &str) {
+    s.hyphens = Hyphens::parse(v).or(s.hyphens);
+}
 
 /// `hyphens` (#160): where a line may break inside a word. Inherited; `manual` is the RS
 /// default, as it was WebKit's in ook-reader.
@@ -628,7 +635,7 @@ impl<'a> Cascade<'a> {
             specified.apply(&d);
         }
         reading_settings_override(&mut specified, element);
-        specified.lang = crate::hyphenate::element_language(element.0);
+        specified.dictionary = crate::hyphenate::element_language(element.0);
         specified.resolve(parent)
     }
 }
@@ -777,7 +784,7 @@ pub struct ComputedStyle {
     pub hyphens: Hyphens,
     /// The hyphenation dictionary for its text: the language of the nearest `xml:lang` or
     /// `lang`, if hypher has it (#160). Inherited, as the attributes are.
-    pub lang: Option<hypher::Lang>,
+    pub dictionary: Option<Dictionary>,
     /// `text-align-last`; `None` is `auto`. Inherited.
     pub text_align_last: Option<TextAlign>,
 }
@@ -817,7 +824,7 @@ impl ComputedStyle {
             rtl: false,
             monospace: false,
             hyphens: Hyphens::Manual,
-            lang: None,
+            dictionary: None,
             text_align_last: None,
         }
     }
@@ -888,8 +895,8 @@ impl fmt::Display for ComputedStyle {
             Hyphens::Manual => {}
             Hyphens::None => write!(f, " hyphens none")?,
             // The dictionary it'll use, or none.
-            Hyphens::Auto => match self.lang {
-                Some(lang) => write!(f, " hyphens auto {lang:?}")?,
+            Hyphens::Auto => match self.dictionary {
+                Some(dictionary) => write!(f, " hyphens auto {dictionary}")?,
                 None => write!(f, " hyphens auto (no dictionary)")?,
             },
         }
@@ -980,7 +987,7 @@ struct Specified {
     hyphens: Option<Hyphens>,
     /// From the element's `xml:lang` or `lang`, not from CSS: `Some(None)` when it names a
     /// language with no dictionary.
-    lang: Option<Option<hypher::Lang>>,
+    dictionary: Option<Option<Dictionary>>,
     text_align_last: Option<Option<TextAlign>>,
 }
 
@@ -1240,7 +1247,7 @@ impl Specified {
             rtl: self.rtl.unwrap_or(parent.rtl),
             monospace: self.monospace.unwrap_or(parent.monospace),
             hyphens: self.hyphens.unwrap_or(parent.hyphens),
-            lang: self.lang.unwrap_or(parent.lang),
+            dictionary: self.dictionary.unwrap_or(parent.dictionary),
             text_align_last: self.text_align_last.unwrap_or(parent.text_align_last),
         }
     }

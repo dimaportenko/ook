@@ -514,7 +514,10 @@ impl InlineRun {
 
     fn text_node(&mut self, text: &str, style: &ComputedStyle) {
         let inline = InlineStyle::of(style);
-        self.lang = style.lang.filter(|_| style.hyphens == Hyphens::Auto);
+        self.lang = style
+            .dictionary
+            .filter(|_| style.hyphens == Hyphens::Auto)
+            .map(|d| d.lang());
         for c in text.chars() {
             let at = self.offset;
             self.offset += 1;
