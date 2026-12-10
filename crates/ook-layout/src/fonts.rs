@@ -26,7 +26,7 @@ const PLEX_MONO: [&[u8]; 4] = [
 
 /// One bundled family: its name as parley knows it, and whether its faces have real small caps.
 struct Family {
-    name: String,
+    name: Arc<str>,
     smcp: bool,
 }
 
@@ -70,6 +70,15 @@ impl FontLibrary {
         &self.mono.name
     }
 
+    /// The name of the family for text that is `monospace` or not, shared.
+    pub(crate) fn family_name(&self, monospace: bool) -> Arc<str> {
+        if monospace {
+            self.mono.name.clone()
+        } else {
+            self.reading.name.clone()
+        }
+    }
+
     /// The family for text that is `monospace` or not.
     pub(crate) fn family_for(&self, monospace: bool) -> &str {
         if monospace { self.mono_family() } else { self.family() }
@@ -106,7 +115,7 @@ fn register(cx: &mut FontContext, faces: &[&'static [u8]]) -> Family {
     let regular = FontRef::from_index(faces[0], 0).expect("a bundled face parses");
     let smcp = swash::tag_from_bytes(b"smcp");
     Family {
-        name: name.expect("a bundled family registers"),
+        name: Arc::from(name.expect("a bundled family registers")),
         smcp: regular.features().any(|f| f.tag() == smcp),
     }
 }

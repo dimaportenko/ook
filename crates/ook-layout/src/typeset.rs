@@ -19,6 +19,7 @@
 use std::borrow::Cow;
 use std::cmp::Reverse;
 use std::collections::HashMap;
+use std::ops::Range;
 
 use ook_core::ReadingSettings;
 use parley::{
@@ -405,10 +406,11 @@ impl<'t> Planner<'t, '_> {
 
     fn layout(&mut self, block: &TextBlock, width: f32) -> Layout<()> {
         let style = &block.style;
-        let family = |mono: bool| {
-            FontFamily::Single(FontFamilyName::Named(Cow::Owned(
-                self.fonts.family_for(mono).to_owned(),
-            )))
+        // The two families' names, shared (no copy per block), borrowed by the builder below.
+        let (reading, mono) = (self.fonts.family_name(false), self.fonts.family_name(true));
+        let family = |mono_face: bool| {
+            let name = if mono_face { &mono } else { &reading };
+            FontFamily::Single(FontFamilyName::Named(Cow::Borrowed(&**name)))
         };
         let (block_family, mono_family) = (family(style.monospace), family(!style.monospace));
         let small_caps = [false, true].map(|mono| self.fonts.has_small_caps(mono));
@@ -506,39 +508,51 @@ pub(crate) const SMALL_CAPS_SCALE: f32 = 0.7;
 
 /// `text` as parley shapes it when `spans` synthesize small caps: each lowercase letter in them
 /// is a capital (and, under `all-small-caps`, the capitals stay), set at
-/// [`SMALL_CAPS_SCALE`] of the span's size. Returns the text to shape and the shrunk byte ranges
-/// with their sizes. A letter is swapped only for a capital of the same UTF-8 length (so `ß`
-/// stays), which keeps every byte offset, and so the page text keeps the source's case.
-fn synthesize_small_caps<'a>(text: &'a str, spans: &[&Span]) -> (Cow<'a, str>, Vec<(std::ops::Range<usize>, f32)>) {
+/// [`SMALL_CAPS_SCALE`] of the span's size, with the combining marks after it (a decomposed `é`
+/// is shaped as one cluster). Returns the text to shape and the shrunk byte ranges with their
+/// sizes. A letter is swapped only for a capital of the same UTF-8 length, which keeps every
+/// byte offset, and so the page text keeps the source's case: `ß` (→ `SS`), dotless `ı` and long
+/// `ſ` (→ the one-byte `I`, `S`) stay as they are, at full size.
+fn synthesize_small_caps<'a>(text: &'a str, spans: &[&Span]) -> (Cow<'a, str>, Vec<(Range<usize>, f32)>) {
     if spans.is_empty() {
         return (Cow::Borrowed(text), Vec::new());
     }
     let mut shaped = String::with_capacity(text.len());
-    let mut shrunk: Vec<(std::ops::Range<usize>, f32)> = Vec::new();
+    let mut shrunk: Vec<(Range<usize>, f32)> = Vec::new();
     let mut spans = spans.iter().peekable();
     for (i, c) in text.char_indices() {
+        let end = i + c.len_utf8();
+        shaped.push(c);
         while spans.peek().is_some_and(|s| s.range.end <= i) {
             spans.next();
         }
-        let span = spans.peek().filter(|s| s.range.contains(&i));
-        let capital = span.and_then(|_| {
-            let mut upper = c.to_uppercase();
-            match (upper.next(), upper.next()) {
-                (Some(u), None) if u.len_utf8() == c.len_utf8() => Some(u),
-                _ => None,
+        let Some(span) = spans.peek().filter(|s| s.range.contains(&i)) else {
+            continue;
+        };
+        // A mark goes with its letter: shrunk if the letter was.
+        if crate::text::extends(c) {
+            if let Some((r, _)) = shrunk.last_mut().filter(|(r, _)| r.end == i) {
+                r.end = end;
             }
-        });
-        let small = span.filter(|s| {
-            (c.is_lowercase() && capital.is_some()) || (s.style.features.caps == Caps::AllSmall && c.is_uppercase())
-        });
-        shaped.push(if small.is_some() { capital.unwrap_or(c) } else { c });
-        if let Some(s) = small {
-            let size = s.style.font_size * SMALL_CAPS_SCALE;
-            let end = i + c.len_utf8();
-            match shrunk.last_mut() {
-                Some((r, s)) if r.end == i && *s == size => r.end = end,
-                _ => shrunk.push((i..end, size)),
-            }
+            continue;
+        }
+        let mut upper = c.to_uppercase();
+        let capital = match (upper.next(), upper.next()) {
+            (Some(u), None) if u.len_utf8() == c.len_utf8() => Some(u),
+            _ => None,
+        };
+        let small = match capital {
+            Some(u) if c.is_lowercase() => Some(u),
+            _ if span.style.features.caps == Caps::AllSmall && c.is_uppercase() => Some(c),
+            _ => None,
+        };
+        let Some(u) = small else { continue };
+        shaped.pop();
+        shaped.push(u);
+        let size = span.style.font_size * SMALL_CAPS_SCALE;
+        match shrunk.last_mut() {
+            Some((r, s)) if r.end == i && *s == size => r.end = end,
+            _ => shrunk.push((i..end, size)),
         }
     }
     (Cow::Owned(shaped), shrunk)

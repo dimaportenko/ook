@@ -18,6 +18,9 @@ swash.workspace = true
 roxmltree.workspace = true
 simplecss.workspace = true
 html-escape = "0.2"
+# Unicode general categories (combining marks) for small caps and `capitalize` (#159): already
+# built for parley's segmenter, at the version and with the compiled data it uses.
+icu_properties = { version = "2.4", default-features = false, features = ["compiled_data"] }
 # The image decoder (#104), at the versions Rune already builds and only the formats the reader
 # reads. Rune turns on bmp and ico as well; `image.rs` refuses them by format, not by feature.
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "webp"] }

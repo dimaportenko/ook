@@ -99,6 +99,17 @@ fn small_caps_synthesized_without_smcp() {
     assert_eq!(sizes, [(16.0, 1), (16.0 * 0.7, 5)]);
     assert_eq!(ids(&drawn), ids(&runs(&capitals, 0, 0, 6)), "shaped as capitals");
 
+    // A decomposed é: the mark is shaped with its letter, at the letter's size, and its box is
+    // the letter's (not an empty run at the line's end).
+    let accented = page("", "<p><code style=\"font-variant: small-caps\">e\u{301}te</code></p>");
+    let sizes: Vec<f32> = runs(&accented, 0, 0, 4).iter().map(|r| r.size).collect();
+    assert_eq!(sizes, [16.0 * 0.7], "one run, the mark in it");
+    let (e, mark) = (rect(&accented, 0), rect(&accented, 1));
+    assert!(
+        e[2] > 1.0 && mark == e,
+        "the mark's box is its letter's: {mark:?} vs {e:?}"
+    );
+
     let all = page("", r#"<p><code style="font-variant: all-small-caps">Holmes</code></p>"#);
     let sizes: Vec<f32> = runs(&all, 0, 0, 6).iter().map(|r| r.size).collect();
     assert_eq!(sizes, [16.0 * 0.7], "all-small-caps shrinks the capital too");
@@ -190,6 +201,8 @@ fn sub_and_super_shift_baseline() {
     // `smaller` (a book's `sup { font-size: smaller }`) is relative, so it's kept: 1/1.2.
     let p = page("", r#"<p>x<sup style="font-size: smaller">2</sup></p>"#);
     assert!((runs(&p, 0, 1, 2)[0].size - 16.0 / 1.2).abs() < 0.01);
+    let p = page("", r#"<p>x<small style="font-size: larger">2</small></p>"#);
+    assert!((runs(&p, 0, 1, 2)[0].size - 16.0 * 1.2).abs() < 0.01, "larger: 1.2");
 }
 
 #[test]
@@ -262,6 +275,21 @@ fn text_transform_keeps_source_offsets() {
     // A cell gap comes before the next cell's (transformed) first char, mapped to it.
     assert_eq!(blocks[3].text, format!("a{CELL_GAP}B"));
     assert_eq!(blocks[3].source, [0, 2, 2, 3]);
+    let tree = support::blocks(&xhtml(
+        "",
+        "<table><tr><td>a</td> <td style=\"text-transform: capitalize\">b</td></tr></table>
+         <p style=\"text-transform: capitalize\">e\u{301}te \u{FB01}ne \u{01C6}ungla l\u{00B7}lamp</p>",
+    ));
+    let blocks = tree.text_blocks();
+    assert_eq!(blocks[0].text, format!("a{CELL_GAP}B"), "a cell starts a word");
+    // A combining mark and a middle dot are part of the word; a ligature or a digraph is
+    // titlecased, not uppercased.
+    assert_eq!(blocks[1].text, "E\u{301}te Fine \u{01C5}ungla L\u{00B7}lamp");
+    assert_eq!(
+        blocks[1].source[..7],
+        [0, 1, 2, 3, 4, 5, 5],
+        "both letters of Fi map to the ligature"
+    );
     // The page shows (and copies) what's shown; its segments still map to the source.
     let chapter = support::chapter(
         &xhtml("", r#"<p style="text-transform: uppercase">Straße</p>"#),
@@ -283,6 +311,8 @@ fn rtl_block_starts_at_right() {
            <p style="direction: rtl; text-align: end">said the Mouse!</p>
            <p style="direction: rtl; text-align: left">said the Mouse!</p>
            <p style="direction: rtl; text-align: right">said the Mouse!</p>
+           <p dir="RTL">said the Mouse!</p>
+           <p>שלום עולם</p>
            <p dir="rtl" style="text-indent: 2em">“Mine is a long and a sad tale!” said the Mouse, turning to Alice, and sighing. “It is a long tail, certainly,” said Alice.</p>"#,
     );
     let (left, right) = (line_extent(&p, 0).0, line_extent(&p, 1).1);
@@ -311,20 +341,28 @@ fn rtl_block_starts_at_right() {
         (r - right).abs() < 0.5 && l > left + 1.0,
         "right is the right: {l}..{r}"
     );
-    assert!(p.lines().nth(7).unwrap().starts_with("“Mine"));
-    let (_, r) = line_extent(&p, 7);
+    // `dir` is case-insensitive; a Hebrew paragraph with no `dir` is left-to-right (CSS's
+    // initial `direction`), not guessed from its first strong char.
+    let (l, r) = line_extent(&p, 7);
+    assert!((r - right).abs() < 0.5, "dir=RTL starts at the right: {l}..{r}");
+    assert!(
+        (line_extent(&p, 8).0 - left).abs() < 0.5,
+        "Hebrew without dir starts at the left"
+    );
+    assert!(p.lines().nth(9).unwrap().starts_with("“Mine"));
+    let (_, r) = line_extent(&p, 9);
     assert!(
         (r - (right - 32.0)).abs() < 1.0,
         "the indent is at the start, the right: {r}"
     );
-    assert!(p.lines().count() > 8, "it wraps");
-    for line in 8..p.lines().count() {
+    assert!(p.lines().count() > 10, "it wraps");
+    for line in 10..p.lines().count() {
         let (_, r) = line_extent(&p, line);
         assert!((r - right).abs() < 0.5, "line {line} starts at the right too");
     }
     assert_eq!(
         p.soft_breaks.len(),
-        p.lines().count() - 8,
+        p.lines().count() - 10,
         "one soft break per wrapped line"
     );
 }
@@ -381,4 +419,11 @@ fn author_monospace_family_kept() {
     );
     let families: Vec<String> = runs(&p, 0, 0, 10).iter().map(|r| family(r)).collect();
     assert_eq!(families, ["IBM Plex Mono", "Literata"]);
+    // CSS-wide keywords: `inherit` takes the parent's family, `initial` is the reader's.
+    let p = page(
+        "pre code { font-family: inherit } p code { font-family: initial }",
+        "<pre>a <code>inherited</code></pre><p>b <code>initial</code></p>",
+    );
+    assert_eq!(family(runs(&p, 0, 2, 3)[0]), "IBM Plex Mono", "pre code stays mono");
+    assert_eq!(family(runs(&p, 1, 2, 3)[0]), "Literata");
 }

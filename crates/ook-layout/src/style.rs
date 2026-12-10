@@ -90,10 +90,15 @@ impl simplecss::Element for Element<'_, '_> {
     }
 
     fn attribute_matches(&self, local_name: &str, operator: simplecss::AttributeOperator<'_>) -> bool {
-        self.0
-            .attributes()
-            .find(|a| a.name() == local_name)
-            .is_some_and(|a| operator.matches(a.value()))
+        self.0.attributes().find(|a| a.name() == local_name).is_some_and(|a| {
+            // HTML's `dir` is an enumerated attribute: its value matches a selector whatever its
+            // case (`dir="RTL"` is right-to-left).
+            if local_name == "dir" {
+                operator.matches(&a.value().to_ascii_lowercase())
+            } else {
+                operator.matches(a.value())
+            }
+        })
     }
 
     fn pseudo_class_matches(&self, class: simplecss::PseudoClass<'_>) -> bool {
@@ -220,7 +225,17 @@ const PROPERTIES: &[(&str, Apply)] = &[
         s.break_inside = inside_avoid(v).or(s.break_inside)
     }),
     // Inline type (#159).
-    ("font-family", |s, value, _| s.monospace = Some(names_monospace(value))),
+    ("font-family", |s, value, v| {
+        s.monospace = match v {
+            // Inherited, so `inherit` and `unset` take the parent's (a `pre code` stays mono).
+            "inherit" | "unset" => None,
+            // The initial family is the reader's.
+            "initial" => Some(false),
+            // `revert` would roll back to the RS defaults' value: not modelled, so dropped.
+            "revert" | "revert-layer" => s.monospace,
+            _ => Some(names_monospace(value)),
+        }
+    }),
     ("font-variant", |s, _, v| s.font_variant(v)),
     ("font-variant-caps", |s, _, v| s.caps = Caps::parse(v).or(s.caps)),
     ("font-variant-numeric", |s, _, v| s.font_variant_numeric(v)),
@@ -405,10 +420,7 @@ impl Caps {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Features {
     pub caps: Caps,
-    /// `onum` or `lnum`.
-    pub figures: Option<[u8; 4]>,
-    /// `tnum` or `pnum`.
-    pub figure_spacing: Option<[u8; 4]>,
+    pub numeric: Numeric,
     /// The standard ligatures (`liga`, `clig`) stay on.
     pub ligatures: bool,
     /// `font-feature-settings`, after the rest (so it wins, as in CSS).
@@ -428,11 +440,7 @@ impl Features {
     /// them in a face without them (its small-caps switch).
     pub(crate) fn settings(&self) -> Vec<FeatureSetting> {
         let on = |tag| FeatureSetting { tag, value: 1 };
-        let mut out: Vec<FeatureSetting> = [self.figures, self.figure_spacing]
-            .into_iter()
-            .flatten()
-            .map(on)
-            .collect();
+        let mut out: Vec<FeatureSetting> = self.numeric.tags().map(on).collect();
         if !self.ligatures {
             out.extend([*b"liga", *b"clig"].map(|tag| FeatureSetting { tag, value: 0 }));
         }
@@ -449,7 +457,7 @@ impl fmt::Display for Features {
             Caps::Small => write!(f, " small-caps")?,
             Caps::AllSmall => write!(f, " all-small-caps")?,
         }
-        for tag in [self.figures, self.figure_spacing].into_iter().flatten() {
+        for tag in self.numeric.tags() {
             write!(f, " {}", String::from_utf8_lossy(&tag))?;
         }
         if !self.ligatures {
@@ -801,27 +809,7 @@ impl fmt::Display for ComputedStyle {
         if self.break_inside_avoid {
             write!(f, " break-inside avoid")?;
         }
-        if self.monospace {
-            write!(f, " monospace")?;
-        }
-        write!(f, "{}", self.features)?;
-        if self.letter_spacing != 0.0 {
-            write!(f, " letter-spacing {:.1}", self.letter_spacing)?;
-        }
-        if self.word_spacing != 0.0 {
-            write!(f, " word-spacing {:.1}", self.word_spacing)?;
-        }
-        match self.vertical_align {
-            VerticalAlign::Baseline => {}
-            VerticalAlign::Sub => write!(f, " sub")?,
-            VerticalAlign::Super => write!(f, " super")?,
-        }
-        if self.underline {
-            write!(f, " underline")?;
-        }
-        if self.line_through {
-            write!(f, " line-through")?;
-        }
+        crate::blocks::InlineStyle::of(self).fmt_type(f)?;
         match self.text_transform {
             TextTransform::None => {}
             TextTransform::Uppercase => write!(f, " uppercase")?,
@@ -904,8 +892,8 @@ struct Specified {
     break_inside: Option<bool>,
     monospace: Option<bool>,
     caps: Option<Caps>,
-    figures: Option<Option<[u8; 4]>>,
-    figure_spacing: Option<Option<[u8; 4]>>,
+    /// `font-variant-numeric`, both its parts.
+    numeric: Option<Numeric>,
     ligatures: Option<bool>,
     feature_settings: Option<Arc<[FeatureSetting]>>,
     letter_spacing: Option<Length>,
@@ -1080,9 +1068,7 @@ impl Specified {
     /// `lining-nums`, `tabular-nums`, `proportional-nums`). The other values (`ordinal`,
     /// `slashed-zero`, fractions) are read and dropped; anything else drops the declaration.
     fn font_variant_numeric(&mut self, v: &str) {
-        if let Some((figures, spacing)) = numeric(v) {
-            (self.figures, self.figure_spacing) = (Some(figures), Some(spacing));
-        }
+        self.numeric = Numeric::parse(v).or(self.numeric);
     }
 
     /// The `font-variant` shorthand: caps, numeric and ligature values in any order, each part
@@ -1093,7 +1079,7 @@ impl Specified {
         for token in v.split_whitespace() {
             if let Some(c) = Caps::parse(token).filter(|c| *c != Caps::Normal) {
                 caps = c;
-            } else if token != "normal" && numeric(token).is_some() {
+            } else if token != "normal" && Numeric::parse(token).is_some() {
                 numbers.push(token);
             } else if let Some(on) = ligatures(token) {
                 ligatures_on = ligatures_on && on;
@@ -1101,9 +1087,9 @@ impl Specified {
                 return;
             }
         }
-        let (figures, spacing) = numeric(&numbers.join(" ")).unwrap_or_default();
+        let numeric = Numeric::parse(&numbers.join(" ")).unwrap_or_default();
         self.caps = Some(caps);
-        (self.figures, self.figure_spacing) = (Some(figures), Some(spacing));
+        self.numeric = Some(numeric);
         self.ligatures = Some(ligatures_on);
     }
 
@@ -1140,8 +1126,7 @@ impl Specified {
         let display = self.display.unwrap_or(Display::Inline);
         let features = Features {
             caps: self.caps.unwrap_or(parent.features.caps),
-            figures: self.figures.unwrap_or(parent.features.figures),
-            figure_spacing: self.figure_spacing.unwrap_or(parent.features.figure_spacing),
+            numeric: self.numeric.unwrap_or(parent.features.numeric),
             ligatures: self.ligatures.unwrap_or(parent.features.ligatures),
             settings: self
                 .feature_settings
@@ -1187,23 +1172,56 @@ impl Specified {
     }
 }
 
-/// `font-variant-numeric`'s figure style and spacing, or `None` for a value it can't be. `normal`
-/// is neither.
-#[allow(clippy::type_complexity)]
-fn numeric(v: &str) -> Option<(Option<[u8; 4]>, Option<[u8; 4]>)> {
-    let (mut figures, mut spacing) = (None, None);
-    for token in v.split_whitespace() {
-        match token {
-            "normal" => {}
-            "oldstyle-nums" => figures = Some(*b"onum"),
-            "lining-nums" => figures = Some(*b"lnum"),
-            "tabular-nums" => spacing = Some(*b"tnum"),
-            "proportional-nums" => spacing = Some(*b"pnum"),
-            "ordinal" | "slashed-zero" | "diagonal-fractions" | "stacked-fractions" => {}
-            _ => return None,
+/// `font-variant-numeric`'s figure style (`onum`, `lnum`) and spacing (`tnum`, `pnum`); the
+/// rest of its values are read and dropped.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Numeric {
+    pub figures: Option<Figures>,
+    pub spacing: Option<FigureSpacing>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Figures {
+    Oldstyle,
+    Lining,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FigureSpacing {
+    Tabular,
+    Proportional,
+}
+
+impl Numeric {
+    /// A `font-variant-numeric` value, or `None` for one it can't be. `normal` is neither part.
+    fn parse(v: &str) -> Option<Numeric> {
+        let mut n = Numeric::default();
+        for token in v.split_whitespace() {
+            match token {
+                "normal" => {}
+                "oldstyle-nums" => n.figures = Some(Figures::Oldstyle),
+                "lining-nums" => n.figures = Some(Figures::Lining),
+                "tabular-nums" => n.spacing = Some(FigureSpacing::Tabular),
+                "proportional-nums" => n.spacing = Some(FigureSpacing::Proportional),
+                "ordinal" | "slashed-zero" | "diagonal-fractions" | "stacked-fractions" => {}
+                _ => return None,
+            }
         }
+        Some(n)
     }
-    Some((figures, spacing))
+
+    /// The OpenType features it asks for, figures first.
+    fn tags(self) -> impl Iterator<Item = [u8; 4]> {
+        let figures = self.figures.map(|f| match f {
+            Figures::Oldstyle => *b"onum",
+            Figures::Lining => *b"lnum",
+        });
+        let spacing = self.spacing.map(|s| match s {
+            FigureSpacing::Tabular => *b"tnum",
+            FigureSpacing::Proportional => *b"pnum",
+        });
+        figures.into_iter().chain(spacing)
+    }
 }
 
 /// The `font-variant` shorthand's values layout doesn't honour: read, so the declaration stands,

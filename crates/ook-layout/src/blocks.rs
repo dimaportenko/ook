@@ -10,6 +10,7 @@ use std::sync::Arc;
 use crate::style::{
     Break, Cascade, ComputedStyle, Display, Element, Features, ListStyleType, TextTransform, VerticalAlign,
 };
+use crate::text;
 
 /// Element-child indices from `<body>`, 0-based (ADR-0003). `<body>` itself is the empty path.
 pub type ElementPath = Arc<[u32]>;
@@ -180,6 +181,14 @@ impl fmt::Display for InlineStyle {
         if self.italic {
             write!(f, " italic")?;
         }
+        self.fmt_type(f)
+    }
+}
+
+impl InlineStyle {
+    /// Its type beyond size, weight and italic, each part only when set: ` monospace small-caps
+    /// onum letter-spacing 2.0 super underline`. The block tree's block lines name the same.
+    pub(crate) fn fmt_type(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         if self.monospace {
             write!(f, " monospace")?;
         }
@@ -529,27 +538,22 @@ impl InlineRun {
     /// becomes maps to `at`, so `ß` uppercased is `SS`, both at the `ß`. The page text, and so
     /// copy, is what's shown.
     fn shown(&mut self, c: char, at: usize, style: &InlineStyle, transform: TextTransform) {
-        let upper = match transform {
-            TextTransform::None => None,
-            TextTransform::Uppercase => Some(true),
-            TextTransform::Lowercase => Some(false),
-            TextTransform::Capitalize => self.at_word_start().then_some(true),
-        };
-        match upper {
-            None => self.push(c, at, style.clone()),
-            Some(true) => c.to_uppercase().for_each(|u| self.push(u, at, style.clone())),
-            Some(false) => c.to_lowercase().for_each(|l| self.push(l, at, style.clone())),
+        match transform {
+            TextTransform::None => self.push(c, at, style.clone()),
+            TextTransform::Uppercase => c.to_uppercase().for_each(|u| self.push(u, at, style.clone())),
+            TextTransform::Lowercase => c.to_lowercase().for_each(|l| self.push(l, at, style.clone())),
+            TextTransform::Capitalize if self.at_word_start() => {
+                text::titlecase(c).for_each(|t| self.push(t, at, style.clone()))
+            }
+            TextTransform::Capitalize => self.push(c, at, style.clone()),
         }
     }
 
     /// Whether the next char starts a word, for `capitalize`: the text so far doesn't end in a
-    /// letter, a digit or an apostrophe (so "don't" stays one word).
+    /// char of a word (a letter or digit, a combining mark on one, an apostrophe: so "don't"
+    /// and a decomposed "été" stay one word each). A cell gap or a space ends a word.
     fn at_word_start(&self) -> bool {
-        !self
-            .text
-            .chars()
-            .next_back()
-            .is_some_and(|p| p.is_alphanumeric() || matches!(p, '\'' | '\u{2019}'))
+        !self.text.chars().next_back().is_some_and(text::in_word)
     }
 
     fn push(&mut self, c: char, source: usize, style: InlineStyle) {

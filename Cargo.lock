@@ -2199,6 +2199,7 @@ name = "ook-layout"
 version = "0.1.0"
 dependencies = [
  "html-escape",
+ "icu_properties",
  "image",
  "insta",
  "log",
