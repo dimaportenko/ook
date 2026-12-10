@@ -43,6 +43,7 @@ mod strip;
 #[cfg(feature = "testing")]
 pub mod testing;
 
+use book::OpeningWatch;
 pub use book::{Book, Opening, Status};
 #[doc(hidden)]
 pub use gate::Gate;
@@ -72,6 +73,10 @@ pub struct Services {
     /// chapters. Always `None` in the apps.
     #[doc(hidden)]
     pub neighbour_gate: Option<Gate>,
+    /// Tests only (`testing::hold_opening`): holds the layout worker back from opening the
+    /// book at all. Always `None` in the apps.
+    #[doc(hidden)]
+    pub opening_hold: Option<Gate>,
     /// Tests only (`testing::hold_imports`): holds the library worker back from staging the
     /// picked files. Always `None` in the apps.
     #[doc(hidden)]
@@ -103,6 +108,7 @@ impl Services {
             clock: Arc::new(ook_core::clock::now_secs),
             names: ook_core::library::uuid_names(),
             neighbour_gate: None,
+            opening_hold: None,
             import_gate: None,
             cover_gate: None,
             cover_budget: None,
@@ -136,6 +142,7 @@ impl std::fmt::Debug for Services {
             .field("spine", &self.spine)
             .field("data", &self.data)
             .field("neighbour_gate", &self.neighbour_gate)
+            .field("opening_hold", &self.opening_hold)
             .field("import_gate", &self.import_gate)
             .field("cover_gate", &self.cover_gate)
             .field("cover_budget", &self.cover_budget)
@@ -284,7 +291,12 @@ fn open(s: &mut State, opening: Result<Opening, String>, tx: &mut Tx) {
         return;
     };
     s.book = Some(match opening {
-        Ok(opening) => Book::open(opening, s.services.neighbour_gate.clone(), wake),
+        Ok(opening) => Book::open_held(
+            opening,
+            s.services.neighbour_gate.clone(),
+            s.services.opening_hold.clone(),
+            wake,
+        ),
         Err(message) => Book::failed(message),
     });
     s.chrome_shown = false;
@@ -346,7 +358,12 @@ pub fn app(services: Services) -> App<State> {
 /// its layout worker, which wakes the app whenever it has pages.
 fn setup(s: &mut State, wake: Waker) {
     if let Some(opening) = s.launch.take() {
-        s.book = Some(Book::open(opening, s.services.neighbour_gate.clone(), wake.clone()));
+        s.book = Some(Book::open_held(
+            opening,
+            s.services.neighbour_gate.clone(),
+            s.services.opening_hold.clone(),
+            wake.clone(),
+        ));
     }
     s.wake = Some(wake);
 }
@@ -369,6 +386,9 @@ pub fn on_memory_warning(s: &mut State, _tx: &mut Tx) -> bool {
 /// The wake for the end of a resize's debounce.
 const RESIZE_SETTLED: WakeKey = WakeKey::new(1);
 
+/// The wake for the time a loading book has to open before "Opening…" shows (#130).
+const OPENING_SLOW: WakeKey = WakeKey::new(3);
+
 fn poll(s: &mut State, clock: f64, tx: &mut rune::Tx) -> bool {
     // **No headless test can observe this.** A test could set `frame_autosave`, but there is no
     // NSWindow, so `remember_frame` never returns true there, and `rune-mac` has no seam to see
@@ -382,10 +402,18 @@ fn poll(s: &mut State, clock: f64, tx: &mut rune::Tx) -> bool {
     {
         s.framed = rune_mac::remember_frame(name);
     }
-    let changed = s.book.as_mut().is_some_and(|book| {
+    let mut changed = s.book.as_mut().is_some_and(|book| {
         book.settle_resize(clock);
         book.poll()
     });
+    if let Some(book) = s.book.as_mut() {
+        match book.watch_opening(clock) {
+            OpeningWatch::Nothing => {}
+            OpeningWatch::Arm(due) => tx.wake_at_key(OPENING_SLOW, due),
+            OpeningWatch::Show => changed = true,
+            OpeningWatch::Cancel => tx.cancel_wake(OPENING_SLOW),
+        }
+    }
     let changed = follow_strip(s, tx) || changed;
     // Rune polls once a frame, after the frame's whole action queue and before the view commits,
     // so these see the frame's turns and ToC jumps as well as a landing that waited for its
@@ -726,6 +754,15 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     // What overlays the view (the ToC popover and its outside-press scrim), over everything.
     let mut layer = Vec::new();
     let safe = match book.status() {
+        // A blank page until the book takes a moment, then "Opening…" (#130).
+        Status::Loading if book.slow_to_open() => safe.child(
+            col().w_full().h_full().center().child(
+                text("Opening…")
+                    .key("opening")
+                    .font(TextStyle::new(15.0, 400.0))
+                    .color(folio()),
+            ),
+        ),
         Status::Loading => safe,
         // Wraps: a full path is wider than a phone. The way back is under it: a book that
         // fails never traps the reader (#102).
