@@ -20,7 +20,9 @@
 use std::collections::{HashMap, VecDeque};
 use std::ops::{Range, RangeInclusive};
 use std::sync::Arc;
-use std::sync::mpsc::{Receiver, Sender, channel};
+#[cfg(feature = "testing")]
+use std::sync::mpsc::RecvTimeoutError;
+use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 
 use ook_core::{
     Move, Navigator, Position, Publication, ReadingSettings, Spot, Target, TextAnchor, TocEntry, chapter_label,
@@ -453,6 +455,10 @@ impl Book {
     /// chapter out first, the old page stays until it has, and turns made meanwhile add to it.
     /// A fragment the document doesn't have lands on its start, with a warning.
     pub fn jump(&mut self, spine_index: usize, fragment: Option<&str>) {
+        // As `turn`: a landing would call a failed book Ready again.
+        if self.is_failed() {
+            return;
+        }
         let Some(nav) = &mut self.nav else { return };
         self.turn_awaited = false;
         let target = fragment.map_or(Target::Start, |id| Target::Fragment(id.to_owned()));
@@ -624,10 +630,28 @@ impl Book {
     /// Takes in whatever the worker has finished. True when something changed.
     pub fn poll(&mut self) -> bool {
         let mut changed = false;
-        while let Ok(update) = self.updates.try_recv() {
-            changed |= self.apply(update);
+        loop {
+            match self.updates.try_recv() {
+                Ok(update) => changed |= self.apply(update),
+                Err(TryRecvError::Empty) => return changed,
+                // Everything the worker sent is taken in first: its own failure wins.
+                Err(TryRecvError::Disconnected) => return self.lost_worker() || changed,
+            }
         }
-        changed
+    }
+
+    /// The worker is gone and has nothing more to send (#129: it died without unwinding, or
+    /// its failure was never sent). A book still waiting on it (the publication, a chapter or
+    /// raster it owes, a landing it awaits) is failed, with the way back, since nothing will come.
+    /// One that waits on nothing stays as it is, readable on the pages it has; the first turn
+    /// that asks the worker for anything fails it. A book that already failed keeps its message.
+    fn lost_worker(&mut self) -> bool {
+        // `owed` covers an awaited landing: its chapter is in the window and not held yet.
+        if self.is_failed() || !(matches!(self.status, Status::Loading) || self.owed()) {
+            return false;
+        }
+        self.status = Status::Failed("This book's pages couldn't be laid out: the layout worker stopped.".into());
+        true
     }
 
     /// Waits up to `timeout` for the worker's next update and applies it: for tests, which
@@ -639,7 +663,8 @@ impl Book {
                 self.apply(update);
                 true
             }
-            Err(_) => false,
+            Err(RecvTimeoutError::Timeout) => false,
+            Err(RecvTimeoutError::Disconnected) => self.lost_worker(),
         }
     }
 
@@ -817,19 +842,27 @@ enum Unit {
 /// blank page it would wait on forever (#129). Dropping the channel isn't enough: the view
 /// would still be waiting on a wake that never comes.
 fn worker(opening: Opening, gate: Option<Gate>, jobs: Receiver<Job>, updates: Sender<Update>, wake: Waker) {
+    // Unwinding is what makes this catch work: no profile may set `panic = "abort"` (an abort
+    // takes the whole process, and nothing here could report it).
     let died = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         run_worker(opening, gate, jobs, &updates, &wake)
     }));
-    if let Err(panic) = died {
-        let detail = (panic.downcast_ref::<&str>().map(|s| s.to_string()))
-            .or_else(|| panic.downcast_ref::<String>().cloned())
-            .unwrap_or_else(|| "no reason given".into());
-        eprintln!("ook: the layout worker died: {detail}");
-        let _ = updates.send(Update::Failed(format!(
-            "This book's pages couldn't be laid out: the layout stopped ({detail})."
-        )));
+    let Err(panic) = died else {
+        // The worker ended without a failure to report (its book was closed, or something
+        // ended it without unwinding): the book view finds the channel closed on its next
+        // poll, so wake it, closed first so that poll can't beat the close (`Book::poll`).
+        drop(updates);
         wake();
-    }
+        return;
+    };
+    let detail = (panic.downcast_ref::<&str>().map(|s| s.to_string()))
+        .or_else(|| panic.downcast_ref::<String>().cloned())
+        .unwrap_or_else(|| "no reason given".into());
+    eprintln!("ook: the layout worker died: {detail}");
+    let _ = updates.send(Update::Failed(format!(
+        "This book's pages couldn't be laid out: the layout stopped ({detail})."
+    )));
+    wake();
 }
 
 fn run_worker(opening: Opening, gate: Option<Gate>, jobs: Receiver<Job>, updates: &Sender<Update>, wake: &Waker) {
@@ -876,13 +909,31 @@ fn run_worker(opening: Opening, gate: Option<Gate>, jobs: Receiver<Job>, updates
     // another chapter pre-empts the prefetching of neighbours.
     loop {
         for job in jobs.try_iter() {
+            #[cfg(feature = "testing")]
+            if matches!(job, Job::Trim) && crate::testing::fault::exits_on_a_memory_warning(&w.source) {
+                return;
+            }
             w.take(job);
         }
         w.prune();
         match w.next() {
-            Some(unit) => w.run(unit, &send),
+            Some(unit) => {
+                #[cfg(feature = "testing")]
+                if let Unit::Layout(i) = unit
+                    && crate::testing::fault::exits_at_open(&w.source, i, w.opened_at)
+                {
+                    return;
+                }
+                w.run(unit, &send)
+            }
             None => match jobs.recv() {
-                Ok(job) => w.take(job),
+                Ok(job) => {
+                    #[cfg(feature = "testing")]
+                    if matches!(job, Job::Trim) && crate::testing::fault::exits_on_a_memory_warning(&w.source) {
+                        return;
+                    }
+                    w.take(job)
+                }
                 Err(_) => return,
             },
         }

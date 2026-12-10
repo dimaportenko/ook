@@ -197,6 +197,15 @@ pub fn cover_budget(services: Services, bytes: usize) -> Services {
     }
 }
 
+/// Asks the book to jump to chapter `spine_index`'s start, as a ToC entry does.
+pub fn jump_to(rt: &mut Runtime<State>, spine_index: usize) {
+    rt.update(|s, _| {
+        if let Some(book) = s.book.as_mut() {
+            book.jump(spine_index, None);
+        }
+    });
+}
+
 /// The library's decoded covers' bytes, and those of the covers on screen.
 pub fn cover_footprint(rt: &Runtime<State>) -> (usize, usize) {
     rt.state.shelf.cover_footprint()
@@ -211,7 +220,8 @@ pub fn hold_covers_again(rt: &mut Runtime<State>) {
 }
 
 /// Files the workers treat as faults in test builds, to show one bad file costs only itself
-/// (#107's review, S1) and a dead layout worker shows as a failed book (#129). Picked under these names, they never reach `ook-core`.
+/// (#107's review, S1) and a dead layout worker shows as a failed book (#129). Picked under
+/// these names, they never reach `ook-core`.
 pub mod fault {
     use std::path::Path;
 
@@ -227,17 +237,32 @@ pub mod fault {
     /// Laying out any other chapter panics, after the first is on screen (#129).
     pub const LAYOUT_PANICS_ON_A_NEIGHBOUR: &str = "panics-laying-out-a-neighbour.epub";
 
+    /// The layout worker ends, without a panic and without a word, as it is about to lay out the
+    /// first chapter: the book is still loading (#129).
+    pub const LAYOUT_EXITS_AT_OPEN: &str = "exits-before-laying-out-the-first-chapter.epub";
+    /// The layout worker ends the same way when it is told of a memory warning
+    /// (`on_memory_warning`), once the book is ready with nothing owed.
+    pub const LAYOUT_EXITS_ON_A_MEMORY_WARNING: &str = "exits-on-a-memory-warning.epub";
+
     fn named(source: &Path, name: &str) -> bool {
         source.file_name().is_some_and(|n| n == name)
     }
 
     pub(crate) fn lay_out_panics(source: &crate::Source, spine_index: usize, opened_at: usize) {
         let crate::Source::Path(path) = source else { return };
-        if spine_index == opened_at && named(path, LAYOUT_PANICS_AT_OPEN)
-            || spine_index != opened_at && named(path, LAYOUT_PANICS_ON_A_NEIGHBOUR)
+        if (spine_index == opened_at && named(path, LAYOUT_PANICS_AT_OPEN))
+            || (spine_index != opened_at && named(path, LAYOUT_PANICS_ON_A_NEIGHBOUR))
         {
             panic!("a test fault: laying out chapter {spine_index}");
         }
+    }
+
+    pub(crate) fn exits_at_open(source: &crate::Source, spine_index: usize, opened_at: usize) -> bool {
+        matches!(source, crate::Source::Path(p) if spine_index == opened_at && named(p, LAYOUT_EXITS_AT_OPEN))
+    }
+
+    pub(crate) fn exits_on_a_memory_warning(source: &crate::Source) -> bool {
+        matches!(source, crate::Source::Path(p) if named(p, LAYOUT_EXITS_ON_A_MEMORY_WARNING))
     }
 
     pub(crate) fn panic_on(source: &Path) {
