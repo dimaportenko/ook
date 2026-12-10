@@ -20,7 +20,9 @@
 use std::collections::{HashMap, VecDeque};
 use std::ops::{Range, RangeInclusive};
 use std::sync::Arc;
-use std::sync::mpsc::{Receiver, Sender, channel};
+#[cfg(feature = "testing")]
+use std::sync::mpsc::RecvTimeoutError;
+use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 
 use ook_core::{
     Move, Navigator, Position, Publication, ReadingSettings, Spot, Target, TextAnchor, TocEntry, chapter_label,
@@ -64,8 +66,9 @@ pub enum Status {
     /// Opening the publication or laying out the first chapter.
     Loading,
     Ready,
-    /// The publication couldn't be opened. (A chapter that can't be laid out is a page saying
-    /// so, in the strip.)
+    /// The publication couldn't be opened, or the layout worker died (#129). The book view
+    /// shows the message and the way back. (A chapter that fails to parse is a page saying so,
+    /// in the strip, and the worker goes on.)
     Failed(String),
 }
 
@@ -232,6 +235,10 @@ impl Book {
 
     pub fn status(&self) -> &Status {
         &self.status
+    }
+
+    fn is_failed(&self) -> bool {
+        matches!(self.status, Status::Failed(_))
     }
 
     /// The page the reader is on, once one has landed. While a landing is awaited it's still
@@ -421,6 +428,10 @@ impl Book {
     /// is awaited (the old page stays) and lands when the chapter does. True when the page
     /// shown changed.
     pub fn turn(&mut self, delta: isize) -> bool {
+        // A failed book (the worker died, #129) goes nowhere: a landing would call it Ready again.
+        if self.is_failed() {
+            return false;
+        }
         let Some(nav) = &mut self.nav else { return false };
         let (before, awaiting) = (nav.spot(), nav.awaited().is_some());
         let next = nav.turn(delta);
@@ -444,6 +455,10 @@ impl Book {
     /// chapter out first, the old page stays until it has, and turns made meanwhile add to it.
     /// A fragment the document doesn't have lands on its start, with a warning.
     pub fn jump(&mut self, spine_index: usize, fragment: Option<&str>) {
+        // As `turn`: a landing would call a failed book Ready again.
+        if self.is_failed() {
+            return;
+        }
         let Some(nav) = &mut self.nav else { return };
         self.turn_awaited = false;
         let target = fragment.map_or(Target::Start, |id| Target::Fragment(id.to_owned()));
@@ -615,10 +630,28 @@ impl Book {
     /// Takes in whatever the worker has finished. True when something changed.
     pub fn poll(&mut self) -> bool {
         let mut changed = false;
-        while let Ok(update) = self.updates.try_recv() {
-            changed |= self.apply(update);
+        loop {
+            match self.updates.try_recv() {
+                Ok(update) => changed |= self.apply(update),
+                Err(TryRecvError::Empty) => return changed,
+                // Everything the worker sent is taken in first: its own failure wins.
+                Err(TryRecvError::Disconnected) => return self.lost_worker() || changed,
+            }
         }
-        changed
+    }
+
+    /// The worker is gone and has nothing more to send (#129: it died without unwinding, or
+    /// its failure was never sent). A book still waiting on it (the publication, a chapter or
+    /// raster it owes, a landing it awaits) is failed, with the way back, since nothing will come.
+    /// One that waits on nothing stays as it is, readable on the pages it has; the first turn
+    /// that asks the worker for anything fails it. A book that already failed keeps its message.
+    fn lost_worker(&mut self) -> bool {
+        // `owed` covers an awaited landing: its chapter is in the window and not held yet.
+        if self.is_failed() || !(matches!(self.status, Status::Loading) || self.owed()) {
+            return false;
+        }
+        self.status = Status::Failed("This book's pages couldn't be laid out: the layout worker stopped.".into());
+        true
     }
 
     /// Waits up to `timeout` for the worker's next update and applies it: for tests, which
@@ -630,7 +663,8 @@ impl Book {
                 self.apply(update);
                 true
             }
-            Err(_) => false,
+            Err(RecvTimeoutError::Timeout) => false,
+            Err(RecvTimeoutError::Disconnected) => self.lost_worker(),
         }
     }
 
@@ -777,6 +811,9 @@ struct Worker {
     book: StylesheetCache<Publication>,
     engine: ReaderEngine,
     gate: Option<Gate>,
+    /// What the book was opened from, for the tests' faults.
+    #[cfg(feature = "testing")]
+    source: Source,
     opened_at: usize,
     cache: ChapterCache,
     /// The latest layout asked for: its key and generation.
@@ -800,11 +837,41 @@ enum Unit {
     Raster(usize),
 }
 
+/// The worker's thread. A panic in layout or raster code (arbitrary author CSS reaches a lot of
+/// it) ends the worker, so the book view hears of it as a failed book with the way back, not a
+/// blank page it would wait on forever (#129). Dropping the channel isn't enough: the view
+/// would still be waiting on a wake that never comes.
 fn worker(opening: Opening, gate: Option<Gate>, jobs: Receiver<Job>, updates: Sender<Update>, wake: Waker) {
+    // Unwinding is what makes this catch work: no profile may set `panic = "abort"` (an abort
+    // takes the whole process, and nothing here could report it).
+    let died = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        run_worker(opening, gate, jobs, &updates, &wake)
+    }));
+    let Err(panic) = died else {
+        // The worker ended without a failure to report (its book was closed, or something
+        // ended it without unwinding): the book view finds the channel closed on its next
+        // poll, so wake it, closed first so that poll can't beat the close (`Book::poll`).
+        drop(updates);
+        wake();
+        return;
+    };
+    let detail = (panic.downcast_ref::<&str>().map(|s| s.to_string()))
+        .or_else(|| panic.downcast_ref::<String>().cloned())
+        .unwrap_or_else(|| "no reason given".into());
+    eprintln!("ook: the layout worker died: {detail}");
+    let _ = updates.send(Update::Failed(format!(
+        "This book's pages couldn't be laid out: the layout stopped ({detail})."
+    )));
+    wake();
+}
+
+fn run_worker(opening: Opening, gate: Option<Gate>, jobs: Receiver<Job>, updates: &Sender<Update>, wake: &Waker) {
     let send = |update: Update| {
         let _ = updates.send(update);
         wake();
     };
+    #[cfg(feature = "testing")]
+    let source = opening.source.clone();
     let engine = ReaderEngine::new();
     let (book, start) = match open(&opening, &engine) {
         Ok(opened) => opened,
@@ -825,6 +892,8 @@ fn worker(opening: Opening, gate: Option<Gate>, jobs: Receiver<Job>, updates: Se
         book,
         engine,
         gate,
+        #[cfg(feature = "testing")]
+        source,
         opened_at: start_spine,
         cache: ChapterCache::new(spine_count),
         key: None,
@@ -840,13 +909,31 @@ fn worker(opening: Opening, gate: Option<Gate>, jobs: Receiver<Job>, updates: Se
     // another chapter pre-empts the prefetching of neighbours.
     loop {
         for job in jobs.try_iter() {
+            #[cfg(feature = "testing")]
+            if matches!(job, Job::Trim) && crate::testing::fault::exits_on_a_memory_warning(&w.source) {
+                return;
+            }
             w.take(job);
         }
         w.prune();
         match w.next() {
-            Some(unit) => w.run(unit, &send),
+            Some(unit) => {
+                #[cfg(feature = "testing")]
+                if let Unit::Layout(i) = unit
+                    && crate::testing::fault::exits_at_open(&w.source, i, w.opened_at)
+                {
+                    return;
+                }
+                w.run(unit, &send)
+            }
             None => match jobs.recv() {
-                Ok(job) => w.take(job),
+                Ok(job) => {
+                    #[cfg(feature = "testing")]
+                    if matches!(job, Job::Trim) && crate::testing::fault::exits_on_a_memory_warning(&w.source) {
+                        return;
+                    }
+                    w.take(job)
+                }
                 Err(_) => return,
             },
         }
@@ -969,6 +1056,8 @@ impl Worker {
     /// Lays out content document `spine_index`, and gives its text blocks' heading levels. One
     /// that fails to parse is laid out as one page saying so (logged), so turns pass over it.
     fn lay_out(&mut self, spine_index: usize, viewport: Viewport) -> (Chapter, &[Option<u32>]) {
+        #[cfg(feature = "testing")]
+        crate::testing::fault::lay_out_panics(&self.source, spine_index, self.opened_at);
         let settings = ReadingSettings::default();
         let href = self.book.spine()[spine_index].clone();
         let bytes = self.book.content_document(spine_index).unwrap_or_default();
