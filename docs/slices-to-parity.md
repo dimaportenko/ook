@@ -271,17 +271,17 @@ parley follows the version the pinned Rune uses (0.12 with the spike's pin). `oo
 
 **Platforms:** macOS, iOS. **Depends on:** 3.
 
-**Scope**: all of [Define the block model and the book-CSS allowlist](https://github.com/dimaportenko/ook/issues/9) and the page-break rules of [Define pagination and the text-anchor format](https://github.com/dimaportenko/ook/issues/13).
+**Scope**: all of [Define the block model and the book-CSS allowlist](https://github.com/dimaportenko/ook/issues/9) and the page-break rules of [Define pagination and the text-anchor format](https://github.com/dimaportenko/ook/issues/13). Spec: [#155](https://github.com/dimaportenko/ook/issues/155), which also folds in #129 (a dead layout worker shows the book as failed) and #130 ("Opening…" after ~300 ms).
 - Author styles: `<link>`, `<style>`, one level of `@import`, and `style` attributes. Author `!important` beats only other author rules.
 - The simplecss pre-passes from #14: unwrap `@media screen|all`, handle simple `@supports`, and lowercase property and type names.
 - The full allowlist, with the reader-owned properties overridden after the cascade.
 - Container edges carry across page breaks. Borders are drawn solid. List numbering covers disc, circle, square, decimal, alpha and roman.
-- Tables are linearized. A float becomes a centred block. `display: none` is honoured. `pre` and `code` keep whitespace, set in bundled **IBM Plex Mono**.
-- Inline features: small caps, `font-variant-*`, `letter-spacing` and `word-spacing`, `vertical-align` sub and super, `text-decoration`, `text-transform`, and RTL through `direction`.
-- Hyphenation with hypher, honouring `hyphens` and its aliases.
+- Tables are linearized. `float` is ignored (normal flow); a floated image becoming a centred block moves to slice 7 with images (#155). `display: none` is honoured. `pre` and `code` keep whitespace, set in bundled **IBM Plex Mono**: the generic `monospace` is the one `font-family` the reading font doesn't replace (#155, an ADR-0002 addendum).
+- Inline features: small caps, `font-variant-*`, `letter-spacing` and `word-spacing`, `vertical-align` sub and super, `text-decoration`, `text-transform`, and RTL through `direction`. Small caps are synthesized in a face without `smcp`. `direction` sets each text block's base direction; inline `direction` and `unicode-bidi` are dropped. No bundled face has Hebrew or Arabic glyphs, so RTL scripts render once slice 7 loads a book's embedded fonts (#155, decision 1).
+- Hyphenation with hypher, honouring `hyphens` and its aliases, with `manual` as the RS default (WebKit's default in ook-reader). parley 0.12 breaks at a soft hyphen but draws no hyphen, so `ook-layout` draws it, hanging into the margin; it's never page text (#155).
 - Pagination: orphans and widows (2 by default), `break-*` with `avoid`, `h1`–`h6 { break-after: avoid }`, empty pages skipped, and vertical margins clamped.
 
-**Fixtures added:** one CC0 Standard Ebooks title, plus one hand-written case per feature: breaks, widows and orphans, lists and blockquote, the table linearization, `@media` and `@supports`, and a sloppy, entity-heavy EPUB 2 file.
+**Fixtures added:** one CC0 Standard Ebooks title (*The Time Machine*), plus one hand-written case per feature: breaks, widows and orphans, lists and blockquote, the table linearization, `@media` and `@supports`, inline features, and a sloppy, entity-heavy EPUB 2 file. Fixtures are CC0 or public domain only (Standard Ebooks, Project Gutenberg), never the user's own books.
 
 **Tests:**
 - insta block-tree and page snapshots for every new fixture.
@@ -290,7 +290,7 @@ parley follows the version the pinned Rune uses (0.12 with the spike's pin). `oo
 - Golden PNGs: `golden/standard_ebooks_justified_hyphenated.png`, `golden/lists_and_blockquote.png`.
 - `just corpus` passes before the slice closes.
 
-**By hand:** compare five corpus books against ook-reader side by side on macOS, and note any big gap as a follow-up within the allowlist. On an iOS device, check layout time on the longest chapter and record it.
+**By hand:** compare five corpus books against ook-reader side by side on macOS, and note any big gap as a follow-up within the allowlist. On an iOS device, an agent records layout time on the longest chapter: `ReaderEngine::paginate`'s wall time on the worker, Release, iPhone 13 Pro at 3×, for the corpus's largest content document (`se-t-s-eliot-poetry`'s `poetry.xhtml`) and its largest prose one (`pg-3207`), before and after the slice; over 500 ms gets a follow-up. Rule 13 after #152's bump to Rune `dc94252`: frames at rest were re-measured in #154; the walk reruns the iOS selection (text input) and VoiceOver checks, and on macOS checks that an edge click turns, a centre click toggles the chrome and a click outside the ToC closes it (Rune now hit-tests the presented frame).
 
 ---
 
