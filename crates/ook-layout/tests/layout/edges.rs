@@ -256,6 +256,39 @@ fn list_markers_follow_list_style_type() {
     // A round disc 0.36em across, beside the item: as wide as it's tall.
     assert!((right - left - 0.36 * 16.0).abs() < 0.2, "a disc {} wide", right - left);
     assert!((bottom - top - 0.36 * 16.0).abs() < 0.2, "a disc {} tall", bottom - top);
+    // A circle is as big, with a hole: its middle rows are two fills each. A square is a bit
+    // smaller, one fill.
+    let circle = bullet(page, "Irene Adler");
+    assert_eq!(size(&circle), (5.76, 5.76), "a circle 0.36em across");
+    let top = circle.iter().map(|f| f[1]).fold(f32::MAX, f32::min);
+    let middle = top + 0.36 * 16.0 / 2.0;
+    let across = circle.iter().filter(|f| f[1] <= middle && middle < f[1] + f[3]).count();
+    assert_eq!(across, 2, "a ring, not a disc: its middle row is two fills");
+    let square = bullet(page, "The photograph");
+    assert_eq!(square.len(), 1, "one fill");
+    assert_eq!(size(&square), (4.9, 4.9), "a square 0.85 of a disc across");
+}
+
+/// The fills left of the first char of `line` on `page`, on that line: its bullet.
+fn bullet(page: &Page, line: &str) -> Vec<[f32; 4]> {
+    let at = page.lines().position(|l| l == line).unwrap();
+    let start = page.text.lines().take(at).map(|l| l.chars().count() + 1).sum::<usize>();
+    let [x, y, _, h] = page.rects[start];
+    page.fills
+        .iter()
+        .copied()
+        .filter(|f| f[0] + f[2] <= x && f[1] > y && f[1] < y + h)
+        .collect()
+}
+
+/// The width and height of `fills`' bounding box, to a hundredth of a point.
+fn size(fills: &[[f32; 4]]) -> (f32, f32) {
+    let left = fills.iter().map(|f| f[0]).fold(f32::MAX, f32::min);
+    let right = fills.iter().map(|f| f[0] + f[2]).fold(0.0, f32::max);
+    let top = fills.iter().map(|f| f[1]).fold(f32::MAX, f32::min);
+    let bottom = fills.iter().map(|f| f[1] + f[3]).fold(0.0, f32::max);
+    let round = |v: f32| (v * 100.0).round() / 100.0;
+    (round(right - left), round(bottom - top))
 }
 
 #[test]
@@ -304,6 +337,14 @@ fn table_rows_linearize_with_cell_gap() {
     let gap_source = |row: &ook_layout::TextBlock| row.source[row.text.chars().position(|c| c == gap).unwrap()];
     assert_eq!(gap_source(rows[2]), 3);
     assert_eq!(gap_source(rows[1]), 4);
+    // A cell that opens with a line break starts on a line of its own: no gap is left waiting
+    // to open that line.
+    let bytes = xhtml(
+        "",
+        "<table><tr><td>V.</td><td><br/>The Five Orange Pips</td></tr></table>",
+    );
+    let br = support::blocks(&bytes);
+    assert_eq!(br.text_blocks()[0].text, "V.\nThe Five Orange Pips");
     // The caption comes before the rows.
     assert_eq!(tree.text_blocks()[1].text, "The Adventures of Sherlock Holmes");
 }
@@ -333,34 +374,98 @@ fn float_stays_in_flow() {
     );
 }
 
+/// Every text rect and fill of `chapter` lies inside the page's content area.
+fn on_the_page(chapter: &Chapter, what: &str) {
+    for (i, page) in chapter.pages().iter().enumerate() {
+        let (left, right) = (PAGE_GUTTER, page.width - PAGE_GUTTER);
+        let rects = page.rects.iter().filter(|r| r[2] > 0.0);
+        for r in rects.chain(&page.fills) {
+            assert!(
+                r[0] >= left - 0.01
+                    && r[0] + r[2] <= right + 0.01
+                    && r[1] >= PAGE_GUTTER - 0.01
+                    && r[1] + r[3] <= content_bottom(page) + 0.01,
+                "{what}, page {}: {r:?} off the content area",
+                i + 1
+            );
+        }
+    }
+}
+
 #[test]
-fn padding_is_clamped_like_margins() {
-    // ADR-0002: a horizontal padding is clamped to a third of the column, so the text keeps two
-    // thirds; a vertical one to a third of the page, so the text stays on it.
-    let bytes = xhtml(
-        ".wide { padding: 0 0 0 50em } .deep { padding: 100em 0 0 0 }",
-        r#"<div class="deep"><p>Deep.</p></div><div class="wide"><p>Wide.</p></div>"#,
-    );
+fn edges_are_clamped_together() {
+    // ADR-0002: each side's margin, border and padding, with its ancestors', come to at most a
+    // third of the column; and the open boxes' top edges to a third of the page, as do their
+    // bottom edges. So text keeps a third of the column and a third of the page, and nothing
+    // runs off it.
     let viewport = Viewport {
         width: 600.0,
         height: 600.0,
     };
+    let column = 600.0 - 2.0 * PAGE_GUTTER;
+    let third_page = (600.0 - 2.0 * PAGE_GUTTER) / 3.0;
     let plain = support::chapter(&xhtml("", "<p>Wide.</p>"), viewport);
+    let x0 = plain.pages()[0].rects[0][0];
+
+    // Sideways: a left margin, border and padding of 50em each, nested in a 50em padding.
+    let bytes = xhtml(
+        ".outer { padding: 0 50em } .wide { margin-left: 50em; border-left: 50em solid; padding: 0 50em }",
+        &format!(r#"<div class="outer"><div class="wide">{}</div></div>"#, paragraphs(1)),
+    );
     let chapter = support::chapter(&bytes, viewport);
     let page = &chapter.pages()[0];
-    assert_eq!(page.lines().collect::<Vec<_>>(), ["Deep.", "Wide."]);
-    let third = (600.0 - 2.0 * PAGE_GUTTER) / 3.0;
-    let deep = page.rects[0][1] - PAGE_GUTTER;
+    let inset = page.rects[0][0] - x0;
     assert!(
-        (deep - third).abs() < 0.01,
-        "a top padding of {deep}, not a third of the page"
+        (inset - column / 3.0).abs() < 0.01,
+        "inset by {inset}, not a third of {column}"
     );
-    let column = 600.0 - 2.0 * PAGE_GUTTER;
-    let wide = page.rects["Deep.\n".len()][0] - plain.pages()[0].rects[0][0];
+    on_the_page(&chapter, "sideways");
+    let widest = page
+        .segments
+        .iter()
+        .map(|s| page.rects[s.text.end - 1][0] + page.rects[s.text.end - 1][2] - page.rects[s.text.start][0])
+        .fold(0.0, f32::max);
     assert!(
-        (wide - column / 3.0).abs() < 0.01,
-        "padded by {wide}, not a third of {column}"
+        widest > column / 3.0 * 0.8,
+        "the text keeps a third of the column: {widest}"
     );
+    assert!(
+        page.fills.is_empty(),
+        "the outer padding took the whole third: no border is left"
+    );
+
+    // Down: a page's worth of padding and border, top and bottom.
+    let bytes = xhtml(
+        ".deep { padding: 100em; border: 100em solid }",
+        &format!(r#"<div class="deep">{}</div>"#, paragraphs(3)),
+    );
+    let chapter = support::chapter(&bytes, viewport);
+    let deep = chapter.pages()[0].rects[0][1] - PAGE_GUTTER;
+    assert!(
+        (deep - third_page).abs() < 0.01,
+        "a top edge of {deep}, not a third of the page"
+    );
+    assert!(
+        chapter.pages().len() <= 4,
+        "{} pages for three paragraphs",
+        chapter.pages().len()
+    );
+    on_the_page(&chapter, "down");
+
+    // Deep nesting: 25 bordered, padded, spaced blockquotes, whose edges and margins come to
+    // more than the page: a fresh page drops the margins above its first line.
+    let body = format!(
+        "{}{}{}",
+        "<blockquote>".repeat(25),
+        paragraphs(6),
+        "</blockquote>".repeat(25)
+    );
+    let style = "blockquote { border: 1px solid; padding: 12px 1px; margin: 30px 1px }";
+    let viewport = Viewport {
+        width: 400.0,
+        height: 500.0,
+    };
+    on_the_page(&support::chapter(&xhtml(style, &body), viewport), "nested");
 }
 
 #[test]
@@ -394,4 +499,35 @@ fn side_border_keeps_margins_collapsing() {
     let [_, top, width, height] = page.fills[0];
     assert_eq!((top, width), (y, 2.0));
     assert!((height - h).abs() < 0.01, "the border is {height} tall, the line {h}");
+}
+
+#[test]
+fn box_opens_with_its_first_line() {
+    // A bordered box whose content starts with an `hr` keeps its top edge and the `hr` with its
+    // first line: wherever the page breaks, no page shows the box with no text in it.
+    let style = ".box { border: 2px solid; padding: 6px }";
+    let body = format!(r#"{}<div class="box"><hr/><p>Inside the box.</p></div>"#, paragraphs(3));
+    let bytes = xhtml(style, &body);
+    let mut split = 0;
+    for height in (200..420).step_by(2) {
+        let viewport = Viewport {
+            width: 400.0,
+            height: height as f32,
+        };
+        let chapter = support::chapter(&bytes, viewport);
+        for (i, page) in chapter.pages().iter().enumerate() {
+            let borders = horizontal_borders(page);
+            if borders.is_empty() {
+                continue;
+            }
+            split += usize::from(i > 0);
+            let (top, bottom) = (borders[0][1], borders[borders.len() - 1][1]);
+            let text_inside = page
+                .rects
+                .iter()
+                .any(|r| r[2] > 0.0 && r[1] > top && r[1] + r[3] < bottom);
+            assert!(text_inside, "height {height}, page {}: the box has no text", i + 1);
+        }
+    }
+    assert!(split > 10, "the box starts a later page at many heights, only {split}");
 }

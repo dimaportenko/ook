@@ -173,14 +173,25 @@ impl Paginator<'_> {
             Block::Text(t) => (&t.style, &t.marker),
         };
         let [top, right, bottom, left] = style.margin;
-        // Horizontal margins, padding and borders are each clamped to a third of the column
-        // (ADR-0002). Vertical padding and borders to a third of the page: unlike a margin, an
-        // edge isn't dropped at a page top, so one a page tall would push every line off it.
-        let third = self.geometry.column / 3.0;
-        let page = self.geometry.height / 3.0;
-        let clamp = |[t, r, b, l]: [f32; 4]| [t.min(page), r.min(third), b.min(page), l.min(third)];
-        let (border, padding) = (clamp(style.border), clamp(style.padding));
-        let (left, right) = (left.clamp(0.0, third), right.clamp(0.0, third));
+        // Each side's margin, border and padding, with every enclosing block's on that side,
+        // come to at most a third of the column (ADR-0002), so text always keeps a third of it
+        // between them and stays on the page; the margin is cut first, then the border.
+        let g = self.geometry;
+        let third = g.column / 3.0;
+        let used_left = (x - g.x).max(0.0);
+        let used_right = (g.x + g.column - (x + width)).max(0.0);
+        let [left, bl, pl] = fit(third - used_left, [left, style.border[3], style.padding[3]]);
+        let [right, br, pr] = fit(third - used_right, [right, style.border[1], style.padding[1]]);
+        // Vertically, the top edges (border and padding) of every open box, this one's
+        // included, come to at most a third of the page, and so do their bottom edges: unlike a
+        // margin, an edge isn't dropped at a page top, and every open box reopens there, so a
+        // line always has a third of the page.
+        let page = g.height / 3.0;
+        let used_top: f32 = self.open.iter().map(|&i| self.boxes[i].top_edge()).sum();
+        let used_bottom: f32 = self.open.iter().map(|&i| self.boxes[i].bottom_edge()).sum();
+        let [bt, pt] = fit(page - used_top, [style.border[0], style.padding[0]]);
+        let [bb, pb] = fit(page - used_bottom, [style.border[2], style.padding[2]]);
+        let (border, padding) = ([bt, br, bb, bl], [pt, pr, pb, pl]);
         let (x, width) = (x + left, (width - left - right).max(1.0));
         self.margin(self.clamp_margin(top));
         let edges = border.iter().any(|b| *b > 0.0) || padding[0] > 0.0 || padding[2] > 0.0;
@@ -377,9 +388,16 @@ impl Paginator<'_> {
     /// Makes room for a line `height` tall: a new page when it and the open boxes' bottom edges
     /// don't fit (a page always takes its first line), then whatever is pending above it.
     fn make_room(&mut self, height: f32) {
-        let fits = self.pending_end(true) + height <= self.geometry.height + 0.01;
-        if !fits && !self.page.text.is_empty() {
+        let fits = |p: &Self| p.pending_end(true) + height <= p.geometry.height + 0.01;
+        if !fits(self) && !self.page.text.is_empty() {
             self.break_page();
+        }
+        // A page's first line that still doesn't fit sheds the margins and empty boxes pending
+        // above it: what's left, the open boxes' edges, comes to at most two thirds of the page.
+        if !fits(self) {
+            let open = self.open.clone();
+            self.pending
+                .retain(|p| matches!(p, Pending::Open(i) if open.contains(i)));
         }
         self.flush(true);
     }
@@ -645,6 +663,17 @@ fn disc(cx: f32, cy: f32, r: f32, hole: f32) -> Vec<[f32; 4]> {
         }
     }
     fills
+}
+
+/// `parts` cut, in order, to fit `budget` together: each takes what's left after the ones
+/// before it.
+fn fit<const N: usize>(budget: f32, parts: [f32; N]) -> [f32; N] {
+    let mut left = budget.max(0.0);
+    parts.map(|part| {
+        let part = part.clamp(0.0, left);
+        left -= part;
+        part
+    })
 }
 
 fn line_height(line: &parley::Line<'_, ()>) -> f32 {

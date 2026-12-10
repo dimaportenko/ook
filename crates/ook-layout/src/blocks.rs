@@ -436,7 +436,6 @@ impl InlineRun {
         // A cell after another in its row starts with the cell gap, which takes the place of the
         // whitespace between the cells.
         if style.display == Display::TableCell && !self.text.is_empty() && !self.text.ends_with('\n') {
-            self.pending_space = None;
             self.pending_gap = Some((self.offset, InlineStyle::of(style)));
         }
         for child in node.children() {

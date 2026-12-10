@@ -299,13 +299,6 @@ pub enum Display {
     None,
 }
 
-impl Display {
-    /// Whether it lays out as a block whatever its content.
-    pub fn is_block(self) -> bool {
-        matches!(self, Display::Block | Display::ListItem)
-    }
-}
-
 /// `list-style-type`'s honoured values (#157). `None` draws no marker.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ListStyleType {
@@ -683,11 +676,37 @@ impl Specified {
     }
 }
 
-/// Whether a shorthand's part reads as a colour (which is dropped): a hex, a function (its
-/// arguments removed by [`without_arguments`]) or a name.
+/// Whether a shorthand's part reads as a colour (which is dropped): a hex, a colour function
+/// (its arguments removed by [`without_arguments`]), or a colour keyword. Anything else (a
+/// CSS-wide keyword, a typo) makes the declaration invalid, so it's dropped, as CSS does.
 fn is_colour(part: &str) -> bool {
-    part.starts_with('#') || part.trim_end_matches("()").chars().all(|c| c.is_ascii_alphabetic())
+    const FUNCTIONS: [&str; 10] = [
+        "rgb()", "rgba()", "hsl()", "hsla()", "hwb()", "lab()", "lch()", "oklab()", "oklch()", "color()",
+    ];
+    (part.starts_with('#') && part.len() > 1 && part[1..].chars().all(|c| c.is_ascii_hexdigit()))
+        || FUNCTIONS.contains(&part)
+        || COLOUR_KEYWORDS.split_whitespace().any(|k| k == part)
 }
+
+/// CSS's named colours, `transparent` and `currentcolor`.
+const COLOUR_KEYWORDS: &str = "transparent currentcolor aliceblue antiquewhite aqua aquamarine azure \
+    beige bisque black blanchedalmond blue blueviolet brown burlywood cadetblue chartreuse \
+    chocolate coral cornflowerblue cornsilk crimson cyan darkblue darkcyan darkgoldenrod darkgray \
+    darkgreen darkgrey darkkhaki darkmagenta darkolivegreen darkorange darkorchid darkred \
+    darksalmon darkseagreen darkslateblue darkslategray darkslategrey darkturquoise darkviolet \
+    deeppink deepskyblue dimgray dimgrey dodgerblue firebrick floralwhite forestgreen fuchsia \
+    gainsboro ghostwhite gold goldenrod gray green greenyellow grey honeydew hotpink indianred \
+    indigo ivory khaki lavender lavenderblush lawngreen lemonchiffon lightblue lightcoral \
+    lightcyan lightgoldenrodyellow lightgray lightgreen lightgrey lightpink lightsalmon \
+    lightseagreen lightskyblue lightslategray lightslategrey lightsteelblue lightyellow lime \
+    limegreen linen magenta maroon mediumaquamarine mediumblue mediumorchid mediumpurple \
+    mediumseagreen mediumslateblue mediumspringgreen mediumturquoise mediumvioletred \
+    midnightblue mintcream mistyrose moccasin navajowhite navy oldlace olive olivedrab orange \
+    orangered orchid palegoldenrod palegreen paleturquoise palevioletred papayawhip peachpuff \
+    peru pink plum powderblue purple rebeccapurple red rosybrown royalblue saddlebrown salmon \
+    sandybrown seagreen seashell sienna silver skyblue slateblue slategray slategrey snow \
+    springgreen steelblue tan teal thistle tomato turquoise violet wheat white whitesmoke yellow \
+    yellowgreen";
 
 /// `v` with every function's arguments removed: `1px solid rgb(0, 0, 0)` → `1px solid rgb()`.
 fn without_arguments(v: &str) -> String {
