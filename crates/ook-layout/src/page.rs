@@ -32,6 +32,78 @@ impl Page {
     pub fn lines(&self) -> impl Iterator<Item = &str> {
         self.text.split_terminator('\n')
     }
+
+    /// How far the page's contents reach now: [`Page::truncate`] takes it back there.
+    pub(crate) fn mark(&self) -> PageMark {
+        PageMark(self.parts().map(|part| part.len()))
+    }
+
+    /// Drops everything added since `mark` (the paginator stepping back to an earlier break).
+    pub(crate) fn truncate(&mut self, mark: PageMark) {
+        for (part, len) in self.parts_mut().into_iter().zip(mark.0) {
+            part.truncate(len);
+        }
+    }
+
+    /// Every part of the page that grows as lines are added. The destructuring names each
+    /// field, so a new one doesn't compile until it's sorted into a part or the size.
+    fn parts(&self) -> [&dyn Part; 6] {
+        let Page {
+            width: _,
+            height: _,
+            runs,
+            fills,
+            text,
+            rects,
+            soft_breaks,
+            segments,
+        } = self;
+        [runs, fills, text, rects, soft_breaks, segments]
+    }
+
+    fn parts_mut(&mut self) -> [&mut dyn Part; 6] {
+        let Page {
+            width: _,
+            height: _,
+            runs,
+            fills,
+            text,
+            rects,
+            soft_breaks,
+            segments,
+        } = self;
+        [runs, fills, text, rects, soft_breaks, segments]
+    }
+}
+
+/// A [`Page`]'s contents' lengths, from [`Page::mark`].
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct PageMark([usize; 6]);
+
+/// A page part that only grows: a list or the text.
+trait Part {
+    fn len(&self) -> usize;
+    fn truncate(&mut self, len: usize);
+}
+
+impl<T> Part for Vec<T> {
+    fn len(&self) -> usize {
+        Vec::len(self)
+    }
+
+    fn truncate(&mut self, len: usize) {
+        Vec::truncate(self, len);
+    }
+}
+
+impl Part for String {
+    fn len(&self) -> usize {
+        String::len(self)
+    }
+
+    fn truncate(&mut self, len: usize) {
+        String::truncate(self, len);
+    }
 }
 
 /// One positioned glyph run: a font at a size and its glyphs. Owned, so a page can be

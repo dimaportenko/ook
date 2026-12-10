@@ -1,5 +1,6 @@
 ---
 source: crates/ook-layout/tests/layout/pages.rs
+assertion_line: 23
 expression: dump_pages(chapter.pages())
 ---
 --- page 1
@@ -63,8 +64,8 @@ expression: dump_pages(chapter.pages())
 10/1:675..740    powers of observation in following out those clues, and clearing
 10/1:740..799    up those mysteries which had been abandoned as hopeless by
 10/1:799..819    the official police.
-10/2:0..63       From time to time I heard some vague account of his doings: of
 --- page 3
+10/2:0..63       From time to time I heard some vague account of his doings: of
 10/2:63..127     his summons to Odessa in the case of the Trepoff murder, of his
 10/2:127..191    clearing up of the singular tragedy of the Atkinson brothers at
 10/2:191..244    Trincomalee, and finally of the mission which he had

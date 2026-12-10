@@ -7,6 +7,7 @@ mod support;
 mod anchors;
 mod author_styles;
 mod block_tree;
+mod breaks;
 mod cache;
 mod corpus;
 mod edges;

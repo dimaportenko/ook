@@ -1,11 +1,12 @@
 ---
 source: crates/ook-layout/tests/layout/block_tree.rs
+assertion_line: 55
 expression: tree.to_string()
 ---
 container <body> body · 16.0pt/1.40 justify
   text <center> 0 · 16.0pt/1.40 center
     "STAVE\u{a0}I."
-  text <h1> 1 · 25.6pt/1.40 center margin 38.4 0.0 25.6 0.0
+  text <h1> 1 · 25.6pt/1.40 center margin 38.4 0.0 25.6 0.0 break-after avoid
     "MARLEY’S GHOST"
   text <p> 2 · 16.0pt/1.40 justify
     "Marley was dead: to begin with. There is no doubt whatever about that. The regis"… (318 chars)

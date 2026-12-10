@@ -1,9 +1,10 @@
 ---
 source: crates/ook-layout/tests/layout/block_tree.rs
+assertion_line: 31
 expression: tree.to_string()
 ---
 container <body> body · 16.0pt/1.40
-  text <h2> 0 · 22.4pt/1.40 w700 center margin 33.6 0.0 22.4 0.0
+  text <h2> 0 · 22.4pt/1.40 w700 center margin 33.6 0.0 22.4 0.0 break-after avoid
     "Contents"
   container <table> 1 · 16.0pt/1.40 margin 16.0 0.0 16.0 0.0
     text <caption> 1/0 · 16.0pt/1.40 border 0.0 0.0 1.0 0.0

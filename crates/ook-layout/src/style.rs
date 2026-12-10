@@ -196,7 +196,83 @@ const PROPERTIES: &[(&str, Apply)] = &[
         s.list_style_type = ListStyleType::parse(v).or(s.list_style_type)
     }),
     ("list-style", |s, _, v| s.list_style(v)),
+    ("orphans", |s, _, v| s.orphans = lines(v).or(s.orphans)),
+    ("widows", |s, _, v| s.widows = lines(v).or(s.widows)),
+    ("break-before", |s, _, v| {
+        s.break_before = Break::parse(v).or(s.break_before)
+    }),
+    ("break-after", |s, _, v| {
+        s.break_after = Break::parse(v).or(s.break_after)
+    }),
+    ("break-inside", |s, _, v| {
+        s.break_inside = inside_avoid(v).or(s.break_inside)
+    }),
+    // The legacy properties map onto the new ones (CSS Fragmentation 3.1): `always`, `left` and
+    // `right` are a page break, `avoid` is `avoid`.
+    ("page-break-before", |s, _, v| {
+        s.break_before = Break::parse_legacy(v).or(s.break_before)
+    }),
+    ("page-break-after", |s, _, v| {
+        s.break_after = Break::parse_legacy(v).or(s.break_after)
+    }),
+    ("page-break-inside", |s, _, v| {
+        s.break_inside = inside_avoid(v).or(s.break_inside)
+    }),
 ];
+
+/// `orphans` or `widows`: a positive whole number of lines.
+fn lines(v: &str) -> Option<u32> {
+    v.parse::<u32>().ok().filter(|n| *n > 0)
+}
+
+/// `break-inside` (and `page-break-inside`): whether it's `avoid` (`avoid-page` too); `auto` is
+/// `false`. Column and region values mean nothing here: `auto`, as in [`Break::parse`].
+fn inside_avoid(v: &str) -> Option<bool> {
+    match v {
+        "avoid" | "avoid-page" => Some(true),
+        "auto" | "avoid-column" | "avoid-region" => Some(false),
+        _ => None,
+    }
+}
+
+/// A `break-before`/`break-after` value (#13): there are no spreads or columns, so every page
+/// break is one break.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Break {
+    Auto,
+    /// Don't break here if another place will do (`avoid`, `avoid-page`).
+    Avoid,
+    /// A forced page break (`page`, `left`, `right`, `recto`, `verso`, `always`).
+    Page,
+}
+
+impl Break {
+    fn parse(v: &str) -> Option<Break> {
+        Some(match v {
+            "auto" | "column" | "avoid-column" | "region" | "avoid-region" => Break::Auto,
+            "avoid" | "avoid-page" => Break::Avoid,
+            "page" | "left" | "right" | "recto" | "verso" | "always" | "all" => Break::Page,
+            _ => return None,
+        })
+    }
+
+    fn parse_legacy(v: &str) -> Option<Break> {
+        Some(match v {
+            "auto" => Break::Auto,
+            "avoid" => Break::Avoid,
+            "always" | "left" | "right" => Break::Page,
+            _ => return None,
+        })
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Break::Auto => "auto",
+            Break::Avoid => "avoid",
+            Break::Page => "page",
+        }
+    }
+}
 
 /// Whether layout honours property `name` (lowercase): a simple `@supports` on one is unwrapped
 /// (#14).
@@ -375,6 +451,15 @@ pub struct ComputedStyle {
     pub border: [f32; 4],
     /// Inherited, so a `ul`'s reaches its items.
     pub list_style_type: ListStyleType,
+    /// The fewest lines of a split text block left at a page's bottom (`orphans`) and top
+    /// (`widows`), inherited (#13).
+    pub orphans: u32,
+    pub widows: u32,
+    /// Not inherited.
+    pub break_before: Break,
+    pub break_after: Break,
+    /// `break-inside: avoid`. Not inherited.
+    pub break_inside_avoid: bool,
 }
 
 /// The base body font size at 100%, in points (ook-reader's 16 px browser default).
@@ -396,6 +481,12 @@ impl ComputedStyle {
             padding: [0.0; 4],
             border: [0.0; 4],
             list_style_type: ListStyleType::Disc,
+            // No rule: the RS defaults set 2 on `html` (CSS's initial value), and it's inherited.
+            orphans: 1,
+            widows: 1,
+            break_before: Break::Auto,
+            break_after: Break::Auto,
+            break_inside_avoid: false,
         }
     }
 }
@@ -436,6 +527,22 @@ impl fmt::Display for ComputedStyle {
         }
         if self.display == Display::ListItem {
             write!(f, " list-item {}", self.list_style_type.name())?;
+        }
+        if self.break_before != Break::Auto {
+            write!(f, " break-before {}", self.break_before.name())?;
+        }
+        if self.break_after != Break::Auto {
+            write!(f, " break-after {}", self.break_after.name())?;
+        }
+        if self.break_inside_avoid {
+            write!(f, " break-inside avoid")?;
+        }
+        // 2 is the RS defaults' (#13): only a book's own value is named.
+        if self.orphans != 2 {
+            write!(f, " orphans {}", self.orphans)?;
+        }
+        if self.widows != 2 {
+            write!(f, " widows {}", self.widows)?;
         }
         Ok(())
     }
@@ -496,6 +603,11 @@ struct Specified {
     /// Whether each border's style is visible.
     border_style: [Option<bool>; 4],
     list_style_type: Option<ListStyleType>,
+    orphans: Option<u32>,
+    widows: Option<u32>,
+    break_before: Option<Break>,
+    break_after: Option<Break>,
+    break_inside: Option<bool>,
 }
 
 /// A margin: a length, or `auto` read as 0 (#157; `margin: 0 auto` centres a box CSS gives a
@@ -672,6 +784,11 @@ impl Specified {
             padding: self.padding.map(length),
             border,
             list_style_type: self.list_style_type.unwrap_or(parent.list_style_type),
+            orphans: self.orphans.unwrap_or(parent.orphans),
+            widows: self.widows.unwrap_or(parent.widows),
+            break_before: self.break_before.unwrap_or(Break::Auto),
+            break_after: self.break_after.unwrap_or(Break::Auto),
+            break_inside_avoid: self.break_inside.unwrap_or(false),
         }
     }
 }

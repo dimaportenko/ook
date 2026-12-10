@@ -1,9 +1,10 @@
 ---
 source: crates/ook-layout/tests/layout/block_tree.rs
+assertion_line: 19
 expression: tree.to_string()
 ---
 container <body> body · 16.0pt/1.40
-  text <h2> 0 · 22.4pt/1.40 w700 center margin 33.6 0.0 22.4 0.0
+  text <h2> 0 · 22.4pt/1.40 w700 center margin 33.6 0.0 22.4 0.0 break-after avoid
     "6"
   text <p> 1 · 16.0pt/1.40 justify indent 24.0
     "Someone closes the past past the past and running disagrees fail while its. Abou"… (389 chars)

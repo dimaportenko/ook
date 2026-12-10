@@ -28,6 +28,16 @@ tr { display: table-row; }
 td, th { display: table-cell; }
 col, colgroup { display: none; }
 
+/* Page breaks (#13, #158): a split text block leaves at least two lines at a page's bottom and
+   top (inherited, so a book can set its own anywhere), and a heading stays with what follows. */
+html {
+  orphans: 2;
+  widows: 2;
+}
+h1, h2, h3, h4, h5, h6 {
+  break-after: avoid;
+}
+
 head, script, style, title, template, noscript {
   display: none;
 }
