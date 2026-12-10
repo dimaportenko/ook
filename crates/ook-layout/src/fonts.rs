@@ -91,6 +91,14 @@ impl FontLibrary {
         if monospace { self.mono.smcp } else { self.reading.smcp }
     }
 
+    /// The width of the body face's hyphen (U+2010) at `size`: what a hyphen at a line's end
+    /// hangs into the margin by (#160).
+    pub(crate) fn hyphen(&self, size: f32) -> f32 {
+        let font = FontRef::from_index(LITERATA[0], 0).expect("Literata Regular parses");
+        let glyph = font.charmap().map('\u{2010}');
+        font.glyph_metrics(&[]).scale(size).advance_width(glyph)
+    }
+
     /// The width of `0` in the body face at `size`: CSS's `ch`, which line length is set in.
     pub fn ch(&self, size: f32) -> f32 {
         let font = FontRef::from_index(LITERATA[0], 0).expect("Literata Regular parses");

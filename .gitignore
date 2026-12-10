@@ -2,3 +2,6 @@ target/
 /corpus/
 /apps/ios/Ook.xcodeproj/
 .DS_Store
+# proptest failure seeds: the property tests run from a fixed seed (anchors.rs), so a
+# persisted seed is noise from a local run (mutation runs leave them).
+proptest-regressions/

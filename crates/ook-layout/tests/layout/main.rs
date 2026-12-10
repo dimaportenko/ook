@@ -13,6 +13,7 @@ mod corpus;
 mod edges;
 mod examples;
 mod golden;
+mod hyphenation;
 mod images;
 mod inline;
 mod pages;

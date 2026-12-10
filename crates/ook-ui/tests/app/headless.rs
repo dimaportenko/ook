@@ -520,6 +520,39 @@ fn copy(rt: &mut Runtime<ook_ui::State>) -> Option<String> {
     rt.copy_request.as_ref().map(|w| w.content().text().to_owned())
 }
 
+/// A word hyphenated at a line end (#160) copies whole: the drawn hyphen isn't page text, the
+/// soft hyphen parley broke at never reaches it, and the line break there is a soft wrap, which
+/// copy drops. The Time Machine's chapter 1 at the headless window, under Standard Ebooks' own
+/// `hyphens: auto`; a mouse drag from the word's first char on one line to its last on the next.
+#[test]
+fn copy_of_hyphenated_word_is_whole() {
+    let mut rt = runtime(Services {
+        spine: Some(2),
+        ..ook_ui::Services::new(ook_testkit::fixture("se-the-time-machine.epub"))
+    });
+    let text = first_page_text(&rt).to_owned();
+    let page = &rt.state.book().expect("a book").pages()[0];
+    // A soft wrap between two letters: a word broken across the lines.
+    let wrap = *page
+        .soft_breaks
+        .iter()
+        .find(|&&b| text[..b].ends_with(char::is_alphabetic) && text[b + 1..].starts_with(char::is_alphabetic))
+        .expect("a hyphenated line end on the first page");
+    let from = text[..wrap].rfind(|c: char| !c.is_alphabetic()).map_or(0, |i| i + 1);
+    let to = wrap
+        + 1
+        + text[wrap + 1..]
+            .find(|c: char| !c.is_alphabetic())
+            .expect("the word ends");
+    let word = format!("{}{}", &text[from..wrap], &text[wrap + 1..to]);
+    let last = text[..to].char_indices().next_back().expect("a char").0;
+    let (x0, y0) = char_centre(&rt, from);
+    let (x1, y1) = char_centre(&rt, last);
+    drag(&mut rt, (x0 - 3.0, y0), (x1 + 3.0, y1));
+    assert_eq!(copy(&mut rt).as_deref(), Some(word.as_str()));
+    assert!(word.len() > 6 && word.chars().all(char::is_alphabetic), "{word:?}");
+}
+
 /// As in a browser, a drag that starts in the page margin selects from the nearest text (#47:
 /// a press even 1.3 pt off the first glyph landed on the page and selected nothing).
 #[test]

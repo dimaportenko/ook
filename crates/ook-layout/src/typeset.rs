@@ -29,6 +29,7 @@ use parley::{
 
 use crate::blocks::{Block, BlockTree, InlineStyle, Marker, Span, TextBlock};
 use crate::fonts::FontLibrary;
+use crate::hyphenate::SOFT_HYPHEN;
 use crate::page::{Glyph, GlyphRun, Page, PageMark, Segment};
 use crate::style::{BASE_FONT_SIZE, Break, Caps, TextAlign, VerticalAlign};
 
@@ -58,8 +59,8 @@ impl Geometry {
     /// ook-reader's column: as wide as the page less two gutters scaled by the margin setting,
     /// but no wider than the line-length setting, centred.
     fn new(viewport: Viewport, settings: &ReadingSettings, fonts: &FontLibrary) -> Geometry {
-        let gutter = PAGE_GUTTER * settings.page_margins as f32 / 100.0;
         let body = BASE_FONT_SIZE * settings.font_size as f32 / 100.0;
+        let gutter = (PAGE_GUTTER * settings.page_margins as f32 / 100.0).max(hanging_room(fonts, body));
         let max = settings.max_line_length as f32 * fonts.ch(body);
         let column = (viewport.width - 2.0 * gutter).min(max).max(1.0);
         Geometry {
@@ -489,16 +490,25 @@ impl<'t> Planner<'t, '_> {
             );
         }
         layout.break_all_lines(Some(width));
-        let align = match style.text_align {
-            TextAlign::Start => Alignment::Start,
-            TextAlign::End => Alignment::End,
-            TextAlign::Left => Alignment::Left,
-            TextAlign::Right => Alignment::Right,
-            TextAlign::Center => Alignment::Center,
-            TextAlign::Justify => Alignment::Justify,
+        // `text-align-last` (#160): the last line, and each before a hard break; parley's `None`
+        // is CSS's `auto`.
+        let options = AlignmentOptions {
+            last_line_alignment: style.text_align_last.map(alignment),
+            ..AlignmentOptions::default()
         };
-        layout.align(align, AlignmentOptions::default());
+        layout.align(alignment(style.text_align), options);
         layout
+    }
+}
+
+fn alignment(align: TextAlign) -> Alignment {
+    match align {
+        TextAlign::Start => Alignment::Start,
+        TextAlign::End => Alignment::End,
+        TextAlign::Left => Alignment::Left,
+        TextAlign::Right => Alignment::Right,
+        TextAlign::Center => Alignment::Center,
+        TextAlign::Justify => Alignment::Justify,
     }
 }
 
@@ -1042,6 +1052,64 @@ impl Paginator<'_, '_> {
         }
     }
 
+    /// Draws the hyphen of a line that breaks at a soft hyphen (#160), after its last char, in
+    /// glyph run `gr`'s font and baseline at that char's size (its span's: a synthesized small
+    /// capital is shrunk, a hyphen isn't): U+2010 HYPHEN, or U+002D where the font has none.
+    /// Returns its left edge on the page and its width.
+    ///
+    /// #155's decision 2, decided here and in [`hanging_room`]: the hyphen goes right after
+    /// the line's last char (before it, in a right-to-left run) and **hangs into the margin**,
+    /// because parley 0.12 breaks at a soft hyphen but neither draws a hyphen there nor counts
+    /// one's width when it fits the line: linebender/parley#704 ("Handle soft hyphens"; our case
+    /// in its comment https://github.com/linebender/parley/issues/704#issuecomment-7599793063).
+    /// Remove this drawing and [`hanging_room`] when a Rune bump brings a parley that counts and
+    /// marks the hyphen at a soft-hyphen break. Like a list marker, the hyphen is drawn only: no
+    /// page text, no char rect, no segment.
+    fn draw_hyphen(
+        &mut self,
+        gr: &parley::GlyphRun<'_, ()>,
+        dy: f32,
+        block: &TextBlock,
+        end: HyphenatedEnd,
+    ) -> Option<(f32, f32)> {
+        let HyphenatedEnd { last, last_box, next } = end;
+        let run = gr.run();
+        let font = run.font();
+        let font_ref = swash::FontRef::from_index(font.data.data(), font.index as usize)?;
+        let charmap = font_ref.charmap();
+        let id = ['\u{2010}', '-']
+            .into_iter()
+            .map(|c| charmap.map(c))
+            .find(|&id| id != 0)?;
+        let coords: Vec<i16> = run.normalized_coords().iter().map(|c| c.to_bits()).collect();
+        let size = block
+            .spans
+            .iter()
+            .find(|s| s.range.contains(&last))
+            .map_or(run.font_size(), |s| s.style.font_size);
+        let advance = font_ref.glyph_metrics(&coords).scale(size).advance_width(id);
+        let x = if run.is_rtl() {
+            last_box[0] - advance
+        } else {
+            last_box[0] + last_box[2]
+        };
+        let at = block.source[next];
+        self.page.runs.push(GlyphRun {
+            font: font.clone(),
+            size,
+            coords,
+            glyphs: vec![Glyph {
+                id: id.into(),
+                x,
+                y: gr.baseline() + dy,
+            }],
+            path: block.path.clone(),
+            // No source text: the hyphen isn't the book's.
+            source: at..at,
+        });
+        Some((x, advance))
+    }
+
     /// Adds one line of `text` (text block `index`) to the page with its top at `top`: its glyph
     /// runs, its chars with a box each, then a `'\n'`.
     fn place_line(&mut self, line: &parley::Line<'_, ()>, text: &Text<'_>, index: usize, top: f32) {
@@ -1053,9 +1121,20 @@ impl Paginator<'_, '_> {
         let mut boxes: Vec<Option<[f32; 4]>> = vec![None; range.len()];
         let mut consumed: HashMap<usize, usize> = HashMap::new();
         // Where the line's text ends before its trailing whitespace, which hangs past the line's
-        // end: it's never decorated.
+        // end: it's never decorated. (A soft hyphen there has no width, so it widens nothing; the
+        // drawn hyphen widens the decoration below.)
         let line_text = &block.text[range.clone()];
         let shown_end = range.start + line_text.trim_end().len();
+        // When the line breaks at a soft hyphen (#160; not at the block's end, where nothing
+        // follows it), the char before it: the hyphen is drawn after that.
+        let hyphenated = (range.end < block.text.len() && line_text.ends_with(SOFT_HYPHEN))
+            .then(|| {
+                line_text[..line_text.len() - SOFT_HYPHEN.len_utf8()]
+                    .char_indices()
+                    .next_back()
+            })
+            .flatten()
+            .map(|(i, _)| range.start + i);
 
         for item in line.items() {
             let PositionedLayoutItem::GlyphRun(gr) = item else {
@@ -1086,6 +1165,8 @@ impl Paginator<'_, '_> {
             let mut n = 0;
             // The run's extent, its trailing whitespace left out, for its decorations.
             let mut shown = (f32::MAX, f32::MIN);
+            // This glyph run draws the char before the line's soft hyphen.
+            let mut ends_word = false;
             for cluster in run.visual_clusters().skip(*skip) {
                 if x >= stop {
                     break;
@@ -1094,6 +1175,7 @@ impl Paginator<'_, '_> {
                 if cluster.text_range().start < shown_end {
                     shown = (shown.0.min(x), shown.1.max(x + advance));
                 }
+                ends_word |= hyphenated.is_some_and(|last| cluster.text_range().contains(&last));
                 for at in cluster.text_range() {
                     if let Some(slot) = at.checked_sub(range.start).and_then(|i| boxes.get_mut(i)) {
                         *slot = Some([x + dx, top, advance, height]);
@@ -1103,6 +1185,24 @@ impl Paginator<'_, '_> {
                 n += 1;
             }
             *skip += n;
+            // The glyph run of the char before the line's soft hyphen draws the hyphen after it,
+            // and its decorations run under the hyphen too. (One parley run can be several glyph
+            // runs, one per style: `infor<i>mation</i>`'s soft hyphen is in the italic one.)
+            if let Some(last) = hyphenated.filter(|_| ends_word)
+                && let Some(last_box) = boxes[last - range.start]
+                && let Some((left, width)) = self.draw_hyphen(
+                    &gr,
+                    dy,
+                    block,
+                    HyphenatedEnd {
+                        last,
+                        last_box,
+                        next: chars.at(range.end),
+                    },
+                )
+            {
+                shown = (shown.0.min(left - dx), shown.1.max(left - dx + width));
+            }
             // Underline and line-through (#159): fills in ink across the run, at the offset and
             // thickness of the run's font (parley draws nothing). Ink is reader-owned, so a
             // decoration's colour and style are dropped.
@@ -1127,6 +1227,10 @@ impl Paginator<'_, '_> {
         let start = self.page.text.len();
         let end_x = boxes.iter().flatten().map(|b| b[0] + b[2]).fold(dx, f32::max);
         for (i, c) in body.char_indices() {
+            // A soft hyphen is never page text (#160): copy and anchors never see one.
+            if c == SOFT_HYPHEN {
+                continue;
+            }
             self.page.text.push(c);
             self.page.rects.push(boxes[i].unwrap_or([end_x, top, 0.0, height]));
         }
@@ -1156,6 +1260,24 @@ impl Paginator<'_, '_> {
         }
         self.pages
     }
+}
+
+/// The end of a line that breaks at a soft hyphen, for [`Paginator::draw_hyphen`].
+struct HyphenatedEnd {
+    /// The line's last char before the soft hyphen: its byte in the block's text, and its box.
+    last: usize,
+    last_box: [f32; 4],
+    /// The next line's first char, by index: the hyphen takes its source offset, as the soft
+    /// hyphen does.
+    next: usize,
+}
+
+/// The room each side of the column keeps, at least, for a hyphen hanging into the margin
+/// (#155's decision 2, with [`Paginator::draw_hyphen`]): a body-size hyphen and a point, so it
+/// never runs off the page at the largest font size and the smallest margins. (A hyphen in
+/// larger text, a heading's, can hang further.)
+fn hanging_room(fonts: &FontLibrary, body: f32) -> f32 {
+    fonts.hyphen(body) + 1.0
 }
 
 /// A disc or circle bullet's diameter, in the item's ems (fog).

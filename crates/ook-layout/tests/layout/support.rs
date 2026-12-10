@@ -5,8 +5,8 @@ use std::path::PathBuf;
 
 use ook_core::{Publication, ReadingSettings};
 use ook_layout::{
-    BlockTree, BookEngine, Chapter, ContentDocument, ImageBox, NoResources, Page, ReaderEngine, ResourceResolver,
-    Viewport,
+    BlockTree, BookEngine, Chapter, ContentDocument, GlyphRun, ImageBox, NoResources, Page, ReaderEngine,
+    ResourceResolver, Segment, Viewport,
 };
 
 pub const VIEWPORT: Viewport = Viewport {
@@ -160,7 +160,7 @@ impl BookDocument {
 /// broke.
 pub mod invariants {
     use ook_core::TextAnchor;
-    use ook_layout::{BlockTree, Chapter};
+    use ook_layout::{BlockTree, Chapter, SOFT_HYPHEN};
 
     /// Every page's anchor leads back to that page.
     pub fn page_of_anchor_of_is_identity(chapter: &Chapter) -> Result<(), String> {
@@ -199,8 +199,8 @@ pub mod invariants {
     }
 
     /// Every page has text, and the pages' lines, in order, run through every text block's
-    /// source and text exactly once: nothing skipped, nothing shown twice. A chapter with no
-    /// text is one empty page.
+    /// source and text exactly once: nothing skipped, nothing shown twice, and no soft hyphen
+    /// (#160: a break point, never page text). A chapter with no text is one empty page.
     ///
     /// `blocks` is `ReaderEngine::blocks` under the resources the chapter was laid out with, and
     /// each line's segment must name its block by that list's index and element: so this also
@@ -218,6 +218,9 @@ pub mod invariants {
         for (i, page) in chapter.pages().iter().enumerate() {
             if page.segments.is_empty() {
                 return Err(format!("page {i} is empty"));
+            }
+            if page.text.contains(SOFT_HYPHEN) {
+                return Err(format!("page {i}'s text has a soft hyphen"));
             }
             segments.extend(page.segments.iter().map(|s| (page, s)));
         }
@@ -243,7 +246,7 @@ pub mod invariants {
             if source != end {
                 return Err(format!("block {i} ends at {source}, its source at {end}"));
             }
-            if text != block.text.replace('\n', "") {
+            if text != block.text.replace(['\n', SOFT_HYPHEN], "") {
                 return Err(format!("block {i}: the lines' text differs from the block's"));
             }
         }
@@ -268,7 +271,7 @@ pub mod invariants {
 
 /// Each page's lines under a `--- page N` header, each after its anchor segment (the source
 /// element's path and the line's range in its source text): what the `layout__pages__*` snapshots
-/// review.
+/// review. A line that ends in a drawn hyphen (#160), which isn't page text, ends in `‹‐›`.
 pub fn dump_pages(pages: &[Page]) -> String {
     let mut out = String::new();
     for (i, page) in pages.iter().enumerate() {
@@ -278,9 +281,31 @@ pub fn dump_pages(pages: &[Page]) -> String {
             assert_eq!(line, &page.text[s.text.clone()]);
             let path: Vec<String> = s.path.iter().map(u32::to_string).collect();
             let segment = format!("{}:{}..{}", path.join("/"), s.source.start, s.source.end);
+            let hyphen = if drawn_hyphen(page, s).is_some() {
+                "‹‐›"
+            } else {
+                ""
+            };
             out.push_str(format!("{segment:<16} {line}").trim_end());
+            out.push_str(hyphen);
             out.push('\n');
         }
     }
     out
+}
+
+/// The hyphen drawn at the end of line `s` (#160), if one is: a run with no source text (drawn,
+/// not the book's), at the source offset where the line ends, on the line's baseline. A list
+/// marker, the one other such run, is on its item's first line, at that line's start.
+pub fn drawn_hyphen<'p>(page: &'p Page, s: &Segment) -> Option<&'p GlyphRun> {
+    let first = page.text[..s.text.start].chars().count();
+    let rects = &page.rects[first..first + page.text[s.text.clone()].chars().count()];
+    let (top, bottom) = rects
+        .iter()
+        .fold((f32::MAX, f32::MIN), |(t, b), r| (t.min(r[1]), b.max(r[1] + r[3])));
+    page.runs.iter().find(|r| {
+        r.source == (s.source.end..s.source.end)
+            && *r.path == *s.path
+            && r.glyphs.iter().all(|g| g.y > top && g.y < bottom)
+    })
 }

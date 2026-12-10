@@ -1,173 +1,174 @@
 ---
 source: crates/ook-layout/tests/layout/block_tree.rs
+assertion_line: 56
 expression: tree.to_string()
 ---
-container <body> body · 16.0pt/1.40 onum
-  container <section> 0 · 16.0pt/1.40 onum
-    text <h2> 0/0 · 22.4pt/1.40 w700 center margin 67.2 0.0 67.2 0.0 break-after avoid break-inside avoid small-caps
+container <body> body · 16.0pt/1.40 onum hyphens auto en
+  container <section> 0 · 16.0pt/1.40 onum hyphens auto en
+    text <h2> 0/0 · 22.4pt/1.40 w700 center margin 67.2 0.0 67.2 0.0 break-after avoid break-inside avoid small-caps hyphens none
       "I"
-    text <p> 0/1 · 16.0pt/1.40 justify onum
-      "The Time Traveller (for so it will be convenient to speak of him) was expounding"… (743 chars)
-    text <p> 0/2 · 16.0pt/1.40 justify indent 16.0 onum
-      "“You must follow me carefully. I shall have to controvert one or two ideas that "… (198 chars)
-    text <p> 0/3 · 16.0pt/1.40 justify indent 16.0 onum
-      "“Is not that rather a large thing to expect us to begin upon?” said Filby, an ar"… (113 chars)
-    text <p> 0/4 · 16.0pt/1.40 justify indent 16.0 onum
-      "“I do not mean to ask you to accept anything without reasonable ground for it. Y"… (312 chars)
-    text <p> 0/5 · 16.0pt/1.40 justify indent 16.0 onum
-      "“That is all right,” said the Psychologist."
-    text <p> 0/6 · 16.0pt/1.40 justify indent 16.0 onum
-      "“Nor, having only length, breadth, and thickness, can a cube have a real existen"… (84 chars)
-    text <p> 0/7 · 16.0pt/1.40 justify indent 16.0 onum
-      "“There I object,” said Filby. “Of course a solid body may exist. All real things"… (83 chars)
-    text <p> 0/8 · 16.0pt/1.40 justify indent 16.0 onum
-      "“So most people think. But wait a moment. Can an instantaneous cube exist?”"
-      · 16.0pt w400 italic onum "instantaneous"
-    text <p> 0/9 · 16.0pt/1.40 justify indent 16.0 onum
-      "“Don’t follow you,” said Filby."
-    text <p> 0/10 · 16.0pt/1.40 justify indent 16.0 onum
-      "“Can a cube that does not last for any time at all, have a real existence?”"
-    text <p> 0/11 · 16.0pt/1.40 justify indent 16.0 onum
-      "Filby became pensive. “Clearly,” the Time Traveller proceeded, “any real body mu"… (649 chars)
+    text <p> 0/1 · 16.0pt/1.40 justify onum hyphens auto en
+      "The Time Trav\u{ad}eller (for so it will be con\u{ad}ve\u{ad}nient to speak of him) was ex\u{ad}poun"… (786 chars)
+    text <p> 0/2 · 16.0pt/1.40 justify indent 16.0 onum hyphens auto en
+      "“You must fol\u{ad}low me care\u{ad}fully. I shall have to con\u{ad}tro\u{ad}vert one or two ideas t"… (212 chars)
+    text <p> 0/3 · 16.0pt/1.40 justify indent 16.0 onum hyphens auto en
+      "“Is not that rather a large thing to ex\u{ad}pect us to be\u{ad}gin upon?” said Filby, an "… (120 chars)
+    text <p> 0/4 · 16.0pt/1.40 justify indent 16.0 onum hyphens auto en
+      "“I do not mean to ask you to ac\u{ad}cept any\u{ad}thing with\u{ad}out rea\u{ad}son\u{ad}able ground for "… (332 chars)
+    text <p> 0/5 · 16.0pt/1.40 justify indent 16.0 onum hyphens auto en
+      "“That is all right,” said the Psy\u{ad}chol\u{ad}o\u{ad}gist."
+    text <p> 0/6 · 16.0pt/1.40 justify indent 16.0 onum hyphens auto en
+      "“Nor, hav\u{ad}ing only length, breadth, and thick\u{ad}ness, can a cube have a real ex\u{ad}is"… (88 chars)
+    text <p> 0/7 · 16.0pt/1.40 justify indent 16.0 onum hyphens auto en
+      "“There I ob\u{ad}ject,” said Filby. “Of course a solid body may ex\u{ad}ist. All real thin"… (85 chars)
+    text <p> 0/8 · 16.0pt/1.40 justify indent 16.0 onum hyphens auto en
+      "“So most peo\u{ad}ple think. But wait a mo\u{ad}ment. Can an in\u{ad}stan\u{ad}ta\u{ad}neous cube ex\u{ad}ist?"… (81 chars)
+      · 16.0pt w400 italic onum "in\u{ad}stan\u{ad}ta\u{ad}neous"
+    text <p> 0/9 · 16.0pt/1.40 justify indent 16.0 onum hyphens auto en
+      "“Don’t fol\u{ad}low you,” said Filby."
+    text <p> 0/10 · 16.0pt/1.40 justify indent 16.0 onum hyphens auto en
+      "“Can a cube that does not last for any time at all, have a real ex\u{ad}is\u{ad}tence?”"
+    text <p> 0/11 · 16.0pt/1.40 justify indent 16.0 onum hyphens auto en
+      "Filby be\u{ad}came pen\u{ad}sive. “Clearly,” the Time Trav\u{ad}eller pro\u{ad}ceeded, “any real bod"… (692 chars)
       · 16.0pt w400 italic onum "four"
-    text <p> 0/12 · 16.0pt/1.40 justify indent 16.0 onum
-      "“That,” said a very young man, making spasmodic efforts to relight his cigar ove"… (121 chars)
-    text <p> 0/13 · 16.0pt/1.40 justify indent 16.0 onum
-      "“Now, it is very remarkable that this is so extensively overlooked,” continued t"… (582 chars)
-      · 16.0pt w400 italic onum "There is no difference between Time and "… (122 chars)
-    text <p> 0/14 · 16.0pt/1.40 justify indent 16.0 onum
-      "“I have not,” said the Provincial Mayor."
+    text <p> 0/12 · 16.0pt/1.40 justify indent 16.0 onum hyphens auto en
+      "“That,” said a very young man, mak\u{ad}ing spas\u{ad}modic ef\u{ad}forts to re\u{ad}light his cigar"… (126 chars)
+    text <p> 0/13 · 16.0pt/1.40 justify indent 16.0 onum hyphens auto en
+      "“Now, it is very re\u{ad}mark\u{ad}able that this is so ex\u{ad}ten\u{ad}sively over\u{ad}looked,” con\u{ad}ti"… (614 chars)
+      · 16.0pt w400 italic onum "There is no dif\u{ad}fer\u{ad}ence be\u{ad}tween Time a"… (130 chars)
+    text <p> 0/14 · 16.0pt/1.40 justify indent 16.0 onum hyphens auto en
+      "“I have not,” said the Provin\u{ad}cial Mayor."
       · 16.0pt w400 italic onum "I"
-    text <p> 0/15 · 16.0pt/1.40 justify indent 16.0 onum
-      "“It is simply this. That Space, as our mathematicians have it, is spoken of as h"… (824 chars)
+    text <p> 0/15 · 16.0pt/1.40 justify indent 16.0 onum hyphens auto en
+      "“It is sim\u{ad}ply this. That Space, as our math\u{ad}e\u{ad}mati\u{ad}cians have it, is spo\u{ad}ken of"… (889 chars)
       · 16.0pt w400 italic onum "three"
-    text <p> 0/16 · 16.0pt/1.40 justify indent 16.0 onum
-      "“I think so,” murmured the Provincial Mayor; and, knitting his brows, he lapsed "… (253 chars)
-    text <p> 0/17 · 16.0pt/1.40 justify indent 16.0 onum
-      "“Well, I do not mind telling you I have been at work upon this geometry of Four "… (428 chars)
-    text <p> 0/18 · 16.0pt/1.40 justify indent 16.0 onum
-      "“Scientific people,” proceeded the Time Traveller, after the pause required for "… (613 chars)
-    text <p> 0/19 · 16.0pt/1.40 justify indent 16.0 onum
-      "“But,” said the Medical Man, staring hard at a coal in the fire, “if Time is rea"… (272 chars)
-    text <p> 0/20 · 16.0pt/1.40 justify indent 16.0 onum
-      "The Time Traveller smiled. “Are you sure we can move freely in Space? Right and "… (259 chars)
-    text <p> 0/21 · 16.0pt/1.40 justify indent 16.0 onum
-      "“Not exactly,” said the Medical Man. “There are balloons.”"
-    text <p> 0/22 · 16.0pt/1.40 justify indent 16.0 onum
-      "“But before the balloons, save for spasmodic jumping and the inequalities of the"… (131 chars)
-    text <p> 0/23 · 16.0pt/1.40 justify indent 16.0 onum
-      "“Still they could move a little up and down,” said the Medical Man."
-    text <p> 0/24 · 16.0pt/1.40 justify indent 16.0 onum
-      "“Easier, far easier down than up.”"
-    text <p> 0/25 · 16.0pt/1.40 justify indent 16.0 onum
-      "“And you cannot move at all in Time, you cannot get away from the present moment"… (82 chars)
-    text <p> 0/26 · 16.0pt/1.40 justify indent 16.0 onum
-      "“My dear sir, that is just where you are wrong. That is just where the whole wor"… (405 chars)
+    text <p> 0/16 · 16.0pt/1.40 justify indent 16.0 onum hyphens auto en
+      "“I think so,” mur\u{ad}mured the Provin\u{ad}cial Mayor; and, knit\u{ad}ting his brows, he laps"… (268 chars)
+    text <p> 0/17 · 16.0pt/1.40 justify indent 16.0 onum hyphens auto en
+      "“Well, I do not mind telling you I have been at work upon this geom\u{ad}e\u{ad}try of Fou"… (458 chars)
+    text <p> 0/18 · 16.0pt/1.40 justify indent 16.0 onum hyphens auto en
+      "“Sci\u{ad}en\u{ad}tific peo\u{ad}ple,” pro\u{ad}ceeded the Time Trav\u{ad}eller, af\u{ad}ter the pause re\u{ad}quir"… (653 chars)
+    text <p> 0/19 · 16.0pt/1.40 justify indent 16.0 onum hyphens auto en
+      "“But,” said the Med\u{ad}ical Man, star\u{ad}ing hard at a coal in the fire, “if Time is r"… (285 chars)
+    text <p> 0/20 · 16.0pt/1.40 justify indent 16.0 onum hyphens auto en
+      "The Time Trav\u{ad}eller smiled. “Are you sure we can move freely in Space? Right and"… (270 chars)
+    text <p> 0/21 · 16.0pt/1.40 justify indent 16.0 onum hyphens auto en
+      "“Not ex\u{ad}actly,” said the Med\u{ad}ical Man. “There are bal\u{ad}loons.”"
+    text <p> 0/22 · 16.0pt/1.40 justify indent 16.0 onum hyphens auto en
+      "“But be\u{ad}fore the bal\u{ad}loons, save for spas\u{ad}modic jump\u{ad}ing and the in\u{ad}equal\u{ad}i\u{ad}ties"… (143 chars)
+    text <p> 0/23 · 16.0pt/1.40 justify indent 16.0 onum hyphens auto en
+      "“Still they could move a lit\u{ad}tle up and down,” said the Med\u{ad}ical Man."
+    text <p> 0/24 · 16.0pt/1.40 justify indent 16.0 onum hyphens auto en
+      "“Eas\u{ad}ier, far eas\u{ad}ier down than up.”"
+    text <p> 0/25 · 16.0pt/1.40 justify indent 16.0 onum hyphens auto en
+      "“And you can\u{ad}not move at all in Time, you can\u{ad}not get away from the pre\u{ad}sent mo\u{ad}"… (86 chars)
+    text <p> 0/26 · 16.0pt/1.40 justify indent 16.0 onum hyphens auto en
+      "“My dear sir, that is just where you are wrong. That is just where the whole wor"… (429 chars)
       · 16.0pt w400 italic onum "down"
-    text <p> 0/27 · 16.0pt/1.40 justify indent 16.0 onum
-      "“But the great difficulty is this,” interrupted the Psychologist. “You can move "… (149 chars)
+    text <p> 0/27 · 16.0pt/1.40 justify indent 16.0 onum hyphens auto en
+      "“But the great dif\u{ad}fi\u{ad}culty is this,” in\u{ad}ter\u{ad}rupted the Psy\u{ad}chol\u{ad}o\u{ad}gist. “You ca"… (159 chars)
       · 16.0pt w400 italic onum "can"
-    text <p> 0/28 · 16.0pt/1.40 justify indent 16.0 onum
-      "“That is the germ of my great discovery. But you are wrong to say that we cannot"… (683 chars)
-    text <p> 0/29 · 16.0pt/1.40 justify indent 16.0 onum
-      "“Oh, this,” began Filby, “is all\u{feff}—”"
+    text <p> 0/28 · 16.0pt/1.40 justify indent 16.0 onum hyphens auto en
+      "“That is the germ of my great dis\u{ad}cov\u{ad}ery. But you are wrong to say that we can\u{ad}"… (719 chars)
+    text <p> 0/29 · 16.0pt/1.40 justify indent 16.0 onum hyphens auto en
+      "“Oh, this,” be\u{ad}gan Filby, “is all\u{feff}—”"
       · 16.0pt w400 italic onum "this"
-    text <p> 0/30 · 16.0pt/1.40 justify indent 16.0 onum
-      "“Why not?” said the Time Traveller."
-    text <p> 0/31 · 16.0pt/1.40 justify indent 16.0 onum
-      "“It’s against reason,” said Filby."
-    text <p> 0/32 · 16.0pt/1.40 justify indent 16.0 onum
-      "“What reason?” said the Time Traveller."
-    text <p> 0/33 · 16.0pt/1.40 justify indent 16.0 onum
-      "“You can show black is white by argument,” said Filby, “but you will never convi"… (88 chars)
-    text <p> 0/34 · 16.0pt/1.40 justify indent 16.0 onum
-      "“Possibly not,” said the Time Traveller. “But now you begin to see the object of"… (183 chars)
-    text <p> 0/35 · 16.0pt/1.40 justify indent 16.0 onum
-      "“To travel through Time!” exclaimed the Very Young Man."
-    text <p> 0/36 · 16.0pt/1.40 justify indent 16.0 onum
-      "“That shall travel indifferently in any direction of Space and Time, as the driv"… (95 chars)
-    text <p> 0/37 · 16.0pt/1.40 justify indent 16.0 onum
-      "Filby contented himself with laughter."
-    text <p> 0/38 · 16.0pt/1.40 justify indent 16.0 onum
-      "“But I have experimental verification,” said the Time Traveller."
-    text <p> 0/39 · 16.0pt/1.40 justify indent 16.0 onum
-      "“It would be remarkably convenient for the historian,” the Psychologist suggeste"… (179 chars)
-    text <p> 0/40 · 16.0pt/1.40 justify indent 16.0 onum
-      "“Don’t you think you would attract attention?” said the Medical Man. “Our ancest"… (125 chars)
-    text <p> 0/41 · 16.0pt/1.40 justify indent 16.0 onum
+    text <p> 0/30 · 16.0pt/1.40 justify indent 16.0 onum hyphens auto en
+      "“Why not?” said the Time Trav\u{ad}eller."
+    text <p> 0/31 · 16.0pt/1.40 justify indent 16.0 onum hyphens auto en
+      "“It’s against rea\u{ad}son,” said Filby."
+    text <p> 0/32 · 16.0pt/1.40 justify indent 16.0 onum hyphens auto en
+      "“What rea\u{ad}son?” said the Time Trav\u{ad}eller."
+    text <p> 0/33 · 16.0pt/1.40 justify indent 16.0 onum hyphens auto en
+      "“You can show black is white by ar\u{ad}gu\u{ad}ment,” said Filby, “but you will never con"… (91 chars)
+    text <p> 0/34 · 16.0pt/1.40 justify indent 16.0 onum hyphens auto en
+      "“Pos\u{ad}si\u{ad}bly not,” said the Time Trav\u{ad}eller. “But now you be\u{ad}gin to see the ob\u{ad}je"… (197 chars)
+    text <p> 0/35 · 16.0pt/1.40 justify indent 16.0 onum hyphens auto en
+      "“To travel through Time!” ex\u{ad}claimed the Very Young Man."
+    text <p> 0/36 · 16.0pt/1.40 justify indent 16.0 onum hyphens auto en
+      "“That shall travel in\u{ad}dif\u{ad}fer\u{ad}ently in any di\u{ad}rec\u{ad}tion of Space and Time, as the"… (103 chars)
+    text <p> 0/37 · 16.0pt/1.40 justify indent 16.0 onum hyphens auto en
+      "Filby con\u{ad}tented him\u{ad}self with laugh\u{ad}ter."
+    text <p> 0/38 · 16.0pt/1.40 justify indent 16.0 onum hyphens auto en
+      "“But I have ex\u{ad}per\u{ad}i\u{ad}men\u{ad}tal ver\u{ad}i\u{ad}fi\u{ad}ca\u{ad}tion,” said the Time Trav\u{ad}eller."
+    text <p> 0/39 · 16.0pt/1.40 justify indent 16.0 onum hyphens auto en
+      "“It would be re\u{ad}mark\u{ad}ably con\u{ad}ve\u{ad}nient for the his\u{ad}to\u{ad}rian,” the Psy\u{ad}chol\u{ad}o\u{ad}gist"… (195 chars)
+    text <p> 0/40 · 16.0pt/1.40 justify indent 16.0 onum hyphens auto en
+      "“Don’t you think you would at\u{ad}tract at\u{ad}ten\u{ad}tion?” said the Med\u{ad}ical Man. “Our an"… (134 chars)
+    text <p> 0/41 · 16.0pt/1.40 justify indent 16.0 onum hyphens auto en
       "“One might get one’s Greek from the very lips of Homer and Plato,” the Very Youn"… (94 chars)
-    text <p> 0/42 · 16.0pt/1.40 justify indent 16.0 onum
-      "“In which case they would certainly plough you for the Little-go. The German sch"… (115 chars)
-    text <p> 0/43 · 16.0pt/1.40 justify indent 16.0 onum
-      "“Then there is the future,” said the Very Young Man. “Just think! One might inve"… (156 chars)
-    text <p> 0/44 · 16.0pt/1.40 justify indent 16.0 onum
-      "“To discover a society,” said I, “erected on a strictly communistic basis.”"
-    text <p> 0/45 · 16.0pt/1.40 justify indent 16.0 onum
-      "“Of all the wild extravagant theories!” began the Psychologist."
-    text <p> 0/46 · 16.0pt/1.40 justify indent 16.0 onum
-      "“Yes, so it seemed to me, and so I never talked of it until\u{feff}—”"
-    text <p> 0/47 · 16.0pt/1.40 justify indent 16.0 onum
-      "“Experimental verification!” cried I. “You are going to verify that?”"
+    text <p> 0/42 · 16.0pt/1.40 justify indent 16.0 onum hyphens auto en
+      "“In which case they would cer\u{ad}tainly plough you for the Lit\u{ad}tle-go. The Ger\u{ad}man "… (120 chars)
+    text <p> 0/43 · 16.0pt/1.40 justify indent 16.0 onum hyphens auto en
+      "“Then there is the fu\u{ad}ture,” said the Very Young Man. “Just think! One might in\u{ad}"… (163 chars)
+    text <p> 0/44 · 16.0pt/1.40 justify indent 16.0 onum hyphens auto en
+      "“To dis\u{ad}cover a so\u{ad}ci\u{ad}ety,” said I, “erected on a strictly com\u{ad}mu\u{ad}nis\u{ad}tic ba\u{ad}sis"… (82 chars)
+    text <p> 0/45 · 16.0pt/1.40 justify indent 16.0 onum hyphens auto en
+      "“Of all the wild ex\u{ad}trav\u{ad}a\u{ad}gant the\u{ad}o\u{ad}ries!” be\u{ad}gan the Psy\u{ad}chol\u{ad}o\u{ad}gist."
+    text <p> 0/46 · 16.0pt/1.40 justify indent 16.0 onum hyphens auto en
+      "“Yes, so it seemed to me, and so I never talked of it un\u{ad}til\u{feff}—”"
+    text <p> 0/47 · 16.0pt/1.40 justify indent 16.0 onum hyphens auto en
+      "“Ex\u{ad}per\u{ad}i\u{ad}men\u{ad}tal ver\u{ad}i\u{ad}fi\u{ad}ca\u{ad}tion!” cried I. “You are go\u{ad}ing to ver\u{ad}ify that?”"
       · 16.0pt w400 italic onum "that"
-    text <p> 0/48 · 16.0pt/1.40 justify indent 16.0 onum
-      "“The experiment!” cried Filby, who was getting brain-weary."
-    text <p> 0/49 · 16.0pt/1.40 justify indent 16.0 onum
-      "“Let’s see your experiment anyhow,” said the Psychologist, “though it’s all humb"… (94 chars)
-    text <p> 0/50 · 16.0pt/1.40 justify indent 16.0 onum
-      "The Time Traveller smiled round at us. Then, still smiling faintly, and with his"… (227 chars)
-    text <p> 0/51 · 16.0pt/1.40 justify indent 16.0 onum
-      "The Psychologist looked at us. “I wonder what he’s got?”"
-    text <p> 0/52 · 16.0pt/1.40 justify indent 16.0 onum
-      "“Some sleight-of-hand trick or other,” said the Medical Man, and Filby tried to "… (229 chars)
-    text <p> 0/53 · 16.0pt/1.40 justify indent 16.0 onum
-      "The thing the Time Traveller held in his hand was a glittering metallic framewor"… (1356 chars)
-    text <p> 0/54 · 16.0pt/1.40 justify indent 16.0 onum
-      "The Time Traveller looked at us, and then at the mechanism. “Well?” said the Psy"… (90 chars)
-    text <p> 0/55 · 16.0pt/1.40 justify indent 16.0 onum
-      "“This little affair,” said the Time Traveller, resting his elbows upon the table"… (452 chars)
-    text <p> 0/56 · 16.0pt/1.40 justify indent 16.0 onum
-      "The Medical Man got up out of his chair and peered into the thing. “It’s beautif"… (100 chars)
-    text <p> 0/57 · 16.0pt/1.40 justify indent 16.0 onum
-      "“It took two years to make,” retorted the Time Traveller. Then, when we had all "… (623 chars)
-    text <p> 0/58 · 16.0pt/1.40 justify indent 16.0 onum
-      "There was a minute’s pause perhaps. The Psychologist seemed about to speak to me"… (831 chars)
-    text <p> 0/59 · 16.0pt/1.40 justify indent 16.0 onum
-      "Everyone was silent for a minute. Then Filby said he was damned."
-    text <p> 0/60 · 16.0pt/1.40 justify indent 16.0 onum
-      "The Psychologist recovered from his stupor, and suddenly looked under the table."… (293 chars)
-    text <p> 0/61 · 16.0pt/1.40 justify indent 16.0 onum
-      "We stared at each other. “Look here,” said the Medical Man, “are you in earnest "… (160 chars)
-    text <p> 0/62 · 16.0pt/1.40 justify indent 16.0 onum
-      "“Certainly,” said the Time Traveller, stooping to light a spill at the fire. The"… (424 chars)
-    text <p> 0/63 · 16.0pt/1.40 justify indent 16.0 onum
-      "“You mean to say that that machine has travelled into the future?” said Filby."
-    text <p> 0/64 · 16.0pt/1.40 justify indent 16.0 onum
-      "“Into the future or the past\u{feff}—I don’t, for certain, know which.”"
-    text <p> 0/65 · 16.0pt/1.40 justify indent 16.0 onum
-      "After an interval the Psychologist had an inspiration. “It must have gone into t"… (122 chars)
-    text <p> 0/66 · 16.0pt/1.40 justify indent 16.0 onum
-      "“Why?” said the Time Traveller."
-    text <p> 0/67 · 16.0pt/1.40 justify indent 16.0 onum
-      "“Because I presume that it has not moved in space, and if it travelled into the "… (173 chars)
-    text <p> 0/68 · 16.0pt/1.40 justify indent 16.0 onum
-      "“But,” I said, “if it travelled into the past it would have been visible when we"… (189 chars)
-    text <p> 0/69 · 16.0pt/1.40 justify indent 16.0 onum
-      "“Serious objections,” remarked the Provincial Mayor, with an air of impartiality"… (117 chars)
-    text <p> 0/70 · 16.0pt/1.40 justify indent 16.0 onum
-      "“Not a bit,” said the Time Traveller, and, to the Psychologist: “You think. You "… (169 chars)
-    text <p> 0/71 · 16.0pt/1.40 justify indent 16.0 onum
-      "“Of course,” said the Psychologist, and reassured us. “That’s a simple point of "… (716 chars)
-    text <p> 0/72 · 16.0pt/1.40 justify indent 16.0 onum
-      "We sat and stared at the vacant table for a minute or so. Then the Time Travelle"… (117 chars)
-    text <p> 0/73 · 16.0pt/1.40 justify indent 16.0 onum
-      "“It sounds plausible enough tonight,” said the Medical Man; “but wait until tomo"… (128 chars)
-    text <p> 0/74 · 16.0pt/1.40 justify indent 16.0 onum
-      "“Would you like to see the Time Machine itself?” asked the Time Traveller. And t"… (763 chars)
-    text <p> 0/75 · 16.0pt/1.40 justify indent 16.0 onum
-      "“Look here,” said the Medical Man, “are you perfectly serious? Or is this a tric"… (129 chars)
-    text <p> 0/76 · 16.0pt/1.40 justify indent 16.0 onum
-      "“Upon that machine,” said the Time Traveller, holding the lamp aloft, “I intend "… (149 chars)
-    text <p> 0/77 · 16.0pt/1.40 justify indent 16.0 onum
+    text <p> 0/48 · 16.0pt/1.40 justify indent 16.0 onum hyphens auto en
+      "“The ex\u{ad}per\u{ad}i\u{ad}ment!” cried Filby, who was get\u{ad}ting brain-weary."
+    text <p> 0/49 · 16.0pt/1.40 justify indent 16.0 onum hyphens auto en
+      "“Let’s see your ex\u{ad}per\u{ad}i\u{ad}ment any\u{ad}how,” said the Psy\u{ad}chol\u{ad}o\u{ad}gist, “though it’s a"… (102 chars)
+    text <p> 0/50 · 16.0pt/1.40 justify indent 16.0 onum hyphens auto en
+      "The Time Trav\u{ad}eller smiled round at us. Then, still smil\u{ad}ing faintly, and with h"… (236 chars)
+    text <p> 0/51 · 16.0pt/1.40 justify indent 16.0 onum hyphens auto en
+      "The Psy\u{ad}chol\u{ad}o\u{ad}gist looked at us. “I won\u{ad}der what he’s got?”"
+    text <p> 0/52 · 16.0pt/1.40 justify indent 16.0 onum hyphens auto en
+      "“Some sleight-of-hand trick or other,” said the Med\u{ad}ical Man, and Filby tried to"… (237 chars)
+    text <p> 0/53 · 16.0pt/1.40 justify indent 16.0 onum hyphens auto en
+      "The thing the Time Trav\u{ad}eller held in his hand was a glit\u{ad}ter\u{ad}ing metal\u{ad}lic fram"… (1427 chars)
+    text <p> 0/54 · 16.0pt/1.40 justify indent 16.0 onum hyphens auto en
+      "The Time Trav\u{ad}eller looked at us, and then at the mech\u{ad}a\u{ad}nism. “Well?” said the "… (96 chars)
+    text <p> 0/55 · 16.0pt/1.40 justify indent 16.0 onum hyphens auto en
+      "“This lit\u{ad}tle af\u{ad}fair,” said the Time Trav\u{ad}eller, rest\u{ad}ing his el\u{ad}bows upon the "… (473 chars)
+    text <p> 0/56 · 16.0pt/1.40 justify indent 16.0 onum hyphens auto en
+      "The Med\u{ad}ical Man got up out of his chair and peered into the thing. “It’s beau\u{ad}t"… (103 chars)
+    text <p> 0/57 · 16.0pt/1.40 justify indent 16.0 onum hyphens auto en
+      "“It took two years to make,” re\u{ad}torted the Time Trav\u{ad}eller. Then, when we had al"… (650 chars)
+    text <p> 0/58 · 16.0pt/1.40 justify indent 16.0 onum hyphens auto en
+      "There was a minute’s pause per\u{ad}haps. The Psy\u{ad}chol\u{ad}o\u{ad}gist seemed about to speak t"… (872 chars)
+    text <p> 0/59 · 16.0pt/1.40 justify indent 16.0 onum hyphens auto en
+      "Every\u{ad}one was silent for a minute. Then Filby said he was damned."
+    text <p> 0/60 · 16.0pt/1.40 justify indent 16.0 onum hyphens auto en
+      "The Psy\u{ad}chol\u{ad}o\u{ad}gist re\u{ad}cov\u{ad}ered from his stu\u{ad}por, and sud\u{ad}denly looked un\u{ad}der th"… (313 chars)
+    text <p> 0/61 · 16.0pt/1.40 justify indent 16.0 onum hyphens auto en
+      "We stared at each other. “Look here,” said the Med\u{ad}ical Man, “are you in earnest"… (166 chars)
+    text <p> 0/62 · 16.0pt/1.40 justify indent 16.0 onum hyphens auto en
+      "“Cer\u{ad}tainly,” said the Time Trav\u{ad}eller, stoop\u{ad}ing to light a spill at the fire. "… (447 chars)
+    text <p> 0/63 · 16.0pt/1.40 justify indent 16.0 onum hyphens auto en
+      "“You mean to say that that ma\u{ad}chine has trav\u{ad}elled into the fu\u{ad}ture?” said Filby"… (81 chars)
+    text <p> 0/64 · 16.0pt/1.40 justify indent 16.0 onum hyphens auto en
+      "“Into the fu\u{ad}ture or the past\u{feff}—I don’t, for cer\u{ad}tain, know which.”"
+    text <p> 0/65 · 16.0pt/1.40 justify indent 16.0 onum hyphens auto en
+      "Af\u{ad}ter an in\u{ad}ter\u{ad}val the Psy\u{ad}chol\u{ad}o\u{ad}gist had an in\u{ad}spi\u{ad}ra\u{ad}tion. “It must have go"… (132 chars)
+    text <p> 0/66 · 16.0pt/1.40 justify indent 16.0 onum hyphens auto en
+      "“Why?” said the Time Trav\u{ad}eller."
+    text <p> 0/67 · 16.0pt/1.40 justify indent 16.0 onum hyphens auto en
+      "“Be\u{ad}cause I pre\u{ad}sume that it has not moved in space, and if it trav\u{ad}elled into t"… (178 chars)
+    text <p> 0/68 · 16.0pt/1.40 justify indent 16.0 onum hyphens auto en
+      "“But,” I said, “if it trav\u{ad}elled into the past it would have been vis\u{ad}i\u{ad}ble when"… (195 chars)
+    text <p> 0/69 · 16.0pt/1.40 justify indent 16.0 onum hyphens auto en
+      "“Se\u{ad}ri\u{ad}ous ob\u{ad}jec\u{ad}tions,” re\u{ad}marked the Provin\u{ad}cial Mayor, with an air of im\u{ad}par"… (129 chars)
+    text <p> 0/70 · 16.0pt/1.40 justify indent 16.0 onum hyphens auto en
+      "“Not a bit,” said the Time Trav\u{ad}eller, and, to the Psy\u{ad}chol\u{ad}o\u{ad}gist: “You think. "… (183 chars)
+    text <p> 0/71 · 16.0pt/1.40 justify indent 16.0 onum hyphens auto en
+      "“Of course,” said the Psy\u{ad}chol\u{ad}o\u{ad}gist, and re\u{ad}as\u{ad}sured us. “That’s a sim\u{ad}ple poi"… (748 chars)
+    text <p> 0/72 · 16.0pt/1.40 justify indent 16.0 onum hyphens auto en
+      "We sat and stared at the va\u{ad}cant table for a minute or so. Then the Time Trav\u{ad}el"… (119 chars)
+    text <p> 0/73 · 16.0pt/1.40 justify indent 16.0 onum hyphens auto en
+      "“It sounds plau\u{ad}si\u{ad}ble enough tonight,” said the Med\u{ad}ical Man; “but wait un\u{ad}til "… (136 chars)
+    text <p> 0/74 · 16.0pt/1.40 justify indent 16.0 onum hyphens auto en
+      "“Would you like to see the Time Ma\u{ad}chine it\u{ad}self?” asked the Time Trav\u{ad}eller. An"… (806 chars)
+    text <p> 0/75 · 16.0pt/1.40 justify indent 16.0 onum hyphens auto en
+      "“Look here,” said the Med\u{ad}ical Man, “are you per\u{ad}fectly se\u{ad}ri\u{ad}ous? Or is this a "… (134 chars)
+    text <p> 0/76 · 16.0pt/1.40 justify indent 16.0 onum hyphens auto en
+      "“Upon that ma\u{ad}chine,” said the Time Trav\u{ad}eller, hold\u{ad}ing the lamp aloft, “I in\u{ad}t"… (156 chars)
+    text <p> 0/77 · 16.0pt/1.40 justify indent 16.0 onum hyphens auto en
       "None of us quite knew how to take it."
-    text <p> 0/78 · 16.0pt/1.40 justify indent 16.0 onum
-      "I caught Filby’s eye over the shoulder of the Medical Man, and he winked at me s"… (88 chars)
+    text <p> 0/78 · 16.0pt/1.40 justify indent 16.0 onum hyphens auto en
+      "I caught Filby’s eye over the shoul\u{ad}der of the Med\u{ad}ical Man, and he winked at me"… (90 chars)
