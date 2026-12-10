@@ -1,5 +1,6 @@
 ---
 source: crates/ook-layout/tests/layout/pages.rs
+assertion_line: 11
 expression: dump_pages(chapter.pages())
 ---
 --- page 1
@@ -36,8 +37,8 @@ expression: dump_pages(chapter.pages())
 0/10:205..273    life itself, which is always far more daring than any effort of the
 0/10:273..287    imagination.”
 0/11:1..55       “A proposition which I took the liberty of doubting.”
-0/12:1..69       “You did, Doctor, but none the less you must come round to my view,
 --- page 2
+0/12:1..69       “You did, Doctor, but none the less you must come round to my view,
 0/12:69..139     for otherwise I shall keep on piling fact upon fact on you until your
 0/12:139..207    reason breaks down under them and acknowledges me to be right. Now,
 0/12:207..271    Mr. Jabez Wilson here has been good enough to call upon me this
@@ -72,9 +73,9 @@ expression: dump_pages(chapter.pages())
 0/14:348..420    bit of metal dangling down as an ornament. A frayed top-hat and a faded
 0/14:420..489    brown overcoat with a wrinkled velvet collar lay upon a chair beside
 0/14:489..558    him. Altogether, look as I would, there was nothing remarkable about
+--- page 3
 0/14:558..631    the man save his blazing red head, and the expression of extreme chagrin
 0/14:631..665    and discontent upon his features.
---- page 3
 0/15:1..68       Sherlock Holmes’ quick eye took in my occupation, and he shook his
 0/15:68..136     head with a smile as he noticed my questioning glances. “Beyond the
 0/15:136..209    obvious facts that he has at some time done manual labour, that he takes
@@ -109,9 +110,9 @@ expression: dump_pages(chapter.pages())
 0/26:68..139     explaining. ‘Omne ignotum pro magnifico,’ you know, and my poor little
 0/26:139..215    reputation, such as it is, will suffer shipwreck if I am so candid. Can you
 0/26:215..256    not find the advertisement, Mr. Wilson?”
+--- page 4
 0/27:1..73       “Yes, I have got it now,” he answered with his thick red finger planted
 0/27:73..147     halfway down the column. “Here it is. This is what began it all. You just
---- page 4
 0/27:147..175    read it for yourself, sir.”
 0/28:1..48       I took the paper from him and read as follows:
 0/29:1..61       “TO THE RED-HEADED LEAGUE: On account of the bequest of the
@@ -145,10 +146,10 @@ expression: dump_pages(chapter.pages())
 0/36:297..311    in his head?”
 0/37:1..64       “Why, indeed? You seem most fortunate in having an employé who
 0/37:64..135     comes under the full market price. It is not a common experience among
+--- page 5
 0/37:135..201    employers in this age. I don’t know that your assistant is not as
 0/37:201..236    remarkable as your advertisement.”
 0/38:1..73       “Oh, he has his faults, too,” said Mr. Wilson. “Never was such a fellow
---- page 5
 0/38:73..138     for photography. Snapping away with a camera when he ought to be
 0/38:138..209    improving his mind, and then diving down into the cellar like a rabbit
 0/38:209..283    into its hole to develop his pictures. That is his main fault, but on the
@@ -181,11 +182,11 @@ expression: dump_pages(chapter.pages())
 0/48:1..71       “‘Why, I wonder at that, for you are eligible yourself for one of the
 0/48:71..83      vacancies.’
 0/49:1..38       “‘And what are they worth?’ I asked.
+--- page 6
 0/50:1..73       “‘Oh, merely a couple of hundred a year, but the work is slight, and it
 0/50:73..133     need not interfere very much with one’s other occupations.’
 0/51:1..69       “Well, you can easily think that that made me prick up my ears, for
 0/51:69..141     the business has not been over good for some years, and an extra couple
---- page 6
 0/51:141..180    of hundred would have been very handy.
 0/52:1..34       “‘Tell me all about it,’ said I.
 0/53:1..66       “‘Well,’ said he, showing me the advertisement, ‘you can see for
@@ -218,11 +219,11 @@ expression: dump_pages(chapter.pages())
 0/57:1..67       “I never hope to see such a sight as that again, Mr. Holmes. From
 0/57:67..141     north, south, east, and west every man who had a shade of red in his hair
 0/57:141..213    had tramped into the city to answer the advertisement. Fleet Street was
+--- page 7
 0/57:213..282    choked with red-headed folk, and Pope’s Court looked like a coster’s
 0/57:282..349    orange barrow. I should not have thought there were so many in the
 0/57:349..418    whole country as were brought together by that single advertisement.
 0/57:418..485    Every shade of colour they were—straw, lemon, orange, brick, Irish-
---- page 7
 0/57:485..558    setter, liver, clay; but, as Spaulding said, there were not many who had
 0/57:558..630    the real vivid flame-coloured tint. When I saw how many were waiting, I
 0/57:630..701    would have given it up in despair; but Spaulding would not hear of it.
@@ -255,11 +256,11 @@ expression: dump_pages(chapter.pages())
 0/62:219..300    is water in your eyes,’ said he as he released me. ‘I perceive that all is as it
 0/62:300..373    should be. But we have to be careful, for we have twice been deceived by
 0/62:373..443    wigs and once by paint. I could tell you tales of cobbler’s wax which
+--- page 8
 0/62:443..511    would disgust you with human nature.’ He stepped over to the window
 0/62:511..587    and shouted through it at the top of his voice that the vacancy was filled.
 0/62:587..658    A groan of disappointment came up from below, and the folk all trooped
 0/62:658..729    away in different directions until there was not a red-head to be seen
---- page 8
 0/62:729..768    except my own and that of the manager.
 0/63:1..70       “‘My name,’ said he, ‘is Mr. Duncan Ross, and I am myself one of the
 0/63:70..143     pensioners upon the fund left by our noble benefactor. Are you a married
@@ -291,12 +292,12 @@ expression: dump_pages(chapter.pages())
 0/76:1..18       “‘And the work?’
 0/77:1..23       “‘Is purely nominal.’
 0/78:1..37       “‘What do you call purely nominal?’
+--- page 9
 0/79:1..72       “‘Well, you have to be in the office, or at least in the building, the
 0/79:72..148     whole time. If you leave, you forfeit your whole position forever. The will
 0/79:148..223    is very clear upon that point. You don’t comply with the conditions if you
 0/79:223..264    budge from the office during that time.’
 0/80:1..75       “‘It’s only four hours a day, and I should not think of leaving,’ said I.
---- page 9
 0/81:1..70       “‘No excuse will avail,’ said Mr. Duncan Ross; ‘neither sickness nor
 0/81:70..145     business nor anything else. There you must stay, or you lose your billet.’
 0/82:1..18       “‘And the work?’
@@ -328,12 +329,12 @@ expression: dump_pages(chapter.pages())
 0/88:1..62       “This went on day after day, Mr. Holmes, and on Saturday the
 0/88:62..125     manager came in and planked down four golden sovereigns for my
 0/88:125..194    week’s work. It was the same next week, and the same the week after.
+--- page 10
 0/88:194..266    Every morning I was there at ten, and every afternoon I left at two. By
 0/88:266..336    degrees Mr. Duncan Ross took to coming in only once of a morning, and
 0/88:336..415    then, after a time, he did not come in at all. Still, of course, I never dared
 0/88:415..488    to leave the room for an instant, for I was not sure when he might come,
 0/88:488..560    and the billet was such a good one, and suited me so well, that I would
---- page 10
 0/88:560..585    not risk the loss of it.
 0/89:1..68       “Eight weeks passed away like this, and I had written about Abbots
 0/89:68..135     and Archery and Armour and Architecture and Attica, and hoped with
@@ -365,12 +366,12 @@ expression: dump_pages(chapter.pages())
 0/97:138..213    Finally, I went to the landlord, who is an accountant living on the ground
 0/97:213..283    floor, and I asked him if he could tell me what had become of the Red-
 0/97:283..355    headed League. He said that he had never heard of any such body. Then I
+--- page 11
 0/97:355..420    asked him who Mr. Duncan Ross was. He answered that the name was
 0/97:420..432    new to him.
 0/98:1..44       “‘Well,’ said I, ‘the gentleman at No. 4.’
 0/99:1..30       “‘What, the red-headed man?’
 0/100:1..9       “‘Yes.’
---- page 11
 0/101:1..70      “‘Oh,’ said he, ‘his name was William Morris. He was a solicitor and
 0/101:70..138    was using my room as a temporary convenience until his new premises
 0/101:138..175   were ready. He moved out yesterday.’
@@ -402,12 +403,12 @@ expression: dump_pages(chapter.pages())
 0/110:68..139    what their object was in playing this prank—if it was a prank—upon me.
 0/110:139..212   It was a pretty expensive joke for them, for it cost them two and thirty
 0/110:212..221   pounds.”
+--- page 12
 0/111:1..71      “We shall endeavour to clear up these points for you. And, first, one
 0/111:71..142    or two questions, Mr. Wilson. This assistant of yours who first called
 0/111:142..210   your attention to the advertisement—how long had he been with you?”
 0/112:1..23      “About a month then.”
 0/113:1..20      “How did he come?”
---- page 12
 0/114:1..34      “In answer to an advertisement.”
 0/115:1..30      “Was he the only applicant?”
 0/116:1..22      “No, I had a dozen.”
@@ -438,13 +439,13 @@ expression: dump_pages(chapter.pages())
 0/131:70..81     business.”
 0/132:1..65      “As a rule,” said Holmes, “the more bizarre a thing is the less
 0/132:65..136    mysterious it proves to be. It is your commonplace, featureless crimes
+--- page 13
 0/132:136..202   which are really puzzling, just as a commonplace face is the most
 0/132:202..265   difficult to identify. But I must be prompt over this matter.”
 0/133:1..44      “What are you going to do, then?” I asked.
 0/134:1..71      “To smoke,” he answered. “It is quite a three pipe problem, and I beg
 0/134:71..146    that you won’t speak to me for fifty minutes.” He curled himself up in his
 0/134:146..218   chair, with his thin knees drawn up to his hawk-like nose, and there he
---- page 13
 0/134:218..295   sat with his eyes closed and his black clay pipe thrusting out like the bill
 0/134:295..366   of some strange bird. I had come to the conclusion that he had dropped
 0/134:366..436   asleep, and indeed was nodding myself, when he suddenly sprang out of
@@ -474,6 +475,7 @@ expression: dump_pages(chapter.pages())
 0/138:841..912   looking keenly at the houses. Finally he returned to the pawnbroker’s,
 0/138:912..980   and, having thumped vigorously upon the pavement with his stick two
 0/138:980..1049  or three times, he went up to the door and knocked. It was instantly
+--- page 14
 0/138:1049..1118 opened by a bright-looking, clean-shaven young fellow, who asked him
 0/138:1118..1130 to step in.
 0/139:1..67      “Thank you,” said Holmes, “I only wished to ask you how you would
@@ -481,7 +483,6 @@ expression: dump_pages(chapter.pages())
 0/140:1..70      “Third right, fourth left,” answered the assistant promptly, closing
 0/140:70..80     the door.
 0/141:1..69      “Smart fellow, that,” observed Holmes as we walked away. “He is, in
---- page 14
 0/141:69..137    my judgment, the fourth smartest man in London, and for daring I am
 0/141:137..209   not sure that he has not a claim to be third. I have known something of
 0/141:209..222   him before.”
@@ -511,6 +512,7 @@ expression: dump_pages(chapter.pages())
 0/151:70..145    the line, “I should like just to remember the order of the houses here. It
 0/151:145..211   is a hobby of mine to have an exact knowledge of London. There is
 0/151:211..278   Mortimer’s, the tobacconist, the little newspaper shop, the Coburg
+--- page 15
 0/151:278..347   branch of the City and Suburban Bank, the Vegetarian Restaurant, and
 0/151:347..422   McFarlane’s carriage-building depot. That carries us right on to the other
 0/151:422..492   block. And now, Doctor, we’ve done our work, so it’s time we had some
@@ -518,7 +520,6 @@ expression: dump_pages(chapter.pages())
 0/151:565..636   all is sweetness and delicacy and harmony, and there are no red-headed
 0/151:636..678   clients to vex us with their conundrums.”
 0/152:1..71      My friend was an enthusiastic musician, being himself not only a very
---- page 15
 0/152:71..134    capable performer but a composer of no ordinary merit. All the
 0/152:134..204   afternoon he sat in the stalls wrapped in the most perfect happiness,
 0/152:204..280   gently waving his long, thin fingers in time to the music, while his gently
@@ -548,6 +549,7 @@ expression: dump_pages(chapter.pages())
 0/157:1..67      “A considerable crime is in contemplation. I have every reason to
 0/157:67..138    believe that we shall be in time to stop it. But to-day being Saturday
 0/157:138..200   rather complicates matters. I shall want your help to-night.”
+--- page 16
 0/158:1..17      “At what time?”
 0/159:1..29      “Ten will be early enough.”
 0/160:1..38      “I shall be at Baker Street at ten.”
@@ -555,7 +557,6 @@ expression: dump_pages(chapter.pages())
 0/161:69..135    kindly put your army revolver in your pocket.” He waved his hand,
 0/161:135..202   turned on his heel, and disappeared in an instant among the crowd.
 0/162:1..71      I trust that I am not more dense than my neighbours, but I was always
---- page 16
 0/162:71..143    oppressed with a sense of my own stupidity in my dealings with Sherlock
 0/162:143..210   Holmes. Here I had heard what he had heard, I had seen what he had
 0/162:210..283   seen, and yet from his words it was evident that he saw clearly not only
@@ -584,6 +585,7 @@ expression: dump_pages(chapter.pages())
 0/165:1..70      “We’re hunting in couples again, Doctor, you see,” said Jones in his
 0/165:70..140    consequential way. “Our friend here is a wonderful man for starting a
 0/165:140..211   chase. All he wants is an old dog to help him to do the running down.”
+--- page 17
 0/166:1..65      “I hope a wild goose may not prove to be the end of our chase,”
 0/166:65..101    observed Mr. Merryweather gloomily.
 0/167:1..70      “You may place considerable confidence in Mr. Holmes, sir,” said the
@@ -592,7 +594,6 @@ expression: dump_pages(chapter.pages())
 0/167:222..296   the makings of a detective in him. It is not too much to say that once or
 0/167:296..370   twice, as in that business of the Sholto murder and the Agra treasure, he
 0/167:370..425   has been more nearly correct than the official force.”
---- page 17
 0/168:1..73      “Oh, if you say so, Mr. Jones, it is all right,” said the stranger with
 0/168:73..150    deference. “Still, I confess that I miss my rubber. It is the first Saturday
 0/168:150..215   night for seven-and-twenty years that I have not had my rubber.”
@@ -620,6 +621,7 @@ expression: dump_pages(chapter.pages())
 0/172:66..134    and lay back in the cab humming the tunes which he had heard in the
 0/172:134..210   afternoon. We rattled through an endless labyrinth of gas-lit streets until
 0/172:210..245   we emerged into Farrington Street.
+--- page 18
 0/173:1..60      “We are close there now,” my friend remarked. “This fellow
 0/173:60..126    Merryweather is a bank director, and personally interested in the
 0/173:126..199   matter. I thought it as well to have Jones with us also. He is not a bad
@@ -629,7 +631,6 @@ expression: dump_pages(chapter.pages())
 0/174:1..62      We had reached the same crowded thoroughfare in which we had
 0/174:62..124    found ourselves in the morning. Our cabs were dismissed, and,
 0/174:124..192   following the guidance of Mr. Merryweather, we passed down a narrow
---- page 18
 0/174:192..262   passage and through a side door, which he opened for us. Within there
 0/174:262..335   was a small corridor, which ended in a very massive iron gate. This also
 0/174:335..399   was opened, and led down a flight of winding stone steps, which
@@ -657,6 +658,7 @@ expression: dump_pages(chapter.pages())
 0/179:137..211   they will not lose a minute, for the sooner they do their work the longer
 0/179:211..281   time they will have for their escape. We are at present, Doctor—as no
 0/179:281..351   doubt you have divined—in the cellar of the City branch of one of the
+--- page 19
 0/179:351..422   principal London banks. Mr. Merryweather is the chairman of directors,
 0/179:422..492   and he will explain to you that there are reasons why the more daring
 0/179:492..566   criminals of London should take a considerable interest in this cellar at
@@ -666,7 +668,6 @@ expression: dump_pages(chapter.pages())
 0/181:1..21      “Your French gold?”
 0/182:1..67      “Yes. We had occasion some months ago to strengthen our resources
 0/182:67..131    and borrowed for that purpose 30,000 napoleons from the Bank of
---- page 19
 0/182:131..201   France. It has become known that we have never had occasion to unpack
 0/182:201..277   the money, and that it is still lying in our cellar. The crate upon which I
 0/182:277..346   sit contains 2,000 napoleons packed between layers of lead foil. Our
@@ -693,6 +694,7 @@ expression: dump_pages(chapter.pages())
 0/186:214..284   before experienced. The smell of hot metal remained to assure us that
 0/186:284..359   the light was still there, ready to flash out at a moment’s notice. To me,
 0/186:359..430   with my nerves worked up to a pitch of expectancy, there was something
+--- page 20
 0/186:430..503   depressing and subduing in the sudden gloom, and in the cold dank air of
 0/186:503..514   the vault.
 0/187:1..62      “They have but one retreat,” whispered Holmes. “That is back
@@ -703,7 +705,6 @@ expression: dump_pages(chapter.pages())
 0/189:68..75     wait.”
 0/190:1..67      What a time it seemed! From comparing notes afterwards it was but
 0/190:67..137    an hour and a quarter, yet it appeared to me that the night must have
---- page 20
 0/190:137..205   almost gone, and the dawn be breaking above us. My limbs were weary
 0/190:205..278   and stiff, for I feared to change my position; yet my nerves were worked
 0/190:278..349   up to the highest pitch of tension, and my hearing was so acute that I
@@ -729,6 +730,7 @@ expression: dump_pages(chapter.pages())
 0/192:416..491   upon the edge. In another instant he stood at the side of the hole and was
 0/192:491..564   hauling after him a companion, lithe and small like himself, with a pale
 0/192:564..599   face and a shock of very red hair.
+--- page 21
 0/193:1..74      “It’s all clear,” he whispered. “Have you the chisel and the bags? Great
 0/193:74..125    Scott! Jump, Archie, jump, and I’ll swing for it!”
 0/194:1..71      Sherlock Holmes had sprung out and seized the intruder by the collar.
@@ -740,7 +742,6 @@ expression: dump_pages(chapter.pages())
 0/195:71..77     all.”
 0/196:1..72      “So I see,” the other answered with the utmost coolness. “I fancy that
 0/196:72..136    my pal is all right, though I see you have got his coat-tails.”
---- page 21
 0/197:1..65      “There are three men waiting for him at the door,” said Holmes.
 0/198:1..70      “Oh, indeed! You seem to have done the thing very completely. I must
 0/198:70..87     compliment you.”
@@ -765,6 +766,7 @@ expression: dump_pages(chapter.pages())
 0/205:1..72      “I have had one or two little scores of my own to settle with Mr. John
 0/205:72..145    Clay,” said Holmes. “I have been at some small expense over this matter,
 0/205:145..213   which I shall expect the bank to refund, but beyond that I am amply
+--- page 22
 0/205:213..282   repaid by having had an experience which is in many ways unique, and
 0/205:282..350   by hearing the very remarkable narrative of the Red-headed League.”
 0/206:1..70      “You see, Watson,” he explained in the early hours of the morning as
@@ -777,7 +779,6 @@ expression: dump_pages(chapter.pages())
 0/206:510..572   doubt suggested to Clay’s ingenious mind by the colour of his
 0/206:572..642   accomplice’s hair. The £ 4 a week was a lure which must draw him, and
 0/206:642..711   what was it to them, who were playing for thousands? They put in the
---- page 22
 0/206:711..778   advertisement, one rogue has the temporary office, the other rogue
 0/206:778..850   incites the man to apply for it, and together they manage to secure his
 0/206:850..919   absence every morning in the week. From the time that I heard of the
@@ -802,6 +803,7 @@ expression: dump_pages(chapter.pages())
 0/209:141..215   whether the cellar stretched out in front or behind. It was not in front.
 0/209:215..289   Then I rang the bell, and, as I hoped, the assistant answered it. We have
 0/209:289..362   had some skirmishes, but we had never set eyes upon each other before. I
+--- page 23
 0/209:362..435   hardly looked at his face. His knees were what I wished to see. You must
 0/209:435..501   yourself have remarked how worn, wrinkled, and stained they were.
 0/209:501..570   They spoke of those hours of burrowing. The only remaining point was
@@ -814,7 +816,6 @@ expression: dump_pages(chapter.pages())
 0/210:63..80     night?” I asked.
 0/211:1..72      “Well, when they closed their League offices that was a sign that they
 0/211:72..143    cared no longer about Mr. Jabez Wilson’s presence—in other words, that
---- page 23
 0/211:143..214   they had completed their tunnel. But it was essential that they should
 0/211:214..287   use it soon, as it might be discovered, or the bullion might be removed.
 0/211:287..356   Saturday would suit them better than any other day, as it would give

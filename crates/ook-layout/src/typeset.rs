@@ -1,11 +1,21 @@
 //! Typesetting and pagination (#13): each text block becomes one parley layout, and its lines
-//! fill pages greedily. Only text blocks split, between lines. A vertical margin that would sit
-//! at the top of a page is dropped. A box with borders or vertical padding closes at the foot of
-//! a page and reopens at the top of the next, with room for its closing edges kept on the page
-//! (#157); list markers hang beside their item's first line. Orphans, widows and break
-//! properties are #158.
+//! fill pages. Only text blocks split, between lines. A vertical margin that would sit at the
+//! top of a page is dropped. A box with borders or vertical padding closes at the foot of a page
+//! and reopens at the top of the next, with room for its closing edges kept on the page (#157);
+//! list markers hang beside their item's first line.
+//!
+//! Where a page breaks (#158): the block tree is first planned into a flat list of [`Event`]s
+//! (margins, box edges, block starts and ends, lines), then the [`Paginator`] walks it, filling
+//! the page. Before each line but a page's first it notes a [`Checkpoint`]: the paginator's state
+//! there and which break rules a break there would go against (`orphans`, `widows`,
+//! `break-*: avoid`). When a line doesn't fit, the page breaks at the latest checkpoint that goes
+//! against none, else the latest that goes against the fewest kinds, and the walk goes on from
+//! there. Every page keeps at least its first line, so a rule never blocks progress. A forced
+//! break (`break-before`/`-after: page`) ends the page where it stands, unless the page has no
+//! text yet: then there's nothing to end, so no page is left empty.
 
 use std::borrow::Cow;
+use std::cmp::Reverse;
 use std::collections::HashMap;
 
 use ook_core::ReadingSettings;
@@ -17,7 +27,7 @@ use parley::{
 use crate::blocks::{Block, BlockTree, InlineStyle, Marker, TextBlock};
 use crate::fonts::FontLibrary;
 use crate::page::{Glyph, GlyphRun, Page, Segment};
-use crate::style::{BASE_FONT_SIZE, TextAlign};
+use crate::style::{BASE_FONT_SIZE, Break, TextAlign};
 
 /// The size of the area a chapter is laid out for, in points.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -67,22 +77,29 @@ pub(crate) fn paginate(
     viewport: Viewport,
 ) -> Vec<Page> {
     let geometry = Geometry::new(viewport, settings, fonts);
+    let plan = Planner::plan(tree, fonts, lcx, geometry);
     let mut p = Paginator {
         fonts,
         lcx,
         geometry,
+        plan: &plan,
         pages: Vec::new(),
         page: new_page(viewport),
         y: 0.0,
         at_top: true,
-        boxes: Vec::new(),
+        tops: vec![None; plan.boxes.len()],
         open: Vec::new(),
         pending: Vec::new(),
         markers: Vec::new(),
-        block: 0,
+        blocks: Vec::new(),
+        avoid: false,
+        first: None,
+        last: None,
+        checkpoints: Vec::new(),
     };
-    for child in &tree.body.children {
-        p.block(child, geometry.x, geometry.column);
+    let mut at = 0;
+    while at < plan.events.len() {
+        at = p.event(at);
     }
     p.finish()
 }
@@ -107,8 +124,6 @@ struct EdgeBox {
     width: f32,
     border: [f32; 4],
     padding: [f32; 4],
-    /// Where its border box starts on the current page: `None` until its top edge is placed.
-    top: Option<f32>,
 }
 
 impl EdgeBox {
@@ -133,6 +148,7 @@ enum Pending {
 }
 
 /// A list item's marker waiting for the item's first line (#157).
+#[derive(Clone)]
 struct PendingMarker {
     marker: Marker,
     /// Where the marker's right edge goes: the item's content edge, less the gap.
@@ -142,36 +158,126 @@ struct PendingMarker {
 /// The gap between a list marker and its item's text, in the item's ems (fog).
 const MARKER_GAP: f32 = 0.5;
 
-struct Paginator<'a> {
-    fonts: &'a mut FontLibrary,
-    lcx: &'a mut LayoutContext<()>,
-    geometry: Geometry,
-    pages: Vec<Page>,
-    page: Page,
-    /// How far down the content area the next line goes.
-    y: f32,
-    /// Nothing but reopened edges is on the page yet: a margin here is dropped (#13).
-    at_top: bool,
-    /// Every edge box so far, by index.
-    boxes: Vec<EdgeBox>,
-    /// The edge boxes open around what's being laid out, outermost first.
-    open: Vec<usize>,
-    pending: Vec<Pending>,
-    markers: Vec<PendingMarker>,
-    /// The next text block's index.
-    block: usize,
+/// One step of a planned chapter, in reading order.
+enum Event {
+    /// A block starts: its `break-before`, and whether it's kept on one page.
+    Enter {
+        before: Break,
+        keep: bool,
+    },
+    /// A block ends: its `break-after`.
+    Leave(Break),
+    /// A vertical margin.
+    Margin(f32),
+    /// Edge box `i` opens or closes.
+    Open(usize),
+    Close(usize),
+    /// A list item's marker, for the next line.
+    Marker(PendingMarker),
+    /// A block's markers no line took (an item with no text): dropped, down to this many.
+    DropMarkers(usize),
+    /// Line `line` of text block `text`.
+    Line {
+        text: usize,
+        line: usize,
+    },
 }
 
-impl Paginator<'_> {
+/// A text block, laid out.
+struct Text<'t> {
+    block: &'t TextBlock,
+    layout: Layout<()>,
+    chars: CharIndex,
+    /// Its left edge.
+    x: f32,
+}
+
+/// A chapter as the paginator walks it: its events, its edge boxes and its text blocks (by
+/// index in reading order, the index a [`Segment`] names).
+struct Plan<'t> {
+    events: Vec<Event>,
+    boxes: Vec<EdgeBox>,
+    texts: Vec<Text<'t>>,
+}
+
+impl Plan<'_> {
+    fn line_height(&self, text: usize, line: usize) -> f32 {
+        line_height(&self.texts[text].layout.get(line).expect("a planned line"))
+    }
+
+    /// How tall `events` stand on a page of their own: their lines and edges, with the margins
+    /// between them collapsed and the leading ones dropped, as the paginator places them.
+    fn height(&self, events: &[Event]) -> f32 {
+        let (mut height, mut margin, mut leading) = (0.0, 0.0f32, true);
+        for event in events {
+            let step = match *event {
+                Event::Margin(m) => {
+                    margin = margin.max(m);
+                    continue;
+                }
+                Event::Open(i) => self.boxes[i].top_edge(),
+                Event::Close(i) => self.boxes[i].bottom_edge(),
+                Event::Line { text, line } => self.line_height(text, line).max(f32::MIN_POSITIVE),
+                _ => continue,
+            };
+            if step > 0.0 {
+                if !leading {
+                    height += margin;
+                }
+                (margin, leading) = (0.0, false);
+                height += step;
+            }
+        }
+        height
+    }
+}
+
+/// Turns the block tree into a [`Plan`]: the edges' clamps (#157) and each text block's lines.
+struct Planner<'t, 'f> {
+    fonts: &'f mut FontLibrary,
+    lcx: &'f mut LayoutContext<()>,
+    geometry: Geometry,
+    plan: Plan<'t>,
+    /// The edge boxes open around what's being planned, outermost first.
+    open: Vec<usize>,
+    /// Markers no line has taken yet.
+    markers: usize,
+}
+
+impl<'t> Planner<'t, '_> {
+    fn plan(tree: &'t BlockTree, fonts: &mut FontLibrary, lcx: &mut LayoutContext<()>, geometry: Geometry) -> Plan<'t> {
+        let mut planner = Planner {
+            fonts,
+            lcx,
+            geometry,
+            plan: Plan {
+                events: Vec::new(),
+                boxes: Vec::new(),
+                texts: Vec::new(),
+            },
+            open: Vec::new(),
+            markers: 0,
+        };
+        for child in &tree.body.children {
+            planner.block(child, geometry.x, geometry.column);
+        }
+        planner.plan
+    }
+
     fn clamp_margin(&self, m: f32) -> f32 {
         m.clamp(0.0, self.geometry.height)
     }
 
-    fn block(&mut self, block: &Block, x: f32, width: f32) {
+    fn block(&mut self, block: &'t Block, x: f32, width: f32) {
         let (style, marker) = match block {
             Block::Container(c) => (&c.style, &c.marker),
             Block::Text(t) => (&t.style, &t.marker),
         };
+        let enter = self.plan.events.len();
+        self.plan.events.push(Event::Enter {
+            before: style.break_before,
+            keep: false,
+        });
         let [top, right, bottom, left] = style.margin;
         // Each side's margin, border and padding, with every enclosing block's on that side,
         // come to at most a third of the column (ADR-0002), so text always keeps a third of it
@@ -187,35 +293,36 @@ impl Paginator<'_> {
         // margin, an edge isn't dropped at a page top, and every open box reopens there, so a
         // line always has a third of the page.
         let page = g.height / 3.0;
-        let used_top: f32 = self.open.iter().map(|&i| self.boxes[i].top_edge()).sum();
-        let used_bottom: f32 = self.open.iter().map(|&i| self.boxes[i].bottom_edge()).sum();
+        let boxes = &self.plan.boxes;
+        let used_top: f32 = self.open.iter().map(|&i| boxes[i].top_edge()).sum();
+        let used_bottom: f32 = self.open.iter().map(|&i| boxes[i].bottom_edge()).sum();
         let [bt, pt] = fit(page - used_top, [style.border[0], style.padding[0]]);
         let [bb, pb] = fit(page - used_bottom, [style.border[2], style.padding[2]]);
         let (border, padding) = ([bt, br, bb, bl], [pt, pr, pb, pl]);
         let (x, width) = (x + left, (width - left - right).max(1.0));
-        self.margin(self.clamp_margin(top));
+        self.plan.events.push(Event::Margin(self.clamp_margin(top)));
         let edges = border.iter().any(|b| *b > 0.0) || padding[0] > 0.0 || padding[2] > 0.0;
         let edge_box = edges.then(|| {
-            self.boxes.push(EdgeBox {
+            self.plan.boxes.push(EdgeBox {
                 x,
                 width,
                 border,
                 padding,
-                top: None,
             });
-            let i = self.boxes.len() - 1;
+            let i = self.plan.boxes.len() - 1;
             self.open.push(i);
-            self.pending.push(Pending::Open(i));
+            self.plan.events.push(Event::Open(i));
             i
         });
         let inset = border[3] + padding[3];
         let (x, width) = (x + inset, (width - inset - border[1] - padding[1]).max(1.0));
-        let owner = self.markers.len();
+        let owner = self.markers;
         if let Some(marker) = marker {
-            self.markers.push(PendingMarker {
+            self.markers += 1;
+            self.plan.events.push(Event::Marker(PendingMarker {
                 marker: marker.clone(),
                 right: x - MARKER_GAP * style.font_size,
-            });
+            }));
         }
         match block {
             Block::Container(c) => {
@@ -223,17 +330,205 @@ impl Paginator<'_> {
                     self.block(child, x, width);
                 }
             }
-            Block::Text(t) => {
-                self.text(t, x, width);
-                self.block += 1;
-            }
+            Block::Text(t) => self.text(t, x, width),
         }
         // A marker no line took (an item with no text) isn't drawn.
-        self.markers.truncate(owner);
-        if let Some(i) = edge_box {
-            self.close(i);
+        if self.markers > owner {
+            self.markers = owner;
+            self.plan.events.push(Event::DropMarkers(owner));
         }
-        self.margin(self.clamp_margin(bottom));
+        if let Some(i) = edge_box {
+            self.open.pop();
+            self.plan.events.push(Event::Close(i));
+        }
+        // `break-inside: avoid` keeps the block on one page when it fits on an empty one, with
+        // the open boxes' edges around it; else it splits as any block does (#13).
+        if style.break_inside_avoid {
+            let boxes = &self.plan.boxes;
+            let edges: f32 = self
+                .open
+                .iter()
+                .map(|&i| boxes[i].top_edge() + boxes[i].bottom_edge())
+                .sum();
+            let fits = self.plan.height(&self.plan.events[enter + 1..]) + edges <= g.height + 0.01;
+            if let Event::Enter { keep, .. } = &mut self.plan.events[enter] {
+                *keep = fits;
+            }
+        }
+        self.plan.events.push(Event::Leave(style.break_after));
+        self.plan.events.push(Event::Margin(self.clamp_margin(bottom)));
+    }
+
+    fn text(&mut self, block: &'t TextBlock, x: f32, width: f32) {
+        let layout = self.layout(block, width);
+        let text = self.plan.texts.len();
+        for line in 0..layout.len() {
+            self.plan.events.push(Event::Line { text, line });
+        }
+        if !layout.is_empty() {
+            self.markers = 0;
+        }
+        self.plan.texts.push(Text {
+            block,
+            layout,
+            chars: CharIndex::new(&block.text),
+            x,
+        });
+    }
+
+    fn layout(&mut self, block: &TextBlock, width: f32) -> Layout<()> {
+        let family = self.fonts.family().to_owned();
+        let style = &block.style;
+        let mut b = self.lcx.ranged_builder(&mut self.fonts.cx, &block.text, 1.0, false);
+        b.push_default(StyleProperty::FontFamily(FontFamily::Single(FontFamilyName::Named(
+            Cow::Owned(family),
+        ))));
+        b.push_default(StyleProperty::FontSize(style.font_size));
+        b.push_default(StyleProperty::LineHeight(LineHeight::FontSizeRelative(
+            style.line_height,
+        )));
+        b.push_default(StyleProperty::FontWeight(FontWeight::new(style.font_weight as f32)));
+        for span in &block.spans {
+            let s = span.style;
+            b.push(StyleProperty::FontSize(s.font_size), span.range.clone());
+            b.push(
+                StyleProperty::FontWeight(FontWeight::new(s.font_weight as f32)),
+                span.range.clone(),
+            );
+            if s.italic {
+                b.push(StyleProperty::FontStyle(FontStyle::Italic), span.range.clone());
+            }
+        }
+        let mut layout = b.build(&block.text);
+        if style.text_indent != 0.0 {
+            layout.set_text_indent(
+                style.text_indent,
+                IndentOptions {
+                    each_line: false,
+                    hanging: false,
+                },
+            );
+        }
+        layout.break_all_lines(Some(width));
+        let align = match style.text_align {
+            TextAlign::Start => Alignment::Start,
+            TextAlign::End => Alignment::End,
+            TextAlign::Center => Alignment::Center,
+            TextAlign::Justify => Alignment::Justify,
+        };
+        layout.align(align, AlignmentOptions::default());
+        layout
+    }
+}
+
+/// A block open around what's being laid out, for `break-inside` (#13).
+#[derive(Clone, Copy)]
+struct OpenBlock {
+    /// `break-inside: avoid`, and it fits on a page.
+    keep: bool,
+    /// It has a line on a page: a break now would be inside it.
+    started: bool,
+}
+
+/// Which kinds of break rule a break goes against, compared in order: `avoid` is a preference
+/// (#13), so a break that goes against an `avoid` only is taken before one that leaves a block
+/// fewer than its `orphans` or `widows` lines.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct Cost {
+    /// Fewer than `orphans` lines of a block left above it, or `widows` below.
+    lines: bool,
+    /// A `break-before`/`-after: avoid` between the lines, or a kept block around them.
+    avoid: bool,
+}
+
+/// Where a page could break: before the line at event `cursor`, and the paginator's state there.
+struct Checkpoint {
+    cursor: usize,
+    cost: Cost,
+    y: f32,
+    at_top: bool,
+    /// The page's runs, fills, text, rects, soft breaks and segments, by length: they only grow.
+    lens: [usize; 6],
+    open: Vec<usize>,
+    /// The tops of the boxes open or pending.
+    tops: Vec<(usize, Option<f32>)>,
+    pending: Vec<Pending>,
+    markers: Vec<PendingMarker>,
+    blocks: Vec<OpenBlock>,
+    avoid: bool,
+    last: Option<(usize, usize)>,
+}
+
+struct Paginator<'a, 't> {
+    fonts: &'a mut FontLibrary,
+    lcx: &'a mut LayoutContext<()>,
+    geometry: Geometry,
+    plan: &'a Plan<'t>,
+    pages: Vec<Page>,
+    page: Page,
+    /// How far down the content area the next line goes.
+    y: f32,
+    /// Nothing but reopened edges is on the page yet: a margin here is dropped (#13).
+    at_top: bool,
+    /// Where each edge box starts on the current page: `None` until its top edge is placed.
+    tops: Vec<Option<f32>>,
+    /// The edge boxes open around what's being laid out, outermost first.
+    open: Vec<usize>,
+    pending: Vec<Pending>,
+    markers: Vec<PendingMarker>,
+    /// The blocks open around what's being laid out, outermost first.
+    blocks: Vec<OpenBlock>,
+    /// A break before the next line would cross a `break-before`/`-after: avoid`.
+    avoid: bool,
+    /// The page's first line and its last so far: a text block's index and the line's.
+    first: Option<(usize, usize)>,
+    last: Option<(usize, usize)>,
+    /// Where this page could break, in order.
+    checkpoints: Vec<Checkpoint>,
+}
+
+impl Paginator<'_, '_> {
+    /// Handles event `at`; returns the next event's index.
+    fn event(&mut self, at: usize) -> usize {
+        let plan = self.plan;
+        match &plan.events[at] {
+            Event::Enter { before, keep } => {
+                self.breaks(*before);
+                self.blocks.push(OpenBlock {
+                    keep: *keep,
+                    started: false,
+                });
+            }
+            Event::Leave(after) => {
+                self.blocks.pop();
+                self.breaks(*after);
+            }
+            Event::Margin(m) => self.margin(*m),
+            Event::Open(i) => {
+                self.tops[*i] = None;
+                self.open.push(*i);
+                self.pending.push(Pending::Open(*i));
+            }
+            Event::Close(i) => self.close(*i),
+            Event::Marker(m) => self.markers.push(m.clone()),
+            Event::DropMarkers(n) => self.markers.truncate(*n),
+            Event::Line { text, line } => return self.line(at, *text, *line),
+        }
+        at + 1
+    }
+
+    /// A `break-before` or `break-after` here.
+    fn breaks(&mut self, rule: Break) {
+        match rule {
+            Break::Auto => {}
+            Break::Avoid => self.avoid = true,
+            // A forced break on a page with no text yet would leave it empty: it's skipped (#13).
+            Break::Page => {
+                if !self.page.text.is_empty() {
+                    self.break_page();
+                }
+            }
+        }
     }
 
     fn margin(&mut self, m: f32) {
@@ -249,9 +544,9 @@ impl Paginator<'_> {
     fn close(&mut self, i: usize) {
         self.open.pop();
         self.pending.push(Pending::Close(i));
-        if self.boxes[i].top.is_none() {
+        if self.tops[i].is_none() {
             // Not inside a box that's still waiting for its top edge: that one places it.
-            let waiting = self.open.iter().any(|&j| self.boxes[j].top.is_none());
+            let waiting = self.open.iter().any(|&j| self.tops[j].is_none());
             if !waiting && self.pending_end(false) <= self.geometry.height + 0.01 {
                 self.flush(false);
             }
@@ -261,8 +556,9 @@ impl Paginator<'_> {
         // (margins, empty boxes) may not, and then it's dropped, as a margin at a break is.
         if self.pending_end(false) > self.geometry.height + 0.01 {
             log::debug!("dropped what didn't fit before a box's bottom edge at a page's end");
+            let tops = &self.tops;
             self.pending
-                .retain(|p| matches!(p, Pending::Close(j) if self.boxes[*j].top.is_some()));
+                .retain(|p| matches!(p, Pending::Close(j) if tops[*j].is_some()));
         }
         self.flush(false);
     }
@@ -277,7 +573,7 @@ impl Paginator<'_> {
             match *p {
                 Pending::Margin(m) => margin = f32::max(margin, m),
                 Pending::Open(i) | Pending::Close(i) => {
-                    let b = &self.boxes[i];
+                    let b = &self.plan.boxes[i];
                     let edge = if matches!(p, Pending::Open(_)) {
                         b.top_edge()
                     } else {
@@ -301,7 +597,7 @@ impl Paginator<'_> {
 
     /// The bottom edges of every open box: room a line has to leave for them (#13).
     fn reserved(&self) -> f32 {
-        self.open.iter().map(|&i| self.boxes[i].bottom_edge()).sum()
+        self.open.iter().map(|&i| self.plan.boxes[i].bottom_edge()).sum()
     }
 
     /// Places what's pending: before a line (`line`), every margin; else the margins after the
@@ -318,24 +614,24 @@ impl Paginator<'_> {
             match p {
                 Pending::Margin(m) => margin = f32::max(margin, m),
                 Pending::Open(i) => {
-                    if self.boxes[i].top_edge() > 0.0 {
+                    if self.plan.boxes[i].top_edge() > 0.0 {
                         self.settle(&mut margin, &mut leading, &mut waiting);
-                        self.boxes[i].top = Some(self.y);
-                        self.y += self.boxes[i].top_edge();
+                        self.tops[i] = Some(self.y);
+                        self.y += self.plan.boxes[i].top_edge();
                     } else {
                         waiting.push(i);
                     }
                 }
                 Pending::Close(i) => {
-                    if self.boxes[i].bottom_edge() > 0.0 {
+                    if self.plan.boxes[i].bottom_edge() > 0.0 {
                         self.settle(&mut margin, &mut leading, &mut waiting);
-                        self.y += self.boxes[i].bottom_edge();
+                        self.y += self.plan.boxes[i].bottom_edge();
                     } else {
                         // Margins collapse through its bottom; the boxes waiting start where it
                         // ends, at its (empty) content.
                         let y = self.y;
                         for w in waiting.drain(..) {
-                            self.boxes[w].top = Some(y);
+                            self.tops[w] = Some(y);
                         }
                     }
                     self.draw_box(i);
@@ -363,15 +659,15 @@ impl Paginator<'_> {
         }
         (*margin, *leading) = (0.0, false);
         for i in waiting.drain(..) {
-            self.boxes[i].top = Some(self.y);
+            self.tops[i] = Some(self.y);
         }
     }
 
     /// Draws edge box `i`'s borders on this page, from its top to `y`, the end of its bottom
     /// edge, as fills in ink.
     fn draw_box(&mut self, i: usize) {
-        let b = &self.boxes[i];
-        let top = self.geometry.top + b.top.unwrap_or(self.y);
+        let b = &self.plan.boxes[i];
+        let top = self.geometry.top + self.tops[i].unwrap_or(self.y);
         let height = self.geometry.top + self.y - top;
         let [bt, br, bb, bl] = b.border;
         let fills = [
@@ -385,16 +681,17 @@ impl Paginator<'_> {
             .extend(fills.into_iter().filter(|f| f[2] > 0.0 && f[3] > 0.0));
     }
 
-    /// Makes room for a line `height` tall: a new page when it and the open boxes' bottom edges
-    /// don't fit (a page always takes its first line), then whatever is pending above it.
+    /// Whether a line `height` tall fits on the page after what's pending, leaving room for the
+    /// open boxes' bottom edges.
+    fn fits(&self, height: f32) -> bool {
+        self.pending_end(true) + height <= self.geometry.height + 0.01
+    }
+
+    /// Places what's pending above a line `height` tall: all of it when it fits; on a page's
+    /// first line that still doesn't fit, the margins and empty boxes pending above it are shed,
+    /// and what's left, the open boxes' edges, comes to at most two thirds of the page.
     fn make_room(&mut self, height: f32) {
-        let fits = |p: &Self| p.pending_end(true) + height <= p.geometry.height + 0.01;
-        if !fits(self) && !self.page.text.is_empty() {
-            self.break_page();
-        }
-        // A page's first line that still doesn't fit sheds the margins and empty boxes pending
-        // above it: what's left, the open boxes' edges, comes to at most two thirds of the page.
-        if !fits(self) {
+        if !self.fits(height) {
             let open = self.open.clone();
             self.pending
                 .retain(|p| matches!(p, Pending::Open(i) if open.contains(i)));
@@ -406,14 +703,9 @@ impl Paginator<'_> {
     /// bottom edge, innermost first, and reopens at the top of the next page with its top edge
     /// (CSS's `box-decoration-break: clone`, #13).
     fn break_page(&mut self) {
-        let placed: Vec<usize> = self
-            .open
-            .iter()
-            .copied()
-            .filter(|&i| self.boxes[i].top.is_some())
-            .collect();
+        let placed: Vec<usize> = self.open.iter().copied().filter(|&i| self.tops[i].is_some()).collect();
         for &i in placed.iter().rev() {
-            self.y += self.boxes[i].bottom_edge();
+            self.y += self.plan.boxes[i].bottom_edge();
             self.draw_box(i);
         }
         let full = std::mem::replace(&mut self.page, new_page(self.geometry.viewport));
@@ -421,24 +713,121 @@ impl Paginator<'_> {
         self.y = 0.0;
         self.at_top = true;
         for &i in &placed {
-            self.boxes[i].top = Some(self.y);
-            self.y += self.boxes[i].top_edge();
+            self.tops[i] = Some(self.y);
+            self.y += self.plan.boxes[i].top_edge();
+        }
+        // The checkpoints were this page's; the next page's first line starts its count.
+        self.first = None;
+        self.checkpoints.clear();
+    }
+
+    /// Line `line` of text block `text`, at event `at`. On a page with lines, the break before it
+    /// is a checkpoint; if it doesn't fit, the page breaks at the best checkpoint and the walk
+    /// goes on from there.
+    fn line(&mut self, at: usize, text: usize, line: usize) -> usize {
+        let plan = self.plan;
+        let t = &plan.texts[text];
+        let l = t.layout.get(line).expect("a planned line");
+        let height = line_height(&l);
+        if !self.page.text.is_empty() {
+            let cost = self.cost(text, line);
+            self.checkpoints.push(self.checkpoint(at, cost));
+            if !self.fits(height) {
+                // The latest of the least costly: a break that keeps every rule if there is one
+                // on the page. The page keeps its first line whichever it is.
+                let (best, _) = self
+                    .checkpoints
+                    .iter()
+                    .enumerate()
+                    .min_by_key(|(i, c)| (c.cost, Reverse(*i)))
+                    .expect("this line's checkpoint");
+                let checkpoint = self.checkpoints.swap_remove(best);
+                let cursor = checkpoint.cursor;
+                self.restore(checkpoint);
+                self.break_page();
+                return cursor;
+            }
+        }
+        self.make_room(height);
+        let top = self.geometry.top + self.y;
+        self.place_line(&l, t.block, &t.chars, t.x, top, text);
+        for m in std::mem::take(&mut self.markers) {
+            self.draw_marker(&m, &l, t.block, top);
+        }
+        self.y += height;
+        for b in &mut self.blocks {
+            b.started = true;
+        }
+        self.first.get_or_insert((text, line));
+        self.last = Some((text, line));
+        self.avoid = false;
+        at + 1
+    }
+
+    /// The rules a break before line `line` of text block `text` would go against.
+    fn cost(&self, text: usize, line: usize) -> Cost {
+        // A break inside a kept block. (One that fits on a page is split only when no break
+        // keeps every rule, and then what's left of it fits on the next.)
+        let kept = self.blocks.iter().any(|b| b.keep && b.started);
+        let lines = self.last.is_some_and(|(t, _)| t == text) && {
+            let style = &self.plan.texts[text].block.style;
+            let above = match self.first {
+                Some((t, first)) if t == text => line - first,
+                _ => line,
+            };
+            let below = self.plan.texts[text].layout.len() - line;
+            above < style.orphans as usize || below < style.widows as usize
+        };
+        Cost {
+            lines,
+            avoid: self.avoid || kept,
         }
     }
 
-    fn text(&mut self, block: &TextBlock, x: f32, width: f32) {
-        let layout = self.layout(block, width);
-        let chars = CharIndex::new(&block.text);
-        for line in layout.lines() {
-            let height = line_height(&line);
-            self.make_room(height);
-            let top = self.geometry.top + self.y;
-            self.place_line(&line, block, &chars, x, top);
-            for m in std::mem::take(&mut self.markers) {
-                self.draw_marker(&m, &line, block, top);
-            }
-            self.y += height;
+    fn checkpoint(&self, cursor: usize, cost: Cost) -> Checkpoint {
+        let p = &self.page;
+        let boxes = self.open.iter().copied().chain(self.pending.iter().map(|p| match *p {
+            Pending::Open(i) | Pending::Close(i) => i,
+            Pending::Margin(_) => usize::MAX,
+        }));
+        Checkpoint {
+            cursor,
+            cost,
+            y: self.y,
+            at_top: self.at_top,
+            lens: [
+                p.runs.len(),
+                p.fills.len(),
+                p.text.len(),
+                p.rects.len(),
+                p.soft_breaks.len(),
+                p.segments.len(),
+            ],
+            open: self.open.clone(),
+            tops: boxes.filter(|&i| i != usize::MAX).map(|i| (i, self.tops[i])).collect(),
+            pending: self.pending.clone(),
+            markers: self.markers.clone(),
+            blocks: self.blocks.clone(),
+            avoid: self.avoid,
+            last: self.last,
         }
+    }
+
+    /// Back to `c`: the page as it was there, and everything after it undone.
+    fn restore(&mut self, c: Checkpoint) {
+        let p = &mut self.page;
+        let [runs, fills, text, rects, soft_breaks, segments] = c.lens;
+        p.runs.truncate(runs);
+        p.fills.truncate(fills);
+        p.text.truncate(text);
+        p.rects.truncate(rects);
+        p.soft_breaks.truncate(soft_breaks);
+        p.segments.truncate(segments);
+        for (i, top) in c.tops {
+            self.tops[i] = top;
+        }
+        (self.y, self.at_top, self.avoid, self.last) = (c.y, c.at_top, c.avoid, c.last);
+        (self.open, self.pending, self.markers, self.blocks) = (c.open, c.pending, c.markers, c.blocks);
     }
 
     /// Draws a list item's marker beside its first line, `line` at `top` (#157), hanging left of
@@ -506,53 +895,18 @@ impl Paginator<'_> {
         }
     }
 
-    fn layout(&mut self, block: &TextBlock, width: f32) -> Layout<()> {
-        let family = self.fonts.family().to_owned();
-        let style = &block.style;
-        let mut b = self.lcx.ranged_builder(&mut self.fonts.cx, &block.text, 1.0, false);
-        b.push_default(StyleProperty::FontFamily(FontFamily::Single(FontFamilyName::Named(
-            Cow::Owned(family),
-        ))));
-        b.push_default(StyleProperty::FontSize(style.font_size));
-        b.push_default(StyleProperty::LineHeight(LineHeight::FontSizeRelative(
-            style.line_height,
-        )));
-        b.push_default(StyleProperty::FontWeight(FontWeight::new(style.font_weight as f32)));
-        for span in &block.spans {
-            let s = span.style;
-            b.push(StyleProperty::FontSize(s.font_size), span.range.clone());
-            b.push(
-                StyleProperty::FontWeight(FontWeight::new(s.font_weight as f32)),
-                span.range.clone(),
-            );
-            if s.italic {
-                b.push(StyleProperty::FontStyle(FontStyle::Italic), span.range.clone());
-            }
-        }
-        let mut layout = b.build(&block.text);
-        if style.text_indent != 0.0 {
-            layout.set_text_indent(
-                style.text_indent,
-                IndentOptions {
-                    each_line: false,
-                    hanging: false,
-                },
-            );
-        }
-        layout.break_all_lines(Some(width));
-        let align = match style.text_align {
-            TextAlign::Start => Alignment::Start,
-            TextAlign::End => Alignment::End,
-            TextAlign::Center => Alignment::Center,
-            TextAlign::Justify => Alignment::Justify,
-        };
-        layout.align(align, AlignmentOptions::default());
-        layout
-    }
-
     /// Adds one line to the page with its left edge at `dx` and its top at `top`: its glyph
     /// runs, its chars with a box each, then a `'\n'`.
-    fn place_line(&mut self, line: &parley::Line<'_, ()>, block: &TextBlock, chars: &CharIndex, dx: f32, top: f32) {
+    #[allow(clippy::too_many_arguments)]
+    fn place_line(
+        &mut self,
+        line: &parley::Line<'_, ()>,
+        block: &TextBlock,
+        chars: &CharIndex,
+        dx: f32,
+        top: f32,
+        index: usize,
+    ) {
         let height = line_height(line);
         let dy = top - line.metrics().block_min_coord;
         let range = line.text_range();
@@ -614,7 +968,7 @@ impl Paginator<'_> {
         }
         self.page.segments.push(Segment {
             text: start..self.page.text.len(),
-            block: self.block,
+            block: index,
             path: block.path.clone(),
             source: block.source[chars.at(range.start)]..block.source[chars.at(range.end)],
         });

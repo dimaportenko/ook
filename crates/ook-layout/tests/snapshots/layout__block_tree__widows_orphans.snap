@@ -1,0 +1,57 @@
+---
+source: crates/ook-layout/tests/layout/block_tree.rs
+expression: tree.to_string()
+---
+container <body> body · 16.0pt/1.40
+  text <h2> 0 · 22.4pt/1.40 w700 center margin 33.6 0.0 22.4 0.0 break-after avoid
+    "IV.⏎THE BOSCOMBE VALLEY MYSTERY"
+  text <p> 1 · 16.0pt/1.40 justify indent 24.0
+    "We were seated at breakfast one morning, my wife and I, when the maid brought in"… (141 chars)
+  text <p> 2 · 16.0pt/1.40 justify indent 24.0
+    "“Have you a couple of days to spare? Have just been wired for from the west of E"… (227 chars)
+  text <p> 3 · 16.0pt/1.40 justify indent 24.0
+    "“What do you say, dear?” said my wife, looking across at me. “Will you go?”"
+  text <p> 4 · 16.0pt/1.40 justify indent 24.0
+    "“I really don’t know what to say. I have a fairly long list at present.”"
+  text <p> 5 · 16.0pt/1.40 justify indent 24.0
+    "“Oh, Anstruther would do your work for you. You have been looking a little pale "… (195 chars)
+  text <p> 6 · 16.0pt/1.40 justify indent 24.0
+    "“I should be ungrateful if I were not, seeing what I gained through one of them,"… (165 chars)
+  text <p> 7 · 16.0pt/1.40 justify indent 24.0
+    "My experience of camp life in Afghanistan had at least had the effect of making "… (415 chars)
+  text <p> 8 · 16.0pt/1.40 justify indent 24.0
+    "“It is really very good of you to come, Watson,” said he. “It makes a considerab"… (272 chars)
+  text <p> 9 · 16.0pt/1.40 justify indent 24.0
+    "We had the carriage to ourselves save for an immense litter of papers which Holm"… (303 chars)
+  text <p> 10 · 16.0pt/1.40 justify indent 24.0
+    "“But it is profoundly true. Singularity is almost invariably a clue. The more fe"… (263 chars)
+  text <p> 11 · 16.0pt/1.40 justify indent 24.0
+    "“Have you heard anything of the case?” he asked."
+  text <p> 12 · 16.0pt/1.40 justify indent 24.0
+    "“Not a word. I have not seen a paper for some days.”"
+  text <p> 13 · 16.0pt/1.40 justify indent 24.0
+    "“The London press has not had very full accounts. I have just been looking throu"… (237 chars)
+  text <p> 14 · 16.0pt/1.40 justify indent 24.0
+    "“That sounds a little paradoxical.”"
+  text <p> 15 · 16.0pt/1.40 justify indent 24.0
+    "“It is a murder, then?”"
+  text <p> 16 · 16.0pt/1.40 justify indent 24.0
+    "“Well, it is conjectured to be so. I shall take nothing for granted until I have"… (236 chars)
+  text <p> 17 · 16.0pt/1.40 justify indent 24.0
+    "“Boscombe Valley is a country district not very far from Ross, in Herefordshire."… (1210 chars)
+  text <p> 18 · 16.0pt/1.40 justify indent 24.0 orphans 3
+    "“My dear fellow, I know you well. I know the military neatness which characteris"… (814 chars)
+  text <p> 19 · 16.0pt/1.40 justify indent 24.0
+    "“It is, I am afraid, not very encouraging to his supporters, though there are on"… (177 chars)
+  text <p> 20 · 16.0pt/1.40 justify indent 24.0
+    "“I could hardly imagine a more damning case,” I remarked. “If ever circumstantia"… (130 chars)
+  text <p> 21 · 16.0pt/1.40 justify indent 24.0
+    "“Circumstantial evidence is a very tricky thing,” answered Holmes thoughtfully. "… (919 chars)
+  text <p> 22 · 16.0pt/1.40 justify indent 24.0
+    "“Coming on the top of such a damning series of events, it was at least a most su"… (97 chars)
+  text <p> 23 · 16.0pt/1.40 justify indent 24.0
+    "“On June 3rd, that is, on Monday last, McCarthy left his house at Hatherley abou"… (453 chars)
+  text <p> 24 · 16.0pt/1.40 justify indent 24.0
+    "“‘Yes, it was gone.’"
+  text <p> 25 · 16.0pt/1.40 justify indent 24.0
+    "“The Coroner: I am afraid that I must press it."

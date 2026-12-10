@@ -1,0 +1,167 @@
+---
+source: crates/ook-layout/tests/layout/pages.rs
+expression: dump_pages(chapter.pages())
+---
+--- page 1
+0/0:0..4         III.
+0/0:4..22        A CASE OF IDENTITY
+0/1:0..71        “My dear fellow,” said Sherlock Holmes as we sat on either side of the
+0/1:71..143      fire in his lodgings at Baker Street, “life is infinitely stranger than
+0/1:143..209     anything which the mind of man could invent. We would not dare to
+0/1:209..281     conceive the things which are really mere commonplaces of existence. If
+0/1:281..355     we could fly out of that window hand in hand, hover over this great city,
+0/1:355..428     gently remove the roofs, and peep in at the queer things which are going
+0/1:428..497     on, the strange coincidences, the plannings, the cross-purposes, the
+0/1:497..566     wonderful chains of events, working through generations, and leading
+0/1:566..628     to the most outré results, it would make all fiction with its
+0/1:628..700     conventionalities and foreseen conclusions most stale and unprofitable.”
+0/2:0..70        “And yet I am not convinced of it,” I answered. “The cases which come
+0/2:70..144      to light in the papers are, as a rule, bald enough, and vulgar enough. We
+0/2:144..217     have in our police reports realism pushed to its extreme limits, and yet
+0/2:217..288     the result is, it must be confessed, neither fascinating nor artistic.”
+0/3:0..64        “A certain selection and discretion must be used in producing a
+0/3:64..139      realistic effect,” remarked Holmes. “This is wanting in the police report,
+0/3:139..213     where more stress is laid, perhaps, upon the platitudes of the magistrate
+0/3:213..286     than upon the details, which to an observer contain the vital essence of
+0/3:286..357     the whole matter. Depend upon it, there is nothing so unnatural as the
+0/3:357..370     commonplace.”
+--- page 2
+0/4:0..2         I.
+0/5:0..66        I smiled and shook my head. “I can quite understand your thinking
+0/5:66..144      so,” I said. “Of course, in your position of unofficial adviser and helper to
+0/5:144..214     everybody who is absolutely puzzled, throughout three continents, you
+0/5:214..287     are brought in contact with all that is strange and bizarre. But here”—I
+0/5:287..351     picked up the morning paper from the ground—“let us put it to a
+0/5:351..425     practical test. Here is the first heading upon which I come. ‘A husband’s
+0/5:425..499     cruelty to his wife.’ There is half a column of print, but I know without
+0/5:499..576     reading it that it is all perfectly familiar to me. There is, of course, the
+0/5:576..648     other woman, the drink, the push, the blow, the bruise, the sympathetic
+0/5:648..717     sister or landlady. The crudest of writers could invent nothing more
+0/5:717..724     crude.”
+0/6:0..64        “Indeed, your example is an unfortunate one for your argument,”
+0/6:64..137      said Holmes, taking the paper and glancing his eye down it. “This is the
+0/6:137..210     Dundas separation case, and, as it happens, I was engaged in clearing up
+0/6:210..281     some small points in connection with it. The husband was a teetotaler,
+0/6:281..349     there was no other woman, and the conduct complained of was that he
+0/6:349..419     had drifted into the habit of winding up every meal by taking out his
+0/6:419..494     false teeth and hurling them at his wife, which, you will allow, is not an
+0/6:494..570     action likely to occur to the imagination of the average story-teller. Take
+0/6:570..643     a pinch of snuff, Doctor, and acknowledge that I have scored over you in
+0/6:643..657     your example.”
+0/7:0..70        “I did at first,” she answered, “but now I know where the letters are
+0/7:70..144      without looking.” Then, suddenly realising the full purport of his words,
+0/7:144..216     she gave a violent start and looked up, with fear and astonishment upon
+0/7:216..284     her broad, good-humoured face. “You’ve heard about me, Mr. Holmes,”
+0/7:284..330     she cried, “else how could you know all that?”
+--- page 3
+0/8/0:0..63      He held out his snuffbox of old gold, with a great amethyst in
+0/8/0:63..128    the centre of the lid. Its splendour was in such contrast to his
+0/8/0:128..189   homely ways and simple life that I could not help commenting
+0/8/0:189..197   upon it.
+0/8/1:0..58      “Ah,” said he, “I forgot that I had not seen you for some
+0/8/1:58..124    weeks. It is a little souvenir from the King of Bohemia in return
+0/8/1:124..181   for my assistance in the case of the Irene Adler papers.”
+0/8/2:0..60      “And the ring?” I asked, glancing at a remarkable brilliant
+0/8/2:60..91     which sparkled upon his finger.
+0/8/3:0..56      “It was from the reigning family of Holland, though the
+0/8/3:56..121    matter in which I served them was of such delicacy that I cannot
+0/8/3:121..184   confide it even to you, who have been good enough to chronicle
+0/8/3:184..218   one or two of my little problems.”
+0/9:0..59        “And have you any on hand just now?” I asked with interest.
+0/10:0..69       “Some ten or twelve, but none which present any feature of interest.
+0/10:69..140     They are important, you understand, without being interesting. Indeed,
+0/10:140..217    I have found that it is usually in unimportant matters that there is a field
+0/10:217..291    for the observation, and for the quick analysis of cause and effect which
+0/10:291..364    gives the charm to an investigation. The larger crimes are apt to be the
+0/10:364..434    simpler, for the bigger the crime the more obvious, as a rule, is the
+0/10:434..505    motive. In these cases, save for one rather intricate matter which has
+0/10:505..578    been referred to me from Marseilles, there is nothing which presents any
+0/10:578..651    features of interest. It is possible, however, that I may have something
+0/10:651..727    better before very many minutes are over, for this is one of my clients, or
+0/10:727..747    I am much mistaken.”
+--- page 4
+0/11:0..3        II.
+0/12:0..64       He had risen from his chair and was standing between the parted
+0/12:64..135     blinds gazing down into the dull neutral-tinted London street. Looking
+0/12:135..204    over his shoulder, I saw that on the pavement opposite there stood a
+0/12:204..273    large woman with a heavy fur boa round her neck, and a large curling
+0/12:273..341    red feather in a broad-brimmed hat which was tilted in a coquettish
+0/12:341..407    Duchess of Devonshire fashion over her ear. From under this great
+0/12:407..478    panoply she peeped up in a nervous, hesitating fashion at our windows,
+0/12:478..551    while her body oscillated backward and forward, and her fingers fidgeted
+0/12:551..622    with her glove buttons. Suddenly, with a plunge, as of the swimmer who
+0/12:622..691    leaves the bank, she hurried across the road, and we heard the sharp
+0/12:691..709    clang of the bell.
+0/13:0..63       “I have seen those symptoms before,” said Holmes, throwing his
+0/13:63..135     cigarette into the fire. “Oscillation upon the pavement always means an
+0/13:135..210    affaire de cœur. She would like advice, but is not sure that the matter is
+0/13:210..271    not too delicate for communication. And yet even here we may
+0/13:271..338    discriminate. When a woman has been seriously wronged by a man she
+0/13:338..410    no longer oscillates, and the usual symptom is a broken bell wire. Here
+0/13:410..484    we may take it that there is a love matter, but that the maiden is not so
+0/13:484..553    much angry as perplexed, or grieved. But here she comes in person to
+0/13:553..573    resolve our doubts.”
+--- page 5
+0/14:0..64       As he spoke there was a tap at the door, and the boy in buttons
+0/14:64..129     entered to announce Miss Mary Sutherland, while the lady herself
+0/14:129..198    loomed behind his small black figure like a full-sailed merchant-man
+0/14:198..267    behind a tiny pilot boat. Sherlock Holmes welcomed her with the easy
+0/14:267..337    courtesy for which he was remarkable, and, having closed the door and
+0/14:337..406    bowed her into an armchair, he looked her over in the minute and yet
+0/14:406..451    abstracted fashion which was peculiar to him.
+0/15/0:0..67     “To the Leadenhall Street Post Office, to be left till called for.
+0/15/0:67..135   He said that if they were sent to the office he would be chaffed by
+0/15/0:135..203  all the other clerks about having letters from a lady, so I offered
+0/15/0:203..270  to typewrite them, like he did his, but he wouldn’t have that, for
+0/15/0:270..330  he said that when I wrote them they seemed to come from me,
+0/15/0:330..393  but when they were typewritten he always felt that the machine
+0/15/0:393..454  had come between us. That will just show you how fond he was
+0/15/0:454..519  of me, Mr. Holmes, and the little things that he would think of.”
+0/15/1:0..57     “He was a very shy man, Mr. Holmes. He would rather walk
+0/15/1:57..122   with me in the evening than in the daylight, for he said that he
+0/15/1:122..185  hated to be conspicuous. Very retiring and gentlemanly he was.
+0/15/1:185..244  Even his voice was gentle. He’d had the quinsy and swollen
+0/15/1:244..309  glands when he was young, he told me, and it had left him with a
+0/15/1:309..373  weak throat, and a hesitating, whispering fashion of speech. He
+0/15/1:373..437  was always well dressed, very neat and plain, but his eyes were
+0/15/1:437..500  weak, just as mine are, and he wore tinted glasses against the
+0/15/1:500..507  glare.”
+0/15/2:0..55     “Mr. Hosmer Angel came to the house again and proposed
+0/15/2:55..111   that we should marry before father came back. He was in
+0/15/2:111..168  dreadful earnest and made me swear, with my hands on the
+0/15/2:168..228  Testament, that whatever happened I would always be true to
+0/15/2:228..291  him. Mother said he was quite right to make me swear, and that
+0/15/2:291..359  it was a sign of his passion. Mother was all in his favour from the
+0/15/2:359..420  first and was even fonder of him than I was. Then, when they
+0/15/2:420..485  talked of marrying within the week, I began to ask about father;
+0/15/2:485..549  but they both said never to mind about father, but just to tell
+0/15/2:549..609  him afterwards, and mother said she would make it all right
+0/15/2:609..673  with him. I didn’t quite like that, Mr. Holmes. It seemed funny
+--- page 6
+0/15/2:673..740  that I should ask his leave, as he was only a few years older than
+0/15/2:740..803  me; but I didn’t want to do anything on the sly, so I wrote to
+0/15/2:803..865  father at Bordeaux, where the company has its French offices,
+0/15/2:865..923  but the letter came back to me on the very morning of the
+0/15/2:923..932  wedding.”
+0/15/3:0..65     “Yes, sir, but very quietly. It was to be at St. Saviour’s, near
+0/15/3:65..131   King’s Cross, and we were to have breakfast afterwards at the St.
+0/15/3:131..191  Pancras Hotel. Hosmer came for us in a hansom, but as there
+0/15/3:191..256  were two of us he put us both into it and stepped himself into a
+0/15/3:256..317  four-wheeler, which happened to be the only other cab in the
+0/15/3:317..379  street. We got to the church first, and when the four-wheeler
+0/15/3:379..441  drove up we waited for him to step out, but he never did, and
+0/15/3:441..500  when the cabman got down from the box and looked there was
+0/15/3:500..561  no one there! The cabman said that he could not imagine what
+0/15/3:561..620  had become of him, for he had seen him get in with his own
+0/15/3:620..685  eyes. That was last Friday, Mr. Holmes, and I have never seen or
+0/15/3:685..747  heard anything since then to throw any light upon what became
+0/15/3:747..755  of him.”
+0/15/4:0..60     “Oh, no, sir! He was too good and kind to leave me so. Why,
+0/15/4:60..123   all the morning he was saying to me that, whatever happened, I
+0/15/4:123..183  was to be true; and that even if something quite unforeseen
+0/15/4:183..244  occurred to separate us, I was always to remember that I was
+0/15/4:244..305  pledged to him, and that he would claim his pledge sooner or
+0/15/4:305..367  later. It seemed strange talk for a wedding-morning, but what
+0/15/4:367..409  has happened since gives a meaning to it.”
+0/16:0..62       “Most certainly it does. Your own opinion is, then, that some
+0/16:62..106     unforeseen catastrophe has occurred to him?”

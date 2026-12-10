@@ -32,6 +32,18 @@ fn table() {
 }
 
 #[test]
+fn breaks() {
+    let tree = support::blocks(&support::fixture("breaks.xhtml"));
+    support::snapshot!("breaks", tree.to_string());
+}
+
+#[test]
+fn widows_orphans() {
+    let tree = support::blocks(&support::fixture("widows-orphans.xhtml"));
+    support::snapshot!("widows_orphans", tree.to_string());
+}
+
+#[test]
 fn time_machine_chapter_1() {
     let d = support::time_machine_chapter_1();
     let tree = support::blocks_with(d.document(), &d.book);

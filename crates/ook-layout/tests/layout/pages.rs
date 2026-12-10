@@ -30,6 +30,18 @@ fn table() {
 }
 
 #[test]
+fn breaks() {
+    let chapter = chapter(&fixture("breaks.xhtml"), VIEWPORT);
+    support::snapshot!("breaks", dump_pages(chapter.pages()));
+}
+
+#[test]
+fn widows_orphans() {
+    let chapter = chapter(&fixture("widows-orphans.xhtml"), VIEWPORT);
+    support::snapshot!("widows_orphans", dump_pages(chapter.pages()));
+}
+
+#[test]
 fn time_machine_chapter_1() {
     let d = support::time_machine_chapter_1();
     let chapter = chapter_with(d.document(), &d.book, VIEWPORT);

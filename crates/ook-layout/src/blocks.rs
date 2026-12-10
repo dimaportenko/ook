@@ -7,7 +7,7 @@ use std::fmt;
 use std::ops::Range;
 use std::sync::Arc;
 
-use crate::style::{Cascade, ComputedStyle, Display, Element, ListStyleType};
+use crate::style::{Break, Cascade, ComputedStyle, Display, Element, ListStyleType};
 
 /// Element-child indices from `<body>`, 0-based (ADR-0003). `<body>` itself is the empty path.
 pub type ElementPath = Arc<[u32]>;
@@ -529,6 +529,10 @@ impl InlineRun {
                 margin: [0.0; 4],
                 padding: [0.0; 4],
                 border: [0.0; 4],
+                // Its container's breaks are the container's (#158).
+                break_before: Break::Auto,
+                break_after: Break::Auto,
+                break_inside_avoid: false,
                 ..style.clone()
             },
             marker: None,

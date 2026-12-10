@@ -1,0 +1,117 @@
+---
+source: crates/ook-layout/tests/layout/pages.rs
+expression: dump_pages(chapter.pages())
+---
+--- page 1
+0:0..3           IV.
+0:3..30          THE BOSCOMBE VALLEY MYSTERY
+1:0..65          We were seated at breakfast one morning, my wife and I, when the
+1:65..137        maid brought in a telegram. It was from Sherlock Holmes and ran in this
+1:137..141       way:
+2:0..67          “Have you a couple of days to spare? Have just been wired for from
+2:67..137        the west of England in connection with Boscombe Valley tragedy. Shall
+2:137..202       be glad if you will come with me. Air and scenery perfect. Leave
+2:202..227       Paddington by the 11:15.”
+3:0..67          “What do you say, dear?” said my wife, looking across at me. “Will
+3:67..75         you go?”
+4:0..72          “I really don’t know what to say. I have a fairly long list at present.”
+5:0..68          “Oh, Anstruther would do your work for you. You have been looking a
+5:68..143        little pale lately. I think that the change would do you good, and you are
+5:143..195       always so interested in Mr. Sherlock Holmes’ cases.”
+6:0..68          “I should be ungrateful if I were not, seeing what I gained through
+6:68..141        one of them,” I answered. “But if I am to go, I must pack at once, for I
+6:141..165       have only half an hour.”
+7:0..70          My experience of camp life in Afghanistan had at least had the effect
+7:70..135        of making me a prompt and ready traveller. My wants were few and
+7:135..211       simple, so that in less than the time stated I was in a cab with my valise,
+7:211..282       rattling away to Paddington Station. Sherlock Holmes was pacing up and
+7:282..356       down the platform, his tall, gaunt figure made even gaunter and taller by
+7:356..415       his long grey travelling-cloak and close-fitting cloth cap.
+8:0..70          “It is really very good of you to come, Watson,” said he. “It makes a
+8:70..138        considerable difference to me, having someone with me on whom I can
+8:138..212       thoroughly rely. Local aid is always either worthless or else biassed. If
+8:212..272       you will keep the two corner seats I shall get the tickets.”
+9:0..70          We had the carriage to ourselves save for an immense litter of papers
+9:70..133        which Holmes had brought with him. Among these he rummaged and
+9:133..207       read, with intervals of note-taking and of meditation, until we were past
+9:207..281       Reading. Then he suddenly rolled them all into a gigantic ball and tossed
+9:281..303       them up onto the rack.
+--- page 2
+10:0..73         “But it is profoundly true. Singularity is almost invariably a clue. The
+10:73..146       more featureless and commonplace a crime is, the more difficult it is to
+10:146..221      bring it home. In this case, however, they have established a very serious
+10:221..263      case against the son of the murdered man.”
+11:0..48         “Have you heard anything of the case?” he asked.
+12:0..52         “Not a word. I have not seen a paper for some days.”
+13:0..67         “The London press has not had very full accounts. I have just been
+13:67..141       looking through all the recent papers in order to master the particulars.
+13:141..216      It seems, from what I gather, to be one of those simple cases which are so
+13:216..237      extremely difficult.”
+14:0..35         “That sounds a little paradoxical.”
+15:0..23         “It is a murder, then?”
+16:0..76         “Well, it is conjectured to be so. I shall take nothing for granted until I
+16:76..153       have the opportunity of looking personally into it. I will explain the state
+16:153..230      of things to you, as far as I have been able to understand it, in a very few
+16:230..236      words.
+17:0..66         “Boscombe Valley is a country district not very far from Ross, in
+17:66..138       Herefordshire. The largest landed proprietor in that part is a Mr. John
+17:138..206      Turner, who made his money in Australia and returned some years ago
+17:206..277      to the old country. One of the farms which he held, that of Hatherley,
+17:277..349      was let to Mr. Charles McCarthy, who was also an ex-Australian. The men
+17:349..421      had known each other in the colonies, so that it was not unnatural that
+17:421..491      when they came to settle down they should do so as near each other as
+17:491..558      possible. Turner was apparently the richer man, so McCarthy became
+17:558..634      his tenant but still remained, it seems, upon terms of perfect equality, as
+17:634..706      they were frequently together. McCarthy had one son, a lad of eighteen,
+17:706..775      and Turner had an only daughter of the same age, but neither of them
+17:775..840      had wives living. They appear to have avoided the society of the
+17:840..913      neighbouring English families and to have led retired lives, though both
+17:913..983      the McCarthys were fond of sport and were frequently seen at the race-
+17:983..1047     meetings of the neighbourhood. McCarthy kept two servants—a man
+17:1047..1119    and a girl. Turner had a considerable household, some half-dozen at the
+17:1119..1192    least. That is as much as I have been able to gather about the families.
+17:1192..1210    Now for the facts.
+--- page 3
+18:0..69         “My dear fellow, I know you well. I know the military neatness which
+18:69..136       characterises you. You shave every morning, and in this season you
+18:136..211      shave by the sunlight; but since your shaving is less and less complete as
+18:211..289      we get farther back on the left side, until it becomes positively slovenly as
+18:289..366      we get round the angle of the jaw, it is surely very clear that that side is
+18:366..440      less illuminated than the other. I could not imagine a man of your habits
+18:440..517      looking at himself in an equal light and being satisfied with such a result.
+18:517..586      I only quote this as a trivial example of observation and inference.
+18:586..657      Therein lies my métier, and it is just possible that it may be of some
+18:657..729      service in the investigation which lies before us. There are one or two
+18:729..795      minor points which were brought out in the inquest, and which are
+18:795..814      worth considering.”
+19:0..68         “It is, I am afraid, not very encouraging to his supporters, though
+19:68..141       there are one or two points in it which are suggestive. You will find it
+19:141..177      here, and may read it for yourself.”
+20:0..67         “I could hardly imagine a more damning case,” I remarked. “If ever
+20:67..130       circumstantial evidence pointed to a criminal it does so here.”
+21:0..66         “Circumstantial evidence is a very tricky thing,” answered Holmes
+21:66..141       thoughtfully. “It may seem to point very straight to one thing, but if you
+21:141..211      shift your own point of view a little, you may find it pointing in an
+21:211..277      equally uncompromising manner to something entirely different. It
+21:277..343      must be confessed, however, that the case looks exceedingly grave
+21:343..412      against the young man, and it is very possible that he is indeed the
+21:412..481      culprit. There are several people in the neighbourhood, however, and
+21:481..549      among them Miss Turner, the daughter of the neighbouring landowner,
+21:549..616      who believe in his innocence, and who have retained Lestrade, whom
+21:616..687      you may recollect in connection with the Study in Scarlet, to work out
+21:687..762      the case in his interest. Lestrade, being rather puzzled, has referred the
+21:762..832      case to me, and hence it is that two middle-aged gentlemen are flying
+21:832..899      westward at fifty miles an hour instead of quietly digesting their
+21:899..919      breakfasts at home.”
+22:0..71         “Coming on the top of such a damning series of events, it was at least
+22:71..97        a most suspicious remark.”
+23:0..66         “On June 3rd, that is, on Monday last, McCarthy left his house at
+23:66..128       Hatherley about three in the afternoon and walked down to the
+23:128..200      Boscombe Pool, which is a small lake formed by the spreading out of the
+--- page 4
+23:200..269      stream which runs down the Boscombe Valley. He had been out with his
+23:269..337      serving-man in the morning at Ross, and he had told the man that he
+23:337..406      must hurry, as he had an appointment of importance to keep at three.
+23:406..453      From that appointment he never came back alive.
+24:0..20         “‘Yes, it was gone.’
+25:0..47         “The Coroner: I am afraid that I must press it.

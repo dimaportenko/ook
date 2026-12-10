@@ -1,9 +1,10 @@
 ---
 source: crates/ook-layout/tests/layout/block_tree.rs
+assertion_line: 48
 expression: "support::blocks_with(document, &folder).to_string()"
 ---
 container <body> body · 16.0pt/1.40
-  text <h1> 0 · 25.6pt/1.40 w700 italic center margin 38.4 0.0 25.6 0.0
+  text <h1> 0 · 25.6pt/1.40 w700 italic center margin 38.4 0.0 25.6 0.0 break-after avoid
     "Down the Rabbit-Hole"
   text <p> 1 · 16.0pt/1.40 center indent 32.0
     "Alice was beginning to get very tired of sitting by her sister on the bank, and "… (302 chars)

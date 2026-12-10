@@ -1,4 +1,4 @@
-//! The text-anchor invariants (ADR-0003, #13), as properties over the four XHTML fixtures, every
+//! The text-anchor invariants (ADR-0003, #13), as properties over the six XHTML fixtures, every
 //! content document of `pg1661.epub` (#61) and `se-the-time-machine.epub` that has text,
 //! `media-supports/` and the sloppy EPUB 2's chapter, each laid out with its own stylesheets
 //! (#156), at viewports
@@ -75,7 +75,7 @@ impl std::fmt::Debug for Document {
     }
 }
 
-/// The four XHTML fixtures, `media-supports/`, then the spine documents with text of pg1661 (all
+/// The six XHTML fixtures, `media-supports/`, then the spine documents with text of pg1661 (all
 /// but the cover), The Time Machine (all but the titlepage's image) and the sloppy EPUB 2.
 static DOCUMENTS: LazyLock<Vec<Document>> = LazyLock::new(|| {
     let mut documents: Vec<Document> = [
@@ -83,6 +83,8 @@ static DOCUMENTS: LazyLock<Vec<Document>> = LazyLock::new(|| {
         "giant-paragraph.xhtml",
         "lists-and-blockquote.xhtml",
         "table.xhtml",
+        "breaks.xhtml",
+        "widows-orphans.xhtml",
     ]
     .into_iter()
     .map(|name| Document {

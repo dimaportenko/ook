@@ -1,5 +1,6 @@
 ---
 source: crates/ook-layout/tests/layout/pages.rs
+assertion_line: 36
 expression: dump_pages(chapter.pages())
 ---
 --- page 1
@@ -71,8 +72,8 @@ expression: dump_pages(chapter.pages())
 0/15:776..824    could master the perspective of the thing. See?”
 0/16:0..70       “I think so,” murmured the Provincial Mayor; and, knitting his brows,
 0/16:70..144     he lapsed into an introspective state, his lips moving as one who repeats
-0/16:144..212    mystic words. “Yes, I think I see it now,” he said after some time,
 --- page 3
+0/16:144..212    mystic words. “Yes, I think I see it now,” he said after some time,
 0/16:212..253    brightening in a quite transitory manner.
 0/17:0..63       “Well, I do not mind telling you I have been at work upon this
 0/17:63..129     geometry of Four Dimensions for some time. Some of my results are
@@ -108,8 +109,8 @@ expression: dump_pages(chapter.pages())
 0/26:0..71       “My dear sir, that is just where you are wrong. That is just where the
 0/26:71..135     whole world has gone wrong. We are always getting away from the
 0/26:135..204    present moment. Our mental existences, which are immaterial and have
-0/26:204..271    no dimensions, are passing along the Time-Dimension with a uniform
 --- page 4
+0/26:204..271    no dimensions, are passing along the Time-Dimension with a uniform
 0/26:271..346    velocity from the cradle to the grave. Just as we should travel down if we
 0/26:346..405    began our existence fifty miles above the earth’s surface.”
 0/27:0..75       “But the great difficulty is this,” interrupted the Psychologist. “You can
@@ -144,9 +145,9 @@ expression: dump_pages(chapter.pages())
 0/39:130..179    account of the Battle of Hastings, for instance!”
 0/40:0..69       “Don’t you think you would attract attention?” said the Medical Man.
 0/40:69..125     “Our ancestors had no great tolerance for anachronisms.”
+--- page 5
 0/41:0..71       “One might get one’s Greek from the very lips of Homer and Plato,” the
 0/41:71..94      Very Young Man thought.
---- page 5
 0/42:0..70       “In which case they would certainly plough you for the Little-go. The
 0/42:70..115     German scholars have improved Greek so much.”
 0/43:0..70       “Then there is the future,” said the Very Young Man. “Just think! One
@@ -181,9 +182,9 @@ expression: dump_pages(chapter.pages())
 0/53:655..725    upon the model. There were also perhaps a dozen candles about, two in
 0/53:725..796    brass candlesticks upon the mantel and several in sconces, so that the
 0/53:796..872    room was brilliantly illuminated. I sat in a low armchair nearest the fire,
+--- page 6
 0/53:872..942    and I drew this forward so as to be almost between the Time Traveller
 0/53:942..1014   and the fireplace. Filby sat behind him, looking over his shoulder. The
---- page 6
 0/53:1014..1083  Medical Man and the Provincial Mayor watched him in profile from the
 0/53:1083..1154  right, the Psychologist from the left. The Very Young Man stood behind
 0/53:1154..1226  the Psychologist. We were all on the alert. It appears incredible to me
@@ -218,9 +219,9 @@ expression: dump_pages(chapter.pages())
 0/58:413..485    interminable voyage. We all saw the lever turn. I am absolutely certain
 0/58:485..555    there was no trickery. There was a breath of wind, and the lamp flame
 0/58:555..626    jumped. One of the candles on the mantel was blown out, and the little
+--- page 7
 0/58:626..695    machine suddenly swung round, became indistinct, was seen as a ghost
 0/58:695..771    for a second perhaps, as an eddy of faintly glittering brass and ivory; and
---- page 7
 0/58:771..831    it was gone﻿—vanished! Save for the lamp the table was bare.
 0/59:0..64       Everyone was silent for a minute. Then Filby said he was damned.
 0/60:0..64       The Psychologist recovered from his stupor, and suddenly looked
@@ -254,10 +255,10 @@ expression: dump_pages(chapter.pages())
 0/70:0..69       “Not a bit,” said the Time Traveller, and, to the Psychologist: “You
 0/70:69..141     think. You can explain that. It’s presentation below the threshold, you
 0/70:141..169    know, diluted presentation.”
+--- page 8
 0/71:0..71       “Of course,” said the Psychologist, and reassured us. “That’s a simple
 0/71:71..144     point of psychology. I should have thought of it. It’s plain enough, and
 0/71:144..216    helps the paradox delightfully. We cannot see it, nor can we appreciate
---- page 8
 0/71:216..287    this machine, any more than we can the spoke of a wheel spinning, or a
 0/71:287..366    bullet flying through the air. If it is travelling through time fifty times or
 0/71:366..439    a hundred times faster than we are, if it gets through a minute while we
