@@ -38,6 +38,9 @@ pub fn raster(page: &Page, scale: f32, theme: Theme, cx: &mut RasterContext) -> 
     let w = (page.width * scale).round().max(1.0) as i32;
     let h = (page.height * scale).round().max(1.0) as i32;
     let mut coverage = vec![0u8; (w * h) as usize];
+    for &fill in &page.fills {
+        fill_rect(&mut coverage, w, h, fill, scale);
+    }
     for run in &page.runs {
         let Some(font) = FontRef::from_index(run.font.data.data(), run.font.index as usize) else {
             continue;
@@ -88,5 +91,24 @@ pub fn raster(page: &Page, scale: f32, theme: Theme, cx: &mut RasterContext) -> 
         width: w as u32,
         height: h as u32,
         rgba,
+    }
+}
+
+/// Adds `[x, y, w, h]` (page points) to the `w`×`h` coverage mask at `scale`: full inside, and
+/// the covered fraction on a pixel an edge cuts through.
+fn fill_rect(coverage: &mut [u8], w: i32, h: i32, [x, y, width, height]: [f32; 4], scale: f32) {
+    let (x0, y0) = (x * scale, y * scale);
+    let (x1, y1) = ((x + width) * scale, (y + height) * scale);
+    // How much of pixel `p` (its span p..p+1) lies inside `lo..hi`.
+    let overlap = |p: i32, lo: f32, hi: f32| (hi.min(p as f32 + 1.0) - lo.max(p as f32)).clamp(0.0, 1.0);
+    let rows = (y0.floor() as i32).max(0)..(y1.ceil() as i32).min(h);
+    let cols = (x0.floor() as i32).max(0)..(x1.ceil() as i32).min(w);
+    for py in rows {
+        let cy = overlap(py, y0, y1);
+        for px in cols.clone() {
+            let a = (cy * overlap(px, x0, x1) * 255.0).round() as u8;
+            let d = &mut coverage[(py * w + px) as usize];
+            *d = d.saturating_add(a);
+        }
     }
 }

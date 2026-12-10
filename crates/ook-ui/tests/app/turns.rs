@@ -917,7 +917,19 @@ fn selection_vetoes_swipe() {
 #[test]
 fn mouse_drag_never_moves_the_strip() {
     let mut rt = mac(testing::services(), 3);
-    for (from, to) in [((10.0, 300.0), (600.0, 300.0)), ((600.0, 300.0), (50.0, 310.0))] {
+    // The second drag runs back along the line under y = 300, from past its end: where the
+    // lines fall depends on the book's own stylesheet (#156).
+    let y = {
+        let book = rt.state.book().unwrap();
+        let page = &book.pages()[0];
+        let [_, top, _, h] = *page
+            .rects
+            .iter()
+            .find(|r| (r[1]..r[1] + r[3]).contains(&300.0))
+            .unwrap();
+        top + h * 0.5
+    };
+    for (from, to) in [((10.0, 300.0), (600.0, 300.0)), ((600.0, y), (50.0, y + 4.0))] {
         rt.pointer_move(from.0, from.1);
         rt.pointer_down(from.0, from.1);
         rt.frame(FRAME);

@@ -1,5 +1,5 @@
 //! The corpus sweep (#14, #31): every content document of every book in the corpus parses,
-//! cascades and lays out at two viewports without a panic, and the text-anchor invariants hold.
+//! cascades with the book's own stylesheets (#156) and lays out at two viewports without a panic, and the text-anchor invariants hold.
 //! Ignored: `just corpus` downloads the books into `./corpus` (gitignored) and runs it in
 //! release. `OOK_CORPUS` points it at another directory.
 
@@ -14,8 +14,8 @@ use std::time::{Duration, Instant};
 
 use ook_core::{Publication, ReadingSettings, Theme};
 use ook_layout::{
-    BookEngine, Chapter, ContentDocument, LayoutError, NoResources, ParseError, RasterContext, ReaderEngine, Viewport,
-    decode_image_filling, raster,
+    BookEngine, Chapter, ContentDocument, LayoutError, ParseError, RasterContext, ReaderEngine, ResourceResolver,
+    StylesheetCache, Viewport, decode_image_filling, raster,
 };
 use support::{MAC_CELL, PHONE_CELL, invariants};
 
@@ -189,6 +189,8 @@ fn sweep_book(path: &Path, engine: &mut ReaderEngine) -> BookReport {
     match Publication::open(path) {
         Err(e) => report.failures.push(format!("open: {e}")),
         Ok(publication) => {
+            // As the book view has it: each stylesheet read once per book.
+            let publication = StylesheetCache::new(publication);
             for (i, href) in publication.spine().iter().enumerate() {
                 report.documents += 1;
                 let Some(bytes) = publication.content_document(i) else {
@@ -196,7 +198,7 @@ fn sweep_book(path: &Path, engine: &mut ReaderEngine) -> BookReport {
                     continue;
                 };
                 let document = ContentDocument { href, bytes: &bytes };
-                match catch(|| sweep_document(document, engine)) {
+                match catch(|| sweep_document(document, &publication, engine)) {
                     Ok(Ok(())) => {}
                     Ok(Err(Outcome::Skipped(why))) => report.skipped.push(format!("spine {i} {href}: {why}")),
                     Ok(Err(Outcome::Failed(why))) => report.failures.push(format!("spine {i} {href}: {why}")),
@@ -220,12 +222,16 @@ enum Outcome {
 
 /// Lays `document` out at every viewport and checks the invariants on each layout and across
 /// each pair, then rasterizes each layout's first and last page.
-fn sweep_document(document: ContentDocument<'_>, engine: &mut ReaderEngine) -> Result<(), Outcome> {
+fn sweep_document(
+    document: ContentDocument<'_>,
+    resources: &dyn ResourceResolver,
+    engine: &mut ReaderEngine,
+) -> Result<(), Outcome> {
     let settings = ReadingSettings::default();
-    let blocks = engine.blocks(document, &settings).map_err(layout_error)?;
+    let blocks = engine.blocks(document, resources, &settings).map_err(layout_error)?;
     let chapters: Vec<Chapter> = VIEWPORTS
         .iter()
-        .map(|&viewport| engine.paginate(document, &NoResources, &settings, viewport))
+        .map(|&viewport| engine.paginate(document, resources, &settings, viewport))
         .collect::<Result<_, _>>()
         .map_err(layout_error)?;
 

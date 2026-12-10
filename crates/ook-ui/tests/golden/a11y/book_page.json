@@ -32,7 +32,7 @@
                 0.0,
                 0.0,
                 800.0,
-                97.9
+                103.2
               ],
               "key": "text-0-0",
               "level": 2,
@@ -42,9 +42,9 @@
             {
               "bounds": [
                 0.0,
-                97.9,
+                103.2,
                 800.0,
-                123.2
+                126.0
               ],
               "key": "text-0-1",
               "name": "I had called upon my friend, Mr. Sherlock Holmes, one day in the autumn of last year and found him in deep conversation with a very stout, florid-faced, elderly gentleman with fiery red hair. With an apology for my intrusion, I was about to withdraw when Holmes pulled me abruptly into the room and closed the door behind me.",
@@ -53,9 +53,9 @@
             {
               "bounds": [
                 0.0,
-                221.1,
+                229.2,
                 800.0,
-                44.8
+                48.8
               ],
               "key": "text-0-2",
               "name": "“You could not possibly have come at a better time, my dear Watson,” he said cordially.",
@@ -64,9 +64,9 @@
             {
               "bounds": [
                 0.0,
-                265.9,
+                278.0,
                 800.0,
-                22.4
+                26.4
               ],
               "key": "text-0-3",
               "name": "“I was afraid that you were engaged.”",
@@ -75,9 +75,9 @@
             {
               "bounds": [
                 0.0,
-                288.3,
+                304.4,
                 800.0,
-                22.4
+                26.4
               ],
               "key": "text-0-4",
               "name": "“So I am. Very much so.”",
@@ -86,9 +86,9 @@
             {
               "bounds": [
                 0.0,
-                310.7,
+                330.8,
                 800.0,
-                22.4
+                26.4
               ],
               "key": "text-0-5",
               "name": "“Then I can wait in the next room.”",
@@ -97,9 +97,9 @@
             {
               "bounds": [
                 0.0,
-                333.1,
+                357.2,
                 800.0,
-                67.2
+                71.2
               ],
               "key": "text-0-6",
               "name": "“Not at all. This gentleman, Mr. Wilson, has been my partner and helper in many of my most successful cases, and I have no doubt that he will be of the utmost use to me in yours also.”",
@@ -108,9 +108,9 @@
             {
               "bounds": [
                 0.0,
-                400.3,
+                428.4,
                 800.0,
-                44.8
+                48.8
               ],
               "key": "text-0-7",
               "name": "The stout gentleman half rose from his chair and gave a bob of greeting, with a quick little questioning glance from his small fat-encircled eyes.",
@@ -119,17 +119,17 @@
             {
               "bounds": [
                 0.0,
-                445.1,
+                477.2,
                 800.0,
-                154.9
+                122.8
               ],
               "key": "text-0-8",
-              "name": "“Try the settee,” said Holmes, relapsing into his armchair and putting his fingertips together, as was his custom when in judicial moods. “I know, my dear Watson, that you share my love of all that is bizarre and outside the conventions and humdrum routine of everyday life. You have shown your relish for it by the enthusiasm which has prompted you to chronicle, and, if you will excuse my saying ",
+              "name": "“Try the settee,” said Holmes, relapsing into his armchair and putting his fingertips together, as was his custom when in judicial moods. “I know, my dear Watson, that you share my love of all that is bizarre and outside the conventions and humdrum routine of everyday life. You have shown your relish for it by the enthusiasm which ",
               "role": "paragraph"
             }
           ],
           "key": "page-0",
-          "name": "Page 1 of 30",
+          "name": "Page 1 of 31",
           "role": "document",
           "states": [
             "read-only"

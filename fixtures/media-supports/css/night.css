@@ -1,0 +1,4 @@
+/* An alternate stylesheet (rel="alternate stylesheet"): never read. */
+p {
+	font-weight: bold;
+}
