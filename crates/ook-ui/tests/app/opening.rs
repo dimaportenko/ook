@@ -20,10 +20,33 @@ fn held(services: Services) -> Rt {
 }
 
 fn says_opening(rt: &Rt) -> bool {
-    let tree = rt.accessibility_json().to_string();
-    let on_screen = tree.contains("Opening…");
-    assert_eq!(on_screen, rt.presented("opening").is_some(), "{tree}");
-    on_screen
+    // Not the accessibility tree: Rune keeps the announcement's text in it after the screen
+    // has moved on.
+    rt.presented("opening").is_some()
+}
+
+/// What the whole view draws at scale 3 that isn't white paper: the darkest channel and the
+/// bounding box (x0, y0, x1, y1) in device pixels, `None` when it is all paper. (Not
+/// `capture_subtree_pixels("opening")`: that subtree's transparent pixels read as black.)
+fn ink(rt: &mut Rt) -> Option<(u8, [usize; 4])> {
+    let pixels = rt.capture_subtree_pixels("book").expect("the view draws");
+    let (w, h, rgba) = pixels.to_rgba().expect("CPU pixels");
+    let (w, h) = (w as usize, h as usize);
+    assert_eq!((w, h), (1170, 2532), "the view is drawn at 3x");
+    let mut found: Option<(u8, [usize; 4])> = None;
+    for y in 0..h {
+        for x in 0..w {
+            let i = (y * w + x) * 4;
+            let min = rgba[i].min(rgba[i + 1]).min(rgba[i + 2]);
+            if min == 255 {
+                continue;
+            }
+            let (darkest, [x0, y0, x1, y1]) = found.get_or_insert((min, [x, y, x, y]));
+            *darkest = (*darkest).min(min);
+            (*x0, *y0, *x1, *y1) = ((*x0).min(x), (*y0).min(y), (*x1).max(x), (*y1).max(y));
+        }
+    }
+    found
 }
 
 /// Nothing asks for another frame, but (optionally) the one wake the timer has armed.
@@ -52,10 +75,22 @@ fn opening_shows_at_300ms_of_loading_and_the_page_replaces_it() {
         rt.frame(0.01);
         assert!(!says_opening(&rt), "Opening… showed at {} s", rt.clock());
     }
+    assert_eq!(ink(&mut rt), None, "something is drawn on the blank page at 290 ms");
     for _ in 0..3 {
         rt.frame(0.01);
     }
     assert!(says_opening(&rt), "Opening… isn't up at {} s", rt.clock());
+    // Drawn in the folio grey (darkest channel about 113), centred on the page.
+    let (darkest, [x0, y0, x1, y1]) = ink(&mut rt).expect("Opening… draws nothing at 320 ms");
+    assert!(
+        (100..=125).contains(&darkest),
+        "the text is not folio grey: darkest channel {darkest}"
+    );
+    let (cx, cy) = ((x0 + x1) / 2, (y0 + y1) / 2);
+    assert!(
+        cx.abs_diff(585) <= 6 && cy.abs_diff(1266) <= 8,
+        "the text's box {x0},{y0}-{x1},{y1} is centred on {cx},{cy}, not the page's 585,1266"
+    );
     for _ in 0..600 {
         rt.frame(0.01);
         assert!(at_rest(&rt), "frames are asked for while the book waits");

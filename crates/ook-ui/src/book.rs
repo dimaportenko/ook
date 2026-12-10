@@ -267,14 +267,13 @@ impl Book {
         &self.status
     }
 
-    /// Whether the book has been loading for [`OPENING_AFTER`]: the view, while it is still
-    /// loading, then says "Opening…" instead of a blank page. (The view matches the status
-    /// first, so a failed or ready book never shows it.)
+    /// Whether the book has been loading for [`OPENING_AFTER`]. (The view matches the status
+    /// first, so a failed or ready book never shows "Opening…" whatever this says.)
     pub fn slow_to_open(&self) -> bool {
         self.opening_slow
     }
 
-    /// Runs the "Opening…" timer on the app's `clock`, once a frame (#130). It starts at the
+    /// Runs the "Opening…" timer on the app's `clock`, once a poll (#130). It starts at the
     /// first poll that finds the book loading, and is cancelled once it isn't.
     pub(crate) fn watch_opening(&mut self, clock: f64) -> OpeningWatch {
         if !matches!(self.status, Status::Loading) {

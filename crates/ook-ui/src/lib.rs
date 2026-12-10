@@ -27,8 +27,8 @@ use ook_core::page_label;
 use ook_core::{Spot, TocEntry};
 use ook_layout::Viewport;
 use rune::{
-    Align, App, AppSpec, Current, Cx, El, GesturePhase, Icon, Key, KeyEvent, PointerButton, TextStyle, Tx, WakeKey,
-    Waker, WheelEvent, col, el, oklch, positioned_text, row, text,
+    Align, App, AppSpec, Current, Cx, El, GesturePhase, Icon, Key, KeyEvent, LiveRegion, PointerButton, TextStyle, Tx,
+    WakeKey, Waker, WheelEvent, col, el, oklch, positioned_text, row, text,
 };
 use rune_kit::{ControlSize, IconButton, IconButtonVariant, Kit, PaletteSeed, Placement, Popover, popover};
 
@@ -410,7 +410,11 @@ fn poll(s: &mut State, clock: f64, tx: &mut rune::Tx) -> bool {
         match book.watch_opening(clock) {
             OpeningWatch::Nothing => {}
             OpeningWatch::Arm(due) => tx.wake_at_key(OPENING_SLOW, due),
-            OpeningWatch::Show => changed = true,
+            OpeningWatch::Show => {
+                changed = true;
+                // The screen is no longer blank; a screen reader can't see that.
+                tx.announce("Opening…", LiveRegion::Polite);
+            }
             OpeningWatch::Cancel => tx.cancel_wake(OPENING_SLOW),
         }
     }
@@ -1141,6 +1145,28 @@ mod stamp_rules;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// "Opening…" is announced to a screen reader once, when it comes up (not before 300 ms, not
+    /// again while the wait goes on). Rune's headless runtime has no reader for announcements, so
+    /// this calls `poll` with a `Tx` of its own.
+    #[test]
+    fn opening_is_announced_once_when_it_shows() {
+        let mut s = State::new(testing::hold_opening(testing::services()));
+        setup(&mut s, Arc::new(|| {}));
+        let announced = |s: &mut State, clock: f64| {
+            let mut tx = Tx::at(clock);
+            poll(s, clock, &mut tx);
+            tx.requested()
+                .announcements()
+                .map(|(text, how)| (text.to_string(), how))
+                .collect::<Vec<_>>()
+        };
+        assert!(announced(&mut s, 0.0).is_empty(), "announced before the wait began");
+        assert!(announced(&mut s, 0.29).is_empty(), "announced before 300 ms");
+        assert_eq!(announced(&mut s, 0.31), [("Opening…".to_string(), LiveRegion::Polite)]);
+        assert!(announced(&mut s, 5.0).is_empty(), "announced again");
+        s.services.opening_hold.as_ref().unwrap().open();
+    }
 
     /// The stamp is `<hex commit>[-dirty]` whenever the build was made in a git checkout, and
     /// `unknown` only without git (`OOK_GIT` is 0).
