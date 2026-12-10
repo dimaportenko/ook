@@ -18,6 +18,7 @@ pub mod prepass;
 mod raster;
 mod sheets;
 pub mod style;
+mod text;
 mod typeset;
 
 use std::sync::Arc;

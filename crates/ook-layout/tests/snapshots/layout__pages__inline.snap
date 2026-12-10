@@ -1,0 +1,37 @@
+---
+source: crates/ook-layout/tests/layout/pages.rs
+expression: dump_pages(chapter.pages())
+---
+--- page 1
+0:0..20          A Scandal in Bohemia
+1:0..64          To Sherlock Holmes she is always the woman. I have seldom heard
+1:64..131        him mention her under any other name. In his eyes she eclipses and
+1:131..199       predominates the whole of her sex. One night I was returning from a
+1:199..261       journey to a patient, when my way led me through Baker Street.
+2:0..65          One night—it was on the twentieth of March, 1888—I was returning
+2:65..93         from a journey to a patient.
+3:0..66          “Born in New Jersey in the year 1858. Contralto—hum!” But for the
+3:66..134        trained reasoner to admit such intrusions into his own delicate and
+3:134..206       finely adjusted temperament was to introduce a distracting factor, 1888.
+4:0..39          I had seen little of Holmes lately. My
+4:39..84         marriage had drifted us away from each other.
+5:0..70          He was, I take it, the most perfect reasoning1 and observing machine2
+5:70..95         that the world has seen3.
+6:0..67          “It is a German who is very ungracious to his verbs. The paper was
+6:67..92         made in Bohemia,” I said.
+7:0..45          THE WOMAN, A Scandal In Bohemia, irene adler.
+8:0..71          “Mine is a long and a sad tale!” said the Mouse, turning to Alice, and
+8:71..79         sighing.
+9:0..72          “It is a long tail, certainly,” said Alice, looking down with wonder at
+9:72..119        the Mouse’s tail; “but why do you call it sad?”
+10:0..15         Fury said to a
+10:15..37               mouse, That he
+10:37..53             met in the
+10:53..63           house,
+10:63..72         “Let us
+10:72..86           both go to
+10:86..103            law: I will
+10:103..120             prosecute
+10:120..139               you.—Come,
+11:0..64         “Kindly look her up in my index, Doctor,” murmured Holmes. Born
+11:64..99        in New Jersey, Contralto, La Scala.

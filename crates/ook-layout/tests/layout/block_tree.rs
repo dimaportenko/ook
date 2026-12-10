@@ -44,6 +44,12 @@ fn widows_orphans() {
 }
 
 #[test]
+fn inline() {
+    let tree = support::blocks(&support::fixture("inline.xhtml"));
+    support::snapshot!("inline", tree.to_string());
+}
+
+#[test]
 fn time_machine_chapter_1() {
     let d = support::time_machine_chapter_1();
     let tree = support::blocks_with(d.document(), &d.book);

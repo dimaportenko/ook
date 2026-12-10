@@ -7,7 +7,10 @@ use std::fmt;
 use std::ops::Range;
 use std::sync::Arc;
 
-use crate::style::{Break, Cascade, ComputedStyle, Display, Element, ListStyleType};
+use crate::style::{
+    Break, Cascade, ComputedStyle, Display, Element, Features, ListStyleType, TextTransform, VerticalAlign,
+};
+use crate::text;
 
 /// Element-child indices from `<body>`, 0-based (ADR-0003). `<body>` itself is the empty path.
 pub type ElementPath = Arc<[u32]>;
@@ -137,12 +140,21 @@ pub struct TextBlock {
     pub source: Vec<usize>,
 }
 
-/// The inline style of a run of text.
-#[derive(Clone, Copy, Debug, PartialEq)]
+/// The inline style of a run of text. Its `text-transform` is already in the text.
+#[derive(Clone, Debug, PartialEq)]
 pub struct InlineStyle {
     pub font_size: f32,
     pub font_weight: u16,
     pub italic: bool,
+    /// Set in the monospace face (#159).
+    pub monospace: bool,
+    pub features: Features,
+    /// In points.
+    pub letter_spacing: f32,
+    pub word_spacing: f32,
+    pub vertical_align: VerticalAlign,
+    pub underline: bool,
+    pub line_through: bool,
 }
 
 impl InlineStyle {
@@ -151,7 +163,54 @@ impl InlineStyle {
             font_size: style.font_size,
             font_weight: style.font_weight,
             italic: style.italic,
+            monospace: style.monospace,
+            features: style.features.clone(),
+            letter_spacing: style.letter_spacing,
+            word_spacing: style.word_spacing,
+            vertical_align: style.vertical_align,
+            underline: style.underline,
+            line_through: style.line_through,
         }
+    }
+}
+
+impl fmt::Display for InlineStyle {
+    /// For the block tree's span lines: size and weight always, then only what's set.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{:.1}pt w{}", self.font_size, self.font_weight)?;
+        if self.italic {
+            write!(f, " italic")?;
+        }
+        self.fmt_type(f)
+    }
+}
+
+impl InlineStyle {
+    /// Its type beyond size, weight and italic, each part only when set: ` monospace small-caps
+    /// onum letter-spacing 2.0 super underline`. The block tree's block lines name the same.
+    pub(crate) fn fmt_type(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if self.monospace {
+            write!(f, " monospace")?;
+        }
+        write!(f, "{}", self.features)?;
+        if self.letter_spacing != 0.0 {
+            write!(f, " letter-spacing {:.1}", self.letter_spacing)?;
+        }
+        if self.word_spacing != 0.0 {
+            write!(f, " word-spacing {:.1}", self.word_spacing)?;
+        }
+        match self.vertical_align {
+            VerticalAlign::Baseline => {}
+            VerticalAlign::Sub => write!(f, " sub")?,
+            VerticalAlign::Super => write!(f, " super")?,
+        }
+        if self.underline {
+            write!(f, " underline")?;
+        }
+        if self.line_through {
+            write!(f, " line-through")?;
+        }
+        Ok(())
     }
 }
 
@@ -456,12 +515,12 @@ impl InlineRun {
             if style.preserve_whitespace {
                 match c {
                     '\r' => {}
-                    '\t' => self.push(' ', at, inline),
-                    c => self.push(c, at, inline),
+                    '\t' => self.push(' ', at, inline.clone()),
+                    c => self.shown(c, at, &inline, style.text_transform),
                 }
             } else if c.is_ascii_whitespace() {
                 if self.pending_space.is_none() {
-                    self.pending_space = Some((at, inline));
+                    self.pending_space = Some((at, inline.clone()));
                 }
             } else {
                 if let Some((space_at, space_style)) = self.pending_space.take()
@@ -470,9 +529,31 @@ impl InlineRun {
                 {
                     self.push(' ', space_at, space_style);
                 }
-                self.push(c, at, inline);
+                self.shown(c, at, &inline, style.text_transform);
             }
         }
+    }
+
+    /// Source char `c` (at source offset `at`) as `text-transform` shows it (#159): each char it
+    /// becomes maps to `at`, so `ß` uppercased is `SS`, both at the `ß`. The page text, and so
+    /// copy, is what's shown.
+    fn shown(&mut self, c: char, at: usize, style: &InlineStyle, transform: TextTransform) {
+        match transform {
+            TextTransform::None => self.push(c, at, style.clone()),
+            TextTransform::Uppercase => c.to_uppercase().for_each(|u| self.push(u, at, style.clone())),
+            TextTransform::Lowercase => c.to_lowercase().for_each(|l| self.push(l, at, style.clone())),
+            TextTransform::Capitalize if self.at_word_start() => {
+                text::titlecase(c).for_each(|t| self.push(t, at, style.clone()))
+            }
+            TextTransform::Capitalize => self.push(c, at, style.clone()),
+        }
+    }
+
+    /// Whether the next char starts a word, for `capitalize`: the text so far doesn't end in a
+    /// char of a word (a letter or digit, a combining mark on one, an apostrophe: so "don't"
+    /// and a decomposed "été" stay one word each). A cell gap or a space ends a word.
+    fn at_word_start(&self) -> bool {
+        !self.text.chars().next_back().is_some_and(text::in_word)
     }
 
     fn push(&mut self, c: char, source: usize, style: InlineStyle) {
@@ -588,15 +669,7 @@ impl fmt::Display for BlockTree {
                     writeln!(f, "{pad}  {}", quoted(&t.text, 80))?;
                     let base = InlineStyle::of(&t.style);
                     for span in t.spans.iter().filter(|s| s.style != base) {
-                        let s = span.style;
-                        let italic = if s.italic { " italic" } else { "" };
-                        writeln!(
-                            f,
-                            "{pad}  · {:.1}pt w{}{italic} {}",
-                            s.font_size,
-                            s.font_weight,
-                            quoted(&t.text[span.range.clone()], 40)
-                        )?;
+                        writeln!(f, "{pad}  · {} {}", span.style, quoted(&t.text[span.range.clone()], 40))?;
                     }
                 }
             }

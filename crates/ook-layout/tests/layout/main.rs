@@ -14,5 +14,6 @@ mod edges;
 mod examples;
 mod golden;
 mod images;
+mod inline;
 mod pages;
 mod perf;

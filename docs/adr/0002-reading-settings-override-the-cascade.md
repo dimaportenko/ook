@@ -13,3 +13,12 @@ We chose this because a native engine has no `var()` to lean on, and a post-casc
 - Body font size follows ook-reader: the user size everywhere, with author relative sizes kept only on `h1`–`h6`, `sub`, `sup` and `small`.
 - Author horizontal margins and padding are honoured inside `body` (in `em`/`%`) so verse and blockquote indents survive. Each side's margin, border and padding, summed with every enclosing block's on that side, are clamped to ⅓ of the column (margin cut first, then border), and the open boxes' top edges, and their bottom edges, to ⅓ of the page each (#157), so text keeps at least a third of the column and fills stay on the page. Margins on `html`/`body` are ignored.
 - The allowlist can grow property by property without touching this design.
+
+## Addendum: slice 6, the generic `monospace` (#155, #159)
+
+> **Approval delegated.** Written with #159 under the user's "yes" to the slice-6 check-ins (#155's decision on IBM Plex Mono); it narrows the decision above by one generic family, it doesn't rewrite it.
+
+- **`font-family` stays reader-owned, except for the generic `monospace`.** A `font-family` list that names the unquoted generic `monospace` anywhere (from the RS defaults or the book: `"Courier New", Courier, monospace`) sets the element in the bundled **IBM Plex Mono**; every other list, and every other family in it, is replaced by the reading font. A quoted `"monospace"` is a family name, not the generic, so it's replaced too. The RS defaults set `font-family: monospace` on `pre`, `code`, `kbd`, `samp` and `tt`, so code samples and ASCII art line up whatever the reading font is; a book that gives its `pre` a serif gets the reading font there.
+- **Why:** monospace is a semantic choice (columns, code), not a look, and no reading font keeps columns. Plex Mono is bundled (OFL, `crates/ook-layout/fonts/IBMPlexMono-OFL.txt`), never a system font (ADR-0001).
+- **Small caps in Plex Mono are synthesized:** it has no `smcp`, so `font-variant: small-caps` there shapes lowercase letters as capitals at 0.7 of the size; the page text keeps the source's case. Literata's own `smcp`/`c2sc` are used where it sets the text.
+- **List markers** follow their item's family (as CSS's `::marker` inherits from the `li`), not the item's first run: an item that opens with `<code>` keeps a reading-font number.

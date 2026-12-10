@@ -7,6 +7,7 @@
 //! outranks only other author rules; the reading settings beat both.
 
 use std::fmt;
+use std::sync::Arc;
 
 use ook_core::ReadingSettings;
 
@@ -89,10 +90,15 @@ impl simplecss::Element for Element<'_, '_> {
     }
 
     fn attribute_matches(&self, local_name: &str, operator: simplecss::AttributeOperator<'_>) -> bool {
-        self.0
-            .attributes()
-            .find(|a| a.name() == local_name)
-            .is_some_and(|a| operator.matches(a.value()))
+        self.0.attributes().find(|a| a.name() == local_name).is_some_and(|a| {
+            // HTML's `dir` is an enumerated attribute: its value matches a selector whatever its
+            // case (`dir="RTL"` is right-to-left).
+            if local_name == "dir" {
+                operator.matches(&a.value().to_ascii_lowercase())
+            } else {
+                operator.matches(a.value())
+            }
+        })
     }
 
     fn pseudo_class_matches(&self, class: simplecss::PseudoClass<'_>) -> bool {
@@ -218,7 +224,113 @@ const PROPERTIES: &[(&str, Apply)] = &[
     ("page-break-inside", |s, _, v| {
         s.break_inside = inside_avoid(v).or(s.break_inside)
     }),
+    // Inline type (#159).
+    ("font-family", |s, value, v| {
+        s.monospace = match v {
+            // Inherited, so `inherit` and `unset` take the parent's (a `pre code` stays mono).
+            "inherit" | "unset" => None,
+            // The initial family is the reader's.
+            "initial" => Some(false),
+            // `revert` would roll back to the RS defaults' value: not modelled, so dropped.
+            "revert" | "revert-layer" => s.monospace,
+            _ => Some(names_monospace(value)),
+        }
+    }),
+    ("font-variant", |s, _, v| s.font_variant(v)),
+    ("font-variant-caps", |s, _, v| s.caps = Caps::parse(v).or(s.caps)),
+    ("font-variant-numeric", |s, _, v| s.font_variant_numeric(v)),
+    ("font-variant-ligatures", |s, _, v| {
+        s.ligatures = ligatures(v).or(s.ligatures)
+    }),
+    ("font-feature-settings", |s, value, _| {
+        s.feature_settings = feature_settings(value).or(s.feature_settings.take())
+    }),
+    ("letter-spacing", |s, value, _| {
+        s.letter_spacing = spacing(value).or(s.letter_spacing)
+    }),
+    ("word-spacing", |s, value, _| {
+        s.word_spacing = spacing(value).or(s.word_spacing)
+    }),
+    ("vertical-align", |s, _, v| {
+        s.vertical_align = VerticalAlign::parse(v).or(s.vertical_align)
+    }),
+    ("text-decoration", |s, _, v| s.text_decoration(v)),
+    ("text-decoration-line", |s, _, v| s.text_decoration(v)),
+    ("text-transform", |s, _, v| {
+        s.text_transform = TextTransform::parse(v).or(s.text_transform)
+    }),
+    ("direction", |s, _, v| {
+        s.rtl = match v {
+            "rtl" => Some(true),
+            "ltr" => Some(false),
+            _ => s.rtl,
+        }
+    }),
 ];
+
+/// Whether a `font-family` list names the generic `monospace` (unquoted, anywhere in it): the one
+/// family a book picks that the reader keeps, as IBM Plex Mono (#155, ADR-0002's addendum). Every
+/// other family is reader-owned, so the list says nothing else layout reads.
+fn names_monospace(value: &str) -> bool {
+    value
+        .split(',')
+        .any(|family| family.trim().eq_ignore_ascii_case("monospace"))
+}
+
+/// `letter-spacing` or `word-spacing`: a length (not a percentage) or `normal`, which is 0.
+fn spacing(value: &str) -> Option<Length> {
+    match value.trim() {
+        v if v.eq_ignore_ascii_case("normal") => Some(Length::Pt(0.0)),
+        v if v.ends_with('%') => None,
+        v => Length::parse(v),
+    }
+}
+
+/// `font-variant-ligatures`: whether the font's standard ligatures stay on. Only turning them
+/// off is honoured (`none`, `no-common-ligatures`); the other values leave them on.
+fn ligatures(v: &str) -> Option<bool> {
+    let mut on = None;
+    for token in v.split_whitespace() {
+        on = Some(match token {
+            "none" | "no-common-ligatures" => false,
+            "normal" | "common-ligatures" => true,
+            "discretionary-ligatures"
+            | "no-discretionary-ligatures"
+            | "historical-ligatures"
+            | "no-historical-ligatures"
+            | "contextual"
+            | "no-contextual" => on.unwrap_or(true),
+            _ => return None,
+        });
+    }
+    on
+}
+
+/// `font-feature-settings`: `normal`, or a comma list of a quoted four-letter tag and `on`, `off`
+/// or a whole number (`"onum"`, `"smcp" on`, `"ss01" 2`). Dropped whole when any entry isn't one.
+fn feature_settings(value: &str) -> Option<Arc<[FeatureSetting]>> {
+    if value.trim().eq_ignore_ascii_case("normal") {
+        return Some(Arc::from([]));
+    }
+    let mut out = Vec::new();
+    for entry in value.split(',') {
+        let entry = entry.trim();
+        let quote = entry.chars().next().filter(|c| *c == '"' || *c == '\'')?;
+        let rest = &entry[1..];
+        let close = rest.find(quote)?;
+        let tag: [u8; 4] = rest.as_bytes()[..close].try_into().ok()?;
+        if !tag.iter().all(|b| (0x20..=0x7e).contains(b)) {
+            return None;
+        }
+        let value = match rest[close + 1..].trim() {
+            "" | "on" => 1,
+            "off" => 0,
+            n => n.parse::<u16>().ok()?,
+        };
+        out.push(FeatureSetting { tag, value });
+    }
+    Some(Arc::from(out))
+}
 
 /// `orphans` or `widows`: a positive whole number of lines.
 fn lines(v: &str) -> Option<u32> {
@@ -271,6 +383,133 @@ impl Break {
             Break::Avoid => "avoid",
             Break::Page => "page",
         }
+    }
+}
+
+/// An OpenType feature and its value, as `font-feature-settings` sets it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FeatureSetting {
+    pub tag: [u8; 4],
+    pub value: u16,
+}
+
+/// `font-variant-caps` (#159): `small-caps` is the font's `smcp`, `all-small-caps` its `smcp` and
+/// `c2sc`; synthesized in a face without them. The petite caps fall back to small caps, as CSS
+/// has it for a font without `pcap`; the other values are dropped.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Caps {
+    #[default]
+    Normal,
+    Small,
+    AllSmall,
+}
+
+impl Caps {
+    fn parse(v: &str) -> Option<Caps> {
+        Some(match v {
+            "normal" => Caps::Normal,
+            "small-caps" | "petite-caps" => Caps::Small,
+            "all-small-caps" | "all-petite-caps" => Caps::AllSmall,
+            _ => return None,
+        })
+    }
+}
+
+/// The OpenType features an element's text asks for (#159), inherited as CSS's `font-variant-*`
+/// and `font-feature-settings` are. `features` turns them into what parley shapes with.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Features {
+    pub caps: Caps,
+    pub numeric: Numeric,
+    /// The standard ligatures (`liga`, `clig`) stay on.
+    pub ligatures: bool,
+    /// `font-feature-settings`, after the rest (so it wins, as in CSS).
+    pub settings: Arc<[FeatureSetting]>,
+}
+
+impl Features {
+    /// Normal text: no features asked for, the standard ligatures on.
+    pub(crate) fn normal() -> Features {
+        Features {
+            ligatures: true,
+            ..Features::default()
+        }
+    }
+
+    /// The features to shape with, the caps left out: `typeset` asks for those, and synthesizes
+    /// them in a face without them (its small-caps switch).
+    pub(crate) fn settings(&self) -> Vec<FeatureSetting> {
+        let on = |tag| FeatureSetting { tag, value: 1 };
+        let mut out: Vec<FeatureSetting> = self.numeric.tags().map(on).collect();
+        if !self.ligatures {
+            out.extend([*b"liga", *b"clig"].map(|tag| FeatureSetting { tag, value: 0 }));
+        }
+        out.extend(self.settings.iter().copied());
+        out
+    }
+}
+
+impl fmt::Display for Features {
+    /// What differs from normal text, for the snapshots: ` small-caps onum no-ligatures "ss01" 1`.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.caps {
+            Caps::Normal => {}
+            Caps::Small => write!(f, " small-caps")?,
+            Caps::AllSmall => write!(f, " all-small-caps")?,
+        }
+        for tag in self.numeric.tags() {
+            write!(f, " {}", String::from_utf8_lossy(&tag))?;
+        }
+        if !self.ligatures {
+            write!(f, " no-ligatures")?;
+        }
+        for s in self.settings.iter() {
+            write!(f, " {:?} {}", String::from_utf8_lossy(&s.tag), s.value)?;
+        }
+        Ok(())
+    }
+}
+
+/// `vertical-align`'s honoured values (#159): a shift of the baseline by parley's CSS 2 amounts.
+/// Lengths, `top`, `middle` and the rest are dropped.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum VerticalAlign {
+    #[default]
+    Baseline,
+    Sub,
+    Super,
+}
+
+impl VerticalAlign {
+    fn parse(v: &str) -> Option<VerticalAlign> {
+        Some(match v {
+            "baseline" => VerticalAlign::Baseline,
+            "sub" => VerticalAlign::Sub,
+            "super" => VerticalAlign::Super,
+            _ => return None,
+        })
+    }
+}
+
+/// `text-transform` (#159), applied by the block builder to the text it shows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TextTransform {
+    #[default]
+    None,
+    Uppercase,
+    Lowercase,
+    Capitalize,
+}
+
+impl TextTransform {
+    fn parse(v: &str) -> Option<TextTransform> {
+        Some(match v {
+            "none" => TextTransform::None,
+            "uppercase" => TextTransform::Uppercase,
+            "lowercase" => TextTransform::Lowercase,
+            "capitalize" => TextTransform::Capitalize,
+            _ => return None,
+        })
     }
 }
 
@@ -425,6 +664,9 @@ impl ListStyleType {
 pub enum TextAlign {
     Start,
     End,
+    /// `left` and `right` are physical: in a right-to-left block they aren't `start`/`end`.
+    Left,
+    Right,
     Center,
     Justify,
 }
@@ -460,6 +702,25 @@ pub struct ComputedStyle {
     pub break_after: Break,
     /// `break-inside: avoid`. Not inherited.
     pub break_inside_avoid: bool,
+    /// The OpenType features its text asks for: small caps, figures, ligatures. Inherited.
+    pub features: Features,
+    /// Extra space after each letter and each word, in points. Inherited.
+    pub letter_spacing: f32,
+    pub word_spacing: f32,
+    /// The baseline shift of its text. Not inherited in CSS, but an inline element's shift
+    /// carries to the inline elements inside it (a `<sup><i>2</i></sup>` is raised whole).
+    pub vertical_align: VerticalAlign,
+    /// Its text is underlined or struck through: its own `text-decoration-line` or an
+    /// ancestor's, which CSS draws across descendants (a child can't take one off).
+    pub underline: bool,
+    pub line_through: bool,
+    /// Inherited; applied to the text by the block builder.
+    pub text_transform: TextTransform,
+    /// `direction: rtl`, inherited. Honoured per text block (its base direction); within a
+    /// block the bidi algorithm orders the runs.
+    pub rtl: bool,
+    /// Set in the monospace face (the generic `monospace`, #159). Inherited.
+    pub monospace: bool,
 }
 
 /// The base body font size at 100%, in points (ook-reader's 16 px browser default).
@@ -487,6 +748,15 @@ impl ComputedStyle {
             break_before: Break::Auto,
             break_after: Break::Auto,
             break_inside_avoid: false,
+            features: Features::normal(),
+            letter_spacing: 0.0,
+            word_spacing: 0.0,
+            vertical_align: VerticalAlign::Baseline,
+            underline: false,
+            line_through: false,
+            text_transform: TextTransform::None,
+            rtl: false,
+            monospace: false,
         }
     }
 }
@@ -504,6 +774,8 @@ impl fmt::Display for ComputedStyle {
         match self.text_align {
             TextAlign::Start => {}
             TextAlign::End => write!(f, " end")?,
+            TextAlign::Left => write!(f, " left")?,
+            TextAlign::Right => write!(f, " right")?,
             TextAlign::Center => write!(f, " center")?,
             TextAlign::Justify => write!(f, " justify")?,
         }
@@ -536,6 +808,16 @@ impl fmt::Display for ComputedStyle {
         }
         if self.break_inside_avoid {
             write!(f, " break-inside avoid")?;
+        }
+        crate::blocks::InlineStyle::of(self).fmt_type(f)?;
+        match self.text_transform {
+            TextTransform::None => {}
+            TextTransform::Uppercase => write!(f, " uppercase")?,
+            TextTransform::Lowercase => write!(f, " lowercase")?,
+            TextTransform::Capitalize => write!(f, " capitalize")?,
+        }
+        if self.rtl {
+            write!(f, " rtl")?;
         }
         // 2 is the RS defaults' (#13): only a book's own value is named.
         if self.orphans != 2 {
@@ -608,6 +890,19 @@ struct Specified {
     break_before: Option<Break>,
     break_after: Option<Break>,
     break_inside: Option<bool>,
+    monospace: Option<bool>,
+    caps: Option<Caps>,
+    /// `font-variant-numeric`, both its parts.
+    numeric: Option<Numeric>,
+    ligatures: Option<bool>,
+    feature_settings: Option<Arc<[FeatureSetting]>>,
+    letter_spacing: Option<Length>,
+    word_spacing: Option<Length>,
+    vertical_align: Option<VerticalAlign>,
+    /// `text-decoration-line`: underline, line-through; `none` sets neither.
+    decoration: Option<(bool, bool)>,
+    text_transform: Option<TextTransform>,
+    rtl: Option<bool>,
 }
 
 /// A margin: a length, or `auto` read as 0 (#157; `margin: 0 auto` centres a box CSS gives a
@@ -688,7 +983,15 @@ impl Specified {
     // Only a size relative to the parent's: an absolute one wouldn't follow the reader's size
     // (ADR-0002), so it's dropped and the next one down the cascade stands.
     fn font_size(&mut self, value: &str) {
-        self.font_size = Length::parse(value)
+        // `smaller` and `larger` are relative too: CSS leaves the ratio to the reader; 1.2 is
+        // the browsers'.
+        let keyword = match value.trim().to_ascii_lowercase().as_str() {
+            "smaller" => Some(Length::Em(1.0 / 1.2)),
+            "larger" => Some(Length::Em(1.2)),
+            _ => None,
+        };
+        self.font_size = keyword
+            .or_else(|| Length::parse(value))
             .filter(|size| size.is_relative())
             .or(self.font_size)
     }
@@ -716,8 +1019,10 @@ impl Specified {
 
     fn text_align(&mut self, v: &str) {
         self.text_align = match v {
-            "left" | "start" => Some(TextAlign::Start),
-            "right" | "end" => Some(TextAlign::End),
+            "start" => Some(TextAlign::Start),
+            "end" => Some(TextAlign::End),
+            "left" => Some(TextAlign::Left),
+            "right" => Some(TextAlign::Right),
             "center" => Some(TextAlign::Center),
             "justify" => Some(TextAlign::Justify),
             _ => self.text_align,
@@ -759,6 +1064,53 @@ impl Specified {
         }
     }
 
+    /// `font-variant-numeric`: `normal`, or figure styles and spacings (`oldstyle-nums`,
+    /// `lining-nums`, `tabular-nums`, `proportional-nums`). The other values (`ordinal`,
+    /// `slashed-zero`, fractions) are read and dropped; anything else drops the declaration.
+    fn font_variant_numeric(&mut self, v: &str) {
+        self.numeric = Numeric::parse(v).or(self.numeric);
+    }
+
+    /// The `font-variant` shorthand: caps, numeric and ligature values in any order, each part
+    /// left out reset to `normal`; `none` turns the ligatures off. Dropped whole when a value
+    /// is none of those.
+    fn font_variant(&mut self, v: &str) {
+        let (mut caps, mut ligatures_on, mut numbers) = (Caps::Normal, true, Vec::new());
+        for token in v.split_whitespace() {
+            if let Some(c) = Caps::parse(token).filter(|c| *c != Caps::Normal) {
+                caps = c;
+            } else if token != "normal" && Numeric::parse(token).is_some() {
+                numbers.push(token);
+            } else if let Some(on) = ligatures(token) {
+                ligatures_on = ligatures_on && on;
+            } else if !FONT_VARIANT_DROPPED.contains(&token) {
+                return;
+            }
+        }
+        let numeric = Numeric::parse(&numbers.join(" ")).unwrap_or_default();
+        self.caps = Some(caps);
+        self.numeric = Some(numeric);
+        self.ligatures = Some(ligatures_on);
+    }
+
+    /// `text-decoration-line`, or the `text-decoration` shorthand's line (its colour, style and
+    /// thickness are dropped: ink is reader-owned). `overline` and `blink` draw nothing.
+    fn text_decoration(&mut self, v: &str) {
+        let (mut underline, mut line_through) = (false, false);
+        for part in without_arguments(v).split_whitespace() {
+            match part {
+                "none" => {}
+                "underline" => underline = true,
+                "line-through" => line_through = true,
+                "overline" | "blink" => {}
+                "solid" | "double" | "dotted" | "dashed" | "wavy" | "auto" | "from-font" => {}
+                p if is_colour(p) || Length::parse(p).is_some() => {}
+                _ => return,
+            }
+        }
+        self.decoration = Some((underline, line_through));
+    }
+
     fn resolve(&self, parent: &ComputedStyle) -> ComputedStyle {
         let font_size = self.font_size.map_or(parent.font_size, |l| l.resolve(parent.font_size));
         let font_weight = match (self.font_weight, self.bolder) {
@@ -771,8 +1123,19 @@ impl Specified {
             Some(true) => self.border_width[i].map_or(3.0, |l| l.resolve(font_size).max(0.0)),
             _ => 0.0,
         });
+        let display = self.display.unwrap_or(Display::Inline);
+        let features = Features {
+            caps: self.caps.unwrap_or(parent.features.caps),
+            numeric: self.numeric.unwrap_or(parent.features.numeric),
+            ligatures: self.ligatures.unwrap_or(parent.features.ligatures),
+            settings: self
+                .feature_settings
+                .clone()
+                .unwrap_or_else(|| parent.features.settings.clone()),
+        };
+        let (underline, line_through) = self.decoration.unwrap_or((false, false));
         ComputedStyle {
-            display: self.display.unwrap_or(Display::Inline),
+            display,
             font_size,
             font_weight,
             italic: self.italic.unwrap_or(parent.italic),
@@ -789,9 +1152,96 @@ impl Specified {
             break_before: self.break_before.unwrap_or(Break::Auto),
             break_after: self.break_after.unwrap_or(Break::Auto),
             break_inside_avoid: self.break_inside.unwrap_or(false),
+            features,
+            // Computed to points where it's declared, as CSS has it: an `em` follows this
+            // element's size, and its descendants inherit the length.
+            letter_spacing: self
+                .letter_spacing
+                .map_or(parent.letter_spacing, |l| l.resolve(font_size)),
+            word_spacing: self.word_spacing.map_or(parent.word_spacing, |l| l.resolve(font_size)),
+            vertical_align: self.vertical_align.unwrap_or(match display {
+                Display::Inline => parent.vertical_align,
+                _ => VerticalAlign::Baseline,
+            }),
+            underline: underline || parent.underline,
+            line_through: line_through || parent.line_through,
+            text_transform: self.text_transform.unwrap_or(parent.text_transform),
+            rtl: self.rtl.unwrap_or(parent.rtl),
+            monospace: self.monospace.unwrap_or(parent.monospace),
         }
     }
 }
+
+/// `font-variant-numeric`'s figure style (`onum`, `lnum`) and spacing (`tnum`, `pnum`); the
+/// rest of its values are read and dropped.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Numeric {
+    pub figures: Option<Figures>,
+    pub spacing: Option<FigureSpacing>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Figures {
+    Oldstyle,
+    Lining,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FigureSpacing {
+    Tabular,
+    Proportional,
+}
+
+impl Numeric {
+    /// A `font-variant-numeric` value, or `None` for one it can't be. `normal` is neither part.
+    fn parse(v: &str) -> Option<Numeric> {
+        let mut n = Numeric::default();
+        for token in v.split_whitespace() {
+            match token {
+                "normal" => {}
+                "oldstyle-nums" => n.figures = Some(Figures::Oldstyle),
+                "lining-nums" => n.figures = Some(Figures::Lining),
+                "tabular-nums" => n.spacing = Some(FigureSpacing::Tabular),
+                "proportional-nums" => n.spacing = Some(FigureSpacing::Proportional),
+                "ordinal" | "slashed-zero" | "diagonal-fractions" | "stacked-fractions" => {}
+                _ => return None,
+            }
+        }
+        Some(n)
+    }
+
+    /// The OpenType features it asks for, figures first.
+    fn tags(self) -> impl Iterator<Item = [u8; 4]> {
+        let figures = self.figures.map(|f| match f {
+            Figures::Oldstyle => *b"onum",
+            Figures::Lining => *b"lnum",
+        });
+        let spacing = self.spacing.map(|s| match s {
+            FigureSpacing::Tabular => *b"tnum",
+            FigureSpacing::Proportional => *b"pnum",
+        });
+        figures.into_iter().chain(spacing)
+    }
+}
+
+/// The `font-variant` shorthand's values layout doesn't honour: read, so the declaration stands,
+/// and dropped.
+const FONT_VARIANT_DROPPED: [&str; 14] = [
+    "titling-caps",
+    "unicase",
+    "ruby",
+    "full-width",
+    "proportional-width",
+    "jis78",
+    "jis83",
+    "jis90",
+    "jis04",
+    "simplified",
+    "traditional",
+    "sub",
+    "super",
+    "historical-forms",
+];
 
 /// Whether a shorthand's part reads as a colour (which is dropped): a hex, a colour function
 /// (its arguments removed by [`without_arguments`]), or a colour keyword. Anything else (a

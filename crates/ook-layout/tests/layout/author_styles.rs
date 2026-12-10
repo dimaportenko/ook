@@ -129,7 +129,11 @@ fn author_styles_cascade_in_origin_order() {
         ),
         "X",
     );
-    assert_eq!(x.text_align, TextAlign::End, "a more specific rule in an earlier sheet");
+    assert_eq!(
+        x.text_align,
+        TextAlign::Right,
+        "a more specific rule in an earlier sheet"
+    );
 }
 
 fn styles_for(files: &Files, body: &str) -> Vec<(String, ComputedStyle)> {
@@ -206,7 +210,7 @@ fn style_attribute_beats_author_sheets() {
         <p class="both" style="text-align: center !important">Both important</p>"#;
     let styles = styles_for(&files, body);
     assert_eq!(style_of(&styles, "Attribute").text_align, TextAlign::Center);
-    assert_eq!(style_of(&styles, "Sheet important").text_align, TextAlign::End);
+    assert_eq!(style_of(&styles, "Sheet important").text_align, TextAlign::Right);
     assert_eq!(style_of(&styles, "Both important").text_align, TextAlign::Center);
 }
 
