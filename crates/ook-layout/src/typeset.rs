@@ -22,14 +22,14 @@ use std::collections::HashMap;
 
 use ook_core::ReadingSettings;
 use parley::{
-    Alignment, AlignmentOptions, FontFamily, FontFamilyName, FontStyle, FontWeight, IndentOptions, Layout,
-    LayoutContext, LineHeight, PositionedLayoutItem, StyleProperty,
+    Alignment, AlignmentOptions, BaseDirection, FontFamily, FontFamilyName, FontFeature, FontFeatures, FontStyle,
+    FontWeight, IndentOptions, Layout, LayoutContext, LineHeight, PositionedLayoutItem, StyleProperty,
 };
 
-use crate::blocks::{Block, BlockTree, InlineStyle, Marker, TextBlock};
+use crate::blocks::{Block, BlockTree, InlineStyle, Marker, Span, TextBlock};
 use crate::fonts::FontLibrary;
 use crate::page::{Glyph, GlyphRun, Page, PageMark, Segment};
-use crate::style::{BASE_FONT_SIZE, Break, TextAlign};
+use crate::style::{BASE_FONT_SIZE, Break, Caps, TextAlign, VerticalAlign};
 
 /// The size of the area a chapter is laid out for, in points.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -404,29 +404,79 @@ impl<'t> Planner<'t, '_> {
     }
 
     fn layout(&mut self, block: &TextBlock, width: f32) -> Layout<()> {
-        let family = self.fonts.family().to_owned();
         let style = &block.style;
-        let mut b = self.lcx.ranged_builder(&mut self.fonts.cx, &block.text, 1.0, false);
-        b.push_default(StyleProperty::FontFamily(FontFamily::Single(FontFamilyName::Named(
-            Cow::Owned(family),
-        ))));
+        let family = |mono: bool| {
+            FontFamily::Single(FontFamilyName::Named(Cow::Owned(
+                self.fonts.family_for(mono).to_owned(),
+            )))
+        };
+        let (block_family, mono_family) = (family(style.monospace), family(!style.monospace));
+        let small_caps = [false, true].map(|mono| self.fonts.has_small_caps(mono));
+        // The small-caps switch (#159): small caps in a face without them (IBM Plex Mono) are
+        // synthesized, so parley shapes the text with those spans' lowercase as capitals.
+        let synthesized: Vec<&Span> = block
+            .spans
+            .iter()
+            .filter(|s| s.style.features.caps != Caps::Normal && !small_caps[s.style.monospace as usize])
+            .collect();
+        let (shaped, shrunk) = synthesize_small_caps(&block.text, &synthesized);
+        let mut b = self.lcx.ranged_builder(&mut self.fonts.cx, &shaped, 1.0, false);
+        b.set_base_direction(if style.rtl {
+            BaseDirection::Rtl
+        } else {
+            BaseDirection::Ltr
+        });
+        b.push_default(StyleProperty::FontFamily(block_family));
         b.push_default(StyleProperty::FontSize(style.font_size));
         b.push_default(StyleProperty::LineHeight(LineHeight::FontSizeRelative(
             style.line_height,
         )));
         b.push_default(StyleProperty::FontWeight(FontWeight::new(style.font_weight as f32)));
         for span in &block.spans {
-            let s = span.style;
-            b.push(StyleProperty::FontSize(s.font_size), span.range.clone());
+            let (s, range) = (&span.style, span.range.clone());
+            b.push(StyleProperty::FontSize(s.font_size), range.clone());
             b.push(
                 StyleProperty::FontWeight(FontWeight::new(s.font_weight as f32)),
-                span.range.clone(),
+                range.clone(),
             );
             if s.italic {
-                b.push(StyleProperty::FontStyle(FontStyle::Italic), span.range.clone());
+                b.push(StyleProperty::FontStyle(FontStyle::Italic), range.clone());
+            }
+            if s.monospace != style.monospace {
+                b.push(StyleProperty::FontFamily(mono_family.clone()), range.clone());
+            }
+            let features = features(s);
+            if !features.is_empty() {
+                b.push(
+                    StyleProperty::FontFeatures(FontFeatures::List(Cow::Owned(features))),
+                    range.clone(),
+                );
+            }
+            if s.letter_spacing != 0.0 {
+                b.push(StyleProperty::LetterSpacing(s.letter_spacing), range.clone());
+            }
+            if s.word_spacing != 0.0 {
+                b.push(StyleProperty::WordSpacing(s.word_spacing), range.clone());
+            }
+            match s.vertical_align {
+                VerticalAlign::Baseline => {}
+                VerticalAlign::Sub => b.push(StyleProperty::VerticalAlign(parley::VerticalAlign::SUB), range.clone()),
+                VerticalAlign::Super => b.push(
+                    StyleProperty::VerticalAlign(parley::VerticalAlign::SUPER),
+                    range.clone(),
+                ),
+            }
+            if s.underline {
+                b.push(StyleProperty::Underline(true), range.clone());
+            }
+            if s.line_through {
+                b.push(StyleProperty::Strikethrough(true), range.clone());
             }
         }
-        let mut layout = b.build(&block.text);
+        for (range, size) in shrunk {
+            b.push(StyleProperty::FontSize(size), range);
+        }
+        let mut layout = b.build(&shaped);
         if style.text_indent != 0.0 {
             layout.set_text_indent(
                 style.text_indent,
@@ -440,12 +490,78 @@ impl<'t> Planner<'t, '_> {
         let align = match style.text_align {
             TextAlign::Start => Alignment::Start,
             TextAlign::End => Alignment::End,
+            TextAlign::Left => Alignment::Left,
+            TextAlign::Right => Alignment::Right,
             TextAlign::Center => Alignment::Center,
             TextAlign::Justify => Alignment::Justify,
         };
         layout.align(align, AlignmentOptions::default());
         layout
     }
+}
+
+/// A synthesized small capital's size, as a share of its text's (#155's fog: about a capital's
+/// height at the x-height).
+pub(crate) const SMALL_CAPS_SCALE: f32 = 0.7;
+
+/// `text` as parley shapes it when `spans` synthesize small caps: each lowercase letter in them
+/// is a capital (and, under `all-small-caps`, the capitals stay), set at
+/// [`SMALL_CAPS_SCALE`] of the span's size. Returns the text to shape and the shrunk byte ranges
+/// with their sizes. A letter is swapped only for a capital of the same UTF-8 length (so `ß`
+/// stays), which keeps every byte offset, and so the page text keeps the source's case.
+fn synthesize_small_caps<'a>(text: &'a str, spans: &[&Span]) -> (Cow<'a, str>, Vec<(std::ops::Range<usize>, f32)>) {
+    if spans.is_empty() {
+        return (Cow::Borrowed(text), Vec::new());
+    }
+    let mut shaped = String::with_capacity(text.len());
+    let mut shrunk: Vec<(std::ops::Range<usize>, f32)> = Vec::new();
+    let mut spans = spans.iter().peekable();
+    for (i, c) in text.char_indices() {
+        while spans.peek().is_some_and(|s| s.range.end <= i) {
+            spans.next();
+        }
+        let span = spans.peek().filter(|s| s.range.contains(&i));
+        let capital = span.and_then(|_| {
+            let mut upper = c.to_uppercase();
+            match (upper.next(), upper.next()) {
+                (Some(u), None) if u.len_utf8() == c.len_utf8() => Some(u),
+                _ => None,
+            }
+        });
+        let small = span.filter(|s| {
+            (c.is_lowercase() && capital.is_some()) || (s.style.features.caps == Caps::AllSmall && c.is_uppercase())
+        });
+        shaped.push(if small.is_some() { capital.unwrap_or(c) } else { c });
+        if let Some(s) = small {
+            let size = s.style.font_size * SMALL_CAPS_SCALE;
+            let end = i + c.len_utf8();
+            match shrunk.last_mut() {
+                Some((r, s)) if r.end == i && *s == size => r.end = end,
+                _ => shrunk.push((i..end, size)),
+            }
+        }
+    }
+    (Cow::Owned(shaped), shrunk)
+}
+
+/// The OpenType features a run of style `s` is shaped with. Small caps ask for `smcp` (and
+/// `c2sc`) whatever the face: in one without them the request does nothing, and
+/// [`synthesize_small_caps`] has already shaped the span's letters as capitals.
+fn features(s: &InlineStyle) -> Vec<FontFeature> {
+    let tag = |t: [u8; 4]| parley::setting::Tag::from_bytes(t);
+    let mut out = Vec::new();
+    match s.features.caps {
+        Caps::Normal => {}
+        Caps::Small => out.push(FontFeature::new(tag(*b"smcp"), 1)),
+        Caps::AllSmall => out.extend([*b"smcp", *b"c2sc"].map(|t| FontFeature::new(tag(t), 1))),
+    }
+    out.extend(
+        s.features
+            .settings()
+            .into_iter()
+            .map(|f| FontFeature::new(tag(f.tag), f.value)),
+    );
+    out
 }
 
 /// A block open around what's being laid out, for `break-inside` (#13).
@@ -851,7 +967,10 @@ impl Paginator<'_, '_> {
     fn draw_marker(&mut self, m: &PendingMarker, line: &parley::Line<'_, ()>, block: &TextBlock, top: f32) {
         let metrics = line.metrics();
         let baseline = top - metrics.block_min_coord + metrics.baseline;
-        let style = block.spans.first().map_or(InlineStyle::of(&block.style), |s| s.style);
+        let style = block
+            .spans
+            .first()
+            .map_or_else(|| InlineStyle::of(&block.style), |s| s.style.clone());
         let size = style.font_size;
         // A bullet sits on the x-height's middle.
         let (cx, cy) = (m.right - BULLET * size / 2.0, baseline - 0.25 * size);
@@ -864,7 +983,9 @@ impl Paginator<'_, '_> {
                 self.page.fills.push([m.right - side, cy - side / 2.0, side, side]);
             }
             Marker::Text(text) => {
-                let family = self.fonts.family().to_owned();
+                // In the item's own family (a `::marker` inherits from its `li`), not its first
+                // run's: an item that opens with `<code>` keeps a reading-font number (#159).
+                let family = self.fonts.family_for(block.style.monospace).to_owned();
                 let mut b = self.lcx.ranged_builder(&mut self.fonts.cx, text, 1.0, false);
                 b.push_default(StyleProperty::FontFamily(FontFamily::Single(FontFamilyName::Named(
                     Cow::Owned(family),
@@ -917,6 +1038,10 @@ impl Paginator<'_, '_> {
         // A box per byte of the line, filled from the clusters (justification is in their advance).
         let mut boxes: Vec<Option<[f32; 4]>> = vec![None; range.len()];
         let mut consumed: HashMap<usize, usize> = HashMap::new();
+        // Where the line's text ends before its trailing whitespace, which hangs past the line's
+        // end: it's never decorated.
+        let line_text = &block.text[range.clone()];
+        let shown_end = range.start + line_text.trim_end().len();
 
         for item in line.items() {
             let PositionedLayoutItem::GlyphRun(gr) = item else {
@@ -945,11 +1070,16 @@ impl Paginator<'_, '_> {
             let mut x = gr.offset();
             let stop = gr.offset() + gr.advance() - 0.01;
             let mut n = 0;
+            // The run's extent, its trailing whitespace left out, for its decorations.
+            let mut shown = (f32::MAX, f32::MIN);
             for cluster in run.visual_clusters().skip(*skip) {
                 if x >= stop {
                     break;
                 }
                 let advance = cluster.advance();
+                if cluster.text_range().start < shown_end {
+                    shown = (shown.0.min(x), shown.1.max(x + advance));
+                }
                 for at in cluster.text_range() {
                     if let Some(slot) = at.checked_sub(range.start).and_then(|i| boxes.get_mut(i)) {
                         *slot = Some([x + dx, top, advance, height]);
@@ -959,9 +1089,25 @@ impl Paginator<'_, '_> {
                 n += 1;
             }
             *skip += n;
+            // Underline and line-through (#159): fills in ink across the run, at the offset and
+            // thickness of the run's font (parley draws nothing). Ink is reader-owned, so a
+            // decoration's colour and style are dropped.
+            let (style, m) = (gr.style(), run.font_metrics());
+            let baseline = gr.baseline() + dy;
+            for (decoration, offset, size) in [
+                (&style.underline, m.underline_offset, m.underline_size),
+                (&style.strikethrough, m.strikethrough_offset, m.strikethrough_size),
+            ] {
+                if let Some(d) = decoration
+                    && shown.1 > shown.0
+                {
+                    let (offset, size) = (d.offset.unwrap_or(offset), d.size.unwrap_or(size));
+                    let (left, width) = (shown.0 + dx, shown.1 - shown.0);
+                    self.page.fills.push([left, baseline - offset, width, size.max(0.5)]);
+                }
+            }
         }
 
-        let line_text = &block.text[range.clone()];
         let hard = line_text.ends_with('\n');
         let body = line_text.strip_suffix('\n').unwrap_or(line_text);
         let start = self.page.text.len();

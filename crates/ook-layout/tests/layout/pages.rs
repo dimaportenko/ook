@@ -42,6 +42,12 @@ fn widows_orphans() {
 }
 
 #[test]
+fn inline() {
+    let chapter = chapter(&fixture("inline.xhtml"), VIEWPORT);
+    support::snapshot!("inline", dump_pages(chapter.pages()));
+}
+
+#[test]
 fn time_machine_chapter_1() {
     let d = support::time_machine_chapter_1();
     let chapter = chapter_with(d.document(), &d.book, VIEWPORT);

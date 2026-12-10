@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en">
+<head>
+<title>Inline features</title>
+<!-- Text: Project Gutenberg #1661, The Adventures of Sherlock Holmes, "A Scandal in Bohemia", and #11, Alice's
+     Adventures in Wonderland, chapter III (the Mouse's tale), both public domain; the sub- and superscript numbers
+     are markers added for the test. One feature a paragraph (#159): small caps (Literata's own, and synthesized in
+     IBM Plex Mono), figures, ligatures and feature settings, letter and word spacing, sub and super, underline and
+     line-through (inherited into descendants), text-transform, two right-to-left blocks in Latin text, `pre` with
+     significant spaces, and inline `code` (tests/layout/inline.rs). -->
+<style>
+h2 { font-variant: small-caps; letter-spacing: 0.1em }
+.sc { font-variant: small-caps }
+.asc { font-variant: all-small-caps }
+.osf { font-variant-numeric: oldstyle-nums }
+.tab { font-variant-numeric: tabular-nums lining-nums }
+.nolig { font-variant-ligatures: none }
+.ffs { font-feature-settings: "onum" 1, "liga" off }
+.spaced { letter-spacing: 3px; word-spacing: 0.5em }
+.struck { text-decoration: line-through }
+.under { text-decoration-line: underline }
+.upper { text-transform: uppercase }
+.cap { text-transform: capitalize }
+.lower { text-transform: lowercase }
+.rtl { direction: rtl; text-align: start }
+.mono { font-family: "Courier New", Courier, monospace }
+.notmono { font-family: Georgia, serif }
+</style>
+</head>
+<body>
+<h2>A Scandal in Bohemia</h2>
+<p>To <span class="sc">Sherlock Holmes</span> she is always <i>the</i> woman. I have seldom heard him mention her under any other name. In his eyes she <code class="sc">eclipses</code> and predominates the whole of her sex. One night I was returning from a journey to a patient, when my way led me through <span class="asc">Baker Street</span>.</p>
+<p class="osf">One night—it was on the twentieth of March, 1888—I was returning from a journey to a patient.</p>
+<p>“Born in New Jersey in the year <span class="tab">1858</span>. Contralto—hum!” But for the trained reasoner to admit such intrusions into his own delicate and <span class="nolig">finely</span> adjusted temperament was to introduce a distracting <span class="ffs">factor, 1888</span>.</p>
+<p class="spaced">I had seen little of Holmes lately. My marriage had drifted us away from each other.</p>
+<p>He was, I take it, the most perfect reasoning<sup>1</sup> and observing machine<sub>2</sub> that the world has seen<sup><i>3</i></sup>.</p>
+<p>“It is a <span class="struck">German</span> who is very <del>ungracious</del> to his verbs. The <span class="under">paper was <i>made</i> in</span> <u>Bohemia</u>,” I said.</p>
+<p><span class="upper">the woman</span>, <span class="cap">a scandal in bohemia</span>, <span class="lower">IRENE ADLER</span>.</p>
+<p dir="rtl">“Mine is a long and a sad tale!” said the Mouse, turning to Alice, and sighing.</p>
+<p class="rtl">“It is a long tail, certainly,” said Alice, looking down with wonder at the Mouse’s tail; “but why do you call it sad?”</p>
+<pre>Fury said to a
+       mouse, That he
+     met in the
+   house,
+ “Let us
+   both go to
+     law: I will
+       prosecute
+         you.—Come,</pre>
+<p>“Kindly look her up in my <code>index</code>, Doctor,” murmured Holmes. <span class="mono">Born in New Jersey</span>, <kbd>Contralto</kbd>, <code class="notmono">La Scala</code>.</p>
+</body>
+</html>

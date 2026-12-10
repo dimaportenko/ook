@@ -1,0 +1,48 @@
+---
+source: crates/ook-layout/tests/layout/block_tree.rs
+expression: tree.to_string()
+---
+container <body> body · 16.0pt/1.40
+  text <h2> 0 · 22.4pt/1.40 w700 center margin 33.6 0.0 22.4 0.0 break-after avoid small-caps letter-spacing 2.2
+    "A Scandal in Bohemia"
+  text <p> 1 · 16.0pt/1.40 justify indent 24.0
+    "To Sherlock Holmes she is always the woman. I have seldom heard him mention her "… (261 chars)
+    · 16.0pt w400 small-caps "Sherlock Holmes"
+    · 16.0pt w400 italic "the"
+    · 16.0pt w400 monospace small-caps "eclipses"
+    · 16.0pt w400 all-small-caps "Baker Street"
+  text <p> 2 · 16.0pt/1.40 justify indent 24.0 onum
+    "One night—it was on the twentieth of March, 1888—I was returning from a journey "… (93 chars)
+  text <p> 3 · 16.0pt/1.40 justify indent 24.0
+    "“Born in New Jersey in the year 1858. Contralto—hum!” But for the trained reason"… (206 chars)
+    · 16.0pt w400 lnum tnum "1858"
+    · 16.0pt w400 no-ligatures "finely"
+    · 16.0pt w400 "onum" 1 "liga" 0 "factor, 1888"
+  text <p> 4 · 16.0pt/1.40 justify indent 24.0 letter-spacing 3.0 word-spacing 8.0
+    "I had seen little of Holmes lately. My marriage had drifted us away from each ot"… (84 chars)
+  text <p> 5 · 16.0pt/1.40 justify indent 24.0
+    "He was, I take it, the most perfect reasoning1 and observing machine2 that the w"… (95 chars)
+    · 13.3pt w400 super "1"
+    · 13.3pt w400 sub "2"
+    · 13.3pt w400 italic super "3"
+  text <p> 6 · 16.0pt/1.40 justify indent 24.0
+    "“It is a German who is very ungracious to his verbs. The paper was made in Bohem"… (92 chars)
+    · 16.0pt w400 line-through "German"
+    · 16.0pt w400 line-through "ungracious"
+    · 16.0pt w400 underline "paper was "
+    · 16.0pt w400 italic underline "made"
+    · 16.0pt w400 underline " in"
+    · 16.0pt w400 underline "Bohemia"
+  text <p> 7 · 16.0pt/1.40 justify indent 24.0
+    "THE WOMAN, A Scandal In Bohemia, irene adler."
+  text <p> 8 · 16.0pt/1.40 justify indent 24.0 rtl
+    "“Mine is a long and a sad tale!” said the Mouse, turning to Alice, and sighing."
+  text <p> 9 · 16.0pt/1.40 indent 24.0 rtl
+    "“It is a long tail, certainly,” said Alice, looking down with wonder at the Mous"… (119 chars)
+  text <pre> 10 · 16.0pt/1.40 pre margin 16.0 0.0 16.0 0.0 monospace
+    "Fury said to a⏎       mouse, That he⏎     met in the⏎   house,⏎ “Let us⏎   both "… (139 chars)
+  text <p> 11 · 16.0pt/1.40 justify indent 24.0
+    "“Kindly look her up in my index, Doctor,” murmured Holmes. Born in New Jersey, C"… (99 chars)
+    · 16.0pt w400 monospace "index"
+    · 16.0pt w400 monospace "Born in New Jersey"
+    · 16.0pt w400 monospace "Contralto"

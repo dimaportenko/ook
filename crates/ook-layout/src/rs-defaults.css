@@ -106,3 +106,28 @@ b, strong, th {
 small, sub, sup {
   font-size: 0.83em;
 }
+sub {
+  vertical-align: sub;
+}
+sup {
+  vertical-align: super;
+}
+
+/* Inline type (#159). */
+u, ins {
+  text-decoration: underline;
+}
+s, strike, del {
+  text-decoration: line-through;
+}
+/* The generic monospace is the one family the book keeps (ADR-0002's addendum): IBM Plex Mono. */
+pre, code, kbd, samp, tt {
+  font-family: monospace;
+}
+/* HTML's `dir` attribute, as browsers map it. */
+[dir="rtl"] {
+  direction: rtl;
+}
+[dir="ltr"] {
+  direction: ltr;
+}

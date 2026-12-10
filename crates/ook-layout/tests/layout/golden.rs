@@ -50,3 +50,24 @@ fn lists_and_blockquote() {
     let path = "crates/ook-layout/tests/golden/lists_and_blockquote.png";
     assert_png_golden(path, &image, Tolerance::default());
 }
+
+/// `inline.xhtml`'s page (#159): real small caps on the heading and in the first paragraph,
+/// synthesized ones in Plex Mono (`eclipses`), old-style and tabular figures, the spaced
+/// paragraph, sub- and superscripts, underlines and line-throughs, the two right-to-left blocks
+/// set from the right, and the `pre` and `code` in Plex Mono.
+///
+/// Tighter than the default tolerance: a decoration or a shifted superscript is a few hundred
+/// pixels of a 1200 × 1720 page, under the default's 0.1 %. Raster and layout are deterministic
+/// f32 code, so no machine should differ by more than antialiasing's rounding.
+#[test]
+fn inline_features() {
+    let chapter = chapter(&fixture("inline.xhtml"), VIEWPORT);
+    assert_eq!(chapter.pages().len(), 1, "every feature on one page");
+    let r = raster(&chapter.pages()[0], 2.0, Theme::Day, &mut RasterContext::new());
+    let tolerance = Tolerance {
+        channel: 2,
+        max_fraction: 0.00001,
+    };
+    let path = "crates/ook-layout/tests/golden/inline_features.png";
+    assert_png_golden(path, &Image::new(r.width, r.height, r.rgba), tolerance);
+}
