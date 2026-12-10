@@ -24,3 +24,29 @@ fn red_headed_league_p1_day() {
 fn giant_paragraph_p3_day() {
     check("giant-paragraph.xhtml", 3, "giant_paragraph_p3_day.png");
 }
+
+/// Every page of `lists-and-blockquote.xhtml`, side by side (#157): the list markers of each
+/// type on page 1, the blockquote's borders closing at the foot of page 2 and reopening at the
+/// top of page 3, and the `hr` above it.
+#[test]
+fn lists_and_blockquote() {
+    let chapter = chapter(&fixture("lists-and-blockquote.xhtml"), VIEWPORT);
+    let mut cx = RasterContext::new();
+    let pages: Vec<_> = chapter
+        .pages()
+        .iter()
+        .map(|p| raster(p, 2.0, Theme::Day, &mut cx))
+        .collect();
+    assert_eq!(pages.len(), 3, "the blockquote crosses from page 2 to page 3");
+    let (w, h) = (pages[0].width, pages[0].height);
+    let mut rgba = Vec::with_capacity((w * h * 4) as usize * pages.len());
+    for row in 0..h as usize {
+        for page in &pages {
+            let stride = w as usize * 4;
+            rgba.extend_from_slice(&page.rgba[row * stride..(row + 1) * stride]);
+        }
+    }
+    let image = Image::new(w * pages.len() as u32, h, rgba);
+    let path = "crates/ook-layout/tests/golden/lists_and_blockquote.png";
+    assert_png_golden(path, &image, Tolerance::default());
+}

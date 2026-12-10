@@ -8,10 +8,25 @@
    only on h1-h6, sub, sup and small. */
 
 html, body, div, p, section, article, header, footer, nav, aside, main, hgroup, address,
-blockquote, figure, figcaption, center, h1, h2, h3, h4, h5, h6, ul, ol, li, dl, dt, dd,
-pre, hr, table, thead, tbody, tfoot, tr, caption, details, summary, legend, fieldset, form {
+blockquote, figure, figcaption, center, h1, h2, h3, h4, h5, h6, ul, ol, dl, dt, dd,
+pre, hr, details, summary, legend, fieldset, form {
   display: block;
 }
+
+/* Lists (#157): markers outside, in the list's left padding. */
+li {
+  display: list-item;
+}
+
+/* Tables linearize (#9, #157): each row a block, its cells separated by a gap. */
+table { display: table; }
+caption { display: table-caption; }
+thead { display: table-header-group; }
+tbody { display: table-row-group; }
+tfoot { display: table-footer-group; }
+tr { display: table-row; }
+td, th { display: table-cell; }
+col, colgroup { display: none; }
 
 head, script, style, title, template, noscript {
   display: none;
@@ -51,12 +66,22 @@ pre {
 }
 hr {
   margin: 1em 0;
+  border-top: 1px solid;
 }
 ul, ol, dl {
   margin: 1em 0;
 }
 ul, ol {
-  margin-left: 2em;
+  padding-left: 2em;
+}
+ul { list-style-type: disc; }
+ol { list-style-type: decimal; }
+ul ul, ol ul { list-style-type: circle; }
+ul ul ul, ul ol ul, ol ul ul, ol ol ul { list-style-type: square; }
+/* A list inside a list has no vertical margins. */
+ul ul, ul ol, ol ul, ol ol {
+  margin-top: 0;
+  margin-bottom: 0;
 }
 dd {
   margin-left: 2em;

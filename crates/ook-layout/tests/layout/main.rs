@@ -9,6 +9,7 @@ mod author_styles;
 mod block_tree;
 mod cache;
 mod corpus;
+mod edges;
 mod examples;
 mod golden;
 mod images;

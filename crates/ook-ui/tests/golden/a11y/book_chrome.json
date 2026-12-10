@@ -32,7 +32,7 @@
                 0.0,
                 0.0,
                 800.0,
-                103.2
+                127.2
               ],
               "key": "text-0-0",
               "level": 2,
@@ -42,7 +42,7 @@
             {
               "bounds": [
                 0.0,
-                103.2,
+                127.2,
                 800.0,
                 126.0
               ],
@@ -53,7 +53,7 @@
             {
               "bounds": [
                 0.0,
-                229.2,
+                253.2,
                 800.0,
                 48.8
               ],
@@ -64,7 +64,7 @@
             {
               "bounds": [
                 0.0,
-                278.0,
+                302.0,
                 800.0,
                 26.4
               ],
@@ -75,7 +75,7 @@
             {
               "bounds": [
                 0.0,
-                304.4,
+                328.4,
                 800.0,
                 26.4
               ],
@@ -86,7 +86,7 @@
             {
               "bounds": [
                 0.0,
-                330.8,
+                354.8,
                 800.0,
                 26.4
               ],
@@ -97,7 +97,7 @@
             {
               "bounds": [
                 0.0,
-                357.2,
+                381.2,
                 800.0,
                 71.2
               ],
@@ -108,7 +108,7 @@
             {
               "bounds": [
                 0.0,
-                428.4,
+                452.4,
                 800.0,
                 48.8
               ],
@@ -119,12 +119,12 @@
             {
               "bounds": [
                 0.0,
-                477.2,
+                501.2,
                 800.0,
-                122.8
+                98.8
               ],
               "key": "text-0-8",
-              "name": "“Try the settee,” said Holmes, relapsing into his armchair and putting his fingertips together, as was his custom when in judicial moods. “I know, my dear Watson, that you share my love of all that is bizarre and outside the conventions and humdrum routine of everyday life. You have shown your relish for it by the enthusiasm which ",
+              "name": "“Try the settee,” said Holmes, relapsing into his armchair and putting his fingertips together, as was his custom when in judicial moods. “I know, my dear Watson, that you share my love of all that is bizarre and outside the conventions and humdrum ",
               "role": "paragraph"
             }
           ],

@@ -18,6 +18,18 @@ fn giant_paragraph() {
 }
 
 #[test]
+fn lists_and_blockquote() {
+    let chapter = chapter(&fixture("lists-and-blockquote.xhtml"), VIEWPORT);
+    support::snapshot!("lists_and_blockquote", dump_pages(chapter.pages()));
+}
+
+#[test]
+fn table() {
+    let chapter = chapter(&fixture("table.xhtml"), VIEWPORT);
+    support::snapshot!("table", dump_pages(chapter.pages()));
+}
+
+#[test]
 fn time_machine_chapter_1() {
     let d = support::time_machine_chapter_1();
     let chapter = chapter_with(d.document(), &d.book, VIEWPORT);
