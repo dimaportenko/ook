@@ -71,3 +71,27 @@ fn inline_features() {
     let path = "crates/ook-layout/tests/golden/inline_features.png";
     assert_png_golden(path, &Image::new(r.width, r.height, r.rgba), tolerance);
 }
+
+/// The Time Machine's first page (#160): justified under Standard Ebooks' own `hyphens: auto`,
+/// in English (the book's `xml:lang`), with hyphens drawn at the hyphenated line ends, hanging
+/// into the right margin (#155's decision 2). As tight as `inline_features`: a hyphen is about
+/// 30 pixels of the page.
+#[test]
+fn standard_ebooks_justified_hyphenated() {
+    let d = support::time_machine_chapter_1();
+    let chapter = support::chapter_with(d.document(), &d.book, VIEWPORT);
+    let page = &chapter.pages()[0];
+    let hyphens = page
+        .segments
+        .iter()
+        .filter(|s| support::drawn_hyphen(page, s).is_some())
+        .count();
+    assert!(hyphens >= 2, "{hyphens} hyphenated line ends");
+    let r = raster(page, 2.0, Theme::Day, &mut RasterContext::new());
+    let tolerance = Tolerance {
+        channel: 2,
+        max_fraction: 0.00001,
+    };
+    let path = "crates/ook-layout/tests/golden/standard_ebooks_justified_hyphenated.png";
+    assert_png_golden(path, &Image::new(r.width, r.height, r.rgba), tolerance);
+}

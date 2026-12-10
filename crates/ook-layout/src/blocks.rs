@@ -7,8 +7,9 @@ use std::fmt;
 use std::ops::Range;
 use std::sync::Arc;
 
+use crate::hyphenate::{self, SOFT_HYPHEN};
 use crate::style::{
-    Break, Cascade, ComputedStyle, Display, Element, Features, ListStyleType, TextTransform, VerticalAlign,
+    Break, Cascade, ComputedStyle, Display, Element, Features, Hyphens, ListStyleType, TextTransform, VerticalAlign,
 };
 use crate::text;
 
@@ -131,7 +132,9 @@ pub struct TextBlock {
     pub style: ComputedStyle,
     /// A list item's marker, drawn on its first line.
     pub marker: Option<Marker>,
-    /// The text after whitespace collapsing; `'\n'` is a hard line break.
+    /// The text after whitespace collapsing; `'\n'` is a hard line break. A soft hyphen
+    /// ([`SOFT_HYPHEN`]) is a place the line may break with a hyphen (#160): the book's own,
+    /// and under `hyphens: auto` the dictionary's. It's never page text.
     pub text: String,
     /// Inline styles over byte ranges of `text`, covering all of it in order.
     pub spans: Vec<Span>,
@@ -454,6 +457,11 @@ struct InlineRun {
     pending_gap: Option<(usize, InlineStyle)>,
     /// The source offset of the next char.
     offset: usize,
+    /// For each char of `text`, the dictionary it's hyphenated with: `None` unless it's
+    /// `hyphens: auto` in a language hypher has (#160).
+    langs: Vec<Option<hypher::Lang>>,
+    /// The dictionary of the text being pushed.
+    lang: Option<hypher::Lang>,
 }
 
 impl InlineRun {
@@ -465,6 +473,8 @@ impl InlineRun {
             pending_space: None,
             pending_gap: None,
             offset,
+            langs: Vec::new(),
+            lang: None,
         }
     }
 
@@ -504,9 +514,14 @@ impl InlineRun {
 
     fn text_node(&mut self, text: &str, style: &ComputedStyle) {
         let inline = InlineStyle::of(style);
+        self.lang = style.lang.filter(|_| style.hyphens == Hyphens::Auto);
         for c in text.chars() {
             let at = self.offset;
             self.offset += 1;
+            // `hyphens: none` takes the book's soft hyphens out: the line never breaks there.
+            if c == SOFT_HYPHEN && style.hyphens == Hyphens::None {
+                continue;
+            }
             let shown = style.preserve_whitespace && c != '\r' || !c.is_ascii_whitespace();
             if shown && let Some((gap_at, gap_style)) = self.pending_gap.take() {
                 self.pending_space = None;
@@ -560,6 +575,7 @@ impl InlineRun {
         let start = self.text.len();
         self.text.push(c);
         self.source.push(source);
+        self.langs.push(self.lang);
         match self.spans.last_mut() {
             Some(span) if span.style == style && span.range.end == start => span.range.end = self.text.len(),
             _ => self.spans.push(Span {
@@ -578,6 +594,7 @@ impl InlineRun {
             let len = self.text.len() - 1;
             self.text.truncate(len);
             self.source.pop();
+            self.langs.pop();
             if let Some(span) = self.spans.last_mut() {
                 span.range.end = len;
                 if span.range.is_empty() {
@@ -588,8 +605,38 @@ impl InlineRun {
         if self.text.trim().is_empty() {
             return None;
         }
+        self.insert_soft_hyphens();
         self.source.push(end);
         Some((self.text, self.spans, self.source))
+    }
+
+    /// Under `hyphens: auto`, a soft hyphen at each of the dictionary's break points (#160), as
+    /// shown (after `text-transform`). Each maps to the source offset of the char after it, so
+    /// it's in that char's span and adds no source text: anchors never count one.
+    fn insert_soft_hyphens(&mut self) {
+        if self.langs.iter().all(Option::is_none) {
+            return;
+        }
+        let points = hyphenate::break_points(&self.text, &self.langs);
+        if points.is_empty() {
+            return;
+        }
+        let shift = |at: usize| SOFT_HYPHEN.len_utf8() * points.partition_point(|&p| p < at);
+        for span in &mut self.spans {
+            span.range = span.range.start + shift(span.range.start)..span.range.end + shift(span.range.end);
+        }
+        let mut text = String::with_capacity(self.text.len() + shift(usize::MAX));
+        let mut source = Vec::with_capacity(self.source.len() + points.len());
+        let mut next = points.iter().peekable();
+        for ((i, c), &at) in self.text.char_indices().zip(&self.source) {
+            if next.next_if(|&&p| p == i).is_some() {
+                text.push(SOFT_HYPHEN);
+                source.push(at);
+            }
+            text.push(c);
+            source.push(at);
+        }
+        (self.text, self.source) = (text, source);
     }
 
     /// An anonymous text block of `container`'s inline content.

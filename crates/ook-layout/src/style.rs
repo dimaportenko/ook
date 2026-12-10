@@ -266,7 +266,58 @@ const PROPERTIES: &[(&str, Apply)] = &[
             _ => s.rtl,
         }
     }),
+    // Hyphenation (#160), with the prefixed names older books and Standard Ebooks write.
+    ("hyphens", |s, _, v| s.hyphens = Hyphens::parse(v).or(s.hyphens)),
+    ("-epub-hyphens", |s, _, v| s.hyphens = Hyphens::parse(v).or(s.hyphens)),
+    ("-webkit-hyphens", |s, _, v| s.hyphens = Hyphens::parse(v).or(s.hyphens)),
+    // Adobe's own property: only its `none` is read, as `hyphens: none`.
+    ("adobe-hyphenate", |s, _, v| {
+        s.hyphens = (v == "none").then_some(Hyphens::None).or(s.hyphens)
+    }),
+    ("text-align-last", |s, _, v| {
+        s.text_align_last = match v {
+            "auto" => Some(None),
+            v => text_align(v).map(Some).or(s.text_align_last),
+        }
+    }),
 ];
+
+/// `hyphens` (#160): where a line may break inside a word. Inherited; `manual` is the RS
+/// default, as it was WebKit's in ook-reader.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Hyphens {
+    /// At the book's own soft hyphens (U+00AD) only.
+    #[default]
+    Manual,
+    /// At the book's soft hyphens and at the dictionary's break points in the text's language.
+    Auto,
+    /// Nowhere: the book's soft hyphens are taken out of the text.
+    None,
+}
+
+impl Hyphens {
+    fn parse(v: &str) -> Option<Hyphens> {
+        Some(match v {
+            "manual" => Hyphens::Manual,
+            "auto" => Hyphens::Auto,
+            "none" => Hyphens::None,
+            _ => return None,
+        })
+    }
+}
+
+/// A `text-align` or `text-align-last` keyword.
+fn text_align(v: &str) -> Option<TextAlign> {
+    Some(match v {
+        "start" => TextAlign::Start,
+        "end" => TextAlign::End,
+        "left" => TextAlign::Left,
+        "right" => TextAlign::Right,
+        "center" => TextAlign::Center,
+        "justify" => TextAlign::Justify,
+        _ => return None,
+    })
+}
 
 /// Whether a `font-family` list names the generic `monospace` (unquoted, anywhere in it): the one
 /// family a book picks that the reader keeps, as IBM Plex Mono (#155, ADR-0002's addendum). Every
@@ -577,6 +628,7 @@ impl<'a> Cascade<'a> {
             specified.apply(&d);
         }
         reading_settings_override(&mut specified, element);
+        specified.lang = crate::hyphenate::element_language(element.0);
         specified.resolve(parent)
     }
 }
@@ -721,6 +773,13 @@ pub struct ComputedStyle {
     pub rtl: bool,
     /// Set in the monospace face (the generic `monospace`, #159). Inherited.
     pub monospace: bool,
+    /// `hyphens` (#160). Inherited.
+    pub hyphens: Hyphens,
+    /// The hyphenation dictionary for its text: the language of the nearest `xml:lang` or
+    /// `lang`, if hypher has it (#160). Inherited, as the attributes are.
+    pub lang: Option<hypher::Lang>,
+    /// `text-align-last`; `None` is `auto`. Inherited.
+    pub text_align_last: Option<TextAlign>,
 }
 
 /// The base body font size at 100%, in points (ook-reader's 16 px browser default).
@@ -757,6 +816,9 @@ impl ComputedStyle {
             text_transform: TextTransform::None,
             rtl: false,
             monospace: false,
+            hyphens: Hyphens::Manual,
+            lang: None,
+            text_align_last: None,
         }
     }
 }
@@ -818,6 +880,18 @@ impl fmt::Display for ComputedStyle {
         }
         if self.rtl {
             write!(f, " rtl")?;
+        }
+        if let Some(last) = self.text_align_last {
+            write!(f, " align-last {}", format!("{last:?}").to_lowercase())?;
+        }
+        match self.hyphens {
+            Hyphens::Manual => {}
+            Hyphens::None => write!(f, " hyphens none")?,
+            // The dictionary it'll use, or none.
+            Hyphens::Auto => match self.lang {
+                Some(lang) => write!(f, " hyphens auto {lang:?}")?,
+                None => write!(f, " hyphens auto (no dictionary)")?,
+            },
         }
         // 2 is the RS defaults' (#13): only a book's own value is named.
         if self.orphans != 2 {
@@ -903,6 +977,11 @@ struct Specified {
     decoration: Option<(bool, bool)>,
     text_transform: Option<TextTransform>,
     rtl: Option<bool>,
+    hyphens: Option<Hyphens>,
+    /// From the element's `xml:lang` or `lang`, not from CSS: `Some(None)` when it names a
+    /// language with no dictionary.
+    lang: Option<Option<hypher::Lang>>,
+    text_align_last: Option<Option<TextAlign>>,
 }
 
 /// A margin: a length, or `auto` read as 0 (#157; `margin: 0 auto` centres a box CSS gives a
@@ -1018,15 +1097,7 @@ impl Specified {
     }
 
     fn text_align(&mut self, v: &str) {
-        self.text_align = match v {
-            "start" => Some(TextAlign::Start),
-            "end" => Some(TextAlign::End),
-            "left" => Some(TextAlign::Left),
-            "right" => Some(TextAlign::Right),
-            "center" => Some(TextAlign::Center),
-            "justify" => Some(TextAlign::Justify),
-            _ => self.text_align,
-        }
+        self.text_align = text_align(v).or(self.text_align);
     }
 
     fn white_space(&mut self, v: &str) {
@@ -1168,6 +1239,9 @@ impl Specified {
             text_transform: self.text_transform.unwrap_or(parent.text_transform),
             rtl: self.rtl.unwrap_or(parent.rtl),
             monospace: self.monospace.unwrap_or(parent.monospace),
+            hyphens: self.hyphens.unwrap_or(parent.hyphens),
+            lang: self.lang.unwrap_or(parent.lang),
+            text_align_last: self.text_align_last.unwrap_or(parent.text_align_last),
         }
     }
 }

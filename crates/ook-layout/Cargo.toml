@@ -26,6 +26,19 @@ icu_properties = { version = "2.4", default-features = false, features = ["compi
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "webp"] }
 # As Rune has it: no text (no font database) and no raster images inside an SVG.
 resvg = { version = "0.50", default-features = false }
+# Hyphenation (#160): TeX's hyphenation patterns as automata, embedded. All 48 of hypher's languages
+# added 1.11 MiB to the iOS release binary, over #155's ~1 MB line, so only the seven #155 names;
+# any other language isn't hyphenated. `alloc` keeps words over 41 bytes from panicking.
+hypher = { version = "0.1.8", default-features = false, features = [
+    "alloc",
+    "english",
+    "ukrainian",
+    "russian",
+    "german",
+    "french",
+    "spanish",
+    "italian",
+] }
 log.workspace = true
 thiserror.workspace = true
 

@@ -427,3 +427,55 @@ fn author_monospace_family_kept() {
     assert_eq!(family(runs(&p, 0, 2, 3)[0]), "IBM Plex Mono", "pre code stays mono");
     assert_eq!(family(runs(&p, 1, 2, 3)[0]), "Literata");
 }
+
+/// `text-align-last` (#160): a justified paragraph's last line, and the line before a `<br/>`,
+/// is aligned as it says; `auto` (parley's default) sets it at the start. Inherited.
+#[test]
+fn text_align_last_aligns_the_last_line() {
+    const ALICE: &str = "“Mine is a long and a sad tale!” said the Mouse, turning to Alice, and sighing. \
+        “It is a long tail, certainly,” said Alice, looking down with wonder at the Mouse’s tail; \
+        “but why do you call it sad?”";
+    let body = format!("<p>{ALICE}</p><p>{ALICE}<br/>{ALICE}</p>");
+    let justified = page("p { text-align: justify }", &body);
+    let (left, right) = line_extent(&justified, 0);
+    let ends = |p: &Page| {
+        let lines: Vec<usize> = p
+            .lines()
+            .enumerate()
+            .filter(|(_, l)| l.ends_with("sad?”"))
+            .map(|(i, _)| i)
+            .collect();
+        assert_eq!(lines.len(), 3, "each paragraph's end, and the line before the break");
+        lines
+    };
+    for (style, want) in [
+        ("", "left"),
+        ("p { text-align-last: auto }", "left"),
+        ("p { text-align-last: right }", "right"),
+        ("p { text-align-last: end }", "right"),
+        ("body { text-align-last: center }", "center"),
+        ("p { text-align-last: justify }", "justify"),
+        // Physical in a right-to-left paragraph, where `auto` would be the right.
+        ("p { text-align-last: left; direction: rtl }", "left"),
+    ] {
+        let p = page(&format!("p {{ text-align: justify }} {style}"), &body);
+        let (l, r) = line_extent(&p, 0);
+        assert!(
+            (l - left).abs() < 0.01 && (r - right).abs() < 0.01,
+            "{style:?}: a full line is justified"
+        );
+        for line in ends(&p) {
+            let (l, r) = line_extent(&p, line);
+            let at = match want {
+                "left" => (l - left).abs() < 0.5 && r < right - 20.0,
+                "right" => (r - right).abs() < 0.5 && l > left + 20.0,
+                "center" => ((l + r) / 2.0 - (left + right) / 2.0).abs() < 0.5 && l > left + 10.0,
+                _ => (l - left).abs() < 0.5 && (r - right).abs() < 0.5,
+            };
+            assert!(
+                at,
+                "{style:?}: line {line} at {l}..{r} should be {want} in {left}..{right}"
+            );
+        }
+    }
+}
