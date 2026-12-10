@@ -57,6 +57,11 @@ targets:
       - sdk: Foundation.framework
       - sdk: Security.framework
       - sdk: UniformTypeIdentifiers.framework
+      # Since Rune `dc94252` (#146): rune-media's voice I/O, the photo picker and notifications.
+      - sdk: AVFoundation.framework
+      - sdk: AudioToolbox.framework
+      - sdk: PhotosUI.framework
+      - sdk: UserNotifications.framework
 schemes:
   Ook:
     build:

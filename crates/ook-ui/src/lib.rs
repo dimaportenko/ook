@@ -549,7 +549,10 @@ fn step(s: &mut State, input: Input, tx: &mut Tx) -> Verdict {
 /// (`on_pointer_down`), so its `Down` (at the press point, a frame or more late) is nothing new.
 fn on_strip_drag(s: &mut State, d: &mut rune::Drag, tx: &mut Tx) {
     let at = d.window_point();
-    let t = input_time(tx);
+    // The event's own time (Rune's `Drag::time`): a finger's on its touch clock, a mouse's on the
+    // window clock. Moves that piled up between frames keep their spacing for the release's
+    // velocity (#137); only differences within the one sequence are read.
+    let t = d.time();
     let input = match d.phase {
         rune::Phase::Down => {
             tx.live_only();
@@ -557,7 +560,7 @@ fn on_strip_drag(s: &mut State, d: &mut rune::Drag, tx: &mut Tx) {
         }
         rune::Phase::Move => Input::Drag { at, t },
         rune::Phase::Up if d.cancelled() => Input::Cancel,
-        rune::Phase::Up => Input::Up { at, t },
+        rune::Phase::Up => Input::Up { at, t: Some(t) },
     };
     step(s, input, tx);
 }
@@ -568,55 +571,25 @@ fn on_strip_drag(s: &mut State, d: &mut rune::Drag, tx: &mut Tx) {
 fn on_pointer_down(s: &mut State, _: PointerButton, p: rune::PointerEvent, tx: &mut Tx) {
     let pointer = if p.touch() { Pointer::Touch } else { Pointer::Mouse };
     let at = [p.window_x, p.window_y];
-    step(
-        s,
-        Input::Down {
-            at,
-            t: input_time(tx),
-            pointer,
-        },
-        tx,
-    );
-}
-
-/// When an input happened, in seconds on the window's clock ([`Tx::clock`]): the platform event's
-/// own time where the host gives one (`Tx::input_time`: the touch's time on iOS, the `NSEvent`'s
-/// on macOS), moved onto the window's clock by how long ago it was, so events that piled up
-/// between frames keep their spacing for a swipe's velocity (#137). Input fed straight to a
-/// `Runtime` (headless tests) has none, and takes the frame's clock, so inputs batched into one
-/// frame share a time there.
-///
-/// **No headless test reaches the event's time**: `Runtime::touch` takes one and drops it before
-/// the handler, and `Tx::input_time` is `None` headless (anomalyco/rune#4545, gap 1 in #135).
-/// Covered by hand: the device's swipe velocity in #137's walk. Once Rune puts the event's time on
-/// the window clock on `Drag` and `WheelEvent`, read that here instead.
-fn input_time(tx: &Tx) -> f64 {
-    let age = tx
-        .input_time()
-        .map(|at| rune::time::now().saturating_duration_since(at));
-    on_window_clock(tx.clock(), age)
-}
-
-/// When an input `age` old (`None`: no event time) happened, on a window clock reading `clock`.
-fn on_window_clock(clock: f64, age: Option<std::time::Duration>) -> f64 {
-    clock - age.map_or(0.0, |age| age.as_secs_f64())
+    step(s, Input::Down { at, pointer }, tx);
 }
 
 /// The pointer moved over the window (the arbiter ignores a move with no sequence under way).
 fn on_pointer_move(s: &mut State, p: rune::PointerEvent, tx: &mut Tx) {
     let at = [p.window_x, p.window_y];
     // A move that asks for nothing doesn't run the view again: every move of the mouse lands here.
-    if step(s, Input::Move { at, t: input_time(tx) }, tx) == Verdict::Nothing {
+    if step(s, Input::Move { at }, tx) == Verdict::Nothing {
         tx.live_only();
     }
 }
 
 /// Rune counted a press on the page: it runs on the release over the page, at the release point.
-/// A keyboard or assistive-technology press has no point and isn't a tap.
+/// A keyboard or assistive-technology press has no point and isn't a tap. Rune gives a press no
+/// event time, and a tap needs none.
 fn on_page_press(s: &mut State, tx: &mut Tx) {
     if let Some(p) = tx.press_point() {
         let at = [p.window_x, p.window_y];
-        step(s, Input::Up { at, t: input_time(tx) }, tx);
+        step(s, Input::Up { at, t: None }, tx);
     }
 }
 
@@ -655,9 +628,9 @@ fn turn(s: &mut State, delta: isize, tx: &mut Tx) {
 /// (`touch`: the finger swipe is the strip's `on_drag`, #137).
 ///
 /// **No headless test reaches AppKit's own phase and momentum sequence**: tests send synthetic
-/// events through `Runtime::wheel_event` that follow Rune's contract (`Began`, `Moved`, `Ended`,
-/// then `momentum` events; a mouse wheel's `Moved` alone). What AppKit really sends, and whether
-/// Rune reports an `Ended` for a system-cancelled gesture, is the walk's trackpad step (#140).
+/// events through `Runtime::wheel_event` that follow Rune's contract (`Began`, `Moved`, `Ended`
+/// with `cancelled` when the system took the gesture, then `momentum` events; a mouse wheel's
+/// `Moved` alone). What AppKit really sends is the walk's trackpad step (#140).
 fn on_wheel(s: &mut State, ev: WheelEvent, tx: &mut Tx) -> bool {
     if ev.touch {
         return false;
@@ -665,6 +638,7 @@ fn on_wheel(s: &mut State, ev: WheelEvent, tx: &mut Tx) -> bool {
     let phase = match ev.phase {
         GesturePhase::Began => Phase::Began,
         GesturePhase::Moved => Phase::Moved,
+        GesturePhase::Ended if ev.cancelled => Phase::Cancelled,
         GesturePhase::Ended => Phase::Ended,
     };
     let input = Input::Wheel {
@@ -672,7 +646,9 @@ fn on_wheel(s: &mut State, ev: WheelEvent, tx: &mut Tx) -> bool {
         dy: ev.dy,
         phase,
         momentum: ev.momentum,
-        t: input_time(tx),
+        // The event's own time on the window clock: Rune stamps every event it dispatches that
+        // came without one, so the clock here is a backstop no event reaches.
+        t: ev.time.unwrap_or_else(|| tx.clock()),
     };
     let verdict = step(s, input, tx);
     // An event that asks for nothing doesn't run the view.
@@ -867,7 +843,7 @@ fn chrome_el(book: &Book, band: f32, stamp: Option<&str>, toc_open: bool, page_h
     };
     let close = button(&rune_kit::glyphs::CLOSE, "Close book")
         // Back to the library (#106): the `Book` goes, and its arbiter with it.
-        .on_press_tx(|s: &mut State, tx: &mut Tx| {
+        .on_press(|s: &mut State, tx: &mut Tx| {
             library::show(s);
             tx.instant();
         })
@@ -906,7 +882,7 @@ fn chrome_el(book: &Book, band: f32, stamp: Option<&str>, toc_open: bool, page_h
     if !book.toc().is_empty() {
         let current = book.toc_entry();
         let trigger = button(&TOC_ICON, "Table of contents")
-            .on_press_tx(move |s: &mut State, tx: &mut Tx| {
+            .on_press(move |s: &mut State, tx: &mut Tx| {
                 s.toc_open = !s.toc_open;
                 tx.instant();
                 if s.toc_open
@@ -978,7 +954,7 @@ fn toc_list(entries: &[TocEntry], current: Option<usize>, max_height: f32) -> El
             .py(6.0)
             .radius(6.0)
             .hover(toc_hover())
-            .on_press_tx(move |s: &mut State, tx: &mut Tx| {
+            .on_press(move |s: &mut State, tx: &mut Tx| {
                 s.toc_open = false;
                 tx.instant();
                 if let Some(book) = &mut s.book {
@@ -1087,7 +1063,7 @@ fn page_el(book: &Book, current: Spot, spot: Spot, dx: f32) -> El {
         // at 2 Hz for as long as it holds focus, so a centre tap kept the app drawing at rest.
         // Selection doesn't need focus. Only the page on screen is focusable: the hidden
         // neighbours came first in the Tab order (#86).
-        .on_background_press_tx(on_page_press)
+        .on_background_press(on_page_press)
         .focusable(spot == current)
         .keyboard_focus_only()
         .on_key_preview(on_key)
@@ -1128,17 +1104,6 @@ mod tests {
 
     /// The stamp is `<hex commit>[-dirty]` whenever the build was made in a git checkout, and
     /// `unknown` only without git (`OOK_GIT` is 0).
-    /// An input's event time goes onto the window clock by its age: 20 ms old at 1.0 s is
-    /// 0.98 s, and one with no event time (headless) is the clock's. A time after `now` reaches
-    /// here as age 0 (`saturating_duration_since`), so it's the clock's too.
-    #[test]
-    fn input_time_is_its_age_before_the_clock() {
-        let ms = std::time::Duration::from_millis;
-        assert!((on_window_clock(1.0, Some(ms(20))) - 0.98).abs() < 1e-12);
-        assert_eq!(on_window_clock(1.0, Some(ms(0))), 1.0);
-        assert_eq!(on_window_clock(1.0, None), 1.0);
-    }
-
     #[test]
     #[allow(clippy::disallowed_macros, reason = "a build-stamp flag from build.rs, not a path")]
     fn the_build_stamp_is_a_commit_when_built_in_git() {

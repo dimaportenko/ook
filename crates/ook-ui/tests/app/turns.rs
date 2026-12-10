@@ -59,7 +59,7 @@ fn key(rt: &mut Rt, key: Key) {
 }
 
 /// A finger down and up at (`x`, `y`), a frame apart. The release is heard on the next frame.
-/// (Rune drops the touch's own time before the app sees it, anomalyco/rune#4545.)
+/// A tap's times aren't read.
 fn touch_tap(rt: &mut Rt, x: f32, y: f32) {
     rt.touch(1, TouchPhase::Started, x, y, 0.0);
     rt.frame(FRAME);
@@ -118,7 +118,7 @@ fn clock(rt: &mut Rt) -> f64 {
 ///
 /// The slide also asks to be woken at its rest, between that last move and the still frame: a
 /// host draws only when asked, and Rune's own spring runs far past the last visible pixel
-/// (anomalyco/rune#4546), so the wake is what lands it there if nothing else draws.
+/// (`Slide::rest_at`), so the wake is what lands it there if nothing else draws.
 fn assert_slides_then_stops(rt: &mut Rt, scale: f32, rest: f32) {
     let start = clock(rt);
     let mut wake = None;
@@ -595,21 +595,25 @@ fn reduced_motion_lands_taps_and_keys_at_once() {
 /// Where a finger goes down on the phone's page, on its text.
 const Y: f32 = 500.0;
 
-/// A finger goes down at (`x`, `y`), heard in its own frame.
+/// A finger goes down at (`x`, `y`), heard in its own frame. Each touch is timed when it's sent,
+/// on the window's clock, as a phone's are when each comes in its own frame.
 fn finger_down(rt: &mut Rt, x: f32, y: f32) {
-    rt.touch(1, TouchPhase::Started, x, y, 0.0);
+    let now = clock(rt);
+    rt.touch(1, TouchPhase::Started, x, y, now);
     rt.frame(FRAME);
 }
 
 /// The finger moves to (`x`, `y`), heard in its own frame.
 fn finger_to(rt: &mut Rt, x: f32, y: f32) {
-    rt.touch(1, TouchPhase::Moved, x, y, 0.0);
+    let now = clock(rt);
+    rt.touch(1, TouchPhase::Moved, x, y, now);
     rt.frame(FRAME);
 }
 
 /// The finger lifts at (`x`, `y`). Heard on the next frame.
 fn finger_up(rt: &mut Rt, x: f32, y: f32) {
-    rt.touch(1, TouchPhase::Ended, x, y, 0.0);
+    let now = clock(rt);
+    rt.touch(1, TouchPhase::Ended, x, y, now);
 }
 
 /// Frames with the finger held still: 50 ms of them is past the velocity tracker's 40 ms stop,
@@ -691,6 +695,29 @@ fn flick_turns_and_a_slow_short_drag_does_not() {
     settle(&mut rt);
     assert_eq!(current_edge(&rt), ("page-0".to_owned(), 0.0));
     assert_eq!(rt.stats.commits, commits, "the drag or its spring back ran the view");
+}
+
+/// A swipe's release velocity comes from the touches' own times (Rune's `Drag::time`), not from
+/// the frame that hears them: a phone hands over the touches that piled up since the last frame
+/// together. The same 28 pt, heard in one frame, turns when its touches were 8 ms apart (a flick)
+/// and springs back when they were 100 ms apart (a slow drag). The times are on a touch clock far
+/// from the window's, as `UITouch`'s uptime is.
+#[test]
+fn release_velocity_is_the_touches_own() {
+    const TOUCH_CLOCK: f64 = 1000.0;
+    for (gap, turned) in [(0.008, 1), (0.1, 0)] {
+        let mut rt = phone();
+        rt.touch(1, TouchPhase::Started, 300.0, Y, TOUCH_CLOCK);
+        rt.frame(FRAME);
+        let (mut at, mut t) = (300.0, TOUCH_CLOCK);
+        for _ in 0..4 {
+            (at, t) = (at - 7.0, t + gap);
+            rt.touch(1, TouchPhase::Moved, at, Y, t);
+        }
+        rt.touch(1, TouchPhase::Ended, at, Y, t);
+        rt.frame(FRAME);
+        assert_eq!(current(&rt), turned, "touches {gap} s apart");
+    }
 }
 
 /// The finger's speed carries into the slide: let go moving, the next page comes in faster than
@@ -782,7 +809,8 @@ fn swipe_at_book_ends_rubber_bands() {
 fn cancelled_swipe_springs_back() {
     let mut rt = phone();
     let at = drag_by(&mut rt, 300.0, -20.0, 8);
-    rt.touch(1, TouchPhase::Cancelled, at, Y, 0.0);
+    let now = clock(&mut rt);
+    rt.touch(1, TouchPhase::Cancelled, at, Y, now);
     assert_slides_then_stops(&mut rt, 3.0, 0.0);
     assert_eq!(current(&rt), 0);
 }
@@ -1118,36 +1146,49 @@ fn selection_without_menu_vetoes_swipe() {
 }
 
 /// A centre tap on the page's text, anywhere down it, only toggles the chrome: it leaves no
-/// selection, so the next swipe turns (#144). On the iPhone's runtime with its 59 pt top inset,
-/// a tap every 17 pt from just under the chrome bar (y 112) to y 775, each followed by a swipe
+/// selection, so the next swipe turns (#144, the guard for rune#4595's fix). On the iPhone's
+/// runtime with its 59 pt top inset, at 1×, 1.5× (a scaled Mac display's kind), 2× and 3×: a
+/// tap every 17 pt from just under the chrome bar (y 112) to y 775, each followed by a swipe
 /// from where it tapped, through the chapter's pages.
 #[test]
 fn centre_tap_on_text_leaves_the_next_swipe_free() {
-    let mut rt = phone();
-    let mut shown = false;
-    for (k, y) in (112..=790).step_by(17).enumerate() {
-        let y = y as f32;
-        touch_tap(&mut rt, 195.0, y);
-        rt.frame(FRAME);
-        shown = !shown;
-        assert_eq!(
-            rt.presented("chrome").is_some(),
-            shown,
-            "the tap at y {y} didn't toggle the chrome"
+    for scale in [1.0, 1.5, 2.0, 3.0] {
+        let mut rt = testing::headless(
+            Services {
+                spine: Some(3),
+                ..testing::services()
+            },
+            PHONE,
+            scale,
         );
-        let page = current(&rt);
-        finger_down(&mut rt, 300.0, y);
-        for step in 1..=4 {
-            finger_to(&mut rt, 300.0 - 20.0 * step as f32, y);
-        }
-        finger_up(&mut rt, 220.0, y);
-        for _ in 0..60 {
+        rt.set_safe_area(PORTRAIT_INSETS);
+        rt.set_titlebar_inset(0.0);
+        settle(&mut rt);
+        let mut shown = false;
+        for (k, y) in (112..=790).step_by(17).enumerate() {
+            let y = y as f32;
+            touch_tap(&mut rt, 195.0, y);
             rt.frame(FRAME);
+            shown = !shown;
+            assert_eq!(
+                rt.presented("chrome").is_some(),
+                shown,
+                "{scale}×: the tap at y {y} didn't toggle the chrome"
+            );
+            let page = current(&rt);
+            finger_down(&mut rt, 300.0, y);
+            for step in 1..=4 {
+                finger_to(&mut rt, 300.0 - 20.0 * step as f32, y);
+            }
+            finger_up(&mut rt, 220.0, y);
+            for _ in 0..60 {
+                rt.frame(FRAME);
+            }
+            assert_eq!(
+                current(&rt),
+                page + 1,
+                "{scale}×: tap {k} at y {y}: the swipe after it didn't turn"
+            );
         }
-        assert_eq!(
-            current(&rt),
-            page + 1,
-            "tap {k} at y {y}: the swipe after it didn't turn"
-        );
     }
 }

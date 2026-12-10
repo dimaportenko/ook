@@ -73,17 +73,19 @@ pub(crate) enum Pointer {
     Touch,
 }
 
-/// One input on the page, in window points. `t` is when it happened, in seconds on the window's
-/// clock: the swipe's velocity comes from it (#137).
+/// One input on the page, in window points. `t` is when it happened, in seconds, the event's own
+/// time from Rune: a finger's on its touch clock, a mouse's and a wheel's on the window clock. Only
+/// differences within one sequence are read: a swipe's release velocity (#137) and the wheel's
+/// quiet window (#138).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Input {
     /// The primary pointer went down: a pointer sequence starts.
-    Down { at: [f32; 2], t: f64, pointer: Pointer },
+    Down { at: [f32; 2], pointer: Pointer },
     /// The pointer moved while down.
-    Move { at: [f32; 2], t: f64 },
-    /// The pointer went up on the page, and Rune counted it as a press there; or the page strip's
-    /// drag ended (#137).
-    Up { at: [f32; 2], t: f64 },
+    Move { at: [f32; 2] },
+    /// The pointer went up on the page, and Rune counted it as a press there (no event time: Rune
+    /// gives a press none); or the page strip's drag ended (#137), at `t`.
+    Up { at: [f32; 2], t: Option<f64> },
     /// The page strip's drag moved (#137): Rune gave the strip a finger past the touch slop,
     /// mostly sideways (`claims_drag_axis`), or a mouse drag on it.
     Drag { at: [f32; 2], t: f64 },
@@ -115,10 +117,11 @@ pub(crate) enum Input {
 pub(crate) enum Phase {
     Began,
     Moved,
-    /// The fingers lifted, or the system cancelled the gesture: Rune folds the two
-    /// (`TouchPhase::Cancelled` into `Ended`, `input/host_events.rs` at `abfa9db`), so a swipe the
-    /// system takes away after 40 pt turns. #140's walk checks it by hand.
+    /// The fingers lifted.
     Ended,
+    /// The system took the gesture away (Rune's `Ended` with `WheelEvent::cancelled`): it ends
+    /// as `Ended` does, but a swipe under way springs back and never turns (rule 2).
+    Cancelled,
 }
 
 /// What the page looks like as the input arrives.
@@ -319,7 +322,9 @@ impl Arbiter {
                 self.finger = None;
                 if let Some(mut swipe) = self.swipe.take() {
                     self.pending = None;
-                    swipe.tracker.add(t, at[0]);
+                    if let Some(t) = t {
+                        swipe.tracker.add(t, at[0]);
+                    }
                     let velocity = swipe.tracker.velocity();
                     let (dx, dy) = (at[0] - swipe.from[0], at[1] - swipe.from[1]);
                     return release(dx, dy, velocity, swipe.offset(at[0], scene), scene);
@@ -432,24 +437,30 @@ impl Arbiter {
             });
             (pad.caught, pad.origin) = (scene.strip_offset, x);
         }
+        let ended = matches!(phase, Phase::Ended | Phase::Cancelled);
         match pad.axis {
             Some(Axis::Vertical) => {
-                pad.lifted = phase == Phase::Ended;
+                pad.lifted = ended;
                 Verdict::Declined
             }
             None => {
                 // Still under the slop: ours until it says what it is, but nothing yet. A swipe
                 // that lifts here is too short to be anything, and its coast is nothing too.
-                pad.lifted = phase == Phase::Ended;
+                pad.lifted = ended;
                 Verdict::Nothing
             }
             Some(Axis::Horizontal) => {
                 pad.tracker.add(t, x);
                 let offset = pad.offset(x, scene);
-                if phase != Phase::Ended {
+                if !ended {
                     return Verdict::Strip { offset };
                 }
                 pad.lifted = true;
+                // The system took it away: it springs back from where it is, as a cancelled
+                // finger does (rule 2).
+                if phase == Phase::Cancelled {
+                    return Verdict::Settle { turn: 0, velocity: 0.0 };
+                }
                 release(x, y, pad.tracker.velocity(), offset, scene)
             }
         }
@@ -558,19 +569,15 @@ mod tests {
     }
 
     fn down(pointer: Pointer, x: f32, y: f32) -> Input {
-        Input::Down {
-            at: [x, y],
-            t: 0.0,
-            pointer,
-        }
+        Input::Down { at: [x, y], pointer }
     }
 
     fn to(x: f32, y: f32) -> Input {
-        Input::Move { at: [x, y], t: 0.0 }
+        Input::Move { at: [x, y] }
     }
 
     fn up(x: f32, y: f32) -> Input {
-        Input::Up { at: [x, y], t: 0.0 }
+        Input::Up { at: [x, y], t: None }
     }
 
     fn wheel(dx: f32, dy: f32, phase: Phase, momentum: bool, t: f64) -> Input {
@@ -728,6 +735,23 @@ mod tests {
             matches!(back[3], Verdict::Settle { turn: 0, velocity } if velocity > 0.0),
             "{back:?}"
         );
+    }
+
+    /// A swipe the system takes away (Rune's `Ended` with `cancelled`) springs back from where it
+    /// is and turns nothing, however far and fast it went (rule 2); its coast is nothing too.
+    #[test]
+    fn cancelled_trackpad_swipe_springs_back() {
+        let got = verdicts(
+            &[
+                wheel(-60.0, 0.0, Phase::Began, false, 0.0),
+                wheel(-60.0, 0.0, Phase::Moved, false, 0.016),
+                wheel(0.0, 0.0, Phase::Cancelled, false, 0.017),
+                wheel(-40.0, 0.0, Phase::Moved, true, 0.03),
+            ],
+            &scene(),
+        );
+        assert_eq!(got[2], Verdict::Settle { turn: 0, velocity: 0.0 }, "{got:?}");
+        assert_eq!(got[3], Verdict::Nothing, "{got:?}");
     }
 
     /// A fast flick that's short turns, and carries its speed into the spring.
@@ -1015,7 +1039,7 @@ mod tests {
     }
 
     fn lift(x: f32, y: f32, t: f64) -> Input {
-        Input::Up { at: [x, y], t }
+        Input::Up { at: [x, y], t: Some(t) }
     }
 
     /// Every verdict of `inputs`, in order.
