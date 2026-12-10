@@ -485,29 +485,53 @@ fn empty_page_from_forced_breaks_skipped() {
 fn avoid_yields_rather_than_empty_page() {
     // Forty headings in a row, each kept with the next, are taller than a page: the avoids
     // yield where the page is full, so the pages fill as if there were none, and no page is
-    // empty. A chain of kept paragraphs, each kept with the next, does the same.
+    // empty.
     let headings: String = (1..=40).map(|i| format!("<h3>Part {i}</h3>")).collect();
-    let chained = format!(
-        "{}{PARAGRAPH}",
-        format!(r#"<p class="chain">{}</p>"#, &SHORT[3..SHORT.len() - 4]).repeat(20)
+    let bytes = xhtml("", &headings);
+    let free = restyled(&bytes, "h3 { break-after: auto }");
+    for height in (120..700).step_by(11) {
+        let chapter = support::chapter(&bytes, at(height));
+        assert!(chapter.pages().len() > 1, "height {height}");
+        invariants::pages_tile_the_chapter(&chapter, &support::blocks(&bytes)).unwrap();
+        assert_eq!(
+            lines(&chapter),
+            lines(&support::chapter(&free, at(height))),
+            "height {height}"
+        );
+    }
+
+    // Twenty kept three-line paragraphs, each kept with the next, then a paragraph. The chain's
+    // avoids yield where its pages are full, so those pages are as they'd be with no avoid. When
+    // no break keeps every rule, `orphans` yields before an `avoid` (CSS Fragmentation 3 §4.4),
+    // so the chain's last `avoid` holds: its page ends on the chain's last line only when the
+    // paragraph's first line doesn't fit under it.
+    let chain = format!(r#"<p class="chain">{}</p>"#, &SHORT[3..SHORT.len() - 4]).repeat(20);
+    let bytes = xhtml(
+        ".chain { break-after: avoid; break-inside: avoid }",
+        &format!("{chain}{PARAGRAPH}"),
     );
-    for (body, free) in [
-        (&headings, "h3 { break-after: auto }"),
-        (&chained, ".chain { break-after: auto; break-inside: auto }"),
-    ] {
-        let bytes = xhtml(".chain { break-after: avoid; break-inside: avoid }", body);
-        let free = restyled(&bytes, free);
-        for height in (120..700).step_by(11) {
-            let chapter = support::chapter(&bytes, at(height));
-            assert!(chapter.pages().len() > 1, "height {height}");
-            invariants::pages_tile_the_chapter(&chapter, &support::blocks(&bytes)).unwrap();
-            assert_eq!(
-                lines(&chapter),
-                lines(&support::chapter(&free, at(height))),
-                "height {height}"
+    let free = restyled(&bytes, ".chain { break-after: auto; break-inside: auto }");
+    let mut held = 0;
+    for height in (120..700).step_by(11) {
+        let chapter = support::chapter(&bytes, at(height));
+        invariants::pages_tile_the_chapter(&chapter, &support::blocks(&bytes)).unwrap();
+        let last = pages_of(&chapter, 19)[0];
+        let unkept = support::chapter(&free, at(height));
+        let (kept, free_lines) = (lines(&chapter), lines(&unkept));
+        assert_eq!(kept[..last], free_lines[..last], "height {height}");
+        let page = &chapter.pages()[last];
+        if page.segments.last().unwrap().block == 19 {
+            let bottom = page.rects.iter().map(|r| r[1] + r[3]).fold(0.0, f32::max);
+            assert!(
+                bottom + 22.4 > page.height - PAGE_GUTTER,
+                "height {height}: the chain ends its page with room for a line under it"
             );
+        } else {
+            // With no avoid, this page would end on the chain.
+            held += usize::from(unkept.pages()[last].segments.last().unwrap().block == 19);
         }
     }
+    assert!(held > 5, "the last avoid held over a lone line at only {held} heights");
 }
 
 /// Every visible char's rect and every fill of `page` is inside its content area. (A justified
@@ -527,7 +551,7 @@ fn break_rules_hold_at_every_page_height() {
     // Both fixtures, and every rule at once inside bordered, padded boxes (forced breaks inside
     // and around boxes, kept boxes, headings kept with boxed text, rules no page can satisfy),
     // at page heights from one line up: the walk ends, no page is empty, the pages tile the
-    // chapter and map to their anchors, and from a few lines up nothing runs off a page.
+    // chapter and map to their anchors, and nothing runs off a page but a line alone on it.
     let boxed = xhtml(
         "blockquote { border: 2px solid; padding: 6px; margin: 1em 1em } .kept { break-inside: avoid } \
          .forced { break-before: page } .after { break-after: page } body { orphans: 3; widows: 3 }",
@@ -547,7 +571,8 @@ fn break_rules_hold_at_every_page_height() {
     ];
     for (name, bytes) in &documents {
         let blocks = support::blocks(bytes);
-        for height in (60..1000).step_by(11) {
+        // Densely where pages are a few lines tall, then sparsely.
+        for height in (60..300).step_by(11).chain((300..1000).step_by(47)) {
             // A narrow and a wide column, in turn.
             let width = if height % 2 == 0 { 300.0 } else { 600.0 };
             let viewport = Viewport {
@@ -558,10 +583,11 @@ fn break_rules_hold_at_every_page_height() {
             let what = format!("{name} at {width}×{height}");
             invariants::pages_tile_the_chapter(&chapter, &blocks).unwrap_or_else(|e| panic!("{what}: {e}"));
             invariants::page_of_anchor_of_is_identity(&chapter).unwrap_or_else(|e| panic!("{what}: {e}"));
-            if height >= 200 {
-                for (i, page) in chapter.pages().iter().enumerate() {
-                    assert!(on_the_page(page), "{what}: page {} runs off", i + 1);
-                }
+            // Only a line taller than what's left of the page (the open boxes' edges take up to
+            // two thirds) can run off it, and then it's alone there.
+            for (i, page) in chapter.pages().iter().enumerate() {
+                let alone = page.segments.len() == 1;
+                assert!(on_the_page(page) || alone, "{what}: page {} runs off", i + 1);
             }
         }
     }

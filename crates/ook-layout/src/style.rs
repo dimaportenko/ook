@@ -226,11 +226,11 @@ fn lines(v: &str) -> Option<u32> {
 }
 
 /// `break-inside` (and `page-break-inside`): whether it's `avoid` (`avoid-page` too); `auto` is
-/// `false`. Column values mean nothing without columns: `auto`.
+/// `false`. Column and region values mean nothing here: `auto`, as in [`Break::parse`].
 fn inside_avoid(v: &str) -> Option<bool> {
     match v {
         "avoid" | "avoid-page" => Some(true),
-        "auto" | "avoid-column" => Some(false),
+        "auto" | "avoid-column" | "avoid-region" => Some(false),
         _ => None,
     }
 }

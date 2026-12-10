@@ -8,9 +8,11 @@
 //! (margins, box edges, block starts and ends, lines), then the [`Paginator`] walks it, filling
 //! the page. Before each line but a page's first it notes a [`Checkpoint`]: the paginator's state
 //! there and which break rules a break there would go against (`orphans`, `widows`,
-//! `break-*: avoid`). When a line doesn't fit, the page breaks at the latest checkpoint that goes
-//! against none, else the latest that goes against the fewest kinds, and the walk goes on from
-//! there. Every page keeps at least its first line, so a rule never blocks progress. A forced
+//! `break-*: avoid`). When a line doesn't fit, the page breaks at the least costly checkpoint,
+//! the latest of equals, and the walk goes on from there. Costs compare in order (CSS
+//! Fragmentation 3 §4.4): first whether a break crosses an `avoid`, then whether it leaves a block
+//! fewer than its `orphans` or `widows` lines; so a break that keeps every rule wins, and when
+//! none does, `orphans` and `widows` yield before an `avoid`. Every page keeps at least its first line, so a rule never blocks progress. A forced
 //! break (`break-before`/`-after: page`) ends the page where it stands, unless the page has no
 //! text yet: then there's nothing to end, so no page is left empty.
 
@@ -26,7 +28,7 @@ use parley::{
 
 use crate::blocks::{Block, BlockTree, InlineStyle, Marker, TextBlock};
 use crate::fonts::FontLibrary;
-use crate::page::{Glyph, GlyphRun, Page, Segment};
+use crate::page::{Glyph, GlyphRun, Page, PageMark, Segment};
 use crate::style::{BASE_FONT_SIZE, Break, TextAlign};
 
 /// The size of the area a chapter is laid out for, in points.
@@ -94,6 +96,7 @@ pub(crate) fn paginate(
         blocks: Vec::new(),
         avoid: false,
         first: None,
+        first_at: None,
         last: None,
         checkpoints: Vec::new(),
     };
@@ -208,27 +211,51 @@ impl Plan<'_> {
     /// How tall `events` stand on a page of their own: their lines and edges, with the margins
     /// between them collapsed and the leading ones dropped, as the paginator places them.
     fn height(&self, events: &[Event]) -> f32 {
-        let (mut height, mut margin, mut leading) = (0.0, 0.0f32, true);
+        let mut stack = Stack::new(0.0, true);
         for event in events {
-            let step = match *event {
-                Event::Margin(m) => {
-                    margin = margin.max(m);
-                    continue;
-                }
-                Event::Open(i) => self.boxes[i].top_edge(),
-                Event::Close(i) => self.boxes[i].bottom_edge(),
-                Event::Line { text, line } => self.line_height(text, line).max(f32::MIN_POSITIVE),
-                _ => continue,
-            };
-            if step > 0.0 {
-                if !leading {
-                    height += margin;
-                }
-                (margin, leading) = (0.0, false);
-                height += step;
+            match *event {
+                Event::Margin(m) => stack.margin(m),
+                Event::Open(i) => stack.edge(self.boxes[i].top_edge()),
+                Event::Close(i) => stack.edge(self.boxes[i].bottom_edge()),
+                Event::Line { text, line } => stack.edge(self.line_height(text, line).max(f32::MIN_POSITIVE)),
+                _ => {}
             }
         }
-        height
+        stack.y
+    }
+}
+
+/// Things placed one under another, as the paginator places them: margins between them
+/// collapse, a margin collapses through an edge of no height, and leading margins (at the top of
+/// a page) are dropped.
+struct Stack {
+    y: f32,
+    margin: f32,
+    leading: bool,
+}
+
+impl Stack {
+    fn new(y: f32, leading: bool) -> Stack {
+        Stack {
+            y,
+            margin: 0.0,
+            leading,
+        }
+    }
+
+    fn margin(&mut self, m: f32) {
+        self.margin = self.margin.max(m);
+    }
+
+    /// Something `height` tall (an edge, a line) under what's there, after the margin.
+    fn edge(&mut self, height: f32) {
+        if height > 0.0 {
+            if !self.leading {
+                self.y += self.margin;
+            }
+            (self.margin, self.leading) = (0.0, false);
+            self.y += height;
+        }
     }
 }
 
@@ -430,15 +457,15 @@ struct OpenBlock {
     started: bool,
 }
 
-/// Which kinds of break rule a break goes against, compared in order: `avoid` is a preference
-/// (#13), so a break that goes against an `avoid` only is taken before one that leaves a block
-/// fewer than its `orphans` or `widows` lines.
+/// Which kinds of break rule a break goes against, compared in order (CSS Fragmentation 3
+/// §4.4 relaxes `orphans` and `widows` before `avoid`): a break that leaves a block fewer than
+/// its `orphans` or `widows` lines is taken before one that crosses an `avoid`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 struct Cost {
-    /// Fewer than `orphans` lines of a block left above it, or `widows` below.
-    lines: bool,
     /// A `break-before`/`-after: avoid` between the lines, or a kept block around them.
     avoid: bool,
+    /// Fewer than `orphans` lines of a block left above it, or `widows` below.
+    lines: bool,
 }
 
 /// Where a page could break: before the line at event `cursor`, and the paginator's state there.
@@ -447,8 +474,8 @@ struct Checkpoint {
     cost: Cost,
     y: f32,
     at_top: bool,
-    /// The page's runs, fills, text, rects, soft breaks and segments, by length: they only grow.
-    lens: [usize; 6],
+    /// How far the page's contents reached.
+    page: PageMark,
     open: Vec<usize>,
     /// The tops of the boxes open or pending.
     tops: Vec<(usize, Option<f32>)>,
@@ -482,6 +509,8 @@ struct Paginator<'a, 't> {
     avoid: bool,
     /// The page's first line and its last so far: a text block's index and the line's.
     first: Option<(usize, usize)>,
+    /// The page's first line's event.
+    first_at: Option<usize>,
     last: Option<(usize, usize)>,
     /// Where this page could break, in order.
     checkpoints: Vec<Checkpoint>,
@@ -566,33 +595,18 @@ impl Paginator<'_, '_> {
     /// Where `y` ends after placing what's pending (and the margin before a line, `line`), plus
     /// the bottom edges of the boxes open then: what has to fit on the page before a line.
     fn pending_end(&self, line: bool) -> f32 {
-        let mut y = self.y;
-        let mut margin = 0.0;
-        let mut leading = self.at_top;
+        let mut stack = Stack::new(self.y, self.at_top);
         for p in &self.pending {
             match *p {
-                Pending::Margin(m) => margin = f32::max(margin, m),
-                Pending::Open(i) | Pending::Close(i) => {
-                    let b = &self.plan.boxes[i];
-                    let edge = if matches!(p, Pending::Open(_)) {
-                        b.top_edge()
-                    } else {
-                        b.bottom_edge()
-                    };
-                    if edge > 0.0 {
-                        if !leading {
-                            y += margin;
-                        }
-                        (margin, leading) = (0.0, false);
-                        y += edge;
-                    }
-                }
+                Pending::Margin(m) => stack.margin(m),
+                Pending::Open(i) => stack.edge(self.plan.boxes[i].top_edge()),
+                Pending::Close(i) => stack.edge(self.plan.boxes[i].bottom_edge()),
             }
         }
-        if line && !leading {
-            y += margin;
+        if line && !stack.leading {
+            stack.y += stack.margin;
         }
-        y + self.reserved()
+        stack.y + self.reserved()
     }
 
     /// The bottom edges of every open box: room a line has to leave for them (#13).
@@ -717,7 +731,7 @@ impl Paginator<'_, '_> {
             self.y += self.plan.boxes[i].top_edge();
         }
         // The checkpoints were this page's; the next page's first line starts its count.
-        self.first = None;
+        (self.first, self.first_at) = (None, None);
         self.checkpoints.clear();
     }
 
@@ -743,6 +757,12 @@ impl Paginator<'_, '_> {
                     .expect("this line's checkpoint");
                 let checkpoint = self.checkpoints.swap_remove(best);
                 let cursor = checkpoint.cursor;
+                // Progress: the page keeps its first line, so the walk never comes back to it.
+                debug_assert!(
+                    self.first_at.is_some_and(|first| cursor > first),
+                    "a break at event {cursor} would leave the page from event {:?} empty",
+                    self.first_at
+                );
                 self.restore(checkpoint);
                 self.break_page();
                 return cursor;
@@ -750,7 +770,7 @@ impl Paginator<'_, '_> {
         }
         self.make_room(height);
         let top = self.geometry.top + self.y;
-        self.place_line(&l, t.block, &t.chars, t.x, top, text);
+        self.place_line(&l, t, text, top);
         for m in std::mem::take(&mut self.markers) {
             self.draw_marker(&m, &l, t.block, top);
         }
@@ -759,6 +779,7 @@ impl Paginator<'_, '_> {
             b.started = true;
         }
         self.first.get_or_insert((text, line));
+        self.first_at.get_or_insert(at);
         self.last = Some((text, line));
         self.avoid = false;
         at + 1
@@ -779,32 +800,30 @@ impl Paginator<'_, '_> {
             above < style.orphans as usize || below < style.widows as usize
         };
         Cost {
-            lines,
             avoid: self.avoid || kept,
+            lines,
         }
     }
 
     fn checkpoint(&self, cursor: usize, cost: Cost) -> Checkpoint {
-        let p = &self.page;
-        let boxes = self.open.iter().copied().chain(self.pending.iter().map(|p| match *p {
-            Pending::Open(i) | Pending::Close(i) => i,
-            Pending::Margin(_) => usize::MAX,
-        }));
+        let pending = self.pending.iter().filter_map(|p| match *p {
+            Pending::Open(i) | Pending::Close(i) => Some(i),
+            Pending::Margin(_) => None,
+        });
         Checkpoint {
             cursor,
             cost,
             y: self.y,
             at_top: self.at_top,
-            lens: [
-                p.runs.len(),
-                p.fills.len(),
-                p.text.len(),
-                p.rects.len(),
-                p.soft_breaks.len(),
-                p.segments.len(),
-            ],
+            page: self.page.mark(),
             open: self.open.clone(),
-            tops: boxes.filter(|&i| i != usize::MAX).map(|i| (i, self.tops[i])).collect(),
+            tops: self
+                .open
+                .iter()
+                .copied()
+                .chain(pending)
+                .map(|i| (i, self.tops[i]))
+                .collect(),
             pending: self.pending.clone(),
             markers: self.markers.clone(),
             blocks: self.blocks.clone(),
@@ -815,14 +834,7 @@ impl Paginator<'_, '_> {
 
     /// Back to `c`: the page as it was there, and everything after it undone.
     fn restore(&mut self, c: Checkpoint) {
-        let p = &mut self.page;
-        let [runs, fills, text, rects, soft_breaks, segments] = c.lens;
-        p.runs.truncate(runs);
-        p.fills.truncate(fills);
-        p.text.truncate(text);
-        p.rects.truncate(rects);
-        p.soft_breaks.truncate(soft_breaks);
-        p.segments.truncate(segments);
+        self.page.truncate(c.page);
         for (i, top) in c.tops {
             self.tops[i] = top;
         }
@@ -895,18 +907,10 @@ impl Paginator<'_, '_> {
         }
     }
 
-    /// Adds one line to the page with its left edge at `dx` and its top at `top`: its glyph
+    /// Adds one line of `text` (text block `index`) to the page with its top at `top`: its glyph
     /// runs, its chars with a box each, then a `'\n'`.
-    #[allow(clippy::too_many_arguments)]
-    fn place_line(
-        &mut self,
-        line: &parley::Line<'_, ()>,
-        block: &TextBlock,
-        chars: &CharIndex,
-        dx: f32,
-        top: f32,
-        index: usize,
-    ) {
+    fn place_line(&mut self, line: &parley::Line<'_, ()>, text: &Text<'_>, index: usize, top: f32) {
+        let (block, chars, dx) = (text.block, &text.chars, text.x);
         let height = line_height(line);
         let dy = top - line.metrics().block_min_coord;
         let range = line.text_range();
