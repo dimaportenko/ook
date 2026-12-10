@@ -434,3 +434,44 @@ The same script headless (`--snap OUT --script turns.json --settle --at 12.9`), 
 ```
 
 Layout and raster are unchanged, as expected: nothing in slice 5 touches them. The save's max of 2.5 ms and p99 of 44 µs are one outlier under a load average of 45; the median is unchanged. The font setup's drop to 82 µs (slice 4: 641.542 µs) is unexplained, and not investigated. Nothing here needs a ticket.
+
+## Re-measure at Rune `dc94252` (#147)
+
+Measured by an agent on 2026-12-10 for [#147](https://github.com/dimaportenko/ook/issues/147), after the bump to Rune `dc94252` (#152). This re-runs slice 5's swipe and tap traces to check the slide's tail against the decided budget: **reading B**, `animating` false within 2 frames (120 Hz) of the last frame drawn ≥ 0.5 device px **from rest** (`docs/slices-to-parity.md`). Reading A is reported only to compare with slice 5.
+
+- **Device:** iPhone 13 Pro (iPhone14,2), iOS 27.2.1, on USB
+- **Build:** release, `main` @ `33657d0`, Xcode 27.2 (27B52), the same probe build as slice 5: `OOK_DEV_BUILD=1`, the tap probe (`OOK_PROBE`), `docs/agents/probe-rust.patch`, and three throwaway `[PROBE]` lines in `strip.rs` (each release and slide with its start offset, velocity, clock and rest time, and each landing). None of it is committed. The strip still lands at the computed rest (`rest_at` + `wake_at` + `snap`). Rune's `rest_within` waits on [anomalyco/rune#5483](https://github.com/anomalyco/rune/issues/5483).
+- **Rune pin:** `dc94252`. Its iOS link set adds AVFoundation and AudioToolbox (#152). The probe build launched on the phone with no dyld error.
+
+**Method.** The slice 5 method (above): the same plans, times, rest windows, frame definition and spring model. Each trace opened its own fresh one-book library (pg1661, stored at spine 3's start); the six traces were Animation Hitches plus Points of Interest: `sw1`–`sw3` (58 s) and `tp1`–`tp3` (60 s). The start values come from two console runs (`csw`, `ctp`) with the same plans: swipes released from ±207.78 pt at 1467–1548 pt/s, then `slide pages ±1 from ∓182.22` with `rest_in_ms` 422.4–424.1; tap turns slid from 390 pt at 0 pt/s, `rest_in_ms` 485.7. The model uses ±182.22 pt at ∓1500 pt/s for every swipe, as slice 5 did.
+
+**Everything that differs from slice 5's method:**
+- **First-frame convention (`RUNE_STEP`).** The model draws the slide's first presented frame after the release one Rune step (1/120 s) into the spring (`strip.rs`'s `RUNE_STEP`), and every later frame at its command buffer's timestamp after that. Slice 5's text doesn't say where its model put the first frame. This convention reproduces slice 5's tap figures (B: 2 frames in every tap; A: 7–8), but it was checked only on taps, and the swipe results below depend on it.
+- **Extra `[PROBE]` fields.** The throwaway `[PROBE]` lines in `strip.rs` also log Rune's clock and `rest_in_ms` at each release and slide, and the clock at each landing.
+- **Console runs apart from the traces.** The console figures come from separate runs (`csw`, `ctp`, 21 slides each), not from the traced runs.
+- **A dropped turn.** One `sw2` swipe is left out (next paragraph).
+- **Power Profiler wasn't re-run** (Not measured, below).
+
+**A turn lost from the trace.** In `sw2`, the forward swipe at 34000 ms (probe time) has no frames from 99 ms after the lift until the next swipe. In that window the trace holds one frame from any process at all (backboardd's), so the recording dropped data there, not Ook. That turn is left out: `sw2` counts 20 swipes, 62 in all.
+
+| Measurement | Slice 6 (`dc94252`) | Slice 5 (`abfa9db`) | Budget |
+|---|---|---|---|
+| **Tail, reading B** (drawn ≥ 0.5 px from rest → the last frame) | Swipes: 2–3 frames, 16–33 ms; 3 frames in 34 of 62 (12 / 10 / 12 a run). The boundary back swipe, in `sw1` / `sw2` / `sw3`: 3 / 1 / 3 frames. Taps: 2 frames in all 60, 15.7–21.4 ms | Swipes 2–3 frames, 16–25 ms, 3 in 49 of 63; taps 2 frames in all 60, 16–17 ms | ≤ 2 frames: **swipes over by one frame in 34 of 62; taps pass** |
+| Tail, reading A (moved ≥ 0.5 px since the frame before) | Swipes: 5–8 frames, 47–73 ms. In 2 swipes (both in `sw2`) the snap frame itself moved ≥ 0.5 px, which reads as 0. Taps: 6–8 frames, 56–69 ms (7 in 27, 8 in 32) | Swipes 6–7 frames, 47–60 ms; taps 7–8 frames, 55–66 ms | for comparison only |
+| Tail, from the app's own clock (console) | The landing came 0.9–2.8 ms after `rest_at` in 21 swipe slides (`csw`) and 0.7–6.8 ms after it in 21 tap slides (`ctp`): always under one 8.3 ms frame. So Rune's frame before the landing ran before `rest_at` and drew the page ≥ 0.5 px from rest, and the tail is **1 frame** in all 42 | — | ≤ 2 frames: **passes (inferred)**: assumes Rune draws once per 8.3 ms tick, and it comes from separate `csw` / `ctp` runs (21 slides each), not the traced ones |
+| Frames stop after a swipe's lift | 431.8–447.6 / 430.5–440.8 / 429.5–445.9 ms (`sw1`–`sw3`), 63–68 frames from touch-down, 48–51 after the lift | 429.8–440.9 ms, 63–68 frames | ≤ ~800 ms |
+| Frames stop after a tap turn | 494.9–503.6 / 493.4–501.6 / 490.4–501.5 ms (`tp1`–`tp3`), 57–59 frames | 492.7–501.3 ms, 57–59 frames | ≤ ~800 ms |
+| … after the cancelled drag | 356.0 / 344.3 / 345.0 ms after the lift, 108 / 107 / 109 frames from touch-down. The console showed a release from −21.60 pt at −50.6 pt/s and no slide | 353.8 / 349.4 / 352.8 ms | ≤ ~800 ms; no turn |
+| … after three quick tap turns, 200 ms apart | 486.2 / 486.1 / 486.2 ms after the last release, 98 / 100 / 100 frames from the first touch-down. The console showed three slides, the second and third carrying −513 and −493 pt/s | 486.4 / 490.6 / 485.6 ms | ≤ ~800 ms |
+| Frames and main-thread run-loop passes over 10 s at rest | 0 / 0 in every window: after the boundary swipe and the last swipe (`sw1`–`sw3`), and after the cancel and the quick taps (`tp1`–`tp3`) | 0 / 0 | 0 / 0 |
+| Animation Hitches | `sw1`: one 8.3 ms hitch, 384 ms after a swipe's lift. `sw2`, `sw3`: none. `tp1`: one 8.3 ms hitch 438 ms after a tap's release, and one 16.7 ms hitch at 15.3 s, inside the rest window after the cancelled drag, which has no Ook frame and no main-thread pass (cause not investigated). `tp2`, `tp3`: none. Ook's frames still skip (gaps of 18–33 ms, about 1–2 a turn) | 0 in the turns (slice 6 has three, one of them in a rest window); one 25 ms hitch at launch in `tp2` | record; flag any hitch |
+
+**Against slice 5.** Stop times, frames per turn, rest times and the tap tail all agree with slice 5 within a few ms, and the strip's rest snap is the same code. The swipe tail's distribution did move: 3 frames in 34 of 62 turns (55 %) against 49 of 63 (78 %) in slice 5, and reading A's swipe range is 5–8 frames against 6–7. This may come from the new `RUNE_STEP` first-frame convention (checked only on slice 5's taps) and not from the bump. Slice 5's swipes weren't recomputed under it: its frame timestamps and offsets weren't kept (the traces were deleted, and only the summary figures are in this file), so the convention can't be tested on them. Hitches also differ: slice 5 had none in the turns, this run has three (two in turns, one in a rest window; table above).
+
+**Does B pass?** Open. The trace-and-model method says swipes are over budget (3 frames in 34 of 62) and taps pass. The probe clock says 1 frame in all 42 logged slides, swipes and taps. Taps pass on both. The two methods differ by about one frame, and the likeliest cause (not established) is how they time a frame. The model uses the Metal command buffer's timestamp, and a presented frame lags the draw that made it by about one vsync, so it can place frames later than they were drawn, which would add frames to the tail. The probe clock reads the draw's own time, but it only shows that the landing falls in the first tick at or past `rest_at`, and it errs the other way if Rune draws more than once in a tick. Neither reads the pixels.
+
+**Open:** the cheapest decisive check is a throwaway `[PROBE]` line on each Rune poll during a slide (Rune clock and spring offset), counting the polls with |offset| ≥ 0.5 device px before the landing: one 60 s console run on the iPhone.
+
+**Not measured:** Power Profiler (CPU and GPU impact): it wasn't re-run, since the bump changes neither the frames per turn nor the stop times. Reduce Motion and a real finger stay in the walk, as in slice 5.
+
+The `probe/` libraries were removed (`OOK_PROBE_CLEAN`), the traces were deleted from the Mac, and a clean `main` @ `33657d0` Release was installed over the probe build, with Ook not running. The seeded library from #124 stays in `com.dimaportenko.ook.dev/`.
