@@ -201,6 +201,10 @@ pub mod invariants {
     /// Every page has text, and the pages' lines, in order, run through every text block's
     /// source and text exactly once: nothing skipped, nothing shown twice. A chapter with no
     /// text is one empty page.
+    ///
+    /// `blocks` is `ReaderEngine::blocks` under the resources the chapter was laid out with, and
+    /// each line's segment must name its block by that list's index and element: so this also
+    /// pins that the two block passes agree (#156), which `ook-ui`'s heading levels rely on.
     pub fn pages_tile_the_chapter(chapter: &Chapter, blocks: &BlockTree) -> Result<(), String> {
         let blocks = blocks.text_blocks();
         if blocks.is_empty() {

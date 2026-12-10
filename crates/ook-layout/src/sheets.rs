@@ -100,7 +100,7 @@ pub(crate) fn author_sheets(
         let name = node.tag_name().name();
         let css_type = node
             .attribute("type")
-            .is_none_or(|t| t.trim().eq_ignore_ascii_case("text/css"));
+            .is_none_or(|t| t.trim().is_empty() || t.trim().eq_ignore_ascii_case("text/css"));
         let media = media_applies(node.attribute("media").unwrap_or(""));
         if !(css_type && media) {
             continue;

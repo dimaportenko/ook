@@ -118,6 +118,18 @@ fn author_styles_cascade_in_origin_order() {
     let files = sheet("p.tie { text-align: right } p.tie { text-align: center } p { text-align: end }");
     let tie = style_of(&styles_for(&files, r#"<p class="tie">Tie?</p>"#), "Tie?");
     assert_eq!(tie.text_align, TextAlign::Center, "the later of two equal rules wins");
+    // Specificity counts across sheets: a linked `p.x` beats a later `<style>`'s `p`.
+    let files = sheet("p.x { text-align: right }");
+    let head = format!("{LINK}<style>p {{ text-align: center }}</style>");
+    let x = style_of(
+        &styles_under(
+            &xhtml(&head, r#"<p class="x">X</p>"#),
+            &files,
+            &ReadingSettings::default(),
+        ),
+        "X",
+    );
+    assert_eq!(x.text_align, TextAlign::End, "a more specific rule in an earlier sheet");
 }
 
 fn styles_for(files: &Files, body: &str) -> Vec<(String, ComputedStyle)> {
@@ -167,6 +179,22 @@ fn import_is_one_level_deep() {
 }
 
 #[test]
+fn import_after_a_rule_is_ignored() {
+    // CSS reads an @import only before any rule (@charset aside).
+    let files = Files(vec![
+        (
+            "css/style.css",
+            "@charset \"utf-8\"; @import \"early.css\"; p.a { font-weight: bold } @import \"late.css\";".into(),
+        ),
+        ("css/early.css", "p.a { font-style: italic }".into()),
+        ("css/late.css", "p.a { text-align: center }".into()),
+    ]);
+    let a = style_of(&styles_for(&files, r#"<p class="a">A</p>"#), "A");
+    assert!(a.italic, "the import before the rule applies");
+    assert_ne!(a.text_align, TextAlign::Center, "the import after it doesn't");
+}
+
+#[test]
 fn style_attribute_beats_author_sheets() {
     let files = sheet(
         "html body p#x.y { text-align: right }
@@ -191,12 +219,13 @@ fn media_screen_unwrapped_and_print_dropped() {
         @media print { p { x: 1 } }
         @media all and (prefers-color-scheme: dark) { p { x: 2 } }
         @media screen and (min-width: 30em) { p { x: 3 } }
-        @media only screen { p { x: 4 } }
+        @media only screen { p { f: 6 } }
+        @media only print { p { x: 4 } }
         @media all and (prefers-color-scheme: dark) { @supports (display: block) { p { x: 5 } } }
         @media screen { @media print { p { x: 6 } } @supports (font-style: italic) { p { e: 5 } } }";
     assert_eq!(
         squeeze(&prepass(css)),
-        "p{a: 1 ;} p{b: 2 ;} p{c: 3 ;} p{d: 4 ;} p{e: 5 ;}"
+        "p{a: 1 ;} p{b: 2 ;} p{c: 3 ;} p{d: 4 ;} p{f: 6 ;} p{e: 5 ;}"
     );
 }
 

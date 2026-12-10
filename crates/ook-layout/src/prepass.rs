@@ -24,18 +24,21 @@ pub fn prepass(css: &str) -> String {
     out
 }
 
-/// Whether a media query list applies to the reader: `screen` or `all`, bare, alone or as one
-/// item of a comma list. An empty list applies (`<link>` without `media`).
+/// Whether a media query list applies to the reader: `screen` or `all`, bare (or after `only`),
+/// alone or as one item of a comma list. An empty list applies (`<link>` without `media`).
 pub fn media_applies(query: &str) -> bool {
     let query = query.trim();
     query.is_empty()
-        || query
-            .split(',')
-            .any(|q| q.trim().eq_ignore_ascii_case("screen") || q.trim().eq_ignore_ascii_case("all"))
+        || query.split(',').any(|q| {
+            let q = q.trim();
+            let q = strip_prefix_ignore_case(q, "only ").map_or(q, str::trim_start);
+            q.eq_ignore_ascii_case("screen") || q.eq_ignore_ascii_case("all")
+        })
 }
 
 /// The `@import`s of a stylesheet, in order: each target as written and whether its media list
-/// applies. Only top-level `@import`s count.
+/// applies. Only top-level `@import`s before any other rule count (`@charset` aside), as CSS has
+/// it.
 pub(crate) fn imports(css: &str) -> Vec<(String, bool)> {
     let mut found = Vec::new();
     let mut s = Scanner::new(css);
@@ -52,17 +55,17 @@ pub(crate) fn imports(css: &str) -> Vec<(String, bool)> {
                 Some(_) => s.bump(),
                 None => {}
             }
-            if name == "import"
-                && let Some((target, media)) = import_target(prelude)
-            {
-                found.push((target, media_applies(media)));
+            match name.as_str() {
+                "import" => {
+                    if let Some((target, media)) = import_target(prelude) {
+                        found.push((target, media_applies(media)));
+                    }
+                }
+                "charset" => {}
+                _ => break,
             }
         } else {
-            s.until(&['{', '}']);
-            if s.peek().is_some() {
-                s.bump();
-                s.block();
-            }
+            break; // a style rule: any @import after it is ignored
         }
     }
     found

@@ -1,6 +1,7 @@
 @charset "utf-8";
 /* Imported first, so main.css's own rules come after base.css's. */
 @import url("base.css");
+@import url("print-only.css") print;
 @namespace epub "http://www.idpf.org/2007/ops";
 
 /* Unwrapped: screen or all, alone or bare in a list. */

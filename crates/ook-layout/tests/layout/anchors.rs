@@ -220,23 +220,6 @@ mod properties {
             verdict(invariants::pages_tile_the_chapter(&chapter, &blocks(document, &layout)))?;
         }
 
-        /// What `ook-ui` relies on for heading levels (#156): `blocks()` and the pages, given the
-        /// same resources, see the same text blocks, by index and element.
-        #[test]
-        fn blocks_and_pages_agree_on_text_blocks(document in document(), layout in layout()) {
-            let chapter = lay_out(document, &layout);
-            let mut from_pages: Vec<(usize, Vec<u32>)> = Vec::new();
-            for s in chapter.pages().iter().flat_map(|p| &p.segments) {
-                if from_pages.last().is_none_or(|(block, _)| *block != s.block) {
-                    from_pages.push((s.block, s.path.to_vec()));
-                }
-            }
-            let blocks = blocks(document, &layout);
-            let from_blocks: Vec<(usize, Vec<u32>)> =
-                blocks.text_blocks().iter().enumerate().map(|(i, b)| (i, b.path.to_vec())).collect();
-            prop_assert_eq!(from_pages, from_blocks);
-        }
-
         #[test]
         fn anchor_serialization_round_trips(document in document(), layout in layout()) {
             verdict(invariants::anchor_serialization_round_trips(&lay_out(document, &layout)))?;
