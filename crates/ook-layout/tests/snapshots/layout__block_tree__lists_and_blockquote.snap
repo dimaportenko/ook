@@ -1,0 +1,82 @@
+---
+source: crates/ook-layout/tests/layout/block_tree.rs
+expression: tree.to_string()
+---
+container <body> body · 16.0pt/1.40
+  text <h2> 0 · 22.4pt/1.40 w700 center margin 33.6 0.0 22.4 0.0
+    "The Adventures"
+  container <ul> 1 · 16.0pt/1.40 margin 16.0 0.0 16.0 0.0 padding 0.0 0.0 0.0 32.0
+    container <li> 1/0 · 16.0pt/1.40 list-item disc · marker disc
+      text <li> (anonymous) 1/0 · 16.0pt/1.40
+        "A Scandal in Bohemia"
+      container <ul> 1/0/0 · 16.0pt/1.40 padding 0.0 0.0 0.0 32.0
+        container <li> 1/0/0/0 · 16.0pt/1.40 list-item circle · marker circle
+          text <li> (anonymous) 1/0/0/0 · 16.0pt/1.40
+            "Irene Adler"
+          container <ul> 1/0/0/0/0 · 16.0pt/1.40 padding 0.0 0.0 0.0 32.0
+            text <li> 1/0/0/0/0/0 · 16.0pt/1.40 list-item square · marker square
+              "The photograph"
+            text <li> 1/0/0/0/0/1 · 16.0pt/1.40 list-item square · marker square
+              "The King of Bohemia"
+        text <li> 1/0/0/1 · 16.0pt/1.40 list-item circle · marker circle
+          "Briony Lodge"
+    text <li> 1/1 · 16.0pt/1.40 list-item disc · marker disc
+      "The Red-Headed League"
+    text <li> 1/2 · 16.0pt/1.40 list-item disc · marker disc
+      "A Case of Identity"
+  container <ol> 2 · 16.0pt/1.40 margin 16.0 0.0 16.0 0.0 padding 0.0 0.0 0.0 32.0
+    text <li> 2/0 · 16.0pt/1.40 list-item decimal · marker "4."
+      "The Boscombe Valley Mystery"
+    text <li> 2/1 · 16.0pt/1.40 list-item decimal · marker "5."
+      "The Five Orange Pips"
+    text <li> 2/2 · 16.0pt/1.40 list-item decimal · marker "10."
+      "The Adventure of the Noble Bachelor"
+    text <li> 2/3 · 16.0pt/1.40 list-item decimal · marker "11."
+      "The Adventure of the Beryl Coronet"
+  container <ol> 3 · 16.0pt/1.40 margin 16.0 0.0 16.0 0.0 padding 0.0 0.0 0.0 32.0
+    text <li> 3/0 · 16.0pt/1.40 list-item lower-alpha · marker "a."
+      "The Man with the Twisted Lip"
+    text <li> 3/1 · 16.0pt/1.40 list-item lower-alpha · marker "b."
+      "The Adventure of the Blue Carbuncle"
+  container <ol> 4 · 16.0pt/1.40 margin 16.0 0.0 16.0 0.0 padding 0.0 0.0 0.0 32.0
+    text <li> 4/0 · 16.0pt/1.40 list-item upper-alpha · marker "A."
+      "The Adventure of the Speckled Band"
+    text <li> 4/1 · 16.0pt/1.40 list-item upper-alpha · marker "B."
+      "The Adventure of the Engineer’s Thumb"
+  container <ol> 5 · 16.0pt/1.40 margin 16.0 0.0 16.0 0.0 padding 0.0 0.0 0.0 32.0
+    text <li> 5/0 · 16.0pt/1.40 list-item lower-roman · marker "i."
+      "The Adventure of the Copper Beeches"
+    text <li> 5/1 · 16.0pt/1.40 list-item lower-roman · marker "ii."
+      "To Sherlock Holmes she is always the woman."
+      · 16.0pt w400 italic "the"
+    text <li> 5/2 · 16.0pt/1.40 list-item lower-roman · marker "iii."
+      "I had seen little of Holmes lately."
+    text <li> 5/3 · 16.0pt/1.40 list-item lower-roman · marker "iv."
+      "My marriage had drifted us away from each other."
+  container <ol> 6 · 16.0pt/1.40 margin 16.0 0.0 16.0 0.0 padding 0.0 0.0 0.0 32.0
+    text <li> 6/0 · 16.0pt/1.40 list-item upper-roman · marker "I."
+      "One night I was returning from a journey to a patient."
+    text <li> 6/1 · 16.0pt/1.40 list-item upper-roman · marker "II."
+      "His manner was not effusive."
+  container <ol> 7 · 16.0pt/1.40 margin 16.0 0.0 16.0 0.0 padding 0.0 0.0 0.0 32.0
+    text <li> 7/0 · 16.0pt/1.40 list-item lower-alpha · marker "a."
+      "“Wedlock suits you,” he remarked."
+    text <li> 7/1 · 16.0pt/1.40 list-item lower-alpha · marker "b."
+      "“Seven!” I answered."
+  container <ul> 8 · 16.0pt/1.40 margin 16.0 0.0 16.0 0.0 padding 0.0 0.0 0.0 32.0
+    text <li> 8/0 · 16.0pt/1.40 list-item none
+      "“Then, how do you know?”"
+    text <li> 8/1 · 16.0pt/1.40 list-item none
+      "“I see it, I deduce it.”"
+  container <hr> 9 · 16.0pt/1.40 margin 16.0 0.0 16.0 0.0 border 1.0 0.0 0.0 0.0
+  container <blockquote> 10 · 16.0pt/1.40 margin 24.0 16.0 24.0 16.0 padding 12.0 16.0 12.0 16.0 border 1.0 1.0 1.0 1.0
+    text <p> 10/0 · 16.0pt/1.40 justify margin 8.0 0.0 8.0 0.0
+      "To Sherlock Holmes she is always the woman. I have seldom heard him mention her "… (1145 chars)
+    text <p> 10/1 · 16.0pt/1.40 justify margin 8.0 0.0 8.0 0.0
+      "I had seen little of Holmes lately. My marriage had drifted us away from each ot"… (819 chars)
+    text <p> 10/2 · 16.0pt/1.40 justify margin 8.0 0.0 8.0 0.0
+      "From time to time I heard some vague account of his doings: of his summons to Od"… (480 chars)
+    text <p> 10/3 · 16.0pt/1.40 justify margin 8.0 0.0 8.0 0.0
+      "One night—it was on the twentieth of March, 1888—I was returning from a journey "… (439 chars)
+  text <p> 11 · 16.0pt/1.40 justify indent 24.0
+    "His rooms were brilliantly lit, and, even as I looked up, I saw his tall, spare "… (246 chars)

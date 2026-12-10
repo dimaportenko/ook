@@ -15,7 +15,7 @@
 //! Comments outside declaration blocks are dropped. Unbalanced braces end the sheet where they
 //! stop making sense, as simplecss would.
 
-use crate::style::ALLOWLIST;
+use crate::style::honours;
 
 /// `css` with the pre-passes applied.
 pub fn prepass(css: &str) -> String {
@@ -112,7 +112,7 @@ fn supports_applies(condition: &str) -> bool {
         return false;
     };
     let prop = prop.trim().to_ascii_lowercase();
-    !value.trim().is_empty() && ALLOWLIST.contains(&prop.as_str())
+    !value.trim().is_empty() && honours(&prop)
 }
 
 fn depth_goes_negative(s: &str) -> bool {

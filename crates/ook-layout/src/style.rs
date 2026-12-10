@@ -123,22 +123,86 @@ impl Origin {
     }
 }
 
-/// The properties [`Specified::apply`] honours (#9's allowlist, as far as layout has got): every
-/// other author declaration is dropped. A simple `@supports` on one of these is unwrapped (#14).
-pub const ALLOWLIST: &[&str] = &[
-    "display",
-    "font-size",
-    "font-weight",
-    "font-style",
-    "text-align",
-    "text-indent",
-    "white-space",
-    "margin",
-    "margin-top",
-    "margin-right",
-    "margin-bottom",
-    "margin-left",
+/// Sets a property on [`Specified`] from its value, as written (trimmed) and lowercased.
+type Apply = fn(&mut Specified, &str, &str);
+
+/// The properties layout honours (#9's allowlist, as far as layout has got), each with what it
+/// sets: every other declaration is dropped. The one list both [`Specified::apply`] and
+/// [`honours`] read, so `@supports` can't unwrap a property layout ignores or miss one it reads.
+const PROPERTIES: &[(&str, Apply)] = &[
+    ("display", |s, _, v| s.display(v)),
+    ("font-size", |s, value, _| s.font_size(value)),
+    ("font-weight", |s, _, v| s.font_weight(v)),
+    ("font-style", |s, _, v| s.font_style(v)),
+    ("text-align", |s, _, v| s.text_align(v)),
+    ("text-indent", |s, value, _| {
+        s.text_indent = Length::parse(value).or(s.text_indent)
+    }),
+    ("white-space", |s, _, v| s.white_space(v)),
+    ("margin", |s, value, _| four(&mut s.margin, value, margin_length)),
+    ("margin-top", |s, value, _| one(&mut s.margin[0], value, margin_length)),
+    ("margin-right", |s, value, _| {
+        one(&mut s.margin[1], value, margin_length)
+    }),
+    ("margin-bottom", |s, value, _| {
+        one(&mut s.margin[2], value, margin_length)
+    }),
+    ("margin-left", |s, value, _| one(&mut s.margin[3], value, margin_length)),
+    ("padding", |s, value, _| four(&mut s.padding, value, Length::parse)),
+    ("padding-top", |s, value, _| {
+        one(&mut s.padding[0], value, Length::parse)
+    }),
+    ("padding-right", |s, value, _| {
+        one(&mut s.padding[1], value, Length::parse)
+    }),
+    ("padding-bottom", |s, value, _| {
+        one(&mut s.padding[2], value, Length::parse)
+    }),
+    ("padding-left", |s, value, _| {
+        one(&mut s.padding[3], value, Length::parse)
+    }),
+    ("border", |s, _, v| s.border([0, 1, 2, 3], v)),
+    ("border-top", |s, _, v| s.border([0], v)),
+    ("border-right", |s, _, v| s.border([1], v)),
+    ("border-bottom", |s, _, v| s.border([2], v)),
+    ("border-left", |s, _, v| s.border([3], v)),
+    ("border-width", |s, _, v| four(&mut s.border_width, v, border_width)),
+    ("border-top-width", |s, _, v| {
+        one(&mut s.border_width[0], v, border_width)
+    }),
+    ("border-right-width", |s, _, v| {
+        one(&mut s.border_width[1], v, border_width)
+    }),
+    ("border-bottom-width", |s, _, v| {
+        one(&mut s.border_width[2], v, border_width)
+    }),
+    ("border-left-width", |s, _, v| {
+        one(&mut s.border_width[3], v, border_width)
+    }),
+    ("border-style", |s, _, v| four(&mut s.border_style, v, border_style)),
+    ("border-top-style", |s, _, v| {
+        one(&mut s.border_style[0], v, border_style)
+    }),
+    ("border-right-style", |s, _, v| {
+        one(&mut s.border_style[1], v, border_style)
+    }),
+    ("border-bottom-style", |s, _, v| {
+        one(&mut s.border_style[2], v, border_style)
+    }),
+    ("border-left-style", |s, _, v| {
+        one(&mut s.border_style[3], v, border_style)
+    }),
+    ("list-style-type", |s, _, v| {
+        s.list_style_type = ListStyleType::parse(v).or(s.list_style_type)
+    }),
+    ("list-style", |s, _, v| s.list_style(v)),
 ];
+
+/// Whether layout honours property `name` (lowercase): a simple `@supports` on one is unwrapped
+/// (#14).
+pub fn honours(name: &str) -> bool {
+    PROPERTIES.iter().any(|(n, _)| *n == name)
+}
 
 /// The rules of every stylesheet that applies: the RS defaults and the author's, each in source
 /// order.
@@ -213,9 +277,12 @@ fn reading_settings_override(specified: &mut Specified, element: Element<'_, '_>
     if !is(&["h1", "h2", "h3", "h4", "h5", "h6", "sub", "sup", "small"]) {
         specified.font_size = None;
     }
-    // The page margins are the reader's: margins on html and body are ignored.
+    // The page margins are the reader's: margins on html and body are ignored, and so are their
+    // padding and borders, which would only move the page margins too.
     if is(&["html", "body"]) {
         specified.margin = [None; 4];
+        specified.padding = [None; 4];
+        specified.border_style = [None; 4];
     }
 }
 
@@ -223,8 +290,59 @@ fn reading_settings_override(specified: &mut Specified, element: Element<'_, '_>
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Display {
     Block,
+    /// A block with a list marker (`display: list-item`).
+    ListItem,
     Inline,
+    /// A table cell (#9's linearization): inline content of its row, after a cell gap; a cell
+    /// that holds blocks passes through as a container, as an inline element does.
+    TableCell,
     None,
+}
+
+/// `list-style-type`'s honoured values (#157). `None` draws no marker.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ListStyleType {
+    Disc,
+    Circle,
+    Square,
+    Decimal,
+    LowerAlpha,
+    UpperAlpha,
+    LowerRoman,
+    UpperRoman,
+    None,
+}
+
+impl ListStyleType {
+    /// A lowercased keyword; `None` for one that isn't honoured (it's dropped).
+    fn parse(v: &str) -> Option<ListStyleType> {
+        Some(match v {
+            "disc" => ListStyleType::Disc,
+            "circle" => ListStyleType::Circle,
+            "square" => ListStyleType::Square,
+            "decimal" => ListStyleType::Decimal,
+            "lower-alpha" | "lower-latin" => ListStyleType::LowerAlpha,
+            "upper-alpha" | "upper-latin" => ListStyleType::UpperAlpha,
+            "lower-roman" => ListStyleType::LowerRoman,
+            "upper-roman" => ListStyleType::UpperRoman,
+            "none" => ListStyleType::None,
+            _ => return None,
+        })
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            ListStyleType::Disc => "disc",
+            ListStyleType::Circle => "circle",
+            ListStyleType::Square => "square",
+            ListStyleType::Decimal => "decimal",
+            ListStyleType::LowerAlpha => "lower-alpha",
+            ListStyleType::UpperAlpha => "upper-alpha",
+            ListStyleType::LowerRoman => "lower-roman",
+            ListStyleType::UpperRoman => "upper-roman",
+            ListStyleType::None => "none",
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -250,6 +368,13 @@ pub struct ComputedStyle {
     pub preserve_whitespace: bool,
     /// Top, right, bottom, left.
     pub margin: [f32; 4],
+    /// Top, right, bottom, left.
+    pub padding: [f32; 4],
+    /// The width of each visible border (any visible style is drawn solid, in ink); 0 where the
+    /// style is `none` or `hidden`. Top, right, bottom, left.
+    pub border: [f32; 4],
+    /// Inherited, so a `ul`'s reaches its items.
+    pub list_style_type: ListStyleType,
 }
 
 /// The base body font size at 100%, in points (ook-reader's 16 px browser default).
@@ -268,6 +393,9 @@ impl ComputedStyle {
             text_indent: 0.0,
             preserve_whitespace: false,
             margin: [0.0; 4],
+            padding: [0.0; 4],
+            border: [0.0; 4],
+            list_style_type: ListStyleType::Disc,
         }
     }
 }
@@ -297,6 +425,17 @@ impl fmt::Display for ComputedStyle {
         if self.margin != [0.0; 4] {
             let [t, r, b, l] = self.margin;
             write!(f, " margin {t:.1} {r:.1} {b:.1} {l:.1}")?;
+        }
+        if self.padding != [0.0; 4] {
+            let [t, r, b, l] = self.padding;
+            write!(f, " padding {t:.1} {r:.1} {b:.1} {l:.1}")?;
+        }
+        if self.border != [0.0; 4] {
+            let [t, r, b, l] = self.border;
+            write!(f, " border {t:.1} {r:.1} {b:.1} {l:.1}")?;
+        }
+        if self.display == Display::ListItem {
+            write!(f, " list-item {}", self.list_style_type.name())?;
         }
         Ok(())
     }
@@ -352,82 +491,159 @@ struct Specified {
     text_indent: Option<Length>,
     white_space: Option<bool>,
     margin: [Option<Length>; 4],
+    padding: [Option<Length>; 4],
+    border_width: [Option<Length>; 4],
+    /// Whether each border's style is visible.
+    border_style: [Option<bool>; 4],
+    list_style_type: Option<ListStyleType>,
+}
+
+/// A margin: a length, or `auto` read as 0 (#157; `margin: 0 auto` centres a box CSS gives a
+/// width, and layout has no widths, so the box keeps its column).
+fn margin_length(value: &str) -> Option<Length> {
+    if value.eq_ignore_ascii_case("auto") {
+        return Some(Length::Pt(0.0));
+    }
+    Length::parse(value)
+}
+
+/// A border width: a length (not a percentage) or `thin`, `medium`, `thick`.
+fn border_width(value: &str) -> Option<Length> {
+    match value {
+        "thin" => Some(Length::Pt(1.0)),
+        "medium" => Some(Length::Pt(3.0)),
+        "thick" => Some(Length::Pt(5.0)),
+        v if v.ends_with('%') => None,
+        v => Length::parse(v),
+    }
+}
+
+/// Whether a border style is drawn: every style but `none` and `hidden` is, as a solid line.
+fn border_style(value: &str) -> Option<bool> {
+    match value {
+        "none" | "hidden" => Some(false),
+        "solid" | "dotted" | "dashed" | "double" | "groove" | "ridge" | "inset" | "outset" => Some(true),
+        _ => None,
+    }
+}
+
+/// One side's value, kept when `value` parses.
+fn one<T>(side: &mut Option<T>, value: &str, parse: fn(&str) -> Option<T>) {
+    if let Some(v) = parse(value) {
+        *side = Some(v);
+    }
+}
+
+/// A 1–4 value shorthand (top, right, bottom, left), dropped whole when any value doesn't parse.
+fn four<T: Copy>(sides: &mut [Option<T>; 4], value: &str, parse: fn(&str) -> Option<T>) {
+    let parts: Option<Vec<T>> = value.split_whitespace().map(parse).collect();
+    let Some(p) = parts else { return };
+    let [t, r, b, l] = match p.as_slice() {
+        [a] => [*a; 4],
+        [v, h] => [*v, *h, *v, *h],
+        [t, h, b] => [*t, *h, *b, *h],
+        [t, r, b, l] => [*t, *r, *b, *l],
+        _ => return,
+    };
+    *sides = [Some(t), Some(r), Some(b), Some(l)];
 }
 
 impl Specified {
     fn apply(&mut self, d: &Declaration<'_>) {
         let value = d.value.trim();
         let lower = value.to_ascii_lowercase();
-        match d.name.to_ascii_lowercase().as_str() {
-            "display" => {
-                self.display = match lower.as_str() {
-                    "none" => Some(Display::None),
-                    "inline" | "inline-block" => Some(Display::Inline),
-                    "block" | "list-item" | "flow-root" => Some(Display::Block),
-                    v if v.starts_with("table") => Some(Display::Block),
-                    _ => self.display,
+        let name = d.name.to_ascii_lowercase();
+        // Unknown and not-yet-honoured properties are dropped silently (#9).
+        if let Some((_, apply)) = PROPERTIES.iter().find(|(n, _)| *n == name) {
+            apply(self, value, &lower);
+        }
+    }
+
+    fn display(&mut self, v: &str) {
+        self.display = match v {
+            "none" => Some(Display::None),
+            "inline" | "inline-block" => Some(Display::Inline),
+            "block" | "flow-root" => Some(Display::Block),
+            "list-item" => Some(Display::ListItem),
+            "table-cell" => Some(Display::TableCell),
+            // The rest of the table family linearizes (#9): a table, its row groups, rows and
+            // caption are blocks.
+            v if v.starts_with("table") => Some(Display::Block),
+            _ => self.display,
+        }
+    }
+
+    // Only a size relative to the parent's: an absolute one wouldn't follow the reader's size
+    // (ADR-0002), so it's dropped and the next one down the cascade stands.
+    fn font_size(&mut self, value: &str) {
+        self.font_size = Length::parse(value)
+            .filter(|size| size.is_relative())
+            .or(self.font_size)
+    }
+
+    fn font_weight(&mut self, v: &str) {
+        match v {
+            "normal" => (self.font_weight, self.bolder) = (Some(400), false),
+            "bold" => (self.font_weight, self.bolder) = (Some(700), false),
+            "bolder" => self.bolder = true,
+            v => {
+                if let Ok(w) = v.parse::<u16>() {
+                    (self.font_weight, self.bolder) = (Some(w.clamp(1, 1000)), false);
                 }
             }
-            // Only a size relative to the parent's: an absolute one wouldn't follow the reader's
-            // size (ADR-0002), so it's dropped and the next one down the cascade stands.
-            "font-size" => {
-                self.font_size = Length::parse(value)
-                    .filter(|size| size.is_relative())
-                    .or(self.font_size)
-            }
-            "font-weight" => match lower.as_str() {
-                "normal" => (self.font_weight, self.bolder) = (Some(400), false),
-                "bold" => (self.font_weight, self.bolder) = (Some(700), false),
-                "bolder" => self.bolder = true,
-                v => {
-                    if let Ok(w) = v.parse::<u16>() {
-                        (self.font_weight, self.bolder) = (Some(w.clamp(1, 1000)), false);
-                    }
-                }
-            },
-            "font-style" => match lower.as_str() {
-                "italic" | "oblique" => self.italic = Some(true),
-                "normal" => self.italic = Some(false),
-                _ => {}
-            },
-            "text-align" => {
-                self.text_align = match lower.as_str() {
-                    "left" | "start" => Some(TextAlign::Start),
-                    "right" | "end" => Some(TextAlign::End),
-                    "center" => Some(TextAlign::Center),
-                    "justify" => Some(TextAlign::Justify),
-                    _ => self.text_align,
-                }
-            }
-            "text-indent" => self.text_indent = Length::parse(value).or(self.text_indent),
-            "white-space" => match lower.as_str() {
-                "pre" | "pre-wrap" | "pre-line" | "break-spaces" => self.white_space = Some(true),
-                "normal" | "nowrap" => self.white_space = Some(false),
-                _ => {}
-            },
-            "margin" => {
-                let parts: Option<Vec<Length>> = value.split_whitespace().map(Length::parse).collect();
-                let Some(p) = parts else { return };
-                let [t, r, b, l] = match p.as_slice() {
-                    [a] => [*a; 4],
-                    [v, h] => [*v, *h, *v, *h],
-                    [t, h, b] => [*t, *h, *b, *h],
-                    [t, r, b, l] => [*t, *r, *b, *l],
-                    _ => return,
-                };
-                self.margin = [Some(t), Some(r), Some(b), Some(l)];
-            }
-            side @ ("margin-top" | "margin-right" | "margin-bottom" | "margin-left") => {
-                let i = ["margin-top", "margin-right", "margin-bottom", "margin-left"]
-                    .iter()
-                    .position(|s| *s == side)
-                    .expect("one of the four sides");
-                if let Some(l) = Length::parse(value) {
-                    self.margin[i] = Some(l);
-                }
-            }
-            // Unknown and not-yet-honoured properties are dropped silently (#9).
+        }
+    }
+
+    fn font_style(&mut self, v: &str) {
+        match v {
+            "italic" | "oblique" => self.italic = Some(true),
+            "normal" => self.italic = Some(false),
             _ => {}
+        }
+    }
+
+    fn text_align(&mut self, v: &str) {
+        self.text_align = match v {
+            "left" | "start" => Some(TextAlign::Start),
+            "right" | "end" => Some(TextAlign::End),
+            "center" => Some(TextAlign::Center),
+            "justify" => Some(TextAlign::Justify),
+            _ => self.text_align,
+        }
+    }
+
+    fn white_space(&mut self, v: &str) {
+        match v {
+            "pre" | "pre-wrap" | "pre-line" | "break-spaces" => self.white_space = Some(true),
+            "normal" | "nowrap" => self.white_space = Some(false),
+            _ => {}
+        }
+    }
+
+    /// `border` or one side's `border-*` shorthand on `sides`: a width, a style and a colour in
+    /// any order. Each part left out is reset to its initial value (`medium`, `none`), and the
+    /// colour is dropped (ink is reader-owned). Dropped whole when a part is neither.
+    fn border<const N: usize>(&mut self, sides: [usize; N], v: &str) {
+        let (mut width, mut style) = (None, None);
+        for part in without_arguments(v).split_whitespace() {
+            if let Some(w) = border_width(part) {
+                width = Some(w);
+            } else if let Some(s) = border_style(part) {
+                style = Some(s);
+            } else if !is_colour(part) {
+                return;
+            }
+        }
+        for side in sides {
+            self.border_width[side] = Some(width.unwrap_or(Length::Pt(3.0)));
+            self.border_style[side] = Some(style.unwrap_or(false));
+        }
+    }
+
+    /// `list-style`: only its type is honoured; position and image are dropped (#155).
+    fn list_style(&mut self, v: &str) {
+        if let Some(t) = v.split_whitespace().find_map(ListStyleType::parse) {
+            self.list_style_type = Some(t);
         }
     }
 
@@ -438,6 +654,11 @@ impl Specified {
             (Some(w), false) => w,
             (None, false) => parent.font_weight,
         };
+        let length = |l: Option<Length>| l.map_or(0.0, |l| l.resolve(font_size).max(0.0));
+        let border = std::array::from_fn(|i| match self.border_style[i] {
+            Some(true) => self.border_width[i].map_or(3.0, |l| l.resolve(font_size).max(0.0)),
+            _ => 0.0,
+        });
         ComputedStyle {
             display: self.display.unwrap_or(Display::Inline),
             font_size,
@@ -448,6 +669,66 @@ impl Specified {
             text_indent: self.text_indent.map_or(parent.text_indent, |l| l.resolve(font_size)),
             preserve_whitespace: self.white_space.unwrap_or(parent.preserve_whitespace),
             margin: self.margin.map(|m| m.map_or(0.0, |l| l.resolve(font_size))),
+            padding: self.padding.map(length),
+            border,
+            list_style_type: self.list_style_type.unwrap_or(parent.list_style_type),
         }
     }
+}
+
+/// Whether a shorthand's part reads as a colour (which is dropped): a hex, a colour function
+/// (its arguments removed by [`without_arguments`]), or a colour keyword. Anything else (a
+/// CSS-wide keyword, a typo) makes the declaration invalid, so it's dropped, as CSS does.
+fn is_colour(part: &str) -> bool {
+    const FUNCTIONS: [&str; 10] = [
+        "rgb()", "rgba()", "hsl()", "hsla()", "hwb()", "lab()", "lch()", "oklab()", "oklch()", "color()",
+    ];
+    (part.starts_with('#') && part.len() > 1 && part[1..].chars().all(|c| c.is_ascii_hexdigit()))
+        || FUNCTIONS.contains(&part)
+        || COLOUR_KEYWORDS.split_whitespace().any(|k| k == part)
+}
+
+/// CSS's named colours, `transparent` and `currentcolor`.
+const COLOUR_KEYWORDS: &str = "transparent currentcolor aliceblue antiquewhite aqua aquamarine azure \
+    beige bisque black blanchedalmond blue blueviolet brown burlywood cadetblue chartreuse \
+    chocolate coral cornflowerblue cornsilk crimson cyan darkblue darkcyan darkgoldenrod darkgray \
+    darkgreen darkgrey darkkhaki darkmagenta darkolivegreen darkorange darkorchid darkred \
+    darksalmon darkseagreen darkslateblue darkslategray darkslategrey darkturquoise darkviolet \
+    deeppink deepskyblue dimgray dimgrey dodgerblue firebrick floralwhite forestgreen fuchsia \
+    gainsboro ghostwhite gold goldenrod gray green greenyellow grey honeydew hotpink indianred \
+    indigo ivory khaki lavender lavenderblush lawngreen lemonchiffon lightblue lightcoral \
+    lightcyan lightgoldenrodyellow lightgray lightgreen lightgrey lightpink lightsalmon \
+    lightseagreen lightskyblue lightslategray lightslategrey lightsteelblue lightyellow lime \
+    limegreen linen magenta maroon mediumaquamarine mediumblue mediumorchid mediumpurple \
+    mediumseagreen mediumslateblue mediumspringgreen mediumturquoise mediumvioletred \
+    midnightblue mintcream mistyrose moccasin navajowhite navy oldlace olive olivedrab orange \
+    orangered orchid palegoldenrod palegreen paleturquoise palevioletred papayawhip peachpuff \
+    peru pink plum powderblue purple rebeccapurple red rosybrown royalblue saddlebrown salmon \
+    sandybrown seagreen seashell sienna silver skyblue slateblue slategray slategrey snow \
+    springgreen steelblue tan teal thistle tomato turquoise violet wheat white whitesmoke yellow \
+    yellowgreen";
+
+/// `v` with every function's arguments removed: `1px solid rgb(0, 0, 0)` → `1px solid rgb()`.
+fn without_arguments(v: &str) -> String {
+    let mut depth = 0;
+    let mut out = String::new();
+    for c in v.chars() {
+        match c {
+            '(' => {
+                if depth == 0 {
+                    out.push('(');
+                }
+                depth += 1;
+            }
+            ')' if depth > 0 => {
+                depth -= 1;
+                if depth == 0 {
+                    out.push(')');
+                }
+            }
+            c if depth == 0 => out.push(c),
+            _ => {}
+        }
+    }
+    out
 }

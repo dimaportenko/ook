@@ -303,10 +303,16 @@ fn author_display_none_hides_text() {
 
 #[test]
 fn author_body_margins_ignored() {
-    let files = sheet("html, body { margin: 0 30% !important; margin-left: 10em } p { margin-left: 2em }");
+    // Their padding and borders too (#157): they'd only move the page margins.
+    let files = sheet(
+        "html, body { margin: 0 30% !important; margin-left: 10em; padding: 2em; border: 1px solid } \
+         p { margin-left: 2em }",
+    );
     let bytes = xhtml(LINK, "<p>Text.</p>");
     let styled = tree(&bytes, &files, &ReadingSettings::default());
     assert_eq!(styled.body.style.margin, [0.0; 4]);
+    assert_eq!(styled.body.style.padding, [0.0; 4]);
+    assert_eq!(styled.body.style.border, [0.0; 4]);
     // The page starts where it would with no sheet at all, but for the p's own margin.
     let document = ContentDocument {
         href: "text/chapter.xhtml",

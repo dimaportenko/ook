@@ -1,0 +1,86 @@
+---
+source: crates/ook-layout/tests/layout/pages.rs
+expression: dump_pages(chapter.pages())
+---
+--- page 1
+0:0..14          The Adventures
+1/0:0..21        A Scandal in Bohemia
+1/0/0/0:0..12    Irene Adler
+1/0/0/0/0/0:0..14 The photograph
+1/0/0/0/0/1:0..19 The King of Bohemia
+1/0/0/1:0..12    Briony Lodge
+1/1:0..21        The Red-Headed League
+1/2:0..18        A Case of Identity
+2/0:0..27        The Boscombe Valley Mystery
+2/1:0..20        The Five Orange Pips
+2/2:0..35        The Adventure of the Noble Bachelor
+2/3:0..34        The Adventure of the Beryl Coronet
+3/0:0..28        The Man with the Twisted Lip
+3/1:0..35        The Adventure of the Blue Carbuncle
+4/0:0..34        The Adventure of the Speckled Band
+4/1:0..37        The Adventure of the Engineer’s Thumb
+5/0:0..35        The Adventure of the Copper Beeches
+5/1:0..43        To Sherlock Holmes she is always the woman.
+5/2:0..35        I had seen little of Holmes lately.
+5/3:0..48        My marriage had drifted us away from each other.
+6/0:0..54        One night I was returning from a journey to a patient.
+6/1:0..28        His manner was not effusive.
+7/0:0..33        “Wedlock suits you,” he remarked.
+7/1:0..20        “Seven!” I answered.
+8/0:0..24        “Then, how do you know?”
+8/1:0..24        “I see it, I deduce it.”
+--- page 2
+10/0:0..58       To Sherlock Holmes she is always the woman. I have seldom
+10/0:58..118     heard him mention her under any other name. In his eyes she
+10/0:118..182    eclipses and predominates the whole of her sex. It was not that
+10/0:182..246    he felt any emotion akin to love for Irene Adler. All emotions,
+10/0:246..313    and that one particularly, were abhorrent to his cold, precise but
+10/0:313..374    admirably balanced mind. He was, I take it, the most perfect
+10/0:374..435    reasoning and observing machine that the world has seen, but
+10/0:435..499    as a lover he would have placed himself in a false position. He
+10/0:499..565    never spoke of the softer passions, save with a gibe and a sneer.
+10/0:565..623    They were admirable things for the observer—excellent for
+10/0:623..684    drawing the veil from men’s motives and actions. But for the
+10/0:684..748    trained reasoner to admit such intrusions into his own delicate
+10/0:748..811    and finely adjusted temperament was to introduce a distracting
+10/0:811..873    factor which might throw a doubt upon all his mental results.
+10/0:873..939    Grit in a sensitive instrument, or a crack in one of his own high-
+10/0:939..996    power lenses, would not be more disturbing than a strong
+10/0:996..1055   emotion in a nature such as his. And yet there was but one
+10/0:1055..1113  woman to him, and that woman was the late Irene Adler, of
+10/0:1113..1145  dubious and questionable memory.
+10/1:0..63       I had seen little of Holmes lately. My marriage had drifted us
+10/1:63..120     away from each other. My own complete happiness, and the
+10/1:120..182    home-centred interests which rise up around the man who first
+10/1:182..245    finds himself master of his own establishment, were sufficient
+10/1:245..305    to absorb all my attention, while Holmes, who loathed every
+10/1:305..367    form of society with his whole Bohemian soul, remained in our
+10/1:367..425    lodgings in Baker Street, buried among his old books, and
+10/1:425..485    alternating from week to week between cocaine and ambition,
+10/1:485..546    the drowsiness of the drug, and the fierce energy of his own
+10/1:546..612    keen nature. He was still, as ever, deeply attracted by the study
+10/1:612..675    of crime, and occupied his immense faculties and extraordinary
+10/1:675..740    powers of observation in following out those clues, and clearing
+10/1:740..799    up those mysteries which had been abandoned as hopeless by
+10/1:799..819    the official police.
+10/2:0..63       From time to time I heard some vague account of his doings: of
+--- page 3
+10/2:63..127     his summons to Odessa in the case of the Trepoff murder, of his
+10/2:127..191    clearing up of the singular tragedy of the Atkinson brothers at
+10/2:191..244    Trincomalee, and finally of the mission which he had
+10/2:244..305    accomplished so delicately and successfully for the reigning
+10/2:305..369    family of Holland. Beyond these signs of his activity, however,
+10/2:369..434    which I merely shared with all the readers of the daily press, I
+10/2:434..480    knew little of my former friend and companion.
+10/3:0..55       One night—it was on the twentieth of March, 1888—I was
+10/3:55..120     returning from a journey to a patient (for I had now returned to
+10/3:120..183    civil practice), when my way led me through Baker Street. As I
+10/3:183..237    passed the well-remembered door, which must always be
+10/3:237..293    associated in my mind with my wooing, and with the dark
+10/3:293..360    incidents of the Study in Scarlet, I was seized with a keen desire
+10/3:360..418    to see Holmes again, and to know how he was employing his
+10/3:418..439    extraordinary powers.
+11:0..74         His rooms were brilliantly lit, and, even as I looked up, I saw his tall,
+11:74..145       spare figure pass twice in a dark silhouette against the blind. He was
+11:145..217      pacing the room swiftly, eagerly, with his head sunk upon his chest and
+11:217..246      his hands clasped behind him.

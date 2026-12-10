@@ -20,6 +20,18 @@ fn giant_paragraph() {
 }
 
 #[test]
+fn lists_and_blockquote() {
+    let tree = support::blocks(&support::fixture("lists-and-blockquote.xhtml"));
+    support::snapshot!("lists_and_blockquote", tree.to_string());
+}
+
+#[test]
+fn table() {
+    let tree = support::blocks(&support::fixture("table.xhtml"));
+    support::snapshot!("table", tree.to_string());
+}
+
+#[test]
 fn time_machine_chapter_1() {
     let d = support::time_machine_chapter_1();
     let tree = support::blocks_with(d.document(), &d.book);

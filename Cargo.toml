@@ -71,3 +71,7 @@ opt-level = 2
 # headless ook-ui tests overrun the test budget (CODING_STANDARDS.md).
 [profile.dev.package.ook-layout]
 opt-level = 2
+
+# The golden compare walks every pixel; unoptimized, a three-page PNG golden takes ~0.6 s (#157).
+[profile.dev.package.ook-testkit]
+opt-level = 2

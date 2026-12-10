@@ -1,0 +1,18 @@
+---
+source: crates/ook-layout/tests/layout/pages.rs
+expression: dump_pages(chapter.pages())
+---
+--- page 1
+0:0..8           Contents
+1/0:0..33        The Adventures of Sherlock Holmes
+1/2/0:0..9       No. Story
+1/3/0:1..26      I. A Scandal in Bohemia
+1/3/1:0..24      II. The Red-Headed League
+1/3/2:0..22      III. A Case of Identity
+1/3/3:0..3       IV.
+1/3/3/1:0..27    The Boscombe Valley Mystery
+1/3/3/1/0:0..24  A Herefordshire tragedy.
+1/4/0:0..39      XII. The Adventure of the Copper Beeches
+2:0..33          “Wedlock suits you,” he remarked.
+3:0..71          “I think, Watson, that you have put on seven and a half pounds since I
+3:71..80         saw you.”

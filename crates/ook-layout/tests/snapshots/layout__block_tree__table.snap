@@ -1,0 +1,36 @@
+---
+source: crates/ook-layout/tests/layout/block_tree.rs
+expression: tree.to_string()
+---
+container <body> body · 16.0pt/1.40
+  text <h2> 0 · 22.4pt/1.40 w700 center margin 33.6 0.0 22.4 0.0
+    "Contents"
+  container <table> 1 · 16.0pt/1.40 margin 16.0 0.0 16.0 0.0
+    text <caption> 1/0 · 16.0pt/1.40 border 0.0 0.0 1.0 0.0
+      "The Adventures of Sherlock Holmes"
+    container <thead> 1/2 · 16.0pt/1.40
+      text <tr> 1/2/0 · 16.0pt/1.40
+        "No.\u{2003}Story"
+        · 16.0pt w700 "No.\u{2003}Story"
+    container <tbody> 1/3 · 16.0pt/1.40
+      text <tr> 1/3/0 · 16.0pt/1.40
+        "I.\u{2003}A Scandal in Bohemia"
+      text <tr> 1/3/1 · 16.0pt/1.40
+        "II.\u{2003}The Red-Headed League"
+      text <tr> 1/3/2 · 16.0pt/1.40
+        "III.\u{2003}A Case of Identity"
+      container <tr> 1/3/3 · 16.0pt/1.40
+        text <tr> (anonymous) 1/3/3 · 16.0pt/1.40
+          "IV."
+        container <td> 1/3/3/1 · 16.0pt/1.40 padding 4.0 4.0 4.0 4.0
+          text <td> (anonymous) 1/3/3/1 · 16.0pt/1.40
+            "The Boscombe Valley Mystery"
+          text <p> 1/3/3/1/0 · 16.0pt/1.40 justify indent 24.0
+            "A Herefordshire tragedy."
+    container <tfoot> 1/4 · 16.0pt/1.40 border 3.0 3.0 3.0 3.0
+      text <tr> 1/4/0 · 16.0pt/1.40
+        "XII.\u{2003}The Adventure of the Copper Beeches"
+  text <p> 2 · 16.0pt/1.40 justify indent 24.0 margin 0.0 0.0 16.0 16.0
+    "“Wedlock suits you,” he remarked."
+  text <p> 3 · 16.0pt/1.40 justify indent 24.0
+    "“I think, Watson, that you have put on seven and a half pounds since I saw you.”"

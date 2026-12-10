@@ -7,7 +7,7 @@ use std::fmt;
 use std::ops::Range;
 use std::sync::Arc;
 
-use crate::style::{Cascade, ComputedStyle, Display, Element};
+use crate::style::{Cascade, ComputedStyle, Display, Element, ListStyleType};
 
 /// Element-child indices from `<body>`, 0-based (ADR-0003). `<body>` itself is the empty path.
 pub type ElementPath = Arc<[u32]>;
@@ -16,6 +16,10 @@ pub type ElementPath = Arc<[u32]>;
 const REPLACED: [&str; 9] = [
     "img", "image", "svg", "video", "audio", "object", "embed", "iframe", "canvas",
 ];
+
+/// The gap between two table cells' text in a linearized row (#9): an em space, mapped to the
+/// next cell's first source char.
+pub const CELL_GAP: char = '\u{2003}';
 
 #[derive(Clone, Debug)]
 pub enum Block {
@@ -29,7 +33,84 @@ pub struct ContainerBlock {
     pub tag: String,
     pub path: ElementPath,
     pub style: ComputedStyle,
+    /// A list item's marker, drawn on its first line.
+    pub marker: Option<Marker>,
     pub children: Vec<Block>,
+}
+
+/// A list item's marker (#157): drawn outside the item, on its first line, with no page text
+/// (see `typeset`'s `draw_marker`).
+#[derive(Clone, Debug, PartialEq)]
+pub enum Marker {
+    Disc,
+    Circle,
+    Square,
+    /// A number or letter with its `.`: `3.`, `c.`, `iv.`.
+    Text(String),
+}
+
+impl Marker {
+    /// The marker of list item number `n` in style `style`, or none. A letter or roman style
+    /// falls back to decimal for a number it can't write (as CSS's counter styles do).
+    pub fn of(style: ListStyleType, n: i64) -> Option<Marker> {
+        let text = match style {
+            ListStyleType::None => return None,
+            ListStyleType::Disc => return Some(Marker::Disc),
+            ListStyleType::Circle => return Some(Marker::Circle),
+            ListStyleType::Square => return Some(Marker::Square),
+            ListStyleType::Decimal => None,
+            ListStyleType::LowerAlpha => alpha(n),
+            ListStyleType::UpperAlpha => alpha(n).map(|a| a.to_ascii_uppercase()),
+            ListStyleType::LowerRoman => roman(n),
+            ListStyleType::UpperRoman => roman(n).map(|r| r.to_ascii_uppercase()),
+        };
+        Some(Marker::Text(format!("{}.", text.unwrap_or_else(|| n.to_string()))))
+    }
+}
+
+/// `a`…`z`, `aa`…: CSS's alphabetic counter, from 1.
+fn alpha(n: i64) -> Option<String> {
+    if n < 1 {
+        return None;
+    }
+    let (mut n, mut out) = (n, Vec::new());
+    while n > 0 {
+        n -= 1;
+        out.push(b'a' + (n % 26) as u8);
+        n /= 26;
+    }
+    out.reverse();
+    String::from_utf8(out).ok()
+}
+
+/// Lower-case roman numerals, 1 to 3999.
+fn roman(n: i64) -> Option<String> {
+    if !(1..=3999).contains(&n) {
+        return None;
+    }
+    const NUMERALS: [(i64, &str); 13] = [
+        (1000, "m"),
+        (900, "cm"),
+        (500, "d"),
+        (400, "cd"),
+        (100, "c"),
+        (90, "xc"),
+        (50, "l"),
+        (40, "xl"),
+        (10, "x"),
+        (9, "ix"),
+        (5, "v"),
+        (4, "iv"),
+        (1, "i"),
+    ];
+    let (mut n, mut out) = (n, String::new());
+    for (value, numeral) in NUMERALS {
+        while n >= value {
+            out.push_str(numeral);
+            n -= value;
+        }
+    }
+    Some(out)
 }
 
 /// One flow of styled text, laid out as lines: an element whose content is all inline, or an
@@ -42,8 +123,11 @@ pub struct TextBlock {
     pub anonymous: bool,
     /// The source element: this block's own element, or the container of an anonymous block.
     pub path: ElementPath,
-    /// The block's own style (margins, alignment, indent); an anonymous block has no margins.
+    /// The block's own style (margins, alignment, indent); an anonymous block has no margins,
+    /// padding or borders.
     pub style: ComputedStyle,
+    /// A list item's marker, drawn on its first line.
+    pub marker: Option<Marker>,
     /// The text after whitespace collapsing; `'\n'` is a hard line break.
     pub text: String,
     /// Inline styles over byte ranges of `text`, covering all of it in order.
@@ -62,7 +146,7 @@ pub struct InlineStyle {
 }
 
 impl InlineStyle {
-    fn of(style: &ComputedStyle) -> InlineStyle {
+    pub(crate) fn of(style: &ComputedStyle) -> InlineStyle {
         InlineStyle {
             font_size: style.font_size,
             font_weight: style.font_weight,
@@ -110,6 +194,7 @@ pub fn build(body: roxmltree::Node<'_, '_>, cascade: &Cascade<'_>, root: &Comput
             tag: "body".into(),
             path: Arc::from([]),
             style: body_style,
+            marker: None,
             children,
         },
     }
@@ -190,9 +275,9 @@ impl Builder<'_> {
     fn is_block(&self, node: roxmltree::Node<'_, '_>) -> bool {
         node.is_element()
             && match self.styles.get(node).display {
-                Display::Block => true,
+                Display::Block | Display::ListItem => true,
                 Display::None => false,
-                Display::Inline => !is_replaced(node) && self.has_block_child(node),
+                Display::Inline | Display::TableCell => !is_replaced(node) && self.has_block_child(node),
             }
     }
 
@@ -206,13 +291,32 @@ impl Builder<'_> {
         let mut run: Option<InlineRun> = None;
         let mut offset = 0;
         let mut index = 0u32;
+        // The list items among the children are numbered from `ol[start]`, or 1; an item's
+        // `value` renumbers it and the ones after (#157). `reversed` is dropped.
+        let mut number = node
+            .tag_name()
+            .name()
+            .eq_ignore_ascii_case("ol")
+            .then(|| node.attribute("start")?.trim().parse::<i64>().ok())
+            .flatten()
+            .unwrap_or(1);
         for child in node.children() {
             let child_path = || [path, &[index]].concat();
             if self.is_block(child) {
                 if let Some(r) = run.take() {
                     out.extend(r.finish_anonymous(node, path, self.styles.get(node)));
                 }
-                if let Some(b) = self.block(child, &child_path()) {
+                let style = self.styles.get(child);
+                let marker = if style.display == Display::ListItem {
+                    if let Some(value) = child.attribute("value").and_then(|v| v.trim().parse::<i64>().ok()) {
+                        number = value;
+                    }
+                    number += 1;
+                    Marker::of(style.list_style_type, number - 1)
+                } else {
+                    None
+                };
+                if let Some(b) = self.block(child, &child_path(), marker) {
                     out.push(b);
                 }
             } else {
@@ -230,7 +334,7 @@ impl Builder<'_> {
         out
     }
 
-    fn block(&self, node: roxmltree::Node<'_, '_>, path: &[u32]) -> Option<Block> {
+    fn block(&self, node: roxmltree::Node<'_, '_>, path: &[u32], marker: Option<Marker>) -> Option<Block> {
         let style = self.styles.get(node).clone();
         let tag = tag(node);
         if style.display == Display::None {
@@ -247,6 +351,7 @@ impl Builder<'_> {
                 tag,
                 path,
                 style,
+                marker,
                 children,
             }));
         }
@@ -261,6 +366,7 @@ impl Builder<'_> {
                 anonymous: false,
                 path,
                 style,
+                marker,
                 text,
                 spans,
                 source,
@@ -270,6 +376,7 @@ impl Builder<'_> {
                 tag,
                 path,
                 style,
+                marker,
                 children: Vec::new(),
             })),
         }
@@ -283,6 +390,9 @@ struct InlineRun {
     source: Vec<usize>,
     /// The source offset of the whitespace waiting to become one space.
     pending_space: Option<(usize, InlineStyle)>,
+    /// The source offset of a table cell's start, waiting to become a [`CELL_GAP`] before its
+    /// first char (an empty cell adds none).
+    pending_gap: Option<(usize, InlineStyle)>,
     /// The source offset of the next char.
     offset: usize,
 }
@@ -294,6 +404,7 @@ impl InlineRun {
             spans: Vec::new(),
             source: Vec::new(),
             pending_space: None,
+            pending_gap: None,
             offset,
         }
     }
@@ -318,8 +429,14 @@ impl InlineRun {
         }
         if tag.eq_ignore_ascii_case("br") {
             self.pending_space = None;
+            self.pending_gap = None;
             self.push('\n', self.offset, InlineStyle::of(style));
             return;
+        }
+        // A cell after another in its row starts with the cell gap, which takes the place of the
+        // whitespace between the cells.
+        if style.display == Display::TableCell && !self.text.is_empty() && !self.text.ends_with('\n') {
+            self.pending_gap = Some((self.offset, InlineStyle::of(style)));
         }
         for child in node.children() {
             self.node(child, styles);
@@ -331,6 +448,11 @@ impl InlineRun {
         for c in text.chars() {
             let at = self.offset;
             self.offset += 1;
+            let shown = style.preserve_whitespace && c != '\r' || !c.is_ascii_whitespace();
+            if shown && let Some((gap_at, gap_style)) = self.pending_gap.take() {
+                self.pending_space = None;
+                self.push(CELL_GAP, gap_at, gap_style);
+            }
             if style.preserve_whitespace {
                 match c {
                     '\r' => {}
@@ -403,9 +525,13 @@ impl InlineRun {
             anonymous: true,
             path: Arc::from(path),
             style: ComputedStyle {
+                display: Display::Block,
                 margin: [0.0; 4],
+                padding: [0.0; 4],
+                border: [0.0; 4],
                 ..style.clone()
             },
+            marker: None,
             text,
             spans,
             source,
@@ -434,18 +560,27 @@ impl fmt::Display for BlockTree {
     /// One line per block with its computed style, then its text and the inline runs whose
     /// style differs from the block's: the form the `layout__block_tree__*` snapshots review.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fn marker(f: &mut fmt::Formatter<'_>, marker: &Option<Marker>) -> fmt::Result {
+            match marker {
+                None => writeln!(f),
+                Some(Marker::Text(text)) => writeln!(f, " · marker {text:?}"),
+                Some(m) => writeln!(f, " · marker {}", format!("{m:?}").to_lowercase()),
+            }
+        }
         fn block(f: &mut fmt::Formatter<'_>, b: &Block, depth: usize) -> fmt::Result {
             let pad = "  ".repeat(depth);
             match b {
                 Block::Container(c) => {
-                    writeln!(f, "{pad}container <{}> {} · {}", c.tag, path_str(&c.path), c.style)?;
+                    write!(f, "{pad}container <{}> {} · {}", c.tag, path_str(&c.path), c.style)?;
+                    marker(f, &c.marker)?;
                     for child in &c.children {
                         block(f, child, depth + 1)?;
                     }
                 }
                 Block::Text(t) => {
                     let anon = if t.anonymous { " (anonymous)" } else { "" };
-                    writeln!(f, "{pad}text <{}>{anon} {} · {}", t.tag, path_str(&t.path), t.style)?;
+                    write!(f, "{pad}text <{}>{anon} {} · {}", t.tag, path_str(&t.path), t.style)?;
+                    marker(f, &t.marker)?;
                     writeln!(f, "{pad}  {}", quoted(&t.text, 80))?;
                     let base = InlineStyle::of(&t.style);
                     for span in t.spans.iter().filter(|s| s.style != base) {

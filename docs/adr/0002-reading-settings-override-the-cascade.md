@@ -11,5 +11,5 @@ We chose this because a native engine has no `var()` to lean on, and a post-casc
 
 - Reader-owned on every element: `font-family` (except under the "Publisher" font choice, which allows embedded fonts only), `line-height`, `color`, `background-color`, page margins and column width. Links get theme styling; ook-reader's leak of author link colours into night mode is gone.
 - Body font size follows ook-reader: the user size everywhere, with author relative sizes kept only on `h1`–`h6`, `sub`, `sup` and `small`.
-- Author horizontal margins and padding are honoured inside `body` (in `em`/`%`, clamped to ⅓ of the column) so verse and blockquote indents survive. Margins on `html`/`body` are ignored.
+- Author horizontal margins and padding are honoured inside `body` (in `em`/`%`) so verse and blockquote indents survive. Each side's margin, border and padding, summed with every enclosing block's on that side, are clamped to ⅓ of the column (margin cut first, then border), and the open boxes' top edges, and their bottom edges, to ⅓ of the page each (#157), so text keeps at least a third of the column and fills stay on the page. Margins on `html`/`body` are ignored.
 - The allowlist can grow property by property without touching this design.
