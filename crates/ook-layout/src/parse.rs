@@ -70,6 +70,6 @@ pub fn parse(text: &str) -> Result<roxmltree::Document<'_>, ParseError> {
 pub fn body<'a, 'input>(doc: &'a roxmltree::Document<'input>) -> Result<roxmltree::Node<'a, 'input>, ParseError> {
     doc.root_element()
         .children()
-        .find(|n| n.tag_name().name() == "body")
+        .find(|n| n.tag_name().name().eq_ignore_ascii_case("body"))
         .ok_or(ParseError::NoBody)
 }

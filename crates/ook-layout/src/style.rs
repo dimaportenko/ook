@@ -2,7 +2,9 @@
 //! trait (simplecss today, #14), cascaded per element, then [`ReadingSettings`] applied to the
 //! computed style on the reader-owned properties.
 //!
-//! Only the bundled RS defaults are cascaded until slice 6 brings author styles.
+//! Two origins (ADR-0002): the bundled RS defaults, then the book's author styles (its sheets,
+//! read by `sheets.rs` after the pre-passes, and its `style` attributes). Author `!important`
+//! outranks only other author rules; the reading settings beat both.
 
 use std::fmt;
 
@@ -101,29 +103,91 @@ impl simplecss::Element for Element<'_, '_> {
     }
 }
 
-/// The rules of every stylesheet that applies, in origin order (lowest first).
-pub struct Cascade<'a> {
-    rules: &'a [Rule<'a>],
+/// Where a rule comes from (ADR-0002), weakest first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Origin {
+    RsDefaults,
+    Author,
 }
 
+impl Origin {
+    /// The cascade's precedence of a declaration from this origin: RS defaults < author normal
+    /// < author `!important` (< RS defaults `!important`, which the bundled sheet doesn't use).
+    fn level(self, important: bool) -> u8 {
+        match (self, important) {
+            (Origin::RsDefaults, false) => 0,
+            (Origin::Author, false) => 1,
+            (Origin::Author, true) => 2,
+            (Origin::RsDefaults, true) => 3,
+        }
+    }
+}
+
+/// The properties [`Specified::apply`] honours (#9's allowlist, as far as layout has got): every
+/// other author declaration is dropped. A simple `@supports` on one of these is unwrapped (#14).
+pub const ALLOWLIST: &[&str] = &[
+    "display",
+    "font-size",
+    "font-weight",
+    "font-style",
+    "text-align",
+    "text-indent",
+    "white-space",
+    "margin",
+    "margin-top",
+    "margin-right",
+    "margin-bottom",
+    "margin-left",
+];
+
+/// The rules of every stylesheet that applies: the RS defaults and the author's, each in source
+/// order.
+pub struct Cascade<'a> {
+    rs_defaults: &'a [Rule<'a>],
+    author: &'a [Rule<'a>],
+}
+
+/// A declaration's precedence: origin and importance, whether it's from a `style` attribute
+/// (which beats any selector), specificity, then source order.
+type Precedence = (u8, bool, [u8; 3], usize);
+
 impl<'a> Cascade<'a> {
-    pub fn new(rules: &'a [Rule<'a>]) -> Cascade<'a> {
-        Cascade { rules }
+    pub fn new(rs_defaults: &'a [Rule<'a>], author: &'a [Rule<'a>]) -> Cascade<'a> {
+        Cascade { rs_defaults, author }
     }
 
-    /// The declarations that apply to `element`, weakest first: by importance, then
-    /// specificity, then source order.
-    fn declarations(&self, element: Element<'_, '_>) -> Vec<&'a Declaration<'a>> {
-        let mut matched: Vec<(bool, [u8; 3], usize, &'a Declaration<'a>)> = Vec::new();
-        for (order, rule) in self.rules.iter().enumerate() {
-            if rule.selector.matches(element) {
-                for d in &rule.declarations {
-                    matched.push((d.important, rule.specificity, order, d));
+    /// The declarations that apply to `element`, weakest first.
+    fn declarations<'e>(&self, element: Element<'e, '_>) -> Vec<Declaration<'e>>
+    where
+        'a: 'e,
+    {
+        let mut matched: Vec<(Precedence, Declaration<'e>)> = Vec::new();
+        let mut order = 0;
+        for (origin, rules) in [(Origin::RsDefaults, self.rs_defaults), (Origin::Author, self.author)] {
+            for rule in rules {
+                order += 1;
+                if rule.selector.matches(element) {
+                    for d in &rule.declarations {
+                        matched.push(((origin.level(d.important), false, rule.specificity, order), d.clone()));
+                    }
                 }
             }
         }
-        matched.sort_by_key(|&(important, specificity, order, _)| (important, specificity, order));
-        matched.into_iter().map(|(.., d)| d).collect()
+        if let Some(style) = element.0.attribute("style") {
+            for d in simplecss::DeclarationTokenizer::from(style) {
+                let precedence = (Origin::Author.level(d.important), true, [0; 3], order);
+                matched.push((
+                    precedence,
+                    Declaration {
+                        name: d.name,
+                        value: d.value,
+                        important: d.important,
+                    },
+                ));
+            }
+        }
+        matched.sort_by_key(|(precedence, _)| *precedence);
+        matched.into_iter().map(|(_, d)| d).collect()
     }
 
     /// `element`'s computed style, inheriting from `parent` (the root's parent is
@@ -131,17 +195,27 @@ impl<'a> Cascade<'a> {
     pub fn compute(&self, element: Element<'_, '_>, parent: &ComputedStyle) -> ComputedStyle {
         let mut specified = Specified::default();
         for d in self.declarations(element) {
-            specified.apply(d);
+            specified.apply(&d);
         }
-        // ADR-0002: the body font size is the user's everywhere; only these keep a relative size.
-        let sized = matches!(
-            element.0.tag_name().name(),
-            "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "sub" | "sup" | "small"
-        );
-        if !sized {
-            specified.font_size = None;
-        }
+        reading_settings_override(&mut specified, element);
         specified.resolve(parent)
+    }
+}
+
+/// ADR-0002: after the cascade, the reading settings own font size, line height, font family,
+/// colours and page margins, whatever any origin said, `!important` included. Line height,
+/// family and colours never reach [`Specified`]; the root's size and line height come from the
+/// settings ([`ComputedStyle::root`]). This drops the rest.
+fn reading_settings_override(specified: &mut Specified, element: Element<'_, '_>) {
+    let name = element.0.tag_name().name();
+    let is = |tags: &[&str]| tags.iter().any(|t| name.eq_ignore_ascii_case(t));
+    // The body size is the user's everywhere; only these keep a size relative to it.
+    if !is(&["h1", "h2", "h3", "h4", "h5", "h6", "sub", "sup", "small"]) {
+        specified.font_size = None;
+    }
+    // The page margins are the reader's: margins on html and body are ignored.
+    if is(&["html", "body"]) {
+        specified.margin = [None; 4];
     }
 }
 
@@ -253,6 +327,11 @@ impl Length {
         }
     }
 
+    /// Whether it follows the font size it's relative to.
+    fn is_relative(self) -> bool {
+        matches!(self, Length::Em(_))
+    }
+
     fn resolve(self, font_size: f32) -> f32 {
         match self {
             Length::Pt(n) => n,
@@ -289,7 +368,13 @@ impl Specified {
                     _ => self.display,
                 }
             }
-            "font-size" => self.font_size = Length::parse(value).or(self.font_size),
+            // Only a size relative to the parent's: an absolute one wouldn't follow the reader's
+            // size (ADR-0002), so it's dropped and the next one down the cascade stands.
+            "font-size" => {
+                self.font_size = Length::parse(value)
+                    .filter(|size| size.is_relative())
+                    .or(self.font_size)
+            }
             "font-weight" => match lower.as_str() {
                 "normal" => (self.font_weight, self.bolder) = (Some(400), false),
                 "bold" => (self.font_weight, self.bolder) = (Some(700), false),

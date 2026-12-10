@@ -12,6 +12,10 @@ pub struct Page {
     pub width: f32,
     pub height: f32,
     pub runs: Vec<GlyphRun>,
+    /// Filled `[x, y, w, h]` rects in page points, drawn in the theme's ink under the glyphs:
+    /// borders, rules, text decorations and list markers that aren't glyphs (slice 6). They
+    /// have no page text.
+    pub fills: Vec<[f32; 4]>,
     /// The page's text: each visual line followed by `'\n'`.
     pub text: String,
     /// One `[x, y, w, h]` box in page points per char of `text`; `[0; 4]` for the line ends.

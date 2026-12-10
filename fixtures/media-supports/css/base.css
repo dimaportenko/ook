@@ -1,0 +1,10 @@
+/* One level of @import: this sheet is imported, so its own import is dropped. */
+@import "deep.css";
+
+p {
+	text-indent: 2em;
+}
+
+h1 {
+	text-align: left;
+}

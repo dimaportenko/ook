@@ -1,9 +1,12 @@
 //! Shared by the `ook-layout` test modules: the fixtures laid out the one way the snapshots and
 //! goldens fix (default reading settings on a 600×860 pt page).
 
-use ook_core::ReadingSettings;
+use std::path::PathBuf;
+
+use ook_core::{Publication, ReadingSettings};
 use ook_layout::{
-    BlockTree, BookEngine, Chapter, ContentDocument, ImageBox, NoResources, Page, ReaderEngine, Viewport,
+    BlockTree, BookEngine, Chapter, ContentDocument, ImageBox, NoResources, Page, ReaderEngine, ResourceResolver,
+    Viewport,
 };
 
 pub const VIEWPORT: Viewport = Viewport {
@@ -51,15 +54,105 @@ pub fn doc(bytes: &[u8]) -> ContentDocument<'_> {
 }
 
 pub fn blocks(bytes: &[u8]) -> BlockTree {
-    ReaderEngine::new()
-        .blocks(doc(bytes), &ReadingSettings::default())
-        .expect("the document parses")
+    blocks_with(doc(bytes), &NoResources)
 }
 
 pub fn chapter(bytes: &[u8], viewport: Viewport) -> Chapter {
+    chapter_with(doc(bytes), &NoResources, viewport)
+}
+
+/// `document`'s blocks, styled by its stylesheets from `resources`, under default settings.
+pub fn blocks_with(document: ContentDocument<'_>, resources: &dyn ResourceResolver) -> BlockTree {
     ReaderEngine::new()
-        .paginate(doc(bytes), &NoResources, &ReadingSettings::default(), viewport)
+        .blocks(document, resources, &ReadingSettings::default())
         .expect("the document parses")
+}
+
+/// `document` laid out at `viewport`, styled by its stylesheets from `resources`.
+pub fn chapter_with(document: ContentDocument<'_>, resources: &dyn ResourceResolver, viewport: Viewport) -> Chapter {
+    ReaderEngine::new()
+        .paginate(document, resources, &ReadingSettings::default(), viewport)
+        .expect("the document parses")
+}
+
+/// A folder of `fixtures/` as a publication's files: a zip path is a path under it.
+pub struct Folder(pub PathBuf);
+
+impl Folder {
+    pub fn fixture(name: &str) -> Folder {
+        Folder(ook_testkit::workspace_root().join("fixtures").join(name))
+    }
+}
+
+impl ResourceResolver for Folder {
+    fn resource(&self, href: &str) -> Option<Vec<u8>> {
+        std::fs::read(self.0.join(href)).ok()
+    }
+}
+
+/// Files held in memory, by zip path: stylesheets for the examples.
+pub struct Files(pub Vec<(&'static str, String)>);
+
+impl ResourceResolver for Files {
+    fn resource(&self, href: &str) -> Option<Vec<u8>> {
+        self.0
+            .iter()
+            .find(|(path, _)| *path == href)
+            .map(|(_, text)| text.clone().into_bytes())
+    }
+}
+
+/// The slice-6 fixtures (#156), each laid out with its own stylesheets: The Time Machine's
+/// first chapter (Standard Ebooks' sheets), `media-supports/` (links, imports and the #14
+/// pre-passes) and the sloppy EPUB 2's one chapter.
+pub fn time_machine_chapter_1() -> BookDocument {
+    BookDocument::open("se-the-time-machine.epub", "epub/text/chapter-1.xhtml")
+}
+
+pub fn sloppy_epub2() -> BookDocument {
+    BookDocument::open("sloppy-epub2.epub", "OEBPS/Text/Stave1.html")
+}
+
+/// `media-supports/`: its chapter's bytes and the folder as its publication.
+pub fn media_supports() -> (Vec<u8>, Folder) {
+    (
+        fixture("media-supports/text/chapter.xhtml"),
+        Folder::fixture("media-supports"),
+    )
+}
+
+pub const MEDIA_SUPPORTS_HREF: &str = "text/chapter.xhtml";
+
+/// A fixture EPUB and the zip path of one of its content documents, laid out with the book's
+/// own stylesheets.
+pub struct BookDocument {
+    pub book: Publication,
+    pub href: String,
+    pub bytes: Vec<u8>,
+}
+
+impl BookDocument {
+    pub fn open(fixture: &str, href: &str) -> BookDocument {
+        let book = Publication::open(ook_testkit::fixture(fixture)).expect("the fixture opens");
+        let index = book
+            .spine()
+            .iter()
+            .position(|h| h == href)
+            .expect("the href is in the spine");
+        let bytes = book.content_document(index).expect("the spine document reads");
+        BookDocument {
+            book,
+            href: href.to_owned(),
+            bytes,
+        }
+    }
+
+    pub fn document(&self) -> ContentDocument<'_> {
+        ContentDocument {
+            href: &self.href,
+            bytes: &self.bytes,
+        }
+    }
 }
 
 /// The text-anchor invariants (ADR-0003, #13), checked on one layout or a pair: shared by the

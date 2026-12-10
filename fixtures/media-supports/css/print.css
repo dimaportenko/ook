@@ -1,0 +1,4 @@
+/* Linked with media="print": never read. */
+p {
+	font-style: italic;
+}

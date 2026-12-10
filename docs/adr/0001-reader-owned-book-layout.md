@@ -21,3 +21,11 @@ It also owns the fonts used for book text: bundled reading fonts plus fonts embe
 - There are two font stacks in memory, one for book text in `ook-layout` and Rune's for UI chrome. Don't merge them: that would make book layout depend on system fonts.
 - Hyphenation, widows/orphans, and the visual quality of justified text are our responsibility.
 - Page images cost memory (8–12 MB each at 3x) and raster time on a worker thread. If text sharpness suffers under live transforms, the answer is to re-raster, not to fall back to Rune shaping.
+
+## Addendum: slice 6 (#155, #156)
+
+> **Approval delegated.** Written with #156 under the user's "yes" to the slice-6 check-ins; not a rewrite of the decision above.
+
+- **`Page` gains `fills`:** filled rects in page points, drawn by `raster` in the theme's ink before the glyphs. Borders, rules (`hr`), text decorations and list markers that aren't glyphs are fills (#157, #159). A fill has no page text, no char rect and no segment, so selection, copy and anchors never see one.
+- **Drawn glyphs without page text.** List markers drawn as glyphs (#157) and the hyphen drawn at a hyphenated line's end (#160) are glyph runs with no page text and no segment, like fills: they aren't copied, aren't in anchors and aren't read by VoiceOver.
+- **The resources reach every block pass.** `ReaderEngine::blocks` and `has_text` take the `ResourceResolver` as `paginate` does, so a book's stylesheets style the blocks a caller reads (the book view's heading levels) exactly as they style the pages. A caller that keeps a publication open wraps it in `StylesheetCache` to read each sheet once per book.

@@ -3,7 +3,7 @@
 //! Linux CI. [`decode_image`] decodes a cover or a book image to the size it's drawn.
 //!
 //! ```text
-//! bytes ─ entity pre-pass ─ roxmltree ─ cascade (RS defaults) + ReadingSettings ─ blocks
+//! bytes ─ entity pre-pass ─ roxmltree ─ cascade (RS defaults < author) + ReadingSettings ─ blocks
 //!       ─ parley lines ─ greedy pages ─ raster (swash)
 //! ```
 
@@ -14,9 +14,13 @@ mod fonts;
 mod image;
 mod page;
 pub mod parse;
+pub mod prepass;
 mod raster;
+mod sheets;
 pub mod style;
 mod typeset;
+
+use std::sync::Arc;
 
 use ook_core::{Publication, ReadingSettings};
 use parley::LayoutContext;
@@ -29,6 +33,7 @@ pub use image::{ImageBox, ImageError, MAX_CROP, decode_image, decode_image_filli
 pub use page::{Glyph, GlyphRun, Page, Segment};
 pub use parse::ParseError;
 pub use raster::{Raster, RasterContext, raster};
+pub use sheets::{Stylesheet, StylesheetCache};
 pub use typeset::{PAGE_GUTTER, Viewport};
 
 use style::{Cascade, ComputedStyle, CssParser, RS_DEFAULTS, Rule, SimpleCss};
@@ -45,6 +50,17 @@ pub struct ContentDocument<'a> {
 pub trait ResourceResolver {
     /// The bytes of the file at zip path `href`.
     fn resource(&self, href: &str) -> Option<Vec<u8>>;
+
+    /// The stylesheet at zip path `href`, read and pre-passed; `None` (with a warning) when
+    /// there's no such file. Read afresh on every call: wrap a publication in a
+    /// [`StylesheetCache`] to read each sheet once.
+    fn stylesheet(&self, href: &str) -> Option<Arc<Stylesheet>> {
+        let Some(bytes) = self.resource(href) else {
+            log::warn!("stylesheet {href} is missing: skipped");
+            return None;
+        };
+        Some(Arc::new(Stylesheet::read(href, &bytes)))
+    }
 }
 
 impl ResourceResolver for Publication {
@@ -103,22 +119,37 @@ impl ReaderEngine {
         }
     }
 
-    /// The content document's blocks, styled under `settings`.
-    pub fn blocks(&self, document: ContentDocument<'_>, settings: &ReadingSettings) -> Result<BlockTree, LayoutError> {
+    /// The content document's blocks, styled by its own stylesheets (from `resources`) under
+    /// `settings`: the same blocks [`BookEngine::paginate`] lays out, given the same resources.
+    pub fn blocks(
+        &self,
+        document: ContentDocument<'_>,
+        resources: &dyn ResourceResolver,
+        settings: &ReadingSettings,
+    ) -> Result<BlockTree, LayoutError> {
         let text = parse::prepare(document.bytes);
         let doc = parse::parse(&text)?;
-        Ok(self.build(parse::body(&doc)?, settings))
+        Ok(self.build(&doc, document.href, resources, settings)?)
     }
 
-    fn build(&self, body: roxmltree::Node<'_, '_>, settings: &ReadingSettings) -> BlockTree {
-        let cascade = Cascade::new(&self.rs_defaults);
-        blocks::build(body, &cascade, &ComputedStyle::root(settings))
+    fn build(
+        &self,
+        doc: &roxmltree::Document<'_>,
+        href: &str,
+        resources: &dyn ResourceResolver,
+        settings: &ReadingSettings,
+    ) -> Result<BlockTree, ParseError> {
+        let body = parse::body(doc)?;
+        let sheets = sheets::author_sheets(doc, href, resources);
+        let author: Vec<Rule<'_>> = sheets.iter().flat_map(|s| SimpleCss.parse(s.css())).collect();
+        let cascade = Cascade::new(&self.rs_defaults, &author);
+        Ok(blocks::build(body, &cascade, &ComputedStyle::root(settings)))
     }
 
-    /// Whether the content document's body has any text to show: a cover or an image wrapper
-    /// has none.
-    pub fn has_text(&self, document: ContentDocument<'_>) -> bool {
-        self.blocks(document, &ReadingSettings::default())
+    /// Whether the content document's body has any text to show, styled by its own stylesheets:
+    /// a cover or an image wrapper has none.
+    pub fn has_text(&self, document: ContentDocument<'_>, resources: &dyn ResourceResolver) -> bool {
+        self.blocks(document, resources, &ReadingSettings::default())
             .is_ok_and(|tree| !tree.text_blocks().is_empty())
     }
 }
@@ -127,14 +158,14 @@ impl BookEngine for ReaderEngine {
     fn paginate(
         &mut self,
         document: ContentDocument<'_>,
-        _resources: &dyn ResourceResolver,
+        resources: &dyn ResourceResolver,
         settings: &ReadingSettings,
         viewport: Viewport,
     ) -> Result<Chapter, LayoutError> {
         let text = parse::prepare(document.bytes);
         let doc = parse::parse(&text)?;
         let body = parse::body(&doc)?;
-        let tree = self.build(body, settings);
+        let tree = self.build(&doc, document.href, resources, settings)?;
         let pages = typeset::paginate(&tree, &mut self.fonts, &mut self.lcx, settings, viewport);
         Ok(Chapter::new(pages, body))
     }

@@ -5,6 +5,8 @@ use crate::support;
 
 use std::process::Command;
 
+use ook_layout::ContentDocument;
+
 #[test]
 fn red_headed_league() {
     let tree = support::blocks(&support::fixture("red-headed-league.xhtml"));
@@ -15,6 +17,30 @@ fn red_headed_league() {
 fn giant_paragraph() {
     let tree = support::blocks(&support::fixture("giant-paragraph.xhtml"));
     support::snapshot!("giant_paragraph", tree.to_string());
+}
+
+#[test]
+fn time_machine_chapter_1() {
+    let d = support::time_machine_chapter_1();
+    let tree = support::blocks_with(d.document(), &d.book);
+    support::snapshot!("time_machine_chapter_1", tree.to_string());
+}
+
+#[test]
+fn media_supports() {
+    let (bytes, folder) = support::media_supports();
+    let document = ContentDocument {
+        href: support::MEDIA_SUPPORTS_HREF,
+        bytes: &bytes,
+    };
+    support::snapshot!("media_supports", support::blocks_with(document, &folder).to_string());
+}
+
+#[test]
+fn sloppy_epub2() {
+    let d = support::sloppy_epub2();
+    let tree = support::blocks_with(d.document(), &d.book);
+    support::snapshot!("sloppy_epub2", tree.to_string());
 }
 
 const CHILD: &str = "block_tree::child_checks_a_snapshot_only_the_stand_in_checkout_has";

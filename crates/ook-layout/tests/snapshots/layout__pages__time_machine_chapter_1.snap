@@ -1,0 +1,290 @@
+---
+source: crates/ook-layout/tests/layout/pages.rs
+expression: dump_pages(chapter.pages())
+---
+--- page 1
+0/0:0..1         I
+0/1:0..70        The Time Traveller (for so it will be convenient to speak of him) was
+0/1:70..141      expounding a recondite matter to us. His grey eyes shone and twinkled,
+0/1:141..209     and his usually pale face was flushed and animated. The fire burned
+0/1:209..285     brightly, and the soft radiance of the incandescent lights in the lilies of
+0/1:285..355     silver caught the bubbles that flashed and passed in our glasses. Our
+0/1:355..419     chairs, being his patents, embraced and caressed us rather than
+0/1:419..487     submitted to be sat upon, and there was that luxurious after-dinner
+0/1:487..552     atmosphere when thought roams gracefully free of the trammels of
+0/1:552..627     precision. And he put it to us in this way﻿—marking the points with a lean
+0/1:627..698     forefinger﻿—as we sat and lazily admired his earnestness over this new
+0/1:698..743     paradox (as we thought it) and his fecundity.
+0/2:0..69        “You must follow me carefully. I shall have to controvert one or two
+0/2:69..141      ideas that are almost universally accepted. The geometry, for instance,
+0/2:141..198     they taught you at school is founded on a misconception.”
+0/3:0..75        “Is not that rather a large thing to expect us to begin upon?” said Filby,
+0/3:75..113      an argumentative person with red hair.
+0/4:0..64        “I do not mean to ask you to accept anything without reasonable
+0/4:64..136      ground for it. You will soon admit as much as I need from you. You know
+0/4:136..209     of course that a mathematical line, a line of thickness nil, has no real
+0/4:209..276     existence. They taught you that? Neither has a mathematical plane.
+0/4:276..312     These things are mere abstractions.”
+0/5:0..43        “That is all right,” said the Psychologist.
+0/6:0..68        “Nor, having only length, breadth, and thickness, can a cube have a
+0/6:68..84       real existence.”
+0/7:0..74        “There I object,” said Filby. “Of course a solid body may exist. All real
+0/7:74..83       things﻿—”
+0/8:0..68        “So most people think. But wait a moment. Can an instantaneous cube
+0/8:68..75       exist?”
+0/9:0..31        “Don’t follow you,” said Filby.
+0/10:0..64       “Can a cube that does not last for any time at all, have a real
+0/10:64..75      existence?”
+--- page 2
+0/11:0..68       Filby became pensive. “Clearly,” the Time Traveller proceeded, “any
+0/11:68..139     real body must have extension in four directions: it must have Length,
+0/11:139..209    Breadth, Thickness, and﻿—Duration. But through a natural infirmity of
+0/11:209..284    the flesh, which I will explain to you in a moment, we incline to overlook
+0/11:284..359    this fact. There are really four dimensions, three which we call the three
+0/11:359..429    planes of Space, and a fourth, Time. There is, however, a tendency to
+0/11:429..500    draw an unreal distinction between the former three dimensions and the
+0/11:500..574    latter, because it happens that our consciousness moves intermittently in
+0/11:574..649    one direction along the latter from the beginning to the end of our lives.”
+0/12:0..71       “That,” said a very young man, making spasmodic efforts to relight his
+0/12:71..121     cigar over the lamp; “that﻿ ﻿… very clear indeed.”
+0/13:0..69       “Now, it is very remarkable that this is so extensively overlooked,”
+0/13:69..140     continued the Time Traveller, with a slight accession of cheerfulness.
+0/13:140..207    “Really this is what is meant by the Fourth Dimension, though some
+0/13:207..276    people who talk about the Fourth Dimension do not know they mean it.
+0/13:276..350    It is only another way of looking at Time. There is no difference between
+0/13:350..426    Time and any of the three dimensions of Space except that our consciousness
+0/13:426..501    moves along it. But some foolish people have got hold of the wrong side of
+0/13:501..571    that idea. You have all heard what they have to say about this Fourth
+0/13:571..582    Dimension?”
+0/14:0..40       “I have not,” said the Provincial Mayor.
+0/15:0..73       “It is simply this. That Space, as our mathematicians have it, is spoken
+0/15:73..144     of as having three dimensions, which one may call Length, Breadth, and
+0/15:144..217    Thickness, and is always definable by reference to three planes, each at
+0/15:217..285    right angles to the others. But some philosophical people have been
+0/15:285..356    asking why three dimensions particularly﻿—why not another direction at
+0/15:356..430    right angles to the other three?﻿—and have even tried to construct a Four-
+0/15:430..497    Dimension geometry. Professor Simon Newcomb was expounding this to
+0/15:497..564    the New York Mathematical Society only a month or so ago. You know
+0/15:564..637    how on a flat surface, which has only two dimensions, we can represent a
+0/15:637..707    figure of a three-dimensional solid, and similarly they think that by
+0/15:707..776    models of three dimensions they could represent one of four﻿—if they
+0/15:776..824    could master the perspective of the thing. See?”
+0/16:0..70       “I think so,” murmured the Provincial Mayor; and, knitting his brows,
+0/16:70..144     he lapsed into an introspective state, his lips moving as one who repeats
+0/16:144..212    mystic words. “Yes, I think I see it now,” he said after some time,
+--- page 3
+0/16:212..253    brightening in a quite transitory manner.
+0/17:0..63       “Well, I do not mind telling you I have been at work upon this
+0/17:63..129     geometry of Four Dimensions for some time. Some of my results are
+0/17:129..200    curious. For instance, here is a portrait of a man at eight years old,
+0/17:200..274    another at fifteen, another at seventeen, another at twenty-three, and so
+0/17:274..342    on. All these are evidently sections, as it were, Three-Dimensional
+0/17:342..410    representations of his Four-Dimensioned being, which is a fixed and
+0/17:410..428    unalterable thing.
+0/18:0..67       “Scientific people,” proceeded the Time Traveller, after the pause
+0/18:67..142     required for the proper assimilation of this, “know very well that Time is
+0/18:142..212    only a kind of Space. Here is a popular scientific diagram, a weather
+0/18:212..279    record. This line I trace with my finger shows the movement of the
+0/18:279..351    barometer. Yesterday it was so high, yesterday night it fell, then this
+0/18:351..423    morning it rose again, and so gently upward to here. Surely the mercury
+0/18:423..491    did not trace this line in any of the dimensions of Space generally
+0/18:491..566    recognized? But certainly it traced such a line, and that line, therefore,
+0/18:566..613    we must conclude was along the Time-Dimension.”
+0/19:0..74       “But,” said the Medical Man, staring hard at a coal in the fire, “if Time
+0/19:74..144     is really only a fourth dimension of Space, why is it, and why has it
+0/19:144..213    always been, regarded as something different? And why cannot we move
+0/19:213..272    in Time as we move about in the other dimensions of Space?”
+0/20:0..70       The Time Traveller smiled. “Are you sure we can move freely in Space?
+0/20:70..140     Right and left we can go, backward and forward freely enough, and men
+0/20:140..211    always have done so. I admit we move freely in two dimensions. But how
+0/20:211..259    about up and down? Gravitation limits us there.”
+0/21:0..58       “Not exactly,” said the Medical Man. “There are balloons.”
+0/22:0..61       “But before the balloons, save for spasmodic jumping and the
+0/22:61..131     inequalities of the surface, man had no freedom of vertical movement.”
+0/23:0..67       “Still they could move a little up and down,” said the Medical Man.
+0/24:0..34       “Easier, far easier down than up.”
+0/25:0..66       “And you cannot move at all in Time, you cannot get away from the
+0/25:66..82      present moment.”
+0/26:0..71       “My dear sir, that is just where you are wrong. That is just where the
+0/26:71..135     whole world has gone wrong. We are always getting away from the
+0/26:135..204    present moment. Our mental existences, which are immaterial and have
+0/26:204..271    no dimensions, are passing along the Time-Dimension with a uniform
+--- page 4
+0/26:271..346    velocity from the cradle to the grave. Just as we should travel down if we
+0/26:346..405    began our existence fifty miles above the earth’s surface.”
+0/27:0..75       “But the great difficulty is this,” interrupted the Psychologist. “You can
+0/27:75..143     move about in all directions of Space, but you cannot move about in
+0/27:143..149    Time.”
+0/28:0..71       “That is the germ of my great discovery. But you are wrong to say that
+0/28:71..145     we cannot move about in Time. For instance, if I am recalling an incident
+0/28:145..211    very vividly I go back to the instant of its occurrence: I become
+0/28:211..281    absentminded, as you say. I jump back for a moment. Of course we have
+0/28:281..353    no means of staying back for any length of Time, any more than a savage
+0/28:353..428    or an animal has of staying six feet above the ground. But a civilized man
+0/28:428..496    is better off than the savage in this respect. He can go up against
+0/28:496..568    gravitation in a balloon, and why should he not hope that ultimately he
+0/28:568..641    may be able to stop or accelerate his drift along the Time-Dimension, or
+0/28:641..683    even turn about and travel the other way?”
+0/29:0..35       “Oh, this,” began Filby, “is all﻿—”
+0/30:0..35       “Why not?” said the Time Traveller.
+0/31:0..34       “It’s against reason,” said Filby.
+0/32:0..39       “What reason?” said the Time Traveller.
+0/33:0..69       “You can show black is white by argument,” said Filby, “but you will
+0/33:69..88      never convince me.”
+0/34:0..71       “Possibly not,” said the Time Traveller. “But now you begin to see the
+0/34:71..142     object of my investigations into the geometry of Four Dimensions. Long
+0/34:142..183    ago I had a vague inkling of a machine﻿—”
+0/35:0..55       “To travel through Time!” exclaimed the Very Young Man.
+0/36:0..72       “That shall travel indifferently in any direction of Space and Time, as
+0/36:72..95      the driver determines.”
+0/37:0..38       Filby contented himself with laughter.
+0/38:0..64       “But I have experimental verification,” said the Time Traveller.
+0/39:0..59       “It would be remarkably convenient for the historian,” the
+0/39:59..130     Psychologist suggested. “One might travel back and verify the accepted
+0/39:130..179    account of the Battle of Hastings, for instance!”
+0/40:0..69       “Don’t you think you would attract attention?” said the Medical Man.
+0/40:69..125     “Our ancestors had no great tolerance for anachronisms.”
+0/41:0..71       “One might get one’s Greek from the very lips of Homer and Plato,” the
+0/41:71..94      Very Young Man thought.
+--- page 5
+0/42:0..70       “In which case they would certainly plough you for the Little-go. The
+0/42:70..115     German scholars have improved Greek so much.”
+0/43:0..70       “Then there is the future,” said the Very Young Man. “Just think! One
+0/43:70..146     might invest all one’s money, leave it to accumulate at interest, and hurry
+0/43:146..156    on ahead!”
+0/44:0..68       “To discover a society,” said I, “erected on a strictly communistic
+0/44:68..75      basis.”
+0/45:0..63       “Of all the wild extravagant theories!” began the Psychologist.
+0/46:0..62       “Yes, so it seemed to me, and so I never talked of it until﻿—”
+0/47:0..69       “Experimental verification!” cried I. “You are going to verify that?”
+0/48:0..59       “The experiment!” cried Filby, who was getting brain-weary.
+0/49:0..72       “Let’s see your experiment anyhow,” said the Psychologist, “though it’s
+0/49:72..94      all humbug, you know.”
+0/50:0..72       The Time Traveller smiled round at us. Then, still smiling faintly, and
+0/50:72..145     with his hands deep in his trousers pockets, he walked slowly out of the
+0/50:145..216    room, and we heard his slippers shuffling down the long passage to his
+0/50:216..227    laboratory.
+0/51:0..56       The Psychologist looked at us. “I wonder what he’s got?”
+0/52:0..71       “Some sleight-of-hand trick or other,” said the Medical Man, and Filby
+0/52:71..147     tried to tell us about a conjurer he had seen at Burslem; but before he had
+0/52:147..219    finished his preface the Time Traveller came back, and Filby’s anecdote
+0/52:219..229    collapsed.
+0/53:0..72       The thing the Time Traveller held in his hand was a glittering metallic
+0/53:72..145     framework, scarcely larger than a small clock, and very delicately made.
+0/53:145..216    There was ivory in it, and some transparent crystalline substance. And
+0/53:216..292    now I must be explicit, for this that follows﻿—unless his explanation is to
+0/53:292..362    be accepted﻿—is an absolutely unaccountable thing. He took one of the
+0/53:362..435    small octagonal tables that were scattered about the room, and set it in
+0/53:435..510    front of the fire, with two legs on the hearthrug. On this table he placed
+0/53:510..579    the mechanism. Then he drew up a chair, and sat down. The only other
+0/53:579..655    object on the table was a small shaded lamp, the bright light of which fell
+0/53:655..725    upon the model. There were also perhaps a dozen candles about, two in
+0/53:725..796    brass candlesticks upon the mantel and several in sconces, so that the
+0/53:796..872    room was brilliantly illuminated. I sat in a low armchair nearest the fire,
+0/53:872..942    and I drew this forward so as to be almost between the Time Traveller
+0/53:942..1014   and the fireplace. Filby sat behind him, looking over his shoulder. The
+--- page 6
+0/53:1014..1083  Medical Man and the Provincial Mayor watched him in profile from the
+0/53:1083..1154  right, the Psychologist from the left. The Very Young Man stood behind
+0/53:1154..1226  the Psychologist. We were all on the alert. It appears incredible to me
+0/53:1226..1296  that any kind of trick, however subtly conceived and however adroitly
+0/53:1296..1356  done, could have been played upon us under these conditions.
+0/54:0..68       The Time Traveller looked at us, and then at the mechanism. “Well?”
+0/54:68..90      said the Psychologist.
+0/55:0..75       “This little affair,” said the Time Traveller, resting his elbows upon the
+0/55:75..145     table and pressing his hands together above the apparatus, “is only a
+0/55:145..220    model. It is my plan for a machine to travel through time. You will notice
+0/55:220..287    that it looks singularly askew, and that there is an odd twinkling
+0/55:287..355    appearance about this bar, as though it was in some way unreal.” He
+0/55:355..431    pointed to the part with his finger. “Also, here is one little white lever,
+0/55:431..452    and here is another.”
+0/56:0..73       The Medical Man got up out of his chair and peered into the thing. “It’s
+0/56:73..100     beautifully made,” he said.
+0/57:0..69       “It took two years to make,” retorted the Time Traveller. Then, when
+0/57:69..141     we had all imitated the action of the Medical Man, he said: “Now I want
+0/57:141..214    you clearly to understand that this lever, being pressed over, sends the
+0/57:214..288    machine gliding into the future, and this other reverses the motion. This
+0/57:288..360    saddle represents the seat of a time traveller. Presently I am going to
+0/57:360..432    press the lever, and off the machine will go. It will vanish, pass into
+0/57:432..503    future Time, and disappear. Have a good look at the thing. Look at the
+0/57:503..581    table too, and satisfy yourselves there is no trickery. I don’t want to waste
+0/57:581..623    this model, and then be told I’m a quack.”
+0/58:0..69       There was a minute’s pause perhaps. The Psychologist seemed about to
+0/58:69..138     speak to me, but changed his mind. Then the Time Traveller put forth
+0/58:138..206    his finger towards the lever. “No,” he said suddenly. “Lend me your
+0/58:206..280    hand.” And turning to the Psychologist, he took that individual’s hand in
+0/58:280..347    his own and told him to put out his forefinger. So that it was the
+0/58:347..413    Psychologist himself who sent forth the model Time Machine on its
+0/58:413..485    interminable voyage. We all saw the lever turn. I am absolutely certain
+0/58:485..555    there was no trickery. There was a breath of wind, and the lamp flame
+0/58:555..626    jumped. One of the candles on the mantel was blown out, and the little
+0/58:626..695    machine suddenly swung round, became indistinct, was seen as a ghost
+0/58:695..771    for a second perhaps, as an eddy of faintly glittering brass and ivory; and
+--- page 7
+0/58:771..831    it was gone﻿—vanished! Save for the lamp the table was bare.
+0/59:0..64       Everyone was silent for a minute. Then Filby said he was damned.
+0/60:0..64       The Psychologist recovered from his stupor, and suddenly looked
+0/60:64..136     under the table. At that the Time Traveller laughed cheerfully. “Well?”
+0/60:136..207    he said, with a reminiscence of the Psychologist. Then, getting up, he
+0/60:207..279    went to the tobacco jar on the mantel, and with his back to us began to
+0/60:279..293    fill his pipe.
+0/61:0..69       We stared at each other. “Look here,” said the Medical Man, “are you
+0/61:69..139     in earnest about this? Do you seriously believe that that machine has
+0/61:139..160    travelled into time?”
+0/62:0..77       “Certainly,” said the Time Traveller, stooping to light a spill at the fire.
+0/62:77..153     Then he turned, lighting his pipe, to look at the Psychologist’s face. (The
+0/62:153..221    Psychologist, to show that he was not unhinged, helped himself to a
+0/62:221..293    cigar and tried to light it uncut.) “What is more, I have a big machine
+0/62:293..364    nearly finished in there”﻿—he indicated the laboratory﻿—“and when that
+0/62:364..424    is put together I mean to have a journey on my own account.”
+0/63:0..72       “You mean to say that that machine has travelled into the future?” said
+0/63:72..78      Filby.
+0/64:0..64       “Into the future or the past﻿—I don’t, for certain, know which.”
+0/65:0..69       After an interval the Psychologist had an inspiration. “It must have
+0/65:69..122     gone into the past if it has gone anywhere,” he said.
+0/66:0..31       “Why?” said the Time Traveller.
+0/67:0..71       “Because I presume that it has not moved in space, and if it travelled
+0/67:71..144     into the future it would still be here all this time, since it must have
+0/67:144..173    travelled through this time.”
+0/68:0..73       “But,” I said, “if it travelled into the past it would have been visible
+0/68:73..139     when we came first into this room; and last Thursday when we were
+0/68:139..189    here; and the Thursday before that; and so forth!”
+0/69:0..68       “Serious objections,” remarked the Provincial Mayor, with an air of
+0/69:68..117     impartiality, turning towards the Time Traveller.
+0/70:0..69       “Not a bit,” said the Time Traveller, and, to the Psychologist: “You
+0/70:69..141     think. You can explain that. It’s presentation below the threshold, you
+0/70:141..169    know, diluted presentation.”
+0/71:0..71       “Of course,” said the Psychologist, and reassured us. “That’s a simple
+0/71:71..144     point of psychology. I should have thought of it. It’s plain enough, and
+0/71:144..216    helps the paradox delightfully. We cannot see it, nor can we appreciate
+--- page 8
+0/71:216..287    this machine, any more than we can the spoke of a wheel spinning, or a
+0/71:287..366    bullet flying through the air. If it is travelling through time fifty times or
+0/71:366..439    a hundred times faster than we are, if it gets through a minute while we
+0/71:439..514    get through a second, the impression it creates will of course be only one-
+0/71:514..588    fiftieth or one-hundredth of what it would make if it were not travelling
+0/71:588..659    in time. That’s plain enough.” He passed his hand through the space in
+0/71:659..716    which the machine had been. “You see?” he said, laughing.
+0/72:0..72       We sat and stared at the vacant table for a minute or so. Then the Time
+0/72:72..117     Traveller asked us what we thought of it all.
+0/73:0..70       “It sounds plausible enough tonight,” said the Medical Man; “but wait
+0/73:70..128     until tomorrow. Wait for the common sense of the morning.”
+0/74:0..64       “Would you like to see the Time Machine itself?” asked the Time
+0/74:64..134     Traveller. And therewith, taking the lamp in his hand, he led the way
+0/74:134..205    down the long, draughty corridor to his laboratory. I remember vividly
+0/74:205..281    the flickering light, his queer, broad head in silhouette, the dance of the
+0/74:281..348    shadows, how we all followed him, puzzled but incredulous, and how
+0/74:348..423    there in the laboratory we beheld a larger edition of the little mechanism
+0/74:423..492    which we had seen vanish from before our eyes. Parts were of nickel,
+0/74:492..568    parts of ivory, parts had certainly been filed or sawn out of rock crystal.
+0/74:568..639    The thing was generally complete, but the twisted crystalline bars lay
+0/74:639..708    unfinished upon the bench beside some sheets of drawings, and I took
+0/74:708..763    one up for a better look at it. Quartz it seemed to be.
+0/75:0..69       “Look here,” said the Medical Man, “are you perfectly serious? Or is
+0/75:69..129     this a trick﻿—like that ghost you showed us last Christmas?”
+0/76:0..70       “Upon that machine,” said the Time Traveller, holding the lamp aloft,
+0/76:70..143     “I intend to explore time. Is that plain? I was never more serious in my
+0/76:143..149    life.”
+0/77:0..37       None of us quite knew how to take it.
+0/78:0..66       I caught Filby’s eye over the shoulder of the Medical Man, and he
+0/78:66..88      winked at me solemnly.

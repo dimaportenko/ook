@@ -482,7 +482,7 @@ fn league_blocks() -> Vec<String> {
         bytes: &bytes,
     };
     let tree = ook_layout::ReaderEngine::new()
-        .blocks(document, &ook_core::ReadingSettings::default())
+        .blocks(document, &book, &ook_core::ReadingSettings::default())
         .expect("the chapter parses");
     tree.text_blocks().iter().map(|b| b.text.clone()).collect()
 }
@@ -1333,6 +1333,83 @@ fn no_toc_button_without_entries() {
     assert_eq!(chapter_label(&rt).as_deref(), Some("Chapter 1 of 2"));
     assert!(rt.presented("chrome-close").is_some());
     assert!(rt.presented("chrome-toc").is_none(), "a ToC button with no ToC");
+}
+
+/// An EPUB 3 whose stylesheet hides blocks: all the text of its first spine document (a title
+/// page), and the block before the first heading of its second.
+fn book_hiding_blocks() -> &'static [u8] {
+    use std::io::Write;
+    let files = [
+        (
+            "META-INF/container.xml",
+            r#"<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"#,
+        ),
+        (
+            "OEBPS/content.opf",
+            r#"<?xml version="1.0" encoding="utf-8"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">hidden-block</dc:identifier><dc:title>Hidden block</dc:title><dc:language>en</dc:language></metadata><manifest><item id="css" href="css/book.css" media-type="text/css"/><item id="title" href="text/title.xhtml" media-type="application/xhtml+xml"/><item id="one" href="text/one.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="title"/><itemref idref="one"/></spine></package>"#,
+        ),
+        ("OEBPS/css/book.css", ".hidden { display: none }"),
+        (
+            "OEBPS/text/title.xhtml",
+            r#"<?xml version="1.0" encoding="utf-8"?><html xmlns="http://www.w3.org/1999/xhtml"><head><title>Title</title><link rel="stylesheet" href="../css/book.css"/></head><body><h1 class="hidden">Hidden Block</h1></body></html>"#,
+        ),
+        (
+            "OEBPS/text/one.xhtml",
+            r#"<?xml version="1.0" encoding="utf-8"?><html xmlns="http://www.w3.org/1999/xhtml"><head><title>One</title><link rel="stylesheet" href="../css/book.css"/></head><body><p class="hidden">A hidden note.</p><h2>A Heading</h2><p>Some text.</p><h3>Another Heading</h3><p>More text.</p></body></html>"#,
+        ),
+    ];
+    let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    let stored = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    zip.start_file("mimetype", stored).unwrap();
+    zip.write_all(b"application/epub+zip").unwrap();
+    for (name, body) in files {
+        zip.start_file(name, stored).unwrap();
+        zip.write_all(body.as_bytes()).unwrap();
+    }
+    Box::leak(zip.finish().unwrap().into_inner().into_boxed_slice())
+}
+
+/// The node in an accessibility tree whose name is `name`.
+fn a11y_named<'a>(tree: &'a serde_json::Value, name: &str) -> Option<&'a serde_json::Value> {
+    if tree["name"] == name {
+        return Some(tree);
+    }
+    let children = tree.as_array().or(tree["children"].as_array()).into_iter().flatten();
+    children.into_iter().find_map(|c| a11y_named(c, name))
+}
+
+/// #156: the worker gives heading levels by text-block index from one block pass and lays the
+/// pages out in another. Both read the book's stylesheets, so a block the book hides shifts
+/// neither, and VoiceOver's headings stay on the headings.
+#[test]
+fn headings_follow_author_display_none() {
+    let rt = runtime(Services {
+        spine: Some(1),
+        ..Services::compiled_in(book_hiding_blocks())
+    });
+    let tree = rt.accessibility_json();
+    assert!(
+        a11y_named(&tree, "A hidden note.").is_none(),
+        "the hidden block is on the page"
+    );
+    for (name, role, level) in [
+        ("A Heading", "heading", Some(2)),
+        ("Some text.", "paragraph", None),
+        ("Another Heading", "heading", Some(3)),
+        ("More text.", "paragraph", None),
+    ] {
+        let node = a11y_named(&tree, name).unwrap_or_else(|| panic!("no node named {name:?}: {tree}"));
+        assert_eq!(node["role"], role, "{node}");
+        assert_eq!(node["level"].as_u64(), level, "{node}");
+    }
+}
+
+/// A book opens on the first content document with text the book shows (#156): a title page
+/// whose text its stylesheet hides is passed over, as a cover image is.
+#[test]
+fn opens_past_a_document_whose_text_the_book_hides() {
+    let rt = runtime(Services::compiled_in(book_hiding_blocks()));
+    assert_eq!(rt.state.book().unwrap().spine_index(), Some(1));
 }
 
 /// The bar takes presses between its controls: a near miss of close, in the left edge zone,

@@ -27,7 +27,8 @@ use ook_core::{
     toc::entry_index_for_spine,
 };
 use ook_layout::{
-    BookEngine, Chapter, ChapterCache, ContentDocument, LayoutKey, Page, RasterContext, ReaderEngine, Viewport, raster,
+    BookEngine, Chapter, ChapterCache, ContentDocument, LayoutKey, Page, RasterContext, ReaderEngine, StylesheetCache,
+    Viewport, raster,
 };
 use rune::{Pixels, PositionedText, Waker};
 
@@ -772,7 +773,8 @@ fn resolve(chapter: &Chapter, target: &Target) -> usize {
 
 /// The worker's state: the publication, the engine, the chapter cache and the work it owes.
 struct Worker {
-    book: Publication,
+    /// The publication, reading each of its stylesheets once (slice 6).
+    book: StylesheetCache<Publication>,
     engine: ReaderEngine,
     gate: Option<Gate>,
     opened_at: usize,
@@ -975,9 +977,12 @@ impl Worker {
             bytes: &bytes,
         };
         let engine = &mut self.engine;
+        let book = &self.book;
+        // The same resources as the layout below: an author `display: none` that removed a text
+        // block from one and not the other would shift every heading level after it.
         let headings = self.headings.entry(spine_index).or_insert_with(|| {
             engine
-                .blocks(document, &settings)
+                .blocks(document, book, &settings)
                 .map(|tree| tree.text_blocks().iter().map(|b| heading_level(&b.tag)).collect())
                 .unwrap_or_default()
         });
@@ -1009,7 +1014,7 @@ fn failed_page(error: &str) -> String {
 
 /// Opens the publication and picks where to land: the stored position if its spine index is in
 /// the book, else the start of `spine`, or of the first content document whose body has text.
-fn open(opening: &Opening, engine: &ReaderEngine) -> Result<(Publication, Position), String> {
+fn open(opening: &Opening, engine: &ReaderEngine) -> Result<(StylesheetCache<Publication>, Position), String> {
     let source = &opening.source;
     // A file's open error names its own path; bytes have none, so the book is named here.
     let book = match source {
@@ -1018,6 +1023,7 @@ fn open(opening: &Opening, engine: &ReaderEngine) -> Result<(Publication, Positi
             Publication::from_bytes(bytes).map_err(|e| format!("couldn't open {source}: {e}"))?
         }
     };
+    let book = StylesheetCache::new(book);
     let count = book.spine().len();
     match &opening.position {
         Some(position) if position.spine_index < count => return Ok((book, position.clone())),
@@ -1033,10 +1039,11 @@ fn open(opening: &Opening, engine: &ReaderEngine) -> Result<(Publication, Positi
         None => (0..count)
             .find(|&i| {
                 let bytes = book.content_document(i).unwrap_or_default();
-                engine.has_text(ContentDocument {
+                let document = ContentDocument {
                     href: &book.spine()[i],
                     bytes: &bytes,
-                })
+                };
+                engine.has_text(document, &book)
             })
             .ok_or_else(|| format!("{source}: no content document has text"))?,
     };

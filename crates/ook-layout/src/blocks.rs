@@ -159,7 +159,14 @@ impl Styles {
 }
 
 fn is_replaced(node: roxmltree::Node<'_, '_>) -> bool {
-    REPLACED.contains(&node.tag_name().name())
+    let name = node.tag_name().name();
+    REPLACED.iter().any(|r| name.eq_ignore_ascii_case(r))
+}
+
+/// An element's tag, lowercased: an older book may write `<P>` (#14), and its RS defaults
+/// match regardless (`style.rs`).
+fn tag(node: roxmltree::Node<'_, '_>) -> String {
+    node.tag_name().name().to_ascii_lowercase()
 }
 
 /// Chars of `node`'s descendant source text.
@@ -225,7 +232,7 @@ impl Builder<'_> {
 
     fn block(&self, node: roxmltree::Node<'_, '_>, path: &[u32]) -> Option<Block> {
         let style = self.styles.get(node).clone();
-        let tag = node.tag_name().name().to_owned();
+        let tag = tag(node);
         if style.display == Display::None {
             return None;
         }
@@ -309,7 +316,7 @@ impl InlineRun {
             self.offset += text_len(node);
             return;
         }
-        if tag == "br" {
+        if tag.eq_ignore_ascii_case("br") {
             self.pending_space = None;
             self.push('\n', self.offset, InlineStyle::of(style));
             return;
@@ -392,7 +399,7 @@ impl InlineRun {
         let end = self.offset;
         let (text, spans, source) = self.finish(end)?;
         Some(Block::Text(TextBlock {
-            tag: container.tag_name().name().to_owned(),
+            tag: tag(container),
             anonymous: true,
             path: Arc::from(path),
             style: ComputedStyle {

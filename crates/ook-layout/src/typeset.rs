@@ -85,6 +85,7 @@ fn new_page(viewport: Viewport) -> Page {
         width: viewport.width,
         height: viewport.height,
         runs: Vec::new(),
+        fills: Vec::new(),
         text: String::new(),
         rects: Vec::new(),
         soft_breaks: Vec::new(),

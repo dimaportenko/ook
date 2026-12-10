@@ -5,7 +5,10 @@ use crate::support;
 use std::time::Instant;
 
 use ook_core::{Publication, ReadingSettings, Theme};
-use ook_layout::{BookEngine, NoResources, RasterContext, ReaderEngine, decode_image_filling, raster};
+use ook_layout::{
+    BookEngine, ContentDocument, NoResources, RasterContext, ReaderEngine, StylesheetCache, decode_image_filling,
+    raster,
+};
 use support::{MAC_CELL, PHONE_CELL, VIEWPORT, doc, fixture};
 
 #[test]
@@ -50,6 +53,38 @@ fn layout_red_headed_league_under_200ms() {
         times[0],
         &times[1..],
         per_page.join(" "),
+    );
+}
+
+/// The Time Machine's longest chapter (`chapter-5.xhtml`, 37 KB) under Standard Ebooks' own
+/// stylesheets (#155's budget: under 200 ms on the M1 Pro): `paginate` (parse, author cascade,
+/// typeset, paginate), the publication's sheets read once as the book view reads them.
+#[test]
+#[ignore = "timing: run with `just perf`"]
+fn layout_time_machine_longest_chapter() {
+    let d = support::BookDocument::open("se-the-time-machine.epub", "epub/text/chapter-5.xhtml");
+    let (href, bytes) = (d.href.clone(), d.bytes.clone());
+    let book = StylesheetCache::new(d.book);
+    let document = ContentDocument {
+        href: &href,
+        bytes: &bytes,
+    };
+    let mut engine = ReaderEngine::new();
+    let mut times = Vec::new();
+    let mut pages = 0;
+    for _ in 0..5 {
+        let t = Instant::now();
+        let chapter = engine
+            .paginate(document, &book, &ReadingSettings::default(), VIEWPORT)
+            .unwrap();
+        times.push(t.elapsed());
+        pages = chapter.pages().len();
+    }
+    let budget = if times[0].as_millis() < 200 { "under" } else { "OVER" };
+    eprintln!(
+        "time machine chapter 5: {pages} pages · layout first {:?} ({budget} the 200 ms budget), then {:?}",
+        times[0],
+        &times[1..],
     );
 }
 

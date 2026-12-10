@@ -2,7 +2,8 @@
 
 use crate::support;
 
-use support::{VIEWPORT, chapter, dump_pages, fixture};
+use ook_layout::ContentDocument;
+use support::{VIEWPORT, chapter, chapter_with, dump_pages, fixture};
 
 #[test]
 fn red_headed_league() {
@@ -14,4 +15,29 @@ fn red_headed_league() {
 fn giant_paragraph() {
     let chapter = chapter(&fixture("giant-paragraph.xhtml"), VIEWPORT);
     support::snapshot!("giant_paragraph", dump_pages(chapter.pages()));
+}
+
+#[test]
+fn time_machine_chapter_1() {
+    let d = support::time_machine_chapter_1();
+    let chapter = chapter_with(d.document(), &d.book, VIEWPORT);
+    support::snapshot!("time_machine_chapter_1", dump_pages(chapter.pages()));
+}
+
+#[test]
+fn media_supports() {
+    let (bytes, folder) = support::media_supports();
+    let document = ContentDocument {
+        href: support::MEDIA_SUPPORTS_HREF,
+        bytes: &bytes,
+    };
+    let chapter = chapter_with(document, &folder, VIEWPORT);
+    support::snapshot!("media_supports", dump_pages(chapter.pages()));
+}
+
+#[test]
+fn sloppy_epub2() {
+    let d = support::sloppy_epub2();
+    let chapter = chapter_with(d.document(), &d.book, VIEWPORT);
+    support::snapshot!("sloppy_epub2", dump_pages(chapter.pages()));
 }

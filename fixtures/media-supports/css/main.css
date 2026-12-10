@@ -1,0 +1,52 @@
+@charset "utf-8";
+/* Imported first, so main.css's own rules come after base.css's. */
+@import url("base.css");
+@namespace epub "http://www.idpf.org/2007/ops";
+
+/* Unwrapped: screen or all, alone or bare in a list. */
+@media screen {
+	p.screen { text-align: center; }
+}
+@media all {
+	p.all { font-style: italic; }
+}
+@media print, screen {
+	p.list { text-align: right; }
+}
+
+/* Dropped: print, and any query with a media feature. */
+@media print {
+	p { font-weight: bold; }
+}
+@media all and (min-width: 30em) {
+	p { text-indent: 4em; }
+}
+
+/* Unwrapped: one allowlisted declaration. */
+@supports (text-indent: 0) {
+	p.supported { text-indent: 3em; }
+}
+
+/* Dropped: not, and, and a property the reader doesn't honour. */
+@supports not (display: grid) {
+	p { margin-left: 5em; }
+}
+@supports (display: block) and (font-style: italic) {
+	p { font-style: italic; }
+}
+@supports (color: red) {
+	p.supported { font-weight: bold; }
+}
+
+/* Dropped whole. */
+@page {
+	margin: 0;
+}
+@font-face {
+	font-family: "Wonderland";
+	src: url("../fonts/wonderland.otf");
+}
+
+h1 {
+	font-style: italic;
+}

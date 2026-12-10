@@ -1,0 +1,26 @@
+---
+source: crates/ook-layout/tests/layout/pages.rs
+expression: dump_pages(chapter.pages())
+---
+--- page 1
+0:0..8           STAVE I.
+1:0..14          MARLEY’S GHOST
+2:0..71          Marley was dead: to begin with. There is no doubt whatever about that.
+2:71..142        The register of his burial was signed by the clergyman, the clerk, the
+2:142..210       undertaker, and the chief mourner. Scrooge signed it: and Scrooge’s
+2:210..280       name was good upon ’Change, for anything he chose to put his hand to.
+2:280..318       Old Marley was as dead as a door-nail.
+3:0..67          Scrooge never painted out Old Marley’s name. There it stood, years
+3:67..138        afterwards, above the warehouse door: Scrooge and Marley. The firm was
+3:138..204       known as Scrooge and Marley. Sometimes people new to the business
+3:204..274       called Scrooge Scrooge, and sometimes Marley, but he answered to both
+3:274..308       names. It was all the same to him.
+4:0..65          Oh! But he was a tight-fisted hand at the grindstone, Scrooge! a
+4:65..132        squeezing, wrenching, grasping, scraping, clutching, covetous, old
+4:132..139       sinner!
+5:0..60          Nobody ever stopped him in the street to say, with gladsome
+5:60..124        looks, “My dear Scrooge, how are you? When will you come to see
+5:124..128       me?”
+6:0..66          External heat and cold had little influence on Scrooge. No warmth
+6:66..130        could warm, no wintry weather chill him. They often “came down”
+6:130..164       handsomely, and Scrooge never did.
