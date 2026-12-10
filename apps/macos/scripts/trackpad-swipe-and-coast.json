@@ -1,4 +1,5 @@
 [
+  {"t": 0.4, "type": "move", "key": "page-0", "wait_s": 5},
   {"t": 0.5, "type": "key", "name": "Escape"},
   {"t": 1.0, "type": "wheel", "x": 400, "y": 300, "dx": -10, "phase": "began", "time": 1000.0},
   {"t": 1.01, "type": "wheel", "x": 400, "y": 300, "dx": -10, "phase": "moved", "time": 1000.01},
