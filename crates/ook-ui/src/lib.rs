@@ -227,7 +227,8 @@ pub struct State {
     /// Whether the system asks for reduced motion, as the view last read it (`Cx` has the reader,
     /// `Tx` doesn't): the strip lands turns at once then, as Rune would jump its spring.
     reduced_motion: std::cell::Cell<bool>,
-    /// Whether the window's frame autosave is set up (`Services::frame_autosave`).
+    /// Whether the window's frame autosave is set up (`Services::frame_autosave`, macOS only).
+    #[cfg(target_os = "macos")]
     framed: bool,
 }
 
@@ -251,6 +252,7 @@ impl State {
             page_rect: [0.0; 4],
             strip: strip::Strip::default(),
             reduced_motion: std::cell::Cell::new(false),
+            #[cfg(target_os = "macos")]
             framed: false,
         };
         if s.launch.is_none() {
@@ -374,6 +376,7 @@ fn poll(s: &mut State, clock: f64, tx: &mut rune::Tx) -> bool {
     // relaunch check (`defaults read com.dimaportenko.ook "NSWindow Frame ook-main"` before and
     // after) and #112's walk (step 23: a real title-bar drag, quit, relaunch).
     // The window doesn't exist during `setup`, so ask every poll until AppKit has one.
+    #[cfg(target_os = "macos")]
     if !s.framed
         && let Some(name) = s.services.frame_autosave
     {

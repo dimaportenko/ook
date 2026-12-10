@@ -1147,48 +1147,65 @@ fn selection_without_menu_vetoes_swipe() {
 
 /// A centre tap on the page's text, anywhere down it, only toggles the chrome: it leaves no
 /// selection, so the next swipe turns (#144, the guard for rune#4595's fix). On the iPhone's
-/// runtime with its 59 pt top inset, at 1×, 1.5× (a scaled Mac display's kind), 2× and 3×: a
-/// tap every 17 pt from just under the chrome bar (y 112) to y 775, each followed by a swipe
-/// from where it tapped, through the chapter's pages.
-#[test]
-fn centre_tap_on_text_leaves_the_next_swipe_free() {
-    for scale in [1.0, 1.5, 2.0, 3.0] {
-        let mut rt = testing::headless(
-            Services {
-                spine: Some(3),
-                ..testing::services()
-            },
-            PHONE,
-            scale,
+/// runtime with its 59 pt top inset, at `scale`: a tap every 17 pt from just under the chrome bar
+/// (y 112) to y 775, each followed by a swipe from where it tapped, through the chapter's pages.
+/// One test per scale: 1×, 1.5× (a scaled Mac display's kind), 2× and 3×.
+fn centre_tap_on_text_leaves_the_next_swipe_free(scale: f32) {
+    let mut rt = testing::headless(
+        Services {
+            spine: Some(3),
+            ..testing::services()
+        },
+        PHONE,
+        scale,
+    );
+    rt.set_safe_area(PORTRAIT_INSETS);
+    rt.set_titlebar_inset(0.0);
+    settle(&mut rt);
+    let mut shown = false;
+    for (k, y) in (112..=790).step_by(17).enumerate() {
+        let y = y as f32;
+        touch_tap(&mut rt, 195.0, y);
+        rt.frame(FRAME);
+        shown = !shown;
+        assert_eq!(
+            rt.presented("chrome").is_some(),
+            shown,
+            "{scale}×: the tap at y {y} didn't toggle the chrome"
         );
-        rt.set_safe_area(PORTRAIT_INSETS);
-        rt.set_titlebar_inset(0.0);
-        settle(&mut rt);
-        let mut shown = false;
-        for (k, y) in (112..=790).step_by(17).enumerate() {
-            let y = y as f32;
-            touch_tap(&mut rt, 195.0, y);
-            rt.frame(FRAME);
-            shown = !shown;
-            assert_eq!(
-                rt.presented("chrome").is_some(),
-                shown,
-                "{scale}×: the tap at y {y} didn't toggle the chrome"
-            );
-            let page = current(&rt);
-            finger_down(&mut rt, 300.0, y);
-            for step in 1..=4 {
-                finger_to(&mut rt, 300.0 - 20.0 * step as f32, y);
-            }
-            finger_up(&mut rt, 220.0, y);
-            for _ in 0..60 {
-                rt.frame(FRAME);
-            }
-            assert_eq!(
-                current(&rt),
-                page + 1,
-                "{scale}×: tap {k} at y {y}: the swipe after it didn't turn"
-            );
+        let page = current(&rt);
+        finger_down(&mut rt, 300.0, y);
+        for step in 1..=4 {
+            finger_to(&mut rt, 300.0 - 20.0 * step as f32, y);
         }
+        finger_up(&mut rt, 220.0, y);
+        for _ in 0..60 {
+            rt.frame(FRAME);
+        }
+        assert_eq!(
+            current(&rt),
+            page + 1,
+            "{scale}×: tap {k} at y {y}: the swipe after it didn't turn"
+        );
     }
+}
+
+#[test]
+fn centre_tap_on_text_leaves_the_next_swipe_free_at_1x() {
+    centre_tap_on_text_leaves_the_next_swipe_free(1.0);
+}
+
+#[test]
+fn centre_tap_on_text_leaves_the_next_swipe_free_at_1_5x() {
+    centre_tap_on_text_leaves_the_next_swipe_free(1.5);
+}
+
+#[test]
+fn centre_tap_on_text_leaves_the_next_swipe_free_at_2x() {
+    centre_tap_on_text_leaves_the_next_swipe_free(2.0);
+}
+
+#[test]
+fn centre_tap_on_text_leaves_the_next_swipe_free_at_3x() {
+    centre_tap_on_text_leaves_the_next_swipe_free(3.0);
 }

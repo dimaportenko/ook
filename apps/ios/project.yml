@@ -57,11 +57,10 @@ targets:
       - sdk: Foundation.framework
       - sdk: Security.framework
       - sdk: UniformTypeIdentifiers.framework
-      # Since Rune `dc94252` (#146): rune-media's voice I/O, the photo picker and notifications.
+      # Since Rune `dc94252` (#146): rune-media's voice I/O imports their symbols. Rune's crates also
+      # name PhotosUI, which nothing linked here uses, so it isn't listed.
       - sdk: AVFoundation.framework
       - sdk: AudioToolbox.framework
-      - sdk: PhotosUI.framework
-      - sdk: UserNotifications.framework
 schemes:
   Ook:
     build:
