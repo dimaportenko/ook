@@ -159,11 +159,12 @@ impl Strip {
         self.base += pages as f32 * width + rebased.jump;
         self.live.set_with_velocity([-self.base, 0.0], [rebased.velocity, 0.0]);
         if let Some(due) = self.slide.rest_at() {
-            // anomalyco/rune#4546 (gap 2 in #135): a smoothed `Live` settles to its property
-            // class's epsilon (1/128 px for an offset), ~0.2 s past the last visible half pixel,
-            // with `animating` true all the while. So the strip lands it at the model's rest.
-            // Remove this wake and the landing at rest in `follow` once Rune takes a settle
-            // threshold on a binding.
+            // A smoothed `Live` settles to its property class's epsilon (1/128 px for an offset),
+            // ~0.2 s past the last visible half pixel, with `animating` true all the while. So the
+            // strip lands it at the model's rest. Rune's own threshold, `Binding::rest_within`
+            // (rune#4546), also waits for the speed to drop under ten times it: at half a device
+            // pixel that's still 5 frames past the last frame drawn half a pixel from rest, over
+            // #135's two (#146). #147 decides how the tail is read; revisit this there.
             tx.wake_at_key(REST, due);
         }
         // The pages remount around the new page on screen in this commit, at their new place

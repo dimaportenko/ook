@@ -499,7 +499,7 @@ pub(crate) fn view(s: &State, cx: &mut Cx<State>) -> El {
             Button::new("Add")
                 .variant(ButtonVariant::Ghost)
                 .icon(&rune_kit::glyphs::PLUS)
-                .on_press_tx(add)
+                .on_press(add)
                 .build(&kit())
                 .key("library-add")
                 .label("Add books"),
@@ -710,7 +710,7 @@ fn cover(book: &library::Book, art: Option<&Pixels>, (width, height): (f32, f32)
             .role("button")
             .label(format!("Open {}", book.title))
             .focusable(true)
-            .on_press_tx(move |s: &mut State, tx: &mut Tx| open_book(s, id, tx))
+            .on_press(move |s: &mut State, tx: &mut Tx| open_book(s, id, tx))
     };
     if editing {
         // A 28 pt button in a 44 pt hit area (the iOS touch minimum): the wrapper takes the
@@ -773,7 +773,7 @@ fn placeholder(cover: El, book: &library::Book, editing: bool) -> El {
 pub(crate) fn back_button() -> El {
     Button::new("Back to library")
         .variant(ButtonVariant::Outline)
-        .on_press_tx(|s: &mut State, tx: &mut Tx| {
+        .on_press(|s: &mut State, tx: &mut Tx| {
             show(s);
             tx.instant();
         })

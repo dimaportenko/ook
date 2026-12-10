@@ -20,8 +20,12 @@ tempfile = { workspace = true, optional = true }
 log.workspace = true
 rune.workspace = true
 rune-kit.workspace = true
-rune-mac.workspace = true
 rune-motion.workspace = true
+
+# Rune's macOS helpers (`remember_frame`): macOS only, so the iOS app doesn't link what they bring
+# (`rune-notify`'s UserNotifications, since Rune `dc94252`).
+[target.'cfg(target_os = "macos")'.dependencies]
+rune-mac.workspace = true
 
 [features]
 # `ook_ui::testing`: fake services and helpers for driving the app headless. Tests only; the apps

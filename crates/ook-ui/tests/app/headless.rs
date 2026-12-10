@@ -1425,7 +1425,7 @@ fn closing_toc_leaves_no_caret() {
     type Close = fn(&mut Runtime<ook_ui::State>);
     let closes: [(&str, Close); 3] = [
         ("Escape", |rt| press(rt, Key::Escape, false)),
-        ("a tap outside", |rt| tap(rt, 790.0, 900.0)),
+        ("a tap outside", |rt| tap(rt, 790.0, 1000.0)),
         ("picking an entry", |rt| {
             let current = entry(rt, "II. THE RED-HEADED LEAGUE", None);
             let (x, y) = centre_of(rt, &format!("toc-{current}"));
@@ -1587,7 +1587,9 @@ fn toc_closes_without_jump_or_turn() {
     let before = at(&rt);
 
     open_toc(&mut rt);
-    tap(&mut rt, 790.0, 900.0);
+    // Below the ToC (it reaches y 914 here), in the edge zone. Not in its 4 pt padding: that's the
+    // surface's, and takes the press (rule 1).
+    tap(&mut rt, 790.0, 1000.0);
     assert!(rt.presented("toc-list").is_none(), "a tap outside closes the ToC");
     assert_eq!(at(&rt), before, "a tap outside turned or jumped");
     assert!(chapter_label(&rt).is_some(), "the chrome stays");

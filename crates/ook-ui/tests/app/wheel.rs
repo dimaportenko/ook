@@ -83,6 +83,16 @@ fn current(rt: &Rt) -> usize {
     rt.state.book().unwrap().current()
 }
 
+/// The window's clock, in seconds.
+fn clock(rt: &mut Rt) -> f64 {
+    let mut now = 0.0;
+    rt.update_if(|_, tx| {
+        now = tx.clock();
+        false
+    });
+    now
+}
+
 /// Frames until the app stops drawing, and whether it did.
 fn at_rest(rt: &mut Rt) -> bool {
     for _ in 0..120 {
@@ -121,6 +131,22 @@ fn trackpad_swipe_turns_once() {
     assert_eq!(current_edge(&rt), 0.0);
 }
 
+/// A trackpad swipe the system takes away (Rune's `Ended` with `cancelled`: a notification, Mission
+/// Control) springs back and turns nothing, however far it went (#140's step 24).
+#[test]
+fn cancelled_trackpad_swipe_springs_back() {
+    let mut rt = mac(3);
+    wheel(&mut rt, -30.0, 0.0, GesturePhase::Began, false);
+    for _ in 0..3 {
+        wheel(&mut rt, -30.0, 0.0, GesturePhase::Moved, false);
+    }
+    let ended = WheelEvent::new(0.0, 0.0).at(400.0, 300.0).phase(GesturePhase::Ended);
+    rt.wheel_event(ended.cancelled(true));
+    rt.frame(FRAME);
+    assert!(at_rest(&mut rt), "still drawing");
+    assert_eq!((current(&rt), current_edge(&rt)), (0, 0.0));
+}
+
 /// A sideways wheel (no phases, as a mouse sends it) turns one page per 40 pt, and not again until
 /// it's been quiet for 160 ms, however long it keeps rolling.
 #[test]
@@ -152,6 +178,37 @@ fn wheel_turns_once_per_40pt() {
     wheel(&mut rt, 40.0, 0.0, moved, false);
     assert_eq!(current(&rt), 1);
     assert!(at_rest(&mut rt));
+}
+
+/// The wheel's 160 ms of quiet is measured between the events' own times (Rune's
+/// `WheelEvent::time`), not between the frames that hear them. Two events of one roll 20 ms apart,
+/// with a slow frame (200 ms) between them, turn once; two events 170 ms apart, heard in the same
+/// frame, turn twice.
+#[test]
+fn wheel_quiet_is_between_the_events_own_times() {
+    let mut rt = mac(3);
+    let roll = |rt: &mut Rt, t: f64| {
+        let ev = WheelEvent::new(-40.0, 0.0).at(400.0, 300.0).phase(GesturePhase::Moved);
+        rt.wheel_event(ev.time(Some(t)));
+    };
+    let t = clock(&mut rt);
+    roll(&mut rt, t);
+    rt.frame(FRAME);
+    assert_eq!(current(&rt), 1);
+    rt.frame(0.2);
+    roll(&mut rt, t + 0.02);
+    rt.frame(FRAME);
+    assert_eq!(current(&rt), 1, "one roll, a slow frame inside it, turned twice");
+
+    let t = clock(&mut rt) + 1.0;
+    roll(&mut rt, t);
+    roll(&mut rt, t + 0.17);
+    rt.frame(FRAME);
+    assert_eq!(
+        current(&rt),
+        3,
+        "two rolls 170 ms apart, heard in one frame, turned once"
+    );
 }
 
 /// A vertical wheel and a mostly vertical trackpad swipe leave the page where it was, nothing

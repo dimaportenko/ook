@@ -120,8 +120,8 @@ impl Slide {
     }
 
     /// When the spring is within half a device pixel of 0 for good, while it springs. Rune's
-    /// binding settles much later (anomalyco/rune#4546: a fixed 1/128 px for any offset), so the
-    /// strip lands it here.
+    /// binding settles much later (its offset class's 1/128 px; `rest_within(0.5 / scale)` still
+    /// waits for the speed too, 5 frames later, #146), so the strip lands it here.
     pub(crate) fn rest_at(&self) -> Option<f64> {
         match self.motion {
             Motion::Springing { rest, .. } => Some(rest),
