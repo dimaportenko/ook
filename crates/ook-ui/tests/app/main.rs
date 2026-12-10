@@ -5,5 +5,6 @@
 mod headless;
 mod layout_worker;
 mod library;
+mod opening;
 mod turns;
 mod wheel;

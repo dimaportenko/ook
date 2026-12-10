@@ -128,6 +128,22 @@ pub fn gated_services() -> Services {
     }
 }
 
+/// The committed fixture with the layout worker held back from opening the book at all, so it
+/// stays loading until [`release_opening`], however many frames run (#130).
+pub fn hold_opening(services: Services) -> Services {
+    Services {
+        opening_hold: Some(Gate::closed()),
+        ..services
+    }
+}
+
+/// Lets the worker open the book (see [`hold_opening`]).
+pub fn release_opening(rt: &mut Runtime<State>) {
+    if let Some(gate) = &rt.state.services.opening_hold {
+        gate.open();
+    }
+}
+
 /// Lets the worker lay out every chapter it's asked for from now on (see [`gated_services`]).
 /// Its layouts are then owed, so [`settle`] waits for them.
 pub fn open_gate(rt: &mut Runtime<State>) {

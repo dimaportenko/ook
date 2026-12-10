@@ -60,6 +60,22 @@ const MOUNTED: usize = 2;
 /// old pages stay.
 const RESIZE_DEBOUNCE: f64 = 0.150;
 
+/// How long a book may load before the view says "Opening…" (#130), in seconds on the app's
+/// clock: a quick open never flashes it.
+pub(crate) const OPENING_AFTER: f64 = 0.3;
+
+/// What [`Book::watch_opening`] asks of the app.
+#[derive(Debug, PartialEq)]
+pub(crate) enum OpeningWatch {
+    Nothing,
+    /// Wake the app at this time.
+    Arm(f64),
+    /// The time has come: run the view.
+    Show,
+    /// The book isn't loading any more: drop the wake.
+    Cancel,
+}
+
 /// What the book view knows about its publication.
 #[derive(Clone, Debug)]
 pub enum Status {
@@ -110,6 +126,10 @@ pub struct Book {
     turn_awaited: bool,
     /// Whether an awaited turn has landed since [`Book::take_landed_turn`] last asked.
     landed_turn: bool,
+    /// When the book has been loading long enough to say so (the app's clock), set by the first
+    /// poll that finds it loading; and whether that time has come (#130).
+    opening_due: Option<f64>,
+    opening_slow: bool,
 }
 
 /// A laid-out chapter the book view holds.
@@ -193,12 +213,20 @@ impl Book {
     /// Opens `opening`'s publication on a new worker thread, which calls `wake` whenever it has
     /// something for the UI. `gate` is the tests' hold on neighbour layouts (`None` in the apps).
     pub fn open(opening: Opening, gate: Option<Gate>, wake: Waker) -> Book {
+        Book::open_held(opening, gate, None, wake)
+    }
+
+    /// As [`Book::open`], with the tests' hold on the opening itself (`None` in the apps): while
+    /// it is closed the worker opens nothing and sends nothing, so a test can keep a book
+    /// loading for as long as it likes without racing the worker (#130).
+    #[doc(hidden)]
+    pub fn open_held(opening: Opening, gate: Option<Gate>, hold: Option<Gate>, wake: Waker) -> Book {
         let (jobs, job_rx) = channel();
         let (update_tx, updates) = channel();
         let worker_gate = gate.clone();
         std::thread::Builder::new()
             .name("ook-layout".into())
-            .spawn(move || worker(opening, worker_gate, job_rx, update_tx, wake))
+            .spawn(move || worker(opening, worker_gate, hold, job_rx, update_tx, wake))
             .expect("spawn the layout worker");
         Book::with(jobs, updates, Status::Loading, gate)
     }
@@ -230,11 +258,44 @@ impl Book {
             resizing: None,
             turn_awaited: false,
             landed_turn: false,
+            opening_due: None,
+            opening_slow: false,
         }
     }
 
     pub fn status(&self) -> &Status {
         &self.status
+    }
+
+    /// Whether the book has been loading for [`OPENING_AFTER`]. (The view matches the status
+    /// first, so a failed or ready book never shows "Opening…" whatever this says.)
+    pub fn slow_to_open(&self) -> bool {
+        self.opening_slow
+    }
+
+    /// Runs the "Opening…" timer on the app's `clock`, once a poll (#130). It starts at the
+    /// first poll that finds the book loading, and is cancelled once it isn't.
+    pub(crate) fn watch_opening(&mut self, clock: f64) -> OpeningWatch {
+        if !matches!(self.status, Status::Loading) {
+            // Ready or failed: nothing is left to say, and the wake isn't left to fire a frame.
+            return if self.opening_due.take().is_some() {
+                OpeningWatch::Cancel
+            } else {
+                OpeningWatch::Nothing
+            };
+        }
+        match self.opening_due {
+            None => {
+                let due = clock + OPENING_AFTER;
+                self.opening_due = Some(due);
+                OpeningWatch::Arm(due)
+            }
+            Some(due) if clock >= due && !self.opening_slow => {
+                self.opening_slow = true;
+                OpeningWatch::Show
+            }
+            Some(_) => OpeningWatch::Nothing,
+        }
     }
 
     fn is_failed(&self) -> bool {
@@ -841,11 +902,18 @@ enum Unit {
 /// it) ends the worker, so the book view hears of it as a failed book with the way back, not a
 /// blank page it would wait on forever (#129). Dropping the channel isn't enough: the view
 /// would still be waiting on a wake that never comes.
-fn worker(opening: Opening, gate: Option<Gate>, jobs: Receiver<Job>, updates: Sender<Update>, wake: Waker) {
+fn worker(
+    opening: Opening,
+    gate: Option<Gate>,
+    hold: Option<Gate>,
+    jobs: Receiver<Job>,
+    updates: Sender<Update>,
+    wake: Waker,
+) {
     // Unwinding is what makes this catch work: no profile may set `panic = "abort"` (an abort
     // takes the whole process, and nothing here could report it).
     let died = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        run_worker(opening, gate, jobs, &updates, &wake)
+        run_worker(opening, gate, hold, jobs, &updates, &wake)
     }));
     let Err(panic) = died else {
         // The worker ended without a failure to report (its book was closed, or something
@@ -865,7 +933,14 @@ fn worker(opening: Opening, gate: Option<Gate>, jobs: Receiver<Job>, updates: Se
     wake();
 }
 
-fn run_worker(opening: Opening, gate: Option<Gate>, jobs: Receiver<Job>, updates: &Sender<Update>, wake: &Waker) {
+fn run_worker(
+    opening: Opening,
+    gate: Option<Gate>,
+    hold: Option<Gate>,
+    jobs: Receiver<Job>,
+    updates: &Sender<Update>,
+    wake: &Waker,
+) {
     let send = |update: Update| {
         let _ = updates.send(update);
         wake();
@@ -873,6 +948,9 @@ fn run_worker(opening: Opening, gate: Option<Gate>, jobs: Receiver<Job>, updates
     #[cfg(feature = "testing")]
     let source = opening.source.clone();
     let engine = ReaderEngine::new();
+    if let Some(hold) = &hold {
+        hold.wait_open();
+    }
     let (book, start) = match open(&opening, &engine) {
         Ok(opened) => opened,
         Err(e) => {

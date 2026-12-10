@@ -36,6 +36,8 @@ testing = ["dep:ook-testkit", "dep:tempfile"]
 # This crate's own tests use `testing`.
 ook-ui = { workspace = true, features = ["testing"] }
 ook-testkit.workspace = true
+# `Tx::at` and `Tx::requested`, for the one test that reads what `poll` asked of Rune.
+rune = { workspace = true, features = ["test-support"] }
 serde_json.workspace = true
 tempfile.workspace = true
 rusqlite.workspace = true
