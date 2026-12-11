@@ -140,11 +140,16 @@ fn link_around_blocks_links_their_text() {
 }
 
 /// A link a page break cuts has a region on each page, with the same target, and its pieces
-/// there are the link's text in order.
+/// there are the link's text in order. The page is 30 pt taller than the snapshots' since the
+/// chapter's ornament draws (#182): its 30 pt pushed the break a line up, past the link.
 #[test]
 fn link_split_across_pages_has_a_region_on_each() {
     let d = BookDocument::open("links.epub", "epub/text/chapter-1.xhtml");
-    let chapter = chapter_with(d.document(), &d.book, VIEWPORT);
+    let viewport = Viewport {
+        height: VIEWPORT.height + 30.0,
+        ..VIEWPORT
+    };
+    let chapter = chapter_with(d.document(), &d.book, viewport);
     let pages = chapter.pages();
     let regions: Vec<(usize, &LinkRegion)> = pages
         .iter()

@@ -4,13 +4,19 @@
 use crate::support;
 
 use ook_core::Theme;
-use ook_layout::{RasterContext, raster};
+use ook_layout::{NoResources, RasterContext, raster};
 use ook_testkit::{Image, Tolerance, assert_png_golden};
 use support::{VIEWPORT, chapter, fixture};
 
 fn check(fixture_name: &str, page: usize, golden: &str) {
     let chapter = chapter(&fixture(fixture_name), VIEWPORT);
-    let r = raster(&chapter.pages()[page - 1], 2.0, Theme::Day, &mut RasterContext::new());
+    let r = raster(
+        &chapter.pages()[page - 1],
+        2.0,
+        Theme::Day,
+        &mut RasterContext::new(),
+        &NoResources,
+    );
     let path = format!("crates/ook-layout/tests/golden/{golden}");
     assert_png_golden(path, &Image::new(r.width, r.height, r.rgba), Tolerance::default());
 }
@@ -35,7 +41,7 @@ fn lists_and_blockquote() {
     let pages: Vec<_> = chapter
         .pages()
         .iter()
-        .map(|p| raster(p, 2.0, Theme::Day, &mut cx))
+        .map(|p| raster(p, 2.0, Theme::Day, &mut cx, &NoResources))
         .collect();
     assert_eq!(pages.len(), 3, "the blockquote crosses from page 2 to page 3");
     let (w, h) = (pages[0].width, pages[0].height);
@@ -63,7 +69,13 @@ fn lists_and_blockquote() {
 fn inline_features() {
     let chapter = chapter(&fixture("inline.xhtml"), VIEWPORT);
     assert_eq!(chapter.pages().len(), 1, "every feature on one page");
-    let r = raster(&chapter.pages()[0], 2.0, Theme::Day, &mut RasterContext::new());
+    let r = raster(
+        &chapter.pages()[0],
+        2.0,
+        Theme::Day,
+        &mut RasterContext::new(),
+        &NoResources,
+    );
     let tolerance = Tolerance {
         channel: 2,
         max_fraction: 0.00001,
@@ -87,11 +99,30 @@ fn standard_ebooks_justified_hyphenated() {
         .filter(|s| support::drawn_hyphen(page, s).is_some())
         .count();
     assert!(hyphens >= 2, "{hyphens} hyphenated line ends");
-    let r = raster(page, 2.0, Theme::Day, &mut RasterContext::new());
+    let r = raster(page, 2.0, Theme::Day, &mut RasterContext::new(), &d.book);
     let tolerance = Tolerance {
         channel: 2,
         max_fraction: 0.00001,
     };
     let path = "crates/ook-layout/tests/golden/standard_ebooks_justified_hyphenated.png";
+    assert_png_golden(path, &Image::new(r.width, r.height, r.rgba), tolerance);
+}
+
+/// `images.epub`'s first page of figures (#182): a centred PNG alone in its paragraph, a small
+/// inline PNG in a line, a floated PNG centred between its paragraph's halves, a PNG at half the
+/// column, one sized by its attributes and set right, an SVG file and an inline SVG drawing, each
+/// decoded at its drawn size in device pixels. As tight as `inline_features`.
+#[test]
+fn image_page() {
+    let d = support::BookDocument::open("images.epub", "epub/text/figures.xhtml");
+    let chapter = support::chapter_with(d.document(), &d.book, VIEWPORT);
+    let page = &chapter.pages()[0];
+    assert_eq!(page.images.len(), 7, "every figure on the first page");
+    let r = raster(page, 2.0, Theme::Day, &mut RasterContext::new(), &d.book);
+    let tolerance = Tolerance {
+        channel: 2,
+        max_fraction: 0.00001,
+    };
+    let path = "crates/ook-layout/tests/golden/image_page.png";
     assert_png_golden(path, &Image::new(r.width, r.height, r.rgba), tolerance);
 }

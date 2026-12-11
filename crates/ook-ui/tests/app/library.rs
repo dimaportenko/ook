@@ -140,7 +140,7 @@ fn chrome_shown(rt: &Rt) -> bool {
 }
 
 /// The book on its first page, with nothing done to it: The Adventures of Sherlock Holmes opens
-/// at spine 1, its first content document with text.
+/// on its cover, spine 0 (#182).
 fn assert_on_first_page(rt: &Rt, how: &str) {
     let book = rt.state.book().unwrap_or_else(|| panic!("{how}: no book open"));
     assert!(
@@ -150,7 +150,7 @@ fn assert_on_first_page(rt: &Rt, how: &str) {
     );
     assert_eq!(
         (book.spine_index(), book.current()),
-        (Some(1), 0),
+        (Some(0), 0),
         "{how}: the page turned"
     );
     assert!(!chrome_shown(rt), "{how}: the chrome is shown");
@@ -295,7 +295,9 @@ fn reopen_resets_chrome_and_toc() {
     assert_eq!(rt.presented_focus_key(), None, "something is focused");
     // A ToC left open would hold the turn keys, and show again with the chrome.
     key(&mut rt, Key::Right);
-    assert_eq!(rt.state.book().unwrap().current(), 1, "→ didn't turn the reopened book");
+    // From the one-page cover (#182) to the next chapter's first page.
+    let spot = rt.state.book().unwrap().spot().unwrap();
+    assert_eq!((spot.spine_index, spot.page), (1, 0), "→ didn't turn the reopened book");
     let centre = centre_of(&rt, "book");
     click(&mut rt, centre);
     assert!(chrome_shown(&rt));
@@ -1579,13 +1581,13 @@ fn resize_writes_no_position() {
 
 /// A stored position that doesn't resolve never blocks opening (ADR-0003, #58): an anchor naming
 /// no element of its chapter (the book was re-imported or edited) lands on that chapter's start,
-/// and a spine index past the book's end opens it as if it had never been read, at its first
-/// chapter with text.
+/// and a spine index past the book's end opens it as if it had never been read, on its cover
+/// (#182).
 #[test]
 fn stale_position_opens_at_chapter_start() {
     let library = TestLibrary::new();
     let id = library.seed_fixture("holmes");
-    for (stored, spine) in [((3, "9999/0:0"), 3), ((9999, "0:0"), 1)] {
+    for (stored, spine) in [((3, "9999/0:0"), 3), ((9999, "0:0"), 0)] {
         let position = ook_core::Position {
             spine_index: stored.0,
             anchor: stored.1.parse().unwrap(),

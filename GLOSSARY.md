@@ -151,7 +151,7 @@ A **block** holding one flow of styled text, laid out as lines. It is the only b
 _Avoid_: Paragraph (a text block need not be a `p`)
 
 **Replaced block**:
-A **block** whose content is an image rather than text, such as an `img` or an SVG.
+A **block** whose content is an image rather than text, such as an `img` or an SVG: one alone in its block (whitespace aside), or floated. It's never split across pages. An image in a line of text isn't one: it sits in its line.
 _Avoid_: Media block, figure
 
 ## Asking about a passage

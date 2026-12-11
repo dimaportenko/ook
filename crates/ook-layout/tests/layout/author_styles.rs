@@ -342,8 +342,9 @@ fn raster_draws_fills() {
         soft_breaks: Vec::new(),
         segments: Vec::new(),
         links: Vec::new(),
+        images: Vec::new(),
     };
-    let r = raster(&page, 2.0, Theme::Day, &mut RasterContext::new());
+    let r = raster(&page, 2.0, Theme::Day, &mut RasterContext::new(), &NoResources);
     let (paper, ink) = Theme::Day.colors();
     let px = |x: u32, y: u32| {
         let i = ((y * r.width + x) * 4) as usize;

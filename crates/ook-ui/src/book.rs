@@ -42,7 +42,8 @@ use crate::gate::Gate;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Opening {
     pub source: Source,
-    /// The spine index to open, or `None` for the first content document with text.
+    /// The spine index to open, or `None` for the first spine document: a book opens on its cover
+    /// now that a cover page draws (#182, the user's decision 6 on #180).
     pub spine: Option<usize>,
     /// The stored reading position to land on, which wins over `spine`. Its anchor is committed
     /// unchanged once it lands (no ratchet); one that names nothing in its chapter lands on the
@@ -99,6 +100,46 @@ pub enum Followed {
     Nothing,
 }
 
+/// When each step of a book's first open happened (#182), on the wall clock: the reader waits
+/// from [`Book::open`] to the first frame that draws the landed page with its pixels (#180's
+/// first-open budget), and each sub-span is either the worker's own work or a wait between its
+/// steps. Recorded in test builds only (the `testing` feature); `just perf`'s `first_open_*` rows
+/// read it. Each step keeps its first instant.
+#[cfg(feature = "testing")]
+#[derive(Clone, Debug, Default)]
+pub struct FirstOpen {
+    /// `Book::open` (UI thread).
+    pub open: Option<std::time::Instant>,
+    /// The worker has the publication open and knows where to land.
+    pub publication_opened: Option<std::time::Instant>,
+    /// The view took `Opened` in.
+    pub opened_taken: Option<std::time::Instant>,
+    /// The worker got the view's first `Job::Layout`.
+    pub layout_received: Option<std::time::Instant>,
+    /// `paginate` done for the chapter opened at.
+    pub paginated: Option<std::time::Instant>,
+    /// Its text layers built and `Laid` sent.
+    pub laid_sent: Option<std::time::Instant>,
+    /// The view took `Laid` in and landed: "Opening…" clears here (`Book::go`, #130).
+    pub landed: Option<std::time::Instant>,
+    /// The worker got the first `Job::Raster` (the landed page's: the nearest is asked first).
+    pub raster_received: Option<std::time::Instant>,
+    /// That raster done, its images decoded.
+    pub rastered: Option<std::time::Instant>,
+    /// The view took the landed page's `Drawn` in.
+    pub drawn_taken: Option<std::time::Instant>,
+    /// The first view run that put the landed page's pixels on it: the frame that draws it.
+    pub frame: Option<std::time::Instant>,
+}
+
+/// Records the instant of a first-open step, once (test builds).
+#[cfg(feature = "testing")]
+fn mark(timings: &std::sync::Mutex<FirstOpen>, step: impl FnOnce(&mut FirstOpen) -> &mut Option<std::time::Instant>) {
+    let now = std::time::Instant::now();
+    let mut t = timings.lock().unwrap_or_else(|e| e.into_inner());
+    step(&mut t).get_or_insert(now);
+}
+
 /// A publication as one page strip: up to three laid-out chapters, from a worker.
 pub struct Book {
     jobs: Sender<Job>,
@@ -147,6 +188,9 @@ pub struct Book {
     /// engine parsed for it (#174).
     #[cfg(feature = "testing")]
     parses: Vec<(usize, u64)>,
+    /// The first open's steps (#182), shared with the worker.
+    #[cfg(feature = "testing")]
+    first_open: Arc<std::sync::Mutex<FirstOpen>>,
 }
 
 /// A laid-out chapter the book view holds.
@@ -245,14 +289,32 @@ impl Book {
     /// loading for as long as it likes without racing the worker (#130).
     #[doc(hidden)]
     pub fn open_held(opening: Opening, gate: Option<Gate>, hold: Option<Gate>, wake: Waker) -> Book {
+        #[cfg(feature = "testing")]
+        let first_open = Arc::new(std::sync::Mutex::new(FirstOpen {
+            open: Some(std::time::Instant::now()),
+            ..FirstOpen::default()
+        }));
         let (jobs, job_rx) = channel();
         let (update_tx, updates) = channel();
         let worker_gate = gate.clone();
+        let worker_opening = WorkerOpening {
+            opening,
+            gate: worker_gate,
+            hold,
+            #[cfg(feature = "testing")]
+            first_open: first_open.clone(),
+        };
         std::thread::Builder::new()
             .name("ook-layout".into())
-            .spawn(move || worker(opening, worker_gate, hold, job_rx, update_tx, wake))
+            .spawn(move || worker(worker_opening, job_rx, update_tx, wake))
             .expect("spawn the layout worker");
-        Book::with(jobs, updates, Status::Loading, gate)
+        #[allow(unused_mut, reason = "set in test builds only")]
+        let mut book = Book::with(jobs, updates, Status::Loading, gate);
+        #[cfg(feature = "testing")]
+        {
+            book.first_open = first_open;
+        }
+        book
     }
 
     /// A book that failed before anything could be opened (a library row naming a file that
@@ -286,6 +348,8 @@ impl Book {
             opening_slow: false,
             #[cfg(feature = "testing")]
             parses: Vec::new(),
+            #[cfg(feature = "testing")]
+            first_open: Arc::default(),
         }
     }
 
@@ -608,6 +672,8 @@ impl Book {
                 spine_index: spot.spine_index,
                 anchor,
             });
+            #[cfg(feature = "testing")]
+            mark(&self.first_open, |t| &mut t.landed);
             self.status = Status::Ready;
         }
         self.release_stale();
@@ -722,6 +788,18 @@ impl Book {
         self.gate.as_ref()
     }
 
+    /// When each step of the book's first open happened so far (#182).
+    #[cfg(feature = "testing")]
+    pub fn first_open_timings(&self) -> FirstOpen {
+        self.first_open.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    /// The view put the page on screen's pixels on it: the first time, the first open's last step.
+    #[cfg(feature = "testing")]
+    pub(crate) fn drew_page(&self) {
+        mark(&self.first_open, |t| &mut t.frame);
+    }
+
     /// Lays the chapters out at the size a resize paused at, once its deadline has passed.
     pub fn settle_resize(&mut self, now: f64) {
         if let Some((viewport, scale, due)) = self.resizing
@@ -789,6 +867,8 @@ impl Book {
     fn apply(&mut self, update: Update) -> bool {
         match update {
             Update::Opened { spine, start, toc } => {
+                #[cfg(feature = "testing")]
+                mark(&self.first_open, |t| &mut t.opened_taken);
                 self.toc = toc;
                 // Opening the book awaits its stored position, or the start of its first chapter.
                 let at = start.spine_index;
@@ -824,6 +904,10 @@ impl Book {
                 };
                 slot.pixels.set(raster.width, raster.height, raster.rgba);
                 slot.drawn = true;
+                #[cfg(feature = "testing")]
+                if self.spot() == Some(spot) {
+                    mark(&self.first_open, |t| &mut t.drawn_taken);
+                }
             }
             Update::Failed(e) => self.status = Status::Failed(e),
         }
@@ -925,6 +1009,16 @@ fn resolve(chapter: &Chapter, target: &Target) -> usize {
     }
 }
 
+/// What the worker is started with.
+struct WorkerOpening {
+    opening: Opening,
+    gate: Option<Gate>,
+    /// The tests' hold on the opening itself.
+    hold: Option<Gate>,
+    #[cfg(feature = "testing")]
+    first_open: Arc<std::sync::Mutex<FirstOpen>>,
+}
+
 /// The worker's state: the publication, the engine, the chapter cache and the work it owes.
 struct Worker {
     /// The publication, reading each of its stylesheets once (slice 6).
@@ -947,6 +1041,8 @@ struct Worker {
     /// The pages mounted at the latest ask.
     mounted: Vec<Spot>,
     cx: RasterContext,
+    #[cfg(feature = "testing")]
+    first_open: Arc<std::sync::Mutex<FirstOpen>>,
 }
 
 /// What the worker does next.
@@ -959,18 +1055,11 @@ enum Unit {
 /// it) ends the worker, so the book view hears of it as a failed book with the way back, not a
 /// blank page it would wait on forever (#129). Dropping the channel isn't enough: the view
 /// would still be waiting on a wake that never comes.
-fn worker(
-    opening: Opening,
-    gate: Option<Gate>,
-    hold: Option<Gate>,
-    jobs: Receiver<Job>,
-    updates: Sender<Update>,
-    wake: Waker,
-) {
+fn worker(start: WorkerOpening, jobs: Receiver<Job>, updates: Sender<Update>, wake: Waker) {
     // Unwinding is what makes this catch work: no profile may set `panic = "abort"` (an abort
     // takes the whole process, and nothing here could report it).
     let died = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        run_worker(opening, gate, hold, jobs, &updates, &wake)
+        run_worker(start, jobs, &updates, &wake)
     }));
     let Err(panic) = died else {
         // The worker ended without a failure to report (its book was closed, or something
@@ -990,14 +1079,14 @@ fn worker(
     wake();
 }
 
-fn run_worker(
-    opening: Opening,
-    gate: Option<Gate>,
-    hold: Option<Gate>,
-    jobs: Receiver<Job>,
-    updates: &Sender<Update>,
-    wake: &Waker,
-) {
+fn run_worker(start: WorkerOpening, jobs: Receiver<Job>, updates: &Sender<Update>, wake: &Waker) {
+    let WorkerOpening {
+        opening,
+        gate,
+        hold,
+        #[cfg(feature = "testing")]
+        first_open,
+    } = start;
     let send = |update: Update| {
         let _ = updates.send(update);
         wake();
@@ -1008,7 +1097,7 @@ fn run_worker(
     if let Some(hold) = &hold {
         hold.wait_open();
     }
-    let (book, start) = match open(&opening, &engine) {
+    let (book, start) = match open(&opening) {
         Ok(opened) => opened,
         Err(e) => {
             // The page shows it too; stderr is where a terminal user looks first (#92).
@@ -1016,6 +1105,8 @@ fn run_worker(
             return send(Update::Failed(e));
         }
     };
+    #[cfg(feature = "testing")]
+    mark(&first_open, |t| &mut t.publication_opened);
     let spine_count = book.spine().len();
     let start_spine = start.spine_index;
     send(Update::Opened {
@@ -1037,6 +1128,8 @@ fn run_worker(
         rasters: VecDeque::new(),
         mounted: Vec::new(),
         cx: RasterContext::new(),
+        #[cfg(feature = "testing")]
+        first_open,
     };
     // One unit of work at a time (a chapter's layout, a page's raster), taking in every job
     // that came in meanwhile before picking the next: latest wins, so a resize or a turn to
@@ -1082,6 +1175,8 @@ impl Worker {
                 scale,
                 generation,
             } => {
+                #[cfg(feature = "testing")]
+                mark(&self.first_open, |t| &mut t.layout_received);
                 let key = LayoutKey {
                     settings: ReadingSettings::default(),
                     viewport,
@@ -1098,6 +1193,8 @@ impl Worker {
                 generation,
                 mounted,
             } => {
+                #[cfg(feature = "testing")]
+                mark(&self.first_open, |t| &mut t.raster_received);
                 self.rasters.push_back((spot, generation));
                 self.mounted = mounted;
             }
@@ -1161,9 +1258,17 @@ impl Worker {
                 #[cfg(feature = "testing")]
                 let parsed = self.engine.parses();
                 let chapter = self.lay_out(spine_index, key.viewport);
+                #[cfg(feature = "testing")]
+                if spine_index == self.opened_at {
+                    mark(&self.first_open, |t| &mut t.paginated);
+                }
                 let texts = chapter.pages().iter().map(|p| block_texts(p, &chapter)).collect();
                 let chapter = Arc::new(chapter);
                 self.cache.insert(spine_index, key, chapter.clone());
+                #[cfg(feature = "testing")]
+                if spine_index == self.opened_at {
+                    mark(&self.first_open, |t| &mut t.laid_sent);
+                }
                 send(Update::Laid {
                     spine_index,
                     generation,
@@ -1183,7 +1288,15 @@ impl Worker {
                 let Some(page) = chapter.pages().get(spot.page) else {
                     return;
                 };
-                let raster = raster(page, key.scale, ReadingSettings::default().theme, &mut self.cx);
+                let raster = raster(
+                    page,
+                    key.scale,
+                    ReadingSettings::default().theme,
+                    &mut self.cx,
+                    &self.book,
+                );
+                #[cfg(feature = "testing")]
+                mark(&self.first_open, |t| &mut t.rastered);
                 send(Update::Drawn {
                     generation,
                     spot,
@@ -1232,8 +1345,8 @@ fn failed_page(error: &str) -> String {
 }
 
 /// Opens the publication and picks where to land: the stored position if its spine index is in
-/// the book, else the start of `spine`, or of the first content document whose body has text.
-fn open(opening: &Opening, engine: &ReaderEngine) -> Result<(StylesheetCache<Publication>, Position), String> {
+/// the book, else the start of `spine`, or of the first spine document (its cover, #182).
+fn open(opening: &Opening) -> Result<(StylesheetCache<Publication>, Position), String> {
     let source = &opening.source;
     // A file's open error names its own path; bytes have none, so the book is named here.
     let book = match source {
@@ -1255,16 +1368,8 @@ fn open(opening: &Opening, engine: &ReaderEngine) -> Result<(StylesheetCache<Pub
     let index = match opening.spine {
         Some(i) if i < count => i,
         Some(i) => return Err(format!("--spine {i} is out of range: the book has {count} spine items")),
-        None => (0..count)
-            .find(|&i| {
-                let bytes = book.content_document(i).unwrap_or_default();
-                let document = ContentDocument {
-                    href: &book.spine()[i],
-                    bytes: &bytes,
-                };
-                engine.has_text(document, &book)
-            })
-            .ok_or_else(|| format!("{source}: no content document has text"))?,
+        None if count > 0 => 0,
+        None => return Err(format!("{source}: its spine is empty")),
     };
     let start = Position {
         spine_index: index,

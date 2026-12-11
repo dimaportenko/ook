@@ -15,18 +15,19 @@ fn first_page_text(rt: &Runtime<ook_ui::State>) -> &str {
     &rt.state.book().expect("a book").pages()[0].text
 }
 
+/// A book with no stored position opens on its cover, the first spine document, now that a
+/// cover page draws (#182, the user's decision 6 on #180): pg1661's is an SVG wrapping one JPEG.
 #[test]
-fn opens_the_first_document_with_text_on_its_first_page() {
+fn opens_on_its_cover() {
     let rt = runtime(testing::services());
     let book = rt.state.book().expect("a book");
-
-    // Spine item 0 is the cover wrapper: an image, no text.
-    assert_eq!(book.spine_index(), Some(1));
-    assert!(
-        first_page_text(&rt).contains("The Adventures of Sherlock Holmes"),
-        "{}",
-        first_page_text(&rt)
-    );
+    assert_eq!(book.spine_index(), Some(0));
+    let page = &book.pages()[0];
+    assert!(page.text.is_empty(), "the cover has no text: {:?}", page.text);
+    let [image] = &page.images[..] else {
+        panic!("one image: {:?}", page.images);
+    };
+    assert!(image.block);
 
     // The page fills the view and its raster is at the window's scale.
     let ([_, _, w, h], _) = rt.presented("page-0").expect("the first page is on screen");
@@ -1449,14 +1450,6 @@ fn a_lay_out_parses_its_chapter_once() {
     assert!(parses.iter().all(|&(_, n)| n == 1), "parses per layout: {parses:?}");
 }
 
-/// A book opens on the first content document with text the book shows (#156): a title page
-/// whose text its stylesheet hides is passed over, as a cover image is.
-#[test]
-fn opens_past_a_document_whose_text_the_book_hides() {
-    let rt = runtime(Services::compiled_in(book_hiding_blocks()));
-    assert_eq!(rt.state.book().unwrap().spine_index(), Some(1));
-}
-
 /// The bar takes presses between its controls: a near miss of close, in the left edge zone,
 /// neither turns nor hides the chrome nor quits. So the top 44 pt of each edge zone doesn't
 /// turn while the chrome is shown. Keys still do.
@@ -2072,8 +2065,8 @@ fn calibre_like_epub() -> Vec<u8> {
 }
 
 /// #125: a book lands where it opens, here spine 2, even when the view asks for its first
-/// layout before the book has opened: with no stored position (its first document with text)
-/// and with one (#108). On the iPhone the first layout often went out first; it carried the
+/// layout before the book has opened: with no stored position (a loose book's `--spine`; #125
+/// was the first-text scan, which #182 replaced with the cover) and with one (#108). On the iPhone the first layout often went out first; it carried the
 /// view's placeholder focus 0, the worker laid out spines 0 and 1, and the view waited for
 /// spine 2 on a white page forever. The headless runtime can't pin that order (the worker
 /// usually opens before the first layout report), so this drives the `Book` directly:
@@ -2091,7 +2084,7 @@ fn lands_when_laid_out_before_opened() {
         });
         let opening = ook_ui::Opening {
             source: ook_ui::Source::CompiledIn(calibre_like_epub().leak()),
-            spine: None,
+            spine: Some(2),
             position: position.clone(),
         };
         let mut book = ook_ui::Book::open(opening, None, wake);

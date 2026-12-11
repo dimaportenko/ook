@@ -282,7 +282,85 @@ const PROPERTIES: &[(&str, Apply)] = &[
             v => text_align(v).map(Some).or(s.text_align_last),
         }
     }),
+    // A replaced element's size (#182, ADR-0002's allowlist growth): read only by images. `auto`
+    // and `none` are no size; anything else unreadable is dropped.
+    ("width", |s, _, v| s.size[0] = size(v).or(s.size[0])),
+    ("height", |s, _, v| s.size[1] = size(v).or(s.size[1])),
+    ("max-width", |s, _, v| s.size[2] = size(v).or(s.size[2])),
+    ("max-height", |s, _, v| s.size[3] = size(v).or(s.size[3])),
+    // A floated image is a centred replaced block (#9, #182); a float on anything else is dropped.
+    ("float", |s, _, v| {
+        s.float = match v {
+            "left" | "right" | "inline-start" | "inline-end" => Some(true),
+            "none" => Some(false),
+            _ => s.float,
+        }
+    }),
 ];
+
+/// A replaced element's `width`, `height`, `max-width` or `max-height` (#182), as written:
+/// `Some(None)` for `auto` or `none`, `None` when it can't be read.
+fn size(v: &str) -> Option<Option<SizeSpec>> {
+    match v {
+        "auto" | "none" | "initial" | "unset" => Some(None),
+        v if v.ends_with('%') => v[..v.len() - 1]
+            .trim()
+            .parse::<f32>()
+            .ok()
+            .map(|p| Some(SizeSpec::Percent(p))),
+        v => Length::parse(v).map(|l| Some(SizeSpec::Length(l))),
+    }
+}
+
+/// A size as specified: a length (resolved against the element's font size) or a percentage.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum SizeSpec {
+    Length(Length),
+    Percent(f32),
+}
+
+/// A replaced element's size (#182), in points or a percentage of the column (widths) or of the
+/// page's content height (heights), which only layout knows.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Size {
+    Pt(f32),
+    Percent(f32),
+}
+
+impl Size {
+    /// In points, against `whole` for a percentage.
+    pub fn resolve(self, whole: f32) -> f32 {
+        match self {
+            Size::Pt(pt) => pt,
+            Size::Percent(p) => p / 100.0 * whole,
+        }
+    }
+
+    /// An HTML `width` or `height` attribute: CSS pixels (a whole or decimal number, `px`
+    /// allowed) or a percentage.
+    pub fn attribute(value: &str) -> Option<Size> {
+        let v = value.trim();
+        if let Some(p) = v.strip_suffix('%') {
+            return p.trim().parse::<f32>().ok().filter(|p| *p > 0.0).map(Size::Percent);
+        }
+        v.strip_suffix("px")
+            .unwrap_or(v)
+            .trim()
+            .parse::<f32>()
+            .ok()
+            .filter(|n| *n > 0.0)
+            .map(Size::Pt)
+    }
+}
+
+/// A replaced element's `width`, `height`, `max-width` and `max-height` (#182). Not inherited.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ReplacedSize {
+    pub width: Option<Size>,
+    pub height: Option<Size>,
+    pub max_width: Option<Size>,
+    pub max_height: Option<Size>,
+}
 
 /// `hyphens` and its prefixed names.
 fn hyphens(s: &mut Specified, _: &str, v: &str) {
@@ -787,6 +865,12 @@ pub struct ComputedStyle {
     pub dictionary: Option<Dictionary>,
     /// `text-align-last`; `None` is `auto`. Inherited.
     pub text_align_last: Option<TextAlign>,
+    /// `float: left` or `right` (#182): read only on a replaced element, which it makes a centred
+    /// replaced block. Not inherited.
+    pub float: bool,
+    /// `width`, `height`, `max-width`, `max-height` (#182): read only on a replaced element. Not
+    /// inherited.
+    pub size: ReplacedSize,
 }
 
 /// The base body font size at 100%, in points (ook-reader's 16 px browser default).
@@ -826,6 +910,8 @@ impl ComputedStyle {
             hyphens: Hyphens::Manual,
             dictionary: None,
             text_align_last: None,
+            float: false,
+            size: ReplacedSize::default(),
         }
     }
 }
@@ -989,6 +1075,9 @@ struct Specified {
     /// language with no dictionary.
     dictionary: Option<Option<Dictionary>>,
     text_align_last: Option<Option<TextAlign>>,
+    /// `width`, `height`, `max-width`, `max-height`; `Some(None)` is `auto`/`none`.
+    size: [Option<Option<SizeSpec>>; 4],
+    float: Option<bool>,
 }
 
 /// A margin: a length, or `auto` read as 0 (#157; `margin: 0 auto` centres a box CSS gives a
@@ -1249,6 +1338,20 @@ impl Specified {
             hyphens: self.hyphens.unwrap_or(parent.hyphens),
             dictionary: self.dictionary.unwrap_or(parent.dictionary),
             text_align_last: self.text_align_last.unwrap_or(parent.text_align_last),
+            float: self.float.unwrap_or(false),
+            size: {
+                // An `em` is this element's; a percentage waits for layout.
+                let resolve = |spec: Option<Option<SizeSpec>>| match spec.flatten()? {
+                    SizeSpec::Length(l) => Some(Size::Pt(l.resolve(font_size).max(0.0))),
+                    SizeSpec::Percent(p) => Some(Size::Percent(p.max(0.0))),
+                };
+                ReplacedSize {
+                    width: resolve(self.size[0]),
+                    height: resolve(self.size[1]),
+                    max_width: resolve(self.size[2]),
+                    max_height: resolve(self.size[3]),
+                }
+            },
         }
     }
 }

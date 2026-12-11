@@ -42,6 +42,11 @@ hypher = { version = "0.1.8", default-features = false, features = [
 log.workspace = true
 thiserror.workspace = true
 
+[features]
+# Test builds only (`ook-ui`'s `testing` turns it on): an image ending in `PANICS_THE_DECODER`
+# panics the decoder, for the per-image `catch_unwind` (#182). The apps never turn it on.
+testing = []
+
 [dev-dependencies]
 ook-testkit.workspace = true
 insta.workspace = true

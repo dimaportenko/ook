@@ -19,3 +19,4 @@ mod inline;
 mod links;
 mod pages;
 mod perf;
+mod replaced;

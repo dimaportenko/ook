@@ -9,6 +9,7 @@ use std::ops::Deref;
 use std::sync::Arc;
 
 use crate::ResourceResolver;
+use crate::image::ImageInfo;
 use crate::prepass::{imports, media_applies, prepass};
 
 /// A stylesheet as the cascade reads it: its CSS after the pre-passes, and the sheets it
@@ -43,12 +44,14 @@ impl Stylesheet {
     }
 }
 
-/// A [`ResourceResolver`] that reads each stylesheet once: the book view keeps one per open
-/// publication, so a sheet every chapter links is read and pre-passed once per book, not once
-/// per layout. A missing sheet is remembered too (and warned about once).
+/// A [`ResourceResolver`] that reads each stylesheet once, and each image's size once (#182):
+/// the book view keeps one per open publication, so a sheet every chapter links is read and
+/// pre-passed once per book, not once per layout. A missing sheet or image is remembered too (and
+/// warned about once). Image pixels aren't kept: they're decoded each time a page is drawn.
 pub struct StylesheetCache<R> {
     resources: R,
     sheets: RefCell<HashMap<String, Option<Arc<Stylesheet>>>>,
+    images: RefCell<HashMap<String, Option<ImageInfo>>>,
 }
 
 impl<R> StylesheetCache<R> {
@@ -56,6 +59,7 @@ impl<R> StylesheetCache<R> {
         StylesheetCache {
             resources,
             sheets: RefCell::new(HashMap::new()),
+            images: RefCell::new(HashMap::new()),
         }
     }
 }
@@ -80,6 +84,15 @@ impl<R: ResourceResolver> ResourceResolver for StylesheetCache<R> {
         let sheet = self.resources.stylesheet(href);
         self.sheets.borrow_mut().insert(href.to_owned(), sheet.clone());
         sheet
+    }
+
+    fn image(&self, href: &str) -> Option<ImageInfo> {
+        if let Some(info) = self.images.borrow().get(href) {
+            return info.clone();
+        }
+        let info = self.resources.image(href);
+        self.images.borrow_mut().insert(href.to_owned(), info.clone());
+        info
     }
 }
 
@@ -129,7 +142,7 @@ pub(crate) fn author_sheets(
 /// `target`, written in the file at zip path `base`, as a zip path: relative to `base`'s
 /// directory, `.` and `..` folded, percent-decoded, without its query or fragment. `None` for
 /// a URL with a scheme (`http:`, `data:`) and an empty target.
-fn resolve(base: &str, target: &str) -> Option<String> {
+pub(crate) fn resolve(base: &str, target: &str) -> Option<String> {
     let target = target.trim();
     let path = target.split(['#', '?']).next().unwrap_or("");
     let scheme = path.split_once(':').is_some_and(|(scheme, _)| {

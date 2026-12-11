@@ -27,6 +27,40 @@ pub struct Page {
     pub segments: Vec<Segment>,
     /// One **link region** per link on the page, in the order their first pieces come (#181).
     pub links: Vec<LinkRegion>,
+    /// The images on the page, in reading order (#182): each **replaced block** and each image
+    /// inline in a line. They have no page text.
+    pub images: Vec<PageImage>,
+}
+
+/// An image on a [`Page`] (#182): where it's drawn, the element it came from (a page that
+/// starts with a replaced block anchors to it, ADR-0003), and what to draw.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PageImage {
+    /// Its box, `[x, y, w, h]` in page points. The image is drawn inside it, its aspect kept.
+    pub rect: [f32; 4],
+    /// The `img` or `svg` element's path.
+    pub path: ElementPath,
+    pub source: ImageSource,
+    /// A **replaced block**, as opposed to an image inline in a line of text.
+    pub block: bool,
+}
+
+/// What an image draws (#182).
+#[derive(Clone, PartialEq)]
+pub enum ImageSource {
+    /// The file at this zip path (an `img`'s `src`, or the one image an SVG wraps).
+    Href(String),
+    /// An inline `<svg>`, written out as a file.
+    Svg(std::sync::Arc<[u8]>),
+}
+
+impl std::fmt::Debug for ImageSource {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            ImageSource::Href(href) => write!(f, "{href}"),
+            ImageSource::Svg(bytes) => write!(f, "inline svg ({} bytes)", bytes.len()),
+        }
+    }
 }
 
 /// The part of a page one link covers (a **link region**): its target as the book wrote it,
@@ -93,7 +127,7 @@ impl Page {
 
     /// Every part of the page that grows as lines are added. The destructuring names each
     /// field, so a new one doesn't compile until it's sorted into a part or the size.
-    fn parts(&self) -> [&dyn Part; 6] {
+    fn parts(&self) -> [&dyn Part; 7] {
         let Page {
             width: _,
             height: _,
@@ -105,11 +139,12 @@ impl Page {
             segments,
             // Regions grow piece by piece: [`Page::mark`] counts them itself.
             links: _,
+            images,
         } = self;
-        [runs, fills, text, rects, soft_breaks, segments]
+        [runs, fills, text, rects, soft_breaks, segments, images]
     }
 
-    fn parts_mut(&mut self) -> [&mut dyn Part; 6] {
+    fn parts_mut(&mut self) -> [&mut dyn Part; 7] {
         let Page {
             width: _,
             height: _,
@@ -120,15 +155,21 @@ impl Page {
             soft_breaks,
             segments,
             links: _,
+            images,
         } = self;
-        [runs, fills, text, rects, soft_breaks, segments]
+        [runs, fills, text, rects, soft_breaks, segments, images]
+    }
+
+    /// Whether anything is on the page yet: a line or an image.
+    pub(crate) fn has_content(&self) -> bool {
+        !self.text.is_empty() || !self.images.is_empty()
     }
 }
 
 /// A [`Page`]'s contents' lengths, from [`Page::mark`]: its parts', and each link region's
 /// pieces'.
 #[derive(Clone, Debug)]
-pub(crate) struct PageMark([usize; 6], Vec<usize>);
+pub(crate) struct PageMark([usize; 7], Vec<usize>);
 
 /// A page part that only grows: a list or the text.
 trait Part {

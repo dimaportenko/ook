@@ -52,7 +52,6 @@ link "endnotes.xhtml" at 0/1/3/0
 0/12:206..270    Mr. Jabez Wilson here has been good enough to call upon me this
 0/12:270..341    morning, and to begin a narrative which promises to be one of the most
 0/12:341..408    singular which I have listened to for some time. You have heard me
-0/12:408..472    remark that the strangest and most unique things are very often
 link "endnotes.xhtml#note-1" at 0/1/0
   "1" [152 100 7 28]
 link "#second-part" at 0/3/0
@@ -72,9 +71,9 @@ link "chapter-2.xhtml#no-such-note" at 0/6/2
   "a missing fragment" [395 285 149 22]
 link "outside.xhtml" at 0/6/3
   "a file outside the spine" [24 307 167 22]
-link "endnotes.xhtml#note-3" at 0/12/0
-  "the strangest and most unique things are very often" [132 800 444 22]
+image block at 0/7/0/0 [290 329 20 30] epub/images/ornament.png
 --- page 2
+0/12:408..472    remark that the strangest and most unique things are very often
 0/12:472..535    connected not with the larger but with the smaller crimes, and
 0/12:535..608    occasionally, indeed, where there is room for doubt whether any positive
 0/12:608..682    crime has been committed. As far as I have heard, it is impossible for me
@@ -111,9 +110,10 @@ link "endnotes.xhtml#note-3" at 0/12/0
 0/15:208..282    snuff, that he is a Freemason, that he has been in China, and that he has
 0/15:282..355    done a considerable amount of writing lately, I can deduce nothing else.”
 link "endnotes.xhtml#note-3" at 0/12/0
-  "connected not with the larger but with the smaller crimes" [24 24 507 22]
+  "the strangest and most unique things are very often" [132 24 444 22]
+  "connected not with the larger but with the smaller crimes" [24 46 507 22]
 link "endnotes.xhtml#note-2" at 0/12/1
-  "2" [99 226 8 28]
+  "2" [99 248 8 28]
 --- page 3
 0/16:0..71       Mr. Jabez Wilson started up in his chair, with his forefinger upon the
 0/16:71..109     paper, but his eyes upon my companion.

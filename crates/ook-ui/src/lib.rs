@@ -43,6 +43,8 @@ mod strip;
 #[cfg(feature = "testing")]
 pub mod testing;
 
+#[cfg(feature = "testing")]
+pub use book::FirstOpen;
 use book::OpeningWatch;
 pub use book::{Book, Followed, Opening, Status};
 #[doc(hidden)]
@@ -60,7 +62,8 @@ pub struct Services {
     /// A loose book to open at launch (`ook-macos <path>`): not imported, its position held in
     /// memory only. `None` opens the library.
     pub publication: Option<Source>,
-    /// The loose book's spine index to open, or `None` for the first content document with text.
+    /// The loose book's spine index to open, or `None` for its first spine document (its cover,
+    /// #182).
     pub spine: Option<usize>,
     /// The data folder the library lives in (ADR-0006), or `None` when there's none to be had
     /// (no home folder): the library screen then says so.
@@ -1162,6 +1165,10 @@ fn page_el(book: &Book, current: Spot, spot: Spot, dx: f32) -> El {
     let mut raster = el().absolute(0.0, 0.0).size(page.width, page.height).a11y_hidden();
     if let Some(pixels) = book.pixels(spot) {
         raster = raster.pixels(pixels);
+        #[cfg(feature = "testing")]
+        if spot == current {
+            book.drew_page();
+        }
     }
     let mut el = el()
         .key(page_key(current, spot))

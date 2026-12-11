@@ -47,12 +47,14 @@ fn failed_message(rt: &Rt) -> String {
     tree
 }
 
-/// The fixture copied to `dir` under a fault's name, as a loose book.
+/// The fixture copied to `dir` under a fault's name, as a loose book opened at its first chapter
+/// with text (spine 1; with none it opens on its one-page cover, #182).
 fn loose(dir: &tempfile::TempDir, name: &str) -> Services {
     let copy = dir.path().join(name);
     std::fs::copy(ook_testkit::fixture("pg1661.epub"), &copy).expect("the fixture copies");
     Services {
         publication: Some(Source::Path(copy)),
+        spine: Some(1),
         ..testing::gated_services()
     }
 }
@@ -75,7 +77,8 @@ fn layout_worker_dying_on_the_first_chapter_shows_the_book_as_failed_with_the_wa
             press(&mut rt, cover);
             let tree = failed_message(&rt);
             assert!(
-                tree.contains("a test fault: laying out chapter 1"),
+                // A library book with no stored position opens on its cover (#182).
+                tree.contains("a test fault: laying out chapter 0"),
                 "the reason isn't shown: {tree}"
             );
             let back = centre_of(&rt, "back-to-library");

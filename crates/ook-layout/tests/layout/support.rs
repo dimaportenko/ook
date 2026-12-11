@@ -177,8 +177,9 @@ pub mod invariants {
     /// Every page's anchor, laid out `before`, lands `after` on a page that holds its char.
     pub fn anchor_survives_relayout(before: &Chapter, after: &Chapter) -> Result<(), String> {
         for page in 0..before.pages().len() {
-            if before.pages()[page].segments.is_empty() {
-                continue; // a chapter with no text: its anchor names no char
+            let p = &before.pages()[page];
+            if p.segments.is_empty() && p.images.is_empty() {
+                continue; // a chapter with nothing in it: its anchor names nothing
             }
             let anchor = before.anchor_of(page);
             let landed = after.page_of(&anchor);
@@ -210,24 +211,27 @@ pub mod invariants {
     }
 
     /// Whether page `page` holds the char `anchor` names: one of its lines comes from that
-    /// element and covers that offset.
+    /// element and covers that offset; or the image it names (#182).
     fn holds(chapter: &Chapter, page: usize, anchor: &TextAnchor) -> bool {
-        chapter.pages()[page]
-            .segments
+        let page = &chapter.pages()[page];
+        page.segments
             .iter()
             .any(|s| *s.path == *anchor.path && s.source.contains(&anchor.offset))
+            || page.images.iter().any(|i| *i.path == *anchor.path)
     }
 
-    /// Every page has text, and the pages' lines, in order, run through every text block's
-    /// source and text exactly once: nothing skipped, nothing shown twice, and no soft hyphen
-    /// (#160: a break point, never page text). A chapter with no text is one empty page.
+    /// Every page has text or a replaced block (#182), and the pages' lines, in order, run through
+    /// every text block's source and text exactly once: nothing skipped, nothing shown twice, and
+    /// no soft hyphen (#160: a break point, never page text). A chapter with neither is one empty
+    /// page.
     ///
     /// `blocks` is `ReaderEngine::blocks` under the resources the chapter was laid out with, and
     /// each line's segment must name its block by that list's index and element: so this also
     /// pins that the two block passes agree (#156).
     pub fn pages_tile_the_chapter(chapter: &Chapter, blocks: &BlockTree) -> Result<(), String> {
         let blocks = blocks.text_blocks();
-        if blocks.is_empty() {
+        let images = chapter.pages().iter().any(|p| !p.images.is_empty());
+        if blocks.is_empty() && !images {
             let pages = chapter.pages();
             return match pages {
                 [page] if page.segments.is_empty() => Ok(()),
@@ -236,7 +240,7 @@ pub mod invariants {
         }
         let mut segments = Vec::new();
         for (i, page) in chapter.pages().iter().enumerate() {
-            if page.segments.is_empty() {
+            if page.segments.is_empty() && !page.images.iter().any(|im| im.block) {
                 return Err(format!("page {i} is empty"));
             }
             if page.text.contains(SOFT_HYPHEN) {
@@ -311,8 +315,24 @@ pub fn dump_pages(pages: &[Page]) -> String {
             out.push('\n');
         }
         dump_links(page, &mut out);
+        dump_images(page, &mut out);
     }
     out
+}
+
+/// The page's images (#182): each one's element path, whether it's a replaced block or inline,
+/// its box (whole points) and what it draws.
+fn dump_images(page: &Page, out: &mut String) {
+    for image in &page.images {
+        let path: Vec<String> = image.path.iter().map(u32::to_string).collect();
+        let [x, y, w, h] = image.rect.map(|v| v.round() as i32);
+        let kind = if image.block { "block" } else { "inline" };
+        out.push_str(&format!(
+            "image {kind} at {} [{x} {y} {w} {h}] {:?}\n",
+            path.join("/"),
+            image.source
+        ));
+    }
 }
 
 /// The page's link regions (#181): each one's `href` and `a` path, then each piece's text and

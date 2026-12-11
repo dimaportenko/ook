@@ -155,6 +155,7 @@ fn markers(bytes: &[u8]) -> Vec<Option<Marker>> {
                     walk(&c.children, out);
                 }
                 ook_layout::Block::Text(t) => out.push(t.marker.clone()),
+                ook_layout::Block::Replaced(_) => {}
             }
         }
     }
