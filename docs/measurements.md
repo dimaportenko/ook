@@ -482,7 +482,7 @@ Measured by an agent on 2026-12-11 for [#161](https://github.com/dimaportenko/oo
 
 ### iPhone
 
-- **Device:** iPhone 13 Pro (iPhone14,2), iOS 27.2.1 (24B156), on USB. The charging state wasn't read: no Power Profiler trace this round, and `devicectl` doesn't report it.
+- **Device:** iPhone 13 Pro (iPhone14,2), iOS 27.2.1 (24B156), on USB. Charging state, Low Power Mode and thermal state weren't read; not material to a same-day before/after on the same phone (no Power Profiler trace this round, and `devicectl` doesn't report them).
 - **Builds:** both release, Xcode 27.2 (27B52), installed with `xcrun devicectl`, each a dev build (`OOK_DEV_BUILD=1`) with the tap probe (`OOK_PROBE` compilation condition), the Rust probe (`docs/agents/probe-rust.patch`) and two throwaway additions, none of it committed:
   - **After:** `main` @ `3b73927` (every slice-6 ticket merged: #156–#160, #129, #130).
   - **Before:** `main` @ `cba51df` (the slice-5 main at Rune `dc94252`, before any slice-6 ticket), as #155 names.
@@ -505,12 +505,14 @@ Measured by an agent on 2026-12-11 for [#161](https://github.com/dimaportenko/oo
 | Memory with the chapter open (`phys_footprint`, `m@7000`; #168's bundled Plex Mono) | Eliot 181.2 / 181.2 / 180.5 MB; pg-3207 157.5 / 177.8 / 177.5; pg1661 174.8 / 167.2 / 179.1; Hamlet 163.0 / 169.5 / 162.5 | Eliot 163.9 / 179.4 / 168.5 MB; pg-3207 164.5 / 165.6 / 169.6; pg1661 176.4 / 171.9 / 169.3; Hamlet 175.9 / 148.0 / 175.8 | record |
 | Frames and main-thread run-loop passes over 10 s at rest after opening the Eliot chapter | 0 / 0 in each run (`h1`–`h3`) | — | 0 / 0 |
 | … after a tap turn in it | 0 / 0 in each run | — (#154: 0 / 0) | 0 / 0 |
-| Frames stop after a tap turn in the Eliot chapter | 497.1 / 495.8 / 496.4 ms after the release, 55 / 58 / 58 frames from touch-down | #154: 490.4–503.6 ms, 57–59 frames | ≤ ~800 ms |
+| Frames stop after a tap turn in the Eliot chapter | 497.1 / 495.8 / 496.4 ms after the release, 55 / 58 / 58 frames from touch-down (55 is just outside #154's 57–59) | #154: 490.4–503.6 ms, 57–59 frames | ≤ ~800 ms |
 | RuneView's `accessibilityElements` at slice 3's five points | Same shape as slice 3's (below), in all three runs | slice 3's re-measure | same shape |
 
-**Layout.** Every chapter lays out far under 500 ms on the phone, so no ticket. Eliot's `poetry.xhtml`, now hyphenated (#160) and under Standard Ebooks' CSS (#156–#159), takes the same 51–55 ms as before the slice, with 125 pages against 93: the verse's own indents and spacing make the pages longer. Hamlet's act 1 is 8 % slower (#164 found +28 % for its cascade on the Mac), pg-3207's prose 5 %, and pg1661 the same. What grew is the separate `blocks` pass that `lay_out` runs first, once per chapter, to find the heading levels: it parses and cascades the document again, now with the book's stylesheets, at 43–46 ms for Eliot (from 12–14 ms) and 29–31 ms for Hamlet (from 10). From cover tap to the chapter laid out, Eliot's first open costs about 100 ms of worker time (before: about 65 ms), still under #130's 300 ms "Opening…" delay. No budget covers that pass, so there's no ticket; it's the first thing to share with `paginate` if opening a long chapter ever becomes slow.
+**Layout.** Every chapter lays out far under 500 ms on the phone, so no ticket. Eliot's `poetry.xhtml`, now hyphenated (#160) and under Standard Ebooks' CSS (#156–#159), takes the same 51–55 ms as before the slice, with 125 pages against 93: the verse's own indents and spacing make the pages longer. Hamlet's act 1 is about 9 % slower (37.5 ms mean against 34.3), pg-3207's prose about 6 % (28.9 against 27.3), and pg1661 the same. What grew is the separate `blocks` pass that `lay_out` runs first, once per chapter, to find the heading levels: it parses and cascades the document again, now with the book's stylesheets, at 43–46 ms for Eliot (from 12–14 ms) and 29–31 ms for Hamlet (from 10). From cover tap to the chapter laid out, Eliot's first open costs about 100 ms of worker time (before: about 65 ms), still under #130's 300 ms "Opening…" delay. No budget covers that pass, so it's ticketed apart: [#174](https://github.com/dimaportenko/ook/issues/174) (the heading-level pass parses each chapter a second time); it's the first thing to share with `paginate` if opening a long chapter ever becomes slow.
 
-**Memory (#168).** The footprint with a chapter open varies by 15–30 MB from run to run on the same build (148–181 MB before, 157–181 MB after), so this reading can't resolve a font of a few hundred KB. Nothing points to Plex Mono adding dirty memory (`include_bytes!` keeps it in the binary's read-only data, clean and file-backed), but that's not shown by this number. The library's footprint was broken down in neither build ([#133](https://github.com/dimaportenko/ook/issues/133)).
+**Memory (#168).** The footprint with a chapter open varies by up to about 30 MB from run to run on the same build (148–179 MB before, 157–181 MB after), so this reading can't resolve a font of a few hundred KB. Nothing points to Plex Mono adding dirty memory (`include_bytes!` keeps it in the binary's read-only data, clean and file-backed), but that's not shown by this number. The library's footprint was broken down in neither build ([#133](https://github.com/dimaportenko/ook/issues/133)).
+
+**A missing glyph, found while choosing the walk's chapters:** in Eliot's endnotes (spine 3) the back-link arrow `↩︎` draws as an empty box in a headless Mac snapshot: [#175](https://github.com/dimaportenko/ook/issues/175).
 
 **Frames (`h1`–`h3`, Animation Hitches plus Points of Interest, 30 s each).** Plan `t@1500,101,237;t@15000,375,422`: open the Eliot chapter from the library, then a tap turn. Opening drew 10 frames, the last 195 / 203 / 195 ms after the cover tap's release. The longest gap in a turn (80–90 ms) is the probe's 80 ms hold, between the touch-down's frame and the release that starts the slide. Each trace was 104 MB on the Mac.
 
@@ -524,9 +526,8 @@ Measured by an agent on 2026-12-11 for [#161](https://github.com/dimaportenko/oo
 
 No neighbour page is in the list. Every element's frame (`accessibilityFrameInContainerSpace`) lies inside the 390 × 844 pt view, from the 47 pt safe-area top down to 810 pt. `accessibilityFrame` itself read `{0, 0, 0, 0}` for every element with VoiceOver off (Rune sets the container-space frame, and UIKit converts it only for an assistive technology, presumably), so a probe has to read the container-space frame (`measuring-on-device.md`, Traps). Same shape as slice 3: page blocks on screen only, chrome labelled, no neighbour page. The build stamp is new since slice 3 (#89) and isn't in a Release build for distribution.
 
-**Synthetic taps aren't a finger**, as before.
-
 **Not measured:**
+- A real finger: the synthetic taps skip UIKit's gesture handling, as before.
 - Power, launch and the slide's tail: nothing in slice 6 touches them, and #161 doesn't ask.
 - VoiceOver by ear, and the text-input check (a long-press selection): in the walk (#162, steps 8–11).
 
