@@ -1217,7 +1217,7 @@ fn page_el(book: &Book, current: Spot, spot: Spot, dx: f32) -> El {
             //
             // The pressed tint is set but Rune at `f178aae` paints no `LinkPaint` on a
             // `positioned_text`, and none under a finger anywhere (a touch never hovers): the
-            // Rune issue drafted on #181, `pressed_link_shows_tint`'s ignored halves. Nothing to
+            // anomalyco/rune#6463, `rune_gap_pressed_link_shows_tint`'s ignored halves. Nothing to
             // remove when the bump fixes it: the tint shows.
             layer = layer.focusable(false).link_menu(false);
             for (range, region) in &block.links {

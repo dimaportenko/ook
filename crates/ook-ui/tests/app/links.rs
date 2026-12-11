@@ -604,7 +604,7 @@ fn press_darkens(hold: impl Fn(&mut Rt, (f32, f32))) -> f32 {
 /// (not posted until the user's OK). Run it after the bump that fixes it, then drop the ignore.
 #[test]
 #[ignore = "Rune gap: no LinkPaint on positioned_text at f178aae (the issue drafted on #181)"]
-fn pressed_link_shows_tint() {
+fn rune_gap_pressed_link_shows_tint() {
     let darker = press_darkens(|rt, (x, y)| {
         rt.pointer_move(x, y);
         rt.pointer_down(x, y);
@@ -613,14 +613,14 @@ fn pressed_link_shows_tint() {
     assert!(darker > 8.0, "a held click darkens the link by {darker:.1}");
 }
 
-/// The touch half of [`pressed_link_shows_tint`]: a finger held on a link shows it pressed too.
+/// The touch half of [`rune_gap_pressed_link_shows_tint`]: a finger held on a link shows it pressed too.
 ///
 /// **Ignored: a Rune gap.** Besides the one above, Rune paints `pressed` only on a hovered link
 /// (`runtime/selection/links.rs:489`) and touch never hovers (`runtime/input/hover.rs:164`):
 /// even a plain `text` link shows no pressed look under a finger. The issue drafted on #181.
 #[test]
 #[ignore = "Rune gap: no pressed LinkPaint under touch at f178aae (the issue drafted on #181)"]
-fn pressed_link_shows_tint_under_a_finger() {
+fn rune_gap_pressed_link_shows_tint_under_a_finger() {
     let darker = press_darkens(|rt, (x, y)| {
         rt.touch(1, TouchPhase::Started, x, y, 0.0);
         rt.frame(0.05);

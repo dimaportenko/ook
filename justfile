@@ -1,6 +1,7 @@
 # The local gate and the test recipes from #21. `just check` before every push.
 
-# Ignored tests come in two kinds: the corpus sweep (named `corpus_*`, `just corpus`) and
+# Ignored tests come in three kinds: the corpus sweep (named `corpus_*`, `just corpus`), Rune-gap
+# tests that fail until a Rune bump brings the fix (named `rune_gap_*`, skipped everywhere), and
 # timings (everything else ignored, `just perf`).
 
 default: check
@@ -20,7 +21,7 @@ check-ios config="Debug":
 
 # Timing tests (ignored, release): they print their numbers and gate nothing.
 perf:
-    cargo test --workspace --release -- --ignored --nocapture --skip corpus_
+    cargo test --workspace --release -- --ignored --nocapture --skip corpus_ --skip rune_gap_
 
 # Deep property runs.
 soak:
