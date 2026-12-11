@@ -6,7 +6,8 @@
 //! it rests (positive is to the right). A turn that's accepted puts a neighbour on screen, so the
 //! offset [rebases](Slide::rebase) by a page width to keep the pixels still, and springs to 0 from
 //! there with the velocity it had. Rune's `Live` binding runs the same spring from the same start
-//! (`strip.rs`), so the model knows when Rune's pixels stop moving: [`Slide::rest_at`].
+//! (`strip.rs`), so the model knows where Rune draws it, and rests when Rune settles it: once it
+//! stays within half a device pixel of 0 ([`Slide::rest_at`]).
 
 use rune_motion::Spring;
 
@@ -15,8 +16,9 @@ use rune_motion::Spring;
 pub(crate) const SPRING: Spring = Spring::new(0.3, 0.0);
 
 /// How close to its rest the offset has to stay, in device pixels: half of one, so the page's
-/// drawn edge, rounded to the pixel grid, has stopped moving.
-const REST_PIXELS: f32 = 0.5;
+/// drawn edge, rounded to the pixel grid, has stopped moving. Rune's binding settles there too
+/// (`Strip::binding`).
+pub(crate) const REST_PIXELS: f32 = 0.5;
 
 /// How finely the rest time is searched for: the last moment the offset was out of its band.
 const REST_STEP: f32 = 0.001;
@@ -119,9 +121,10 @@ impl Slide {
         };
     }
 
-    /// When the spring is within half a device pixel of 0 for good, while it springs. Rune's
-    /// binding settles much later (its offset class's 1/128 px; `rest_within(0.5 / scale)` still
-    /// waits for the speed too, 5 frames later, #146), so the strip lands it here.
+    /// When the spring is within half a device pixel of 0 for good, while it springs: the moment
+    /// Rune's binding settles under `rest_within(0.5 / scale)` (its remaining position envelope,
+    /// since rune#5483), or up to [`REST_STEP`] before it, never after. So the model never waits
+    /// for a frame Rune doesn't draw.
     pub(crate) fn rest_at(&self) -> Option<f64> {
         match self.motion {
             Motion::Springing { rest, .. } => Some(rest),
@@ -152,9 +155,10 @@ impl Slide {
 }
 
 /// Seconds until a spring from `from` at `velocity` stays within `band` of 0 for good: the last
-/// moment it's out of the band. `Spring::settling_duration_from` also waits for the velocity to
-/// drop below 10 × `band` per second, frames after the drawn edge has stopped, so it's only the
-/// bound this searches back from. Once per spring, not per frame.
+/// moment it's out of the band, found to within [`REST_STEP`] and never after it, so never after
+/// Rune's `rest_within(band)` settles. `Spring::settling_duration_from` also waits for the
+/// velocity to drop below 10 × `band` per second, frames later, so it's only the bound this
+/// searches back from. Once per spring, not per frame.
 fn rest_after(from: f32, velocity: f32, band: f32) -> f32 {
     let end = SPRING.settling_duration_from(from, velocity, 0.0, band);
     let out = |t: f32| SPRING.sample(from, velocity, 0.0, t).0.abs() > band;
@@ -162,12 +166,14 @@ fn rest_after(from: f32, velocity: f32, band: f32) -> f32 {
     while t > 0.0 && !out(t) {
         t -= REST_STEP;
     }
-    (t + REST_STEP).min(end)
+    t.max(0.0)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Rebased, Slide};
+    use rune_motion::{AnimExt, Animated};
+
+    use super::{REST_PIXELS, REST_STEP, Rebased, SPRING, Slide};
 
     /// An iPhone's page in portrait.
     const WIDTH: f32 = 390.0;
@@ -185,25 +191,38 @@ mod tests {
     }
 
     /// The model's rest is within two 120 Hz frames of the last frame the page moved by half a
-    /// device pixel or more (#135's "stops animating"), within half a device pixel of 0 there, and
-    /// within 600 ms of the turn, at 1×, 2× and 3×, from rest and from a slide under way.
+    /// device pixel or more (#135's "stops animating"), within half a device pixel of 0 for good
+    /// from [`REST_STEP`] after it, and within 600 ms of the turn, at 1×, 2× and 3×, from rest
+    /// and from a slide under way. And it comes no later than Rune's binding settles under
+    /// `rest_within(0.5 / scale)` (`Strip::binding`), and at most [`REST_STEP`] before: the strip
+    /// lands in the poll of a frame Rune draws anyway, so it needs no wake of its own.
     #[test]
     fn rest_within_half_a_device_pixel() {
         for scale in [1.0, 2.0, 3.0] {
             for already in [0.0, 0.08] {
+                let band = REST_PIXELS / scale;
+                let anim = SPRING.rest_within(band);
                 let mut slide = Slide::new(WIDTH, scale);
+                // Rune's binding, as `Strip` drives it: the page on screen is at `base + live`.
+                let mut rune = Animated::new(0.0_f32);
                 slide.rebase(1, 0.0);
+                rune.animate_to(-WIDTH, anim, 0.0);
                 let turned = already;
                 if already > 0.0 {
                     // Back, mid-flight: it springs on from the other side, at the speed it had.
                     slide.rebase(-1, turned);
+                    rune.animate_to(0.0, anim, turned);
                 }
                 let rest = slide.rest_at().expect("it springs");
-                let band = 0.5 / scale;
+                let settles = rune.settle_time();
                 assert!(
-                    slide.sample(rest).0.abs() <= band,
-                    "{scale}×: {} pt out at rest",
-                    slide.sample(rest).0
+                    rest <= settles && settles - rest <= f64::from(REST_STEP),
+                    "{scale}×: the model rests at {rest}, Rune settles at {settles}"
+                );
+                let after: Vec<(f64, f32)> = frames(&slide, rest + f64::from(REST_STEP), rest + 0.5);
+                assert!(
+                    after.iter().all(|(_, x)| x.abs() <= band),
+                    "{scale}×: out of the band after rest: {after:?}"
                 );
                 // The drawn edge on the device-pixel grid, frame by frame.
                 let edges: Vec<(f64, f32)> = frames(&slide, turned, turned + 1.0)

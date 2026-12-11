@@ -10,17 +10,26 @@
 //! binding and springs it in the same frame, which Rune can't do (its binding reads only the last
 //! value set in a frame), and a clamp is the same one-frame move. At rest `base` goes back to 0,
 //! with the `Live`, in one commit.
+//!
+//! Rune settles the binding once it stays within half a device pixel of its target
+//! ([`Strip::binding`]'s `rest_within`), and the model lands the strip at its own rest
+//! ([`Slide::settle`]), which comes no later than that. Rune draws every frame until it settles,
+//! so the model lands in a frame Rune draws anyway, with no wake of its own. That holds because
+//! Rune's spring is never ahead of the model: on a host, `FrameClock::split` gives a motion at
+//! most `RESUME_STEP` of the frame that starts it ([`RUNE_STEP`] below), less on a gap under it,
+//! so the model lands in Rune's settle frame or before it. Headless `Runtime::frame(dt)` doesn't
+//! split: a slide's first frame stepped more than 1/120 s puts Rune ahead, Rune goes still while
+//! the model still slides (`sliding()`), and nothing lands it. Tests step a slide's first frame
+//! 1/120 s or less.
 
 use ook_core::Spot;
-use rune::{Live, Tx, WakeKey};
+use rune::{Live, Tx};
 
-use crate::slide::{SPRING, Slide};
-
-/// The wake at the slide's rest.
-const REST: WakeKey = WakeKey::new(2);
+use crate::slide::{REST_PIXELS, SPRING, Slide};
 
 /// How far along Rune draws a spring in the frame that starts it: its `RESUME_STEP` (1/120 s,
-/// `frame/clock.rs` at `abfa9db`). Rune latches a `Live` before it steps the frame's motion, and a
+/// `frame/clock.rs` at `f178aae`: `split` steps it `gap.clamp(0, RESUME_STEP)`, so less on hosts
+/// above 120 Hz). Rune latches a `Live` before it steps the frame's motion, and a
 /// motion started in a frame gets at most this much of the frame's step, however long the window
 /// was idle. So the spring a turn starts in `poll` at `clock` starts at `clock − RUNE_STEP`, and
 /// the model starts its own there to agree with every drawn frame (`model_tracks_the_drawn_strip`).
@@ -53,9 +62,13 @@ impl Default for Strip {
 }
 
 impl Strip {
-    /// What the strip element's `live_offset` is bound to.
+    /// What the strip element's `live_offset` is bound to: [`SPRING`], settled within half a
+    /// device pixel of its target. Unsettled, a smoothed `Live` runs to its property class's
+    /// epsilon (1/128 px for an offset), ~0.2 s past the last frame drawn half a pixel from rest,
+    /// with `animating` true all the while (#135, reading B in #147).
     pub(crate) fn binding(&self) -> rune::live::Binding<[f32; 2]> {
-        self.live.smooth(SPRING)
+        let (_, scale) = self.slide.size();
+        self.live.smooth(SPRING).rest_within(REST_PIXELS / scale)
     }
 
     /// Whether the strip is moving, or about to: not at rest.
@@ -115,23 +128,21 @@ impl Strip {
             self.shown = spot;
             if pages == 0 {
                 self.slide = Slide::new(size.0, size.1);
-                return self.land(tx);
+                return self.land();
             }
-            return self.slide_by(pages, now - RUNE_STEP, tx);
+            return self.slide_by(pages, now - RUNE_STEP);
         }
         if self.slide.settle(now) {
-            return self.land(tx);
+            return self.land();
         }
         false
     }
 
     /// A finger holds the page on screen at `offset` points from its rest (#137): the strip
     /// follows it 1:1, with no spring, under Reduce Motion too (Rune never reduces a snap).
-    pub(crate) fn drag_to(&mut self, offset: f32, tx: &mut Tx) {
+    pub(crate) fn drag_to(&mut self, offset: f32) {
         self.slide.drag_to(offset);
         self.live.snap([offset - self.base, 0.0]);
-        // A slide the finger caught asks for no rest any more.
-        tx.cancel_wake(REST);
     }
 
     /// The finger let go of the strip, moving at `velocity` points per second (#137): it springs
@@ -140,33 +151,21 @@ impl Strip {
     /// [`Strip::follow`], keeping the speed. True when the view has to run again.
     pub(crate) fn release(&mut self, velocity: f32, reduced: bool, tx: &mut Tx) -> bool {
         if reduced {
-            return self.land(tx);
+            return self.land();
         }
         self.slide.release(velocity, tx.clock() - RUNE_STEP);
         self.live.set_with_velocity([-self.base, 0.0], [velocity, 0.0]);
-        if let Some(due) = self.slide.rest_at() {
-            tx.wake_at_key(REST, due);
-        }
         false
     }
 
     /// The page on screen moved `pages` along the strip, and the spring takes it from `start`.
-    fn slide_by(&mut self, pages: isize, start: f64, tx: &mut Tx) -> bool {
+    fn slide_by(&mut self, pages: isize, start: f64) -> bool {
         let rebased = self.slide.rebase(pages, start);
         // The page on screen is at `base + live`: the pages move in the element by the turn, less
         // what the clamp took, and the `Live` carries on from where it's drawn.
         let (width, _) = self.slide.size();
         self.base += pages as f32 * width + rebased.jump;
         self.live.set_with_velocity([-self.base, 0.0], [rebased.velocity, 0.0]);
-        if let Some(due) = self.slide.rest_at() {
-            // A smoothed `Live` settles to its property class's epsilon (1/128 px for an offset),
-            // ~0.2 s past the last visible half pixel, with `animating` true all the while. So the
-            // strip lands it at the model's rest. Rune's own threshold, `Binding::rest_within`
-            // (rune#4546), also waits for the speed to drop under ten times it: at half a device
-            // pixel that's still 5 frames past the last frame drawn half a pixel from rest, over
-            // #135's two (#146). #147 decides how the tail is read; revisit this there.
-            tx.wake_at_key(REST, due);
-        }
         // The pages remount around the new page on screen in this commit, at their new place
         // in the strip element.
         true
@@ -174,10 +173,9 @@ impl Strip {
 
     /// Lands the strip at rest, the page on screen at the element's origin. True when the pages
     /// moved in the element.
-    fn land(&mut self, tx: &mut Tx) -> bool {
+    fn land(&mut self) -> bool {
         self.slide.snap();
         self.live.snap([0.0; 2]);
-        tx.cancel_wake(REST);
         std::mem::replace(&mut self.base, 0.0) != 0.0
     }
 }

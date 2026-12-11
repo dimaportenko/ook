@@ -23,15 +23,15 @@ ook-testkit = { path = "crates/ook-testkit" }
 
 # Rune `dev`, pinned. A bump must pass `just check` and a manual iOS-simulator run (ADR-0004),
 # and the [patch.crates-io] block below must be re-copied from the same rev.
-rune = { git = "https://github.com/anomalyco/rune", rev = "dc94252c8f76d06cf9c423197b37de0ac76ba184" }
+rune = { git = "https://github.com/anomalyco/rune", rev = "f178aaec3722c77d6d75fb6ad02a2e789c9ab7ff" }
 # Rune's components, from the same rev as `rune` (#58): the book chrome's icon buttons. No syntax
 # highlighter: the reader draws no code.
-rune-kit = { git = "https://github.com/anomalyco/rune", rev = "dc94252c8f76d06cf9c423197b37de0ac76ba184", default-features = false }
+rune-kit = { git = "https://github.com/anomalyco/rune", rev = "f178aaec3722c77d6d75fb6ad02a2e789c9ab7ff", default-features = false }
 # Rune's macOS helpers (`remember_frame`), from the same rev: part of Rune, a no-op off macOS.
-rune-mac = { git = "https://github.com/anomalyco/rune", rev = "dc94252c8f76d06cf9c423197b37de0ac76ba184" }
+rune-mac = { git = "https://github.com/anomalyco/rune", rev = "f178aaec3722c77d6d75fb6ad02a2e789c9ab7ff" }
 # Rune's motion maths (`Spring`, `VelocityTracker`, `rubber_band`), from the same rev: part of Rune,
 # pure maths with no runtime, so the gesture arbiter and the slide stay Rune-free (ADR-0005, #135).
-rune-motion = { git = "https://github.com/anomalyco/rune", rev = "dc94252c8f76d06cf9c423197b37de0ac76ba184" }
+rune-motion = { git = "https://github.com/anomalyco/rune", rev = "f178aaec3722c77d6d75fb6ad02a2e789c9ab7ff" }
 # parley at the version the pinned Rune uses; book text gets no system fonts (ADR-0001).
 parley = { version = "0.12", default-features = false, features = ["std"] }
 swash = "0.2.10"
@@ -58,11 +58,11 @@ proptest = { version = "1", default-features = false, features = ["std"] }
 # Rune's own [patch.crates-io] block at the pinned rev: Rune patches these crates in-tree and
 # "apps that build Rune patch it too". Keep the rev in step with `rune` above.
 [patch.crates-io]
-wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "dc94252c8f76d06cf9c423197b37de0ac76ba184" }
-naga = { git = "https://github.com/anomalyco/rune", rev = "dc94252c8f76d06cf9c423197b37de0ac76ba184" }
-winit = { git = "https://github.com/anomalyco/rune", rev = "dc94252c8f76d06cf9c423197b37de0ac76ba184" }
-sctk-adwaita = { git = "https://github.com/anomalyco/rune", rev = "dc94252c8f76d06cf9c423197b37de0ac76ba184" }
-parley_engine = { git = "https://github.com/anomalyco/rune", rev = "dc94252c8f76d06cf9c423197b37de0ac76ba184" }
+wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "f178aaec3722c77d6d75fb6ad02a2e789c9ab7ff" }
+naga = { git = "https://github.com/anomalyco/rune", rev = "f178aaec3722c77d6d75fb6ad02a2e789c9ab7ff" }
+winit = { git = "https://github.com/anomalyco/rune", rev = "f178aaec3722c77d6d75fb6ad02a2e789c9ab7ff" }
+sctk-adwaita = { git = "https://github.com/anomalyco/rune", rev = "f178aaec3722c77d6d75fb6ad02a2e789c9ab7ff" }
+parley_engine = { git = "https://github.com/anomalyco/rune", rev = "f178aaec3722c77d6d75fb6ad02a2e789c9ab7ff" }
 
 [profile.dev.package."*"]
 opt-level = 2

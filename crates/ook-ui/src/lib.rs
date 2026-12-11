@@ -560,7 +560,7 @@ fn step(s: &mut State, input: Input, tx: &mut Tx) -> Verdict {
         Verdict::Declined => {}
         // A finger drags the strip: only its live offset moves, so the view doesn't run again.
         Verdict::Strip { offset } => {
-            s.strip.drag_to(offset, tx);
+            s.strip.drag_to(offset);
             tx.live_only();
         }
         Verdict::Settle { turn: pages, velocity } => {
