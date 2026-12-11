@@ -39,7 +39,7 @@ Moving the **reading position** one **page** forward or back. A turn that crosse
 _Avoid_: Chapter transition, swipe (a swipe is one way to ask for a turn)
 
 **Link region**:
-The part of a **page** a link covers, with the link's target as the book wrote it. A link split across lines or pages has one region on each. Tapping a link region follows the link, and that wins over a **page turn** tap.
+The part of a **page** a link covers, with the link's target as the book wrote it. A link split across lines or pages has one region on each. An image inside a link is a link region too. Tapping a link region follows the link, and that wins over a **page turn** tap.
 _Avoid_: Hotspot, hit area
 
 ## The library
@@ -123,6 +123,14 @@ _Avoid_: User CSS, preferences
 **Theme**:
 The **reading setting** that picks the colours (Day, Sepia or Night). It paints the whole app, not just the book: library, settings and reader chrome all follow it, and the system's light or dark mode does not.
 _Avoid_: Appearance, colour scheme, dark mode
+
+**Embedded font**:
+A font the **publication** ships and its stylesheets name. It sets the book's text only under the Publisher font choice; where a book embeds none, or one fails to load, the reading font takes its place.
+_Avoid_: Web font, custom font, publisher font
+
+**Missing glyph**:
+A character that neither the font it's set in nor any bundled face can draw, shown as an empty box. Invisible formatting characters are never missing glyphs: they draw nothing.
+_Avoid_: Tofu, box, notdef
 
 **Reader-owned property**:
 A style property only **reading settings** control. Font family, line height, text and background colour, page margins and body font size are reader-owned, and **author styles** for them are ignored.

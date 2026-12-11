@@ -298,15 +298,17 @@ parley follows the version the pinned Rune uses (0.12 with the spike's pin). `oo
 
 **Platforms:** macOS, iOS. **Depends on:** 4, 6.
 
-**Scope**: all of [Decide what link taps, footnotes and images do in the book view](https://github.com/dimaportenko/ook/issues/17).
-- **Link regions** on `Page`, added to the gesture arbiter's tap order (ADR-0005). A tap on a link beats the edge zones and the chrome toggle. A drag that starts on a link still turns the page. A tap while a selection exists clears the selection.
-- Internal links and noterefs jump through `resolve_internal_link`, with no back stack.
-- `http(s):` and `mailto:` open through Rune's `open_url` (`Platform` in tests). Other schemes are ignored. A target outside the spine, or a missing fragment, logs a warning.
-- A pressed highlight is drawn as a Rune overlay. macOS shows a pointing-hand cursor.
-- Replaced blocks: `img` and SVG (both files and inline `<svg>`) are decoded on the raster worker. One that doesn't fit moves to the next page, and one taller than a page is scaled to fit. An `img` inside an `a` is a link region. Video and audio show nothing.
-- Embedded fonts: `@font-face` with TTF, OTF, WOFF and WOFF2, plus IDPF and Adobe de-obfuscation. Fonts register per publication before the first layout. A failure falls back to Literata.
+**Scope**: all of [Decide what link taps, footnotes and images do in the book view](https://github.com/dimaportenko/ook/issues/17). Spec: [#180](https://github.com/dimaportenko/ook/issues/180), which also folds in #175 (the `↩︎` back-link draws as a box: the fallback chain) and #133 (the iPhone memory trace), and decides #131 (closed, not built: slice 7 adds no job or update kind to the worker).
+- **Link regions** on `Page`, added to the gesture arbiter's tap order (ADR-0005). A tap on a link beats the edge zones and the chrome toggle. A finger swipe that starts on a link still turns the page; a mouse drag that starts on one selects, as anywhere on the page (rule 3). A long press on a link selects, with no link menu. A tap on a link while a selection exists clears the selection: the link row reads the selection at the press (as the swipe veto does); edge and centre taps wait for slice 9's deferral, as before (#180).
+- Rune hit-tests the links: each text layer carries Rune's link spans (`El::link`, `on_link`), and `on_link` only feeds the arbiter. Links aren't Tab stops yet (Space stays a turn key, and a press never focuses a layer); keyboard and VoiceOver activation is slice 9's (#180).
+- Internal links and noterefs jump through `resolve_internal_link` (a landing, as a ToC jump), with no back stack.
+- `http(s):` and `mailto:` open through Rune's `Tx::open_url`; headless tests read `Runtime::take_url_requests` (no `Platform` service). Other schemes are ignored. A target outside the spine, or a missing fragment, logs a warning.
+- A pressed highlight is Rune's link-span pressed paint (`LinkPaint::pressed`), drawn over the layer, not in the raster. macOS shows Rune's pointing-hand cursor over link spans.
+- Replaced blocks: `img` and SVG (both files and inline `<svg>`) are decoded on the raster worker, inside the page's raster, with no separate image cache. An image alone in its block is a replaced block placed by its parent's `text-align`; one inside a line of text is a parley inline box; a floated one is a centred block (moved here from slice 6). The book's `width`, `height`, `max-width` and `max-height` on images (and the `width`/`height` attributes) are kept, within the column and the page (allowlist growth, ADR-0002). One that doesn't fit moves to the next page, and one taller than a page is scaled to fit. An inline `<svg>` wrapping one `<image>` (the cover idiom) draws that image; SVG text draws nothing (resvg is built as Rune builds it). An `img` inside an `a` is a link region. An image's `alt` is its accessibility label. Video and audio show nothing (#180).
+- Embedded fonts: `@font-face` with TTF, OTF, WOFF and WOFF2, plus IDPF and Adobe de-obfuscation, used under the Publisher font choice (the default). A stylesheet's faces register in the book's own font collection when the sheet is first read, so before the chapter that uses them is laid out. A failure falls back to Literata (#180).
+- **The fallback chain (#175):** a char a face lacks comes from the book's family, then Literata, then IBM Plex Mono; invisible formatting chars (variation selectors, joiners) never draw a box. `just corpus` counts each book's missing glyphs against a committed baseline and fails on any new one (#180, the slice-6 retro).
 
-**Fixtures:** a links-and-noterefs case, an images case (JPEG, PNG, SVG file, inline SVG, one oversized), and a hand-built EPUB with an obfuscated WOFF2 font.
+**Fixtures:** a links-and-noterefs case, an images case (JPEG, PNG, SVG file, inline SVG, the SVG cover idiom, one oversized, one inline, one floated), and a hand-built EPUB with an obfuscated WOFF2 font. Books CC0 or public domain; the font OFL with no Reserved Font Name, its licence beside it; images made for the fixture or public domain.
 
 **Tests:**
 - Page snapshots with link regions.
@@ -316,10 +318,11 @@ parley follows the version the pinned Rune uses (0.12 with the spike's pin). `oo
   - `drag_from_link_still_turns`
   - `tap_on_link_with_selection_clears_selection`
   - `noteref_jumps_to_target_page`
-  - `external_link_opens_via_platform`
+  - `external_link_opens_via_platform` (reads Rune's `take_url_requests`)
 - Golden PNGs: `golden/image_page.png`, `golden/embedded_font_page.png`.
+- `just corpus`: the missing-glyph baseline. `just perf`: the worker's whole first open (`first_open_*`).
 
-**By hand:** on macOS, the cursor changes over links and a noteref jump lands correctly. On an iOS device, an external link opens in Safari and an image-heavy book turns pages with no wait for rasters.
+**By hand:** on macOS, the cursor changes over links and a noteref jump lands correctly. On an iOS device, an external link opens in Safari and an image-heavy book turns pages with no wait for rasters. An agent measures the **whole first-open worker time** (from the worker's start to the first page's raster: opening, the stylesheets and their fonts, layout, and that page's images; not one call inside it, #174) on the iPhone, under 300 ms ("Opening…", #130), for a plain, a long, an illustrated and two font-embedding books, before and after the slice; raster waits over 20 turns of an illustrated chapter (0); frames at rest after link jumps, on an image page and after returning from Safari; and the memory breakdown #133 asks for. No Rune bump is planned, so rule 13 owes nothing (#176's bump was walked in #162).
 
 ---
 
