@@ -39,7 +39,7 @@ Moving the **reading position** one **page** forward or back. A turn that crosse
 _Avoid_: Chapter transition, swipe (a swipe is one way to ask for a turn)
 
 **Link region**:
-The part of a **page** a link covers, with the link's target as the book wrote it. A link split across lines or pages has one region on each. An image inside a link is a link region too. Tapping a link region follows the link, and that wins over a **page turn** tap.
+The part of a **page** a link covers, with the link's target as the book wrote it. A link has one region on each page it reaches, made of one piece per line it covers there. An image inside a link is a link region too. Tapping a link region follows the link, and that wins over a **page turn** tap.
 _Avoid_: Hotspot, hit area
 
 ## The library
