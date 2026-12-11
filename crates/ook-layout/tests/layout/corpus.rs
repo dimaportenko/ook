@@ -244,6 +244,8 @@ fn sweep_document(
             .map_err(|why| failed(viewport, "page_of_anchor_of_is_identity", why))?;
         invariants::pages_tile_the_chapter(chapter, &blocks)
             .map_err(|why| failed(viewport, "pages_tile_the_chapter", why))?;
+        invariants::heading_levels_are_the_blocks(chapter, &blocks)
+            .map_err(|why| failed(viewport, "heading_levels_are_the_blocks", why))?;
         invariants::anchor_serialization_round_trips(chapter)
             .map_err(|why| failed(viewport, "anchor_serialization_round_trips", why))?;
         for (other, to) in chapters.iter().zip(&VIEWPORTS).filter(|(_, to)| *to != viewport) {

@@ -189,6 +189,26 @@ pub mod invariants {
         Ok(())
     }
 
+    /// The chapter's heading levels (#174), which the book view reads in place of a block pass of
+    /// its own, are those of `blocks`' text blocks, index for index, and there are none past
+    /// them. `blocks` is as in [`pages_tile_the_chapter`].
+    pub fn heading_levels_are_the_blocks(chapter: &Chapter, blocks: &BlockTree) -> Result<(), String> {
+        let blocks = blocks.text_blocks();
+        for (i, block) in blocks.iter().enumerate() {
+            let (laid, parsed) = (chapter.heading_level(i), block.heading_level());
+            if laid != parsed {
+                return Err(format!(
+                    "text block {i} <{}>: level {laid:?}, its tag's {parsed:?}",
+                    block.tag
+                ));
+            }
+        }
+        match chapter.heading_level(blocks.len()) {
+            None => Ok(()),
+            Some(level) => Err(format!("a level {level} past the last of {} text blocks", blocks.len())),
+        }
+    }
+
     /// Whether page `page` holds the char `anchor` names: one of its lines comes from that
     /// element and covers that offset.
     fn holds(chapter: &Chapter, page: usize, anchor: &TextAnchor) -> bool {
@@ -204,7 +224,7 @@ pub mod invariants {
     ///
     /// `blocks` is `ReaderEngine::blocks` under the resources the chapter was laid out with, and
     /// each line's segment must name its block by that list's index and element: so this also
-    /// pins that the two block passes agree (#156), which `ook-ui`'s heading levels rely on.
+    /// pins that the two block passes agree (#156).
     pub fn pages_tile_the_chapter(chapter: &Chapter, blocks: &BlockTree) -> Result<(), String> {
         let blocks = blocks.text_blocks();
         if blocks.is_empty() {
