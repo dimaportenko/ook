@@ -229,6 +229,14 @@ pub struct BlockTree {
     pub body: ContainerBlock,
 }
 
+impl TextBlock {
+    /// The heading level of the block's tag: 1 for `h1` up to 6 for `h6`.
+    pub fn heading_level(&self) -> Option<u32> {
+        let level = self.tag.strip_prefix('h')?.parse().ok()?;
+        (1..=6).contains(&level).then_some(level)
+    }
+}
+
 impl BlockTree {
     /// Every text block, in reading order.
     pub fn text_blocks(&self) -> Vec<&TextBlock> {

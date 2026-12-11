@@ -1411,9 +1411,9 @@ fn a11y_named<'a>(tree: &'a serde_json::Value, name: &str) -> Option<&'a serde_j
     children.into_iter().find_map(|c| a11y_named(c, name))
 }
 
-/// #156: the worker gives heading levels by text-block index from one block pass and lays the
-/// pages out in another. Both read the book's stylesheets, so a block the book hides shifts
-/// neither, and VoiceOver's headings stay on the headings.
+/// #156: the worker gives heading levels by text-block index, from the parse that lays the pages
+/// out (#174), under the book's stylesheets: a block the book hides shifts neither, and
+/// VoiceOver's headings stay on the headings.
 #[test]
 fn headings_follow_author_display_none() {
     let rt = runtime(Services {
@@ -1435,6 +1435,18 @@ fn headings_follow_author_display_none() {
         assert_eq!(node["role"], role, "{node}");
         assert_eq!(node["level"].as_u64(), level, "{node}");
     }
+}
+
+/// #174: laying a chapter out parses and cascades it once, heading levels included: no second
+/// pass for them, which cost Eliot's longest chapter 43–46 ms on the iPhone (#161).
+#[test]
+fn a_lay_out_parses_its_chapter_once() {
+    let (rt, _) = league();
+    let parses = testing::parses_per_layout(&rt);
+    let mut laid: Vec<usize> = parses.iter().map(|&(spine, _)| spine).collect();
+    laid.sort_unstable();
+    assert_eq!(laid, [2, 3, 4], "the focus window's layouts: {parses:?}");
+    assert!(parses.iter().all(|&(_, n)| n == 1), "parses per layout: {parses:?}");
 }
 
 /// A book opens on the first content document with text the book shows (#156): a title page
