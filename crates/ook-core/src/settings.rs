@@ -34,9 +34,9 @@ impl Theme {
     }
 }
 
-/// The book font. Publisher uses the book's embedded fonts, falling back to Literata when it
-/// embeds none (which is every book until slice 7). The others are bundled faces (#18); only
-/// Literata (Old style) is bundled so far.
+/// The book font. Publisher uses the book's embedded fonts as its `font-family` lists name them,
+/// falling back to Literata where it embeds none or one fails to load (#183). The others are
+/// bundled faces (#18); only Literata (Old style) is bundled so far.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
 pub enum FontFamily {
     #[default]

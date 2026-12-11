@@ -130,6 +130,123 @@ fn depth_goes_negative(s: &str) -> bool {
     false
 }
 
+/// An `@font-face` rule, as the pre-pass reads it (#183): what a book's embedded font is called
+/// and where its files are.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FontFaceRule {
+    /// `font-family`, unquoted.
+    pub family: String,
+    /// `src`'s `url(…)`s in order, as written (a [`crate::Stylesheet`]'s are resolved to zip
+    /// paths). `local(…)` is dropped (no system fonts, ADR-0001) and so are `format(…)` hints:
+    /// the format is sniffed from the bytes.
+    pub sources: Vec<String>,
+    /// `font-weight`: `normal` (400), `bold` (700) or a number; a range takes its first value.
+    pub weight: u16,
+    /// `font-style: italic` or `oblique`.
+    pub italic: bool,
+}
+
+/// The `@font-face` rules of a stylesheet, in order: at the top level, and inside an `@media` or
+/// `@supports` the pre-pass unwraps. A rule with no family or no `url(…)` is dropped, and so are
+/// `unicode-range` and `font-display` (the whole font registers).
+pub fn font_faces(css: &str) -> Vec<FontFaceRule> {
+    let mut out = Vec::new();
+    faces_in(css, &mut out);
+    out
+}
+
+fn faces_in(css: &str, out: &mut Vec<FontFaceRule>) {
+    let mut s = Scanner::new(css);
+    while s.skip_space_and_comments() {
+        if s.peek() == Some('@') {
+            s.bump();
+            let name = s.ident().to_ascii_lowercase();
+            let prelude = s.until(&[';', '{']);
+            match s.peek() {
+                Some('{') => {
+                    s.bump();
+                    let body = s.block();
+                    match name.as_str() {
+                        "font-face" => out.extend(font_face(body)),
+                        "media" if media_applies(prelude) && !prelude.trim().is_empty() => faces_in(body, out),
+                        "supports" if supports_applies(prelude) => faces_in(body, out),
+                        _ => {}
+                    }
+                }
+                Some(_) => s.bump(),
+                None => {}
+            }
+        } else {
+            s.until(&['{', '}']);
+            if s.peek() == Some('{') {
+                s.bump();
+                s.block();
+            } else if s.peek().is_some() {
+                s.bump();
+            }
+        }
+    }
+}
+
+/// An `@font-face` block's descriptors.
+fn font_face(body: &str) -> Option<FontFaceRule> {
+    let mut face = FontFaceRule {
+        family: String::new(),
+        sources: Vec::new(),
+        weight: 400,
+        italic: false,
+    };
+    let mut s = Scanner::new(body);
+    while s.skip_space_and_comments() {
+        let name = s.until(&[':', ';']).trim().to_ascii_lowercase();
+        if s.peek() != Some(':') {
+            s.bump();
+            continue;
+        }
+        s.bump();
+        let value = s.until(&[';']).trim();
+        s.bump();
+        match name.as_str() {
+            "font-family" => face.family = unquote(value).trim().to_owned(),
+            "src" => face.sources = sources(value),
+            "font-weight" => {
+                let first = value.split_ascii_whitespace().next().unwrap_or("");
+                face.weight = match first.to_ascii_lowercase().as_str() {
+                    "bold" => 700,
+                    "normal" => 400,
+                    n => n.parse::<f32>().map_or(400, |w| w.clamp(1.0, 1000.0) as u16),
+                };
+            }
+            "font-style" => {
+                let first = value.split_ascii_whitespace().next().unwrap_or("").to_ascii_lowercase();
+                face.italic = first == "italic" || first == "oblique";
+            }
+            _ => {}
+        }
+    }
+    (!face.family.is_empty() && !face.sources.is_empty()).then_some(face)
+}
+
+/// The `url(…)`s of a `src` list, in order.
+fn sources(value: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut s = Scanner::new(value);
+    while s.skip_space_and_comments() {
+        let item = s.until(&[',']).trim();
+        s.bump();
+        // `url(a.woff) format("woff")`: the format hint is after the url's own `)`.
+        if let Some(after) = strip_prefix_ignore_case(item, "url(")
+            && let Some(end) = after.find(')')
+        {
+            let url = unquote(after[..end].trim());
+            if !url.is_empty() {
+                out.push(url);
+            }
+        }
+    }
+    out
+}
+
 /// A list of statements (a sheet, or the inside of an unwrapped `@media`/`@supports`).
 fn statements(css: &str, out: &mut String) {
     let mut s = Scanner::new(css);

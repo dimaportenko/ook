@@ -14,7 +14,7 @@ pub mod toc;
 
 pub use anchor::{AnchorParseError, Position, TextAnchor};
 pub use config::Config;
-pub use epub::{BookMeta, LinkTarget, Publication, Resource};
+pub use epub::{BookMeta, Encrypted, LinkTarget, Publication, Resource};
 pub use library::{ImportSummary, Importer, Library, Staged};
 pub use nav::{Awaited, Move, Navigator, Spot, Target};
 pub use reader::{chapter_label, page_label};

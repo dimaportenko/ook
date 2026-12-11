@@ -227,15 +227,17 @@ const PROPERTIES: &[(&str, Apply)] = &[
         s.break_inside = inside_avoid(v).or(s.break_inside)
     }),
     // Inline type (#159).
-    ("font-family", |s, value, v| {
-        s.monospace = match v {
-            // Inherited, so `inherit` and `unset` take the parent's (a `pre code` stays mono).
-            "inherit" | "unset" => None,
-            // The initial family is the reader's.
-            "initial" => Some(false),
-            // `revert` would roll back to the RS defaults' value: not modelled, so dropped.
-            "revert" | "revert-layer" => s.monospace,
-            _ => Some(names_monospace(value)),
+    ("font-family", |s, value, v| match v {
+        // Inherited, so `inherit` and `unset` take the parent's (a `pre code` stays mono).
+        "inherit" | "unset" => (s.monospace, s.font_family) = (None, None),
+        // The initial family is the reader's.
+        "initial" => (s.monospace, s.font_family) = (Some(false), Some(FontFamilies::default())),
+        // `revert` would roll back to the RS defaults' value: not modelled, so dropped.
+        "revert" | "revert-layer" => {}
+        _ => {
+            let families = FontFamilies::parse(value);
+            s.monospace = Some(families.names_monospace());
+            s.font_family = Some(families);
         }
     }),
     ("font-variant", |s, _, v| s.font_variant(v)),
@@ -404,13 +406,105 @@ fn text_align(v: &str) -> Option<TextAlign> {
     })
 }
 
-/// Whether a `font-family` list names the generic `monospace` (unquoted, anywhere in it): the one
-/// family a book picks that the reader keeps, as IBM Plex Mono (#155, ADR-0002's addendum). Every
-/// other family is reader-owned, so the list says nothing else layout reads.
-fn names_monospace(value: &str) -> bool {
-    value
-        .split(',')
-        .any(|family| family.trim().eq_ignore_ascii_case("monospace"))
+/// An element's `font-family` list as the book wrote it (#183), in its order: what typesetting
+/// turns into a font stack, under the Publisher font choice (ADR-0002). Empty is the reader's
+/// font. Shared, so inheriting it copies a pointer; the empty list holds none, since
+/// `Arc<[T]>::default()` is one static allocation whose count every thread would bump on every
+/// style it clones.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct FontFamilies(Option<Arc<[FamilyName]>>);
+
+/// One entry of a `font-family` list.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FamilyName {
+    /// A family name, quoted or not, as written: an `@font-face` family the book embeds, or a
+    /// system font, which is skipped (ADR-0001).
+    Named(String),
+    /// A generic family that stands for the reading font: `serif`, `sans-serif`, `cursive`,
+    /// `fantasy`, `system-ui` and the other generics but one.
+    Reading,
+    /// The generic `monospace`: IBM Plex Mono (ADR-0002's addendum).
+    Monospace,
+}
+
+impl FontFamilies {
+    /// A `font-family` value: comma-separated names, each quoted (a name, whatever it says) or
+    /// unquoted (a generic keyword, or words joined by single spaces). An entry that is neither
+    /// (an unclosed quote, a stray token) is dropped.
+    fn parse(value: &str) -> FontFamilies {
+        let mut out = Vec::new();
+        for item in value.split(',') {
+            let item = item.trim();
+            let quoted = ['"', '\'']
+                .into_iter()
+                .find(|&q| item.len() >= 2 && item.starts_with(q) && item.ends_with(q));
+            if let Some(q) = quoted {
+                let name = item[1..item.len() - 1].trim();
+                if !name.is_empty() && !name.contains(q) {
+                    out.push(FamilyName::Named(name.to_owned()));
+                }
+                continue;
+            }
+            let words: Vec<&str> = item.split_ascii_whitespace().collect();
+            if words.is_empty() || words.iter().any(|w| w.contains(['"', '\'', '(', ')', ';'])) {
+                continue;
+            }
+            out.push(match words.as_slice() {
+                [w] if w.eq_ignore_ascii_case("monospace") => FamilyName::Monospace,
+                [w] if GENERIC_FAMILIES.iter().any(|g| w.eq_ignore_ascii_case(g)) => FamilyName::Reading,
+                _ => FamilyName::Named(words.join(" ")),
+            });
+        }
+        FontFamilies((!out.is_empty()).then(|| out.into()))
+    }
+
+    /// Whether the list names the generic `monospace` (unquoted, anywhere in it): its text is
+    /// set as monospace text (#155, ADR-0002's addendum).
+    pub fn names_monospace(&self) -> bool {
+        self.iter().any(|f| *f == FamilyName::Monospace)
+    }
+
+    /// Whether it names a family (not only generics).
+    pub fn names_a_family(&self) -> bool {
+        self.iter().any(|f| matches!(f, FamilyName::Named(_)))
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = &FamilyName> {
+        self.0.iter().flat_map(|families| families.iter())
+    }
+}
+
+/// CSS's generic families other than `monospace` (CSS Fonts 4): each is the reading font.
+const GENERIC_FAMILIES: &[&str] = &[
+    "serif",
+    "sans-serif",
+    "cursive",
+    "fantasy",
+    "system-ui",
+    "ui-serif",
+    "ui-sans-serif",
+    "ui-monospace",
+    "ui-rounded",
+    "math",
+    "emoji",
+    "fangsong",
+];
+
+impl fmt::Display for FontFamilies {
+    /// As a list: `"OldStandard", serif, monospace` (every generic but `monospace` is `serif`).
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        for (i, family) in self.iter().enumerate() {
+            if i > 0 {
+                write!(f, ", ")?;
+            }
+            match family {
+                FamilyName::Named(name) => write!(f, "{name:?}")?,
+                FamilyName::Reading => write!(f, "serif")?,
+                FamilyName::Monospace => write!(f, "monospace")?,
+            }
+        }
+        Ok(())
+    }
 }
 
 /// `letter-spacing` or `word-spacing`: a length (not a percentage) or `normal`, which is 0.
@@ -858,6 +952,8 @@ pub struct ComputedStyle {
     pub rtl: bool,
     /// Set in the monospace face (the generic `monospace`, #159). Inherited.
     pub monospace: bool,
+    /// The book's `font-family` list (#183). Inherited.
+    pub font_family: FontFamilies,
     /// `hyphens` (#160). Inherited.
     pub hyphens: Hyphens,
     /// The hyphenation dictionary for its text: the language of the nearest `xml:lang` or
@@ -907,6 +1003,7 @@ impl ComputedStyle {
             text_transform: TextTransform::None,
             rtl: false,
             monospace: false,
+            font_family: FontFamilies::default(),
             hyphens: Hyphens::Manual,
             dictionary: None,
             text_align_last: None,
@@ -1058,6 +1155,7 @@ struct Specified {
     break_after: Option<Break>,
     break_inside: Option<bool>,
     monospace: Option<bool>,
+    font_family: Option<FontFamilies>,
     caps: Option<Caps>,
     /// `font-variant-numeric`, both its parts.
     numeric: Option<Numeric>,
@@ -1335,6 +1433,7 @@ impl Specified {
             text_transform: self.text_transform.unwrap_or(parent.text_transform),
             rtl: self.rtl.unwrap_or(parent.rtl),
             monospace: self.monospace.unwrap_or(parent.monospace),
+            font_family: self.font_family.clone().unwrap_or_else(|| parent.font_family.clone()),
             hyphens: self.hyphens.unwrap_or(parent.hyphens),
             dictionary: self.dictionary.unwrap_or(parent.dictionary),
             text_align_last: self.text_align_last.unwrap_or(parent.text_align_last),

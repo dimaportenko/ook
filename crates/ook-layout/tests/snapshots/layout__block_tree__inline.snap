@@ -44,5 +44,6 @@ container <body> body · 16.0pt/1.40
   text <p> 11 · 16.0pt/1.40 justify indent 24.0
     "“Kindly look her up in my index, Doctor,” murmured Holmes. Born in New Jersey, C"… (99 chars)
     · 16.0pt w400 monospace "index"
-    · 16.0pt w400 monospace "Born in New Jersey"
+    · 16.0pt w400 monospace family "Courier New", "Courier", monospace "Born in New Jersey"
     · 16.0pt w400 monospace "Contralto"
+    · 16.0pt w400 family "Georgia", serif "La Scala"

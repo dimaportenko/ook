@@ -22,3 +22,9 @@ We chose this because a native engine has no `var()` to lean on, and a post-casc
 - **Why:** monospace is a semantic choice (columns, code), not a look, and no reading font keeps columns. Plex Mono is bundled (OFL, `crates/ook-layout/fonts/IBMPlexMono-OFL.txt`), never a system font (ADR-0001).
 - **Small caps in Plex Mono are synthesized:** it has no `smcp`, so `font-variant: small-caps` there shapes lowercase letters as capitals at 0.7 of the size; the page text keeps the source's case. Literata's own `smcp`/`c2sc` are used where it sets the text.
 - **List markers** follow their item's family (as CSS's `::marker` inherits from the `li`), not the item's first run: an item that opens with `<code>` keeps a reading-font number.
+
+## Addendum: slice 7, the Publisher stack (#183)
+
+> **Approval delegated.** Written with #183 under the user's "yes" to the slice-7 check-ins (#180's decision 8).
+
+- **Under the Publisher font choice, the book's `font-family` list is a font stack in its own order** (ADR-0001's slice-7 addendum): the families the book embeds keep their place, every generic but `monospace` is the reading font at its place, `monospace` is Plex Mono at its place, any other name is skipped, and Literata and Plex Mono end it. So the slice-6 addendum's "every other family in it is replaced by the reading font" now holds only for names the book doesn't embed. The other font choices are slice 8's (the reading font would lead, the embedded families following as fallback only); until then nothing sets one, and `typeset` builds the Publisher stack.

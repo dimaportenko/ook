@@ -186,6 +186,33 @@ impl Publication {
         self.epub.read_resource_bytes(format!("/{href}")).ok()
     }
 
+    /// The package's unique identifier: the `dc:identifier` the package's `unique-identifier`
+    /// names, as written (#183: the key font obfuscation is derived from).
+    pub fn unique_identifier(&self) -> Option<String> {
+        self.epub.metadata().identifier().map(|i| i.value().to_owned())
+    }
+
+    /// The manifest's stylesheets (media type `text/css`), as zip paths in manifest order: the
+    /// sheets whose `@font-face` rules a book's fonts come from (#183).
+    pub fn stylesheets(&self) -> Vec<String> {
+        self.epub
+            .manifest()
+            .iter()
+            // rbook lowercases media types.
+            .filter(|entry| entry.media_type().trim() == "text/css")
+            .map(|entry| entry.href().decode().trim_start_matches('/').to_owned())
+            .collect()
+    }
+
+    /// The files `META-INF/encryption.xml` lists, each with its algorithm (#183): obfuscated
+    /// fonts, or files under DRM. Empty when there's no such file or it doesn't parse.
+    pub fn encrypted(&self) -> Vec<Encrypted> {
+        match self.epub.read_resource_bytes("/META-INF/encryption.xml") {
+            Ok(bytes) => encryption_entries(&String::from_utf8_lossy(&bytes)),
+            Err(_) => Vec::new(),
+        }
+    }
+
     /// The file at zip path `href` (with or without a leading `/`). The manifest's declared
     /// media type beats a guess from the extension.
     pub fn resource(&self, href: &str) -> Option<Resource> {
@@ -199,6 +226,48 @@ impl Publication {
         let bytes = self.epub.read_resource_bytes(path).ok()?;
         Some(Resource { media_type, bytes })
     }
+}
+
+/// A file `META-INF/encryption.xml` lists: its zip path and the algorithm it's encrypted or
+/// obfuscated with, as the book wrote it (`http://www.idpf.org/2008/embedding` is IDPF's font
+/// obfuscation, `http://ns.adobe.com/pdf/enc#RC` Adobe's; anything else is DRM to a reader).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Encrypted {
+    pub href: String,
+    pub algorithm: String,
+}
+
+/// IDPF's font obfuscation algorithm (EPUB 3 OCF, "Font Obfuscation").
+pub const IDPF_OBFUSCATION: &str = "http://www.idpf.org/2008/embedding";
+/// Adobe's font obfuscation algorithm.
+pub const ADOBE_OBFUSCATION: &str = "http://ns.adobe.com/pdf/enc#RC";
+
+/// The entries of an `encryption.xml`: each `EncryptedData`'s `CipherReference` URI (a path from
+/// the container's root, percent-decoded) and its `EncryptionMethod`'s algorithm. Entries missing
+/// either are skipped; XML that doesn't parse gives none (with a warning).
+fn encryption_entries(xml: &str) -> Vec<Encrypted> {
+    let doc = match roxmltree::Document::parse(xml) {
+        Ok(doc) => doc,
+        Err(e) => {
+            log::warn!("META-INF/encryption.xml doesn't parse ({e}): no file is read as encrypted");
+            return Vec::new();
+        }
+    };
+    fn named<'a, 'i>(node: roxmltree::Node<'a, 'i>, name: &str) -> Option<roxmltree::Node<'a, 'i>> {
+        node.descendants()
+            .find(|n| n.is_element() && n.tag_name().name() == name)
+    }
+    doc.descendants()
+        .filter(|n| n.is_element() && n.tag_name().name() == "EncryptedData")
+        .filter_map(|data| {
+            let algorithm = named(data, "EncryptionMethod")?.attribute("Algorithm")?.trim();
+            let uri = named(data, "CipherReference")?.attribute("URI")?.trim();
+            Some(Encrypted {
+                href: percent_decode(uri).trim_start_matches('/').to_owned(),
+                algorithm: algorithm.to_owned(),
+            })
+        })
+        .collect()
 }
 
 pub fn extension_for(media_type: &str) -> Option<&'static str> {
@@ -617,6 +686,54 @@ mod test {
             Publication::from_bytes(bytes).unwrap_err().to_string(),
             "not a zip archive, so not an EPUB"
         );
+    }
+
+    /// A package whose `unique-identifier` names the second of two identifiers, with two
+    /// stylesheets (one in a folder, percent-encoded) among other files.
+    const FONTS_OPF: &str = r#"<?xml version="1.0" encoding="utf-8"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="uid"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="isbn">urn:isbn:9780000000000</dc:identifier><dc:identifier id="uid"> urn:uuid:0123-4567 </dc:identifier><dc:title>X</dc:title><dc:language>en</dc:language></metadata><manifest><item id="a" href="a.xhtml" media-type="application/xhtml+xml"/><item id="s1" href="book.css" media-type="text/css"/><item id="f" href="fonts/a.otf" media-type="font/otf"/><item id="s2" href="css/my%20fonts.css" media-type="TEXT/CSS"/></manifest><spine><itemref idref="a"/></spine></package>"#;
+
+    const ENCRYPTION: &str = r#"<?xml version="1.0"?><encryption xmlns="urn:oasis:names:tc:opendocument:xmlns:container" xmlns:enc="http://www.w3.org/2001/04/xmlenc#"><enc:EncryptedData><enc:EncryptionMethod Algorithm="http://www.idpf.org/2008/embedding"/><enc:CipherData><enc:CipherReference URI="fonts/a.otf"/></enc:CipherData></enc:EncryptedData><EncryptedData xmlns="http://www.w3.org/2001/04/xmlenc#"><EncryptionMethod Algorithm="http://www.w3.org/2001/04/xmlenc#aes128-cbc"/><KeyInfo/><CipherData><CipherReference URI="/fonts/my%20b.ttf"/></CipherData></EncryptedData><enc:EncryptedData><enc:CipherData><enc:CipherReference URI="no-method.ttf"/></enc:CipherData></enc:EncryptedData><enc:EncryptedData><enc:EncryptionMethod/><enc:CipherData><enc:CipherReference URI="no-algorithm.ttf"/></enc:CipherData></enc:EncryptedData></encryption>"#;
+
+    /// #183: the key font obfuscation is derived from is the identifier the package names as
+    /// unique (not the first), as written; the manifest's stylesheets are its `text/css` items,
+    /// whatever the media type's case, as decoded zip paths.
+    #[test]
+    fn reads_the_unique_identifier_and_the_manifest_stylesheets() {
+        let files = [("META-INF/container.xml", CONTAINER), ("content.opf", FONTS_OPF)];
+        let book = Publication::open(epub_with("fonts.epub", &files)).expect("it opens");
+
+        assert_eq!(
+            book.unique_identifier().as_deref().map(str::trim),
+            Some("urn:uuid:0123-4567")
+        );
+        assert_eq!(book.stylesheets(), ["book.css", "css/my fonts.css"]);
+        assert_eq!(book.encrypted(), [], "no encryption.xml: nothing is encrypted");
+    }
+
+    /// #183: `encryption.xml`'s entries, with or without a namespace prefix, each URI a decoded
+    /// zip path from the container's root; an entry with no method or no algorithm is skipped, and XML that
+    /// doesn't parse lists nothing.
+    #[test]
+    fn reads_the_encryption_entries() {
+        let files = [
+            ("META-INF/container.xml", CONTAINER),
+            ("content.opf", FONTS_OPF),
+            ("META-INF/encryption.xml", ENCRYPTION),
+        ];
+        let book = Publication::open(epub_with("encrypted.epub", &files)).expect("it opens");
+        let entry = |href: &str, algorithm: &str| Encrypted {
+            href: href.to_owned(),
+            algorithm: algorithm.to_owned(),
+        };
+
+        assert_eq!(
+            book.encrypted(),
+            [
+                entry("fonts/a.otf", IDPF_OBFUSCATION),
+                entry("fonts/my b.ttf", "http://www.w3.org/2001/04/xmlenc#aes128-cbc"),
+            ]
+        );
+        assert_eq!(encryption_entries("<encryption><EncryptedData>"), []);
     }
 
     const DANGLING_OPF: &str = r#"<?xml version="1.0" encoding="utf-8"?><package xmlns="http://www.idpf.org/2007/opf" version="2.0" unique-identifier="id"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">x</dc:identifier><dc:title>X</dc:title><dc:language>en</dc:language></metadata><manifest><item id="a" href="a.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="a"/><itemref idref="nope"/></spine></package>"#;

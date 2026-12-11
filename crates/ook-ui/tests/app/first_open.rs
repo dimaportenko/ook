@@ -7,9 +7,11 @@
 //!
 //! Each row opens the book from a library, by a tap on its cover, three times in fresh runtimes:
 //! pg1661 at spine 3 (a stored position at its start), an illustrated page of `pgimg-1342` (a
-//! stored position at the illustration's own `path:0`), and `pgimg-1342` freshly imported (no
-//! stored position: it opens on its cover). `pgimg-1342` is the corpus's (`just corpus` downloads
-//! it); without it those rows print that they're skipped.
+//! stored position at the illustration's own `path:0`), `pgimg-1342` freshly imported (no
+//! stored position: it opens on its cover), and `idpf-wasteland-otf-obf` freshly imported (its
+//! three IDPF-obfuscated OpenType faces register at open, #183). `pgimg-1342` and the wasteland
+//! are the corpus's (`just corpus` downloads them); without them those rows print that they're
+//! skipped.
 
 use std::time::{Duration, Instant};
 
@@ -66,6 +68,7 @@ fn report(row: &str, run: usize, t: &FirstOpen) {
     };
     let steps = [
         ("publication opened", t.publication_opened),
+        ("fonts registered", t.fonts_registered),
         ("Opened taken in", t.opened_taken),
         ("Job::Layout received", t.layout_received),
         ("paginate done", t.paginated),
@@ -77,11 +80,13 @@ fn report(row: &str, run: usize, t: &FirstOpen) {
         ("frame with its pixels", t.frame),
     ];
     let timeline: Vec<String> = steps.iter().map(|(name, s)| format!("{name} {}", ms(at(*s)))).collect();
-    // The worker's own work: opening (the engine's fonts and the publication), paginate, the
-    // text layers, the raster with its images. The rest is waiting: for the view's next job, for
-    // the next frame.
+    // The worker's own work: opening (the engine's bundled fonts and the publication), the
+    // book's embedded fonts, paginate, the text layers, the raster with its images. The rest is
+    // waiting: for the view's next job, for the next frame. The embedded fonts register while
+    // the view takes `Opened` in, so their span overlaps that wait.
     let work = [
         ("open", span(t.open, t.publication_opened)),
+        ("fonts", span(t.publication_opened, t.fonts_registered)),
         ("paginate", span(t.layout_received, t.paginated)),
         ("texts", span(t.paginated, t.laid_sent)),
         ("raster", span(t.raster_received, t.rastered)),
@@ -122,6 +127,7 @@ fn first_open_records_every_step_in_order() {
     let steps = [
         ("open", t.open),
         ("publication_opened", t.publication_opened),
+        ("fonts_registered", t.fonts_registered),
         ("opened_taken", t.opened_taken),
         ("layout_received", t.layout_received),
         ("paginated", t.paginated),
@@ -138,6 +144,7 @@ fn first_open_records_every_step_in_order() {
     let at = |name: &str| steps.iter().find(|(n, _)| *n == name).and_then(|(_, s)| *s).unwrap();
     for chain in [
         &["open", "publication_opened", "opened_taken"][..],
+        &["publication_opened", "fonts_registered", "layout_received"],
         &["layout_received", "paginated", "laid_sent", "landed"],
         &["raster_received", "rastered", "drawn_taken", "frame"],
         &["landed", "frame"],
@@ -161,15 +168,20 @@ fn first_open_pg1661_spine_3() {
 
 /// `pgimg-1342` from the corpus, or `None` (with a message) when it isn't downloaded.
 fn pgimg_1342() -> Option<Vec<u8>> {
+    corpus_book("pgimg-1342")
+}
+
+/// The corpus's `name`.epub, or `None` (with a message) when it isn't downloaded.
+fn corpus_book(name: &str) -> Option<Vec<u8>> {
     let dir = std::env::var_os("OOK_CORPUS")
         .map(std::path::PathBuf::from)
         .unwrap_or_else(|| ook_testkit::workspace_root().join("corpus"));
-    let path = dir.join("pgimg-1342.epub");
+    let path = dir.join(format!("{name}.epub"));
     match std::fs::read(&path) {
         Ok(bytes) => Some(bytes),
         Err(e) => {
             eprintln!(
-                "first_open_pgimg_1342: skipped, no {} ({e}): run `just corpus`",
+                "first_open {name}: skipped, no {} ({e}): run `just corpus`",
                 path.display()
             );
             None
@@ -227,4 +239,15 @@ fn first_open_pgimg_1342_illustration() {
 fn first_open_pgimg_1342_fresh() {
     let Some(bytes) = pgimg_1342() else { return };
     row("pgimg_1342_fresh", &bytes, None);
+}
+
+/// The Waste Land, freshly imported: its first spine document is the poem, set in the book's
+/// own Old Standard, three IDPF-obfuscated OpenType faces registered at open (#183).
+#[test]
+#[ignore = "timing: run with `just perf`"]
+fn first_open_wasteland_otf_obf() {
+    let Some(bytes) = corpus_book("idpf-wasteland-otf-obf") else {
+        return;
+    };
+    row("wasteland_otf_obf", &bytes, None);
 }

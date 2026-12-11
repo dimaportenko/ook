@@ -1,0 +1,58 @@
+---
+source: crates/ook-layout/tests/layout/fonts.rs
+expression: out
+---
+--- page 1
+0:0..9           Chapter 1
+1:0..82          It is a truth universally acknowledged, that a single man in possession of a good
+1:82..117        fortune, must be in want of a wife.
+2:0..77          However little known the feelings or views of such a man may be on his first
+2:77..102        entering a neighbourhood,
+3:0..69          this truth is so well fixed in the minds of the surrounding families,
+4:0..77          that he is considered as the rightful property of some one or other of their
+4:77..87         daughters.
+5:0..70          My dear Mr. Bennet, said his lady to him one day, have you heard that
+5:70..102        Netherfield Park is let at last?
+6:0..35          Mr. Bennet replied that he had not.
+7:0..79          But it is, returned she; for Mrs. Long has just been here, and she told me all
+7:79..88         about it.
+8:0..28          Mr. Bennet made no answer Ӄ.
+9:0..43          Do not you want to know who has taken it Ӄ?
+10:0..48         You want to tell me, and I have no objection to
+10:48..61        hearing it Ӄ.
+11:0..27         This was invitation enough.
+12:0..27         This was invitation enough.
+13:0..28         Why, my dear, you must know,
+14:0..65         Mrs. Long says that Netherfield is taken by a young man of large
+14:65..73        fortune.
+15:0..21         Upright, but slanted.
+16:0..19         Regular, but heavy.
+17:0..45         In the reading font, a script span, and back.
+18/0:0..16       A numbered item.
+--- faces
+Chapter 1                                Ook Fixture Script
+It is a truth universally acknowledged,  Ook Fixture Script
+fortune, must be in want of a wife.      Ook Fixture Script
+However little known the feelings or vie Ook Fixture Script
+entering a neighbourhood,                Ook Fixture Script
+this truth is so well fixed in the minds Ook Fixture Script
+that he is considered as the rightful pr Ook Fixture Script
+daughters.                               Ook Fixture Script
+My dear Mr. Bennet, said his lady to him Literata
+Netherfield Park is let at last?         Literata
+Mr. Bennet replied that he had not.      Literata
+But it is, returned she; for Mrs. Long h Ook Fixture Script
+about it.                                Ook Fixture Script
+Mr. Bennet made no answer Ӄ.             Literata, Ook Fixture Script
+Do not you want to know who has taken it Literata, Ook Fixture Script
+You want to tell me, and I have no objec IBM Plex Mono
+hearing it Ӄ.                            IBM Plex Mono, Ook Fixture Script
+This was invitation enough.              Ook Fixture Caps
+This was invitation enough.              Ook Fixture Script
+Why, my dear, you must know,             Ook Fixture Script
+Mrs. Long says that Netherfield is taken Literata
+fortune.                                 Literata
+Upright, but slanted.                    Ook Fixture Script, Ook Fixture Caps
+Regular, but heavy.                      Ook Fixture Script, Ook Fixture Caps
+In the reading font, a script span, and  Literata, Ook Fixture Script
+A numbered item.                         Ook Fixture Script

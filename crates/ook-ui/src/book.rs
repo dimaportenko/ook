@@ -29,8 +29,8 @@ use ook_core::{
     toc::entry_index_for_spine,
 };
 use ook_layout::{
-    BookEngine, Chapter, ChapterCache, ContentDocument, LayoutKey, Page, RasterContext, ReaderEngine, StylesheetCache,
-    Viewport, raster,
+    BookEngine, BookFonts, Chapter, ChapterCache, ContentDocument, LayoutKey, Page, RasterContext, ReaderEngine,
+    StylesheetCache, Viewport, raster,
 };
 use rune::{Pixels, PositionedText, Waker};
 
@@ -112,6 +112,9 @@ pub struct FirstOpen {
     pub open: Option<std::time::Instant>,
     /// The worker has the publication open and knows where to land.
     pub publication_opened: Option<std::time::Instant>,
+    /// The book's embedded fonts registered (#183): after `Opened` is sent, before the first
+    /// layout.
+    pub fonts_registered: Option<std::time::Instant>,
     /// The view took `Opened` in.
     pub opened_taken: Option<std::time::Instant>,
     /// The worker got the view's first `Job::Layout`.
@@ -1093,7 +1096,7 @@ fn run_worker(start: WorkerOpening, jobs: Receiver<Job>, updates: &Sender<Update
     };
     #[cfg(feature = "testing")]
     let source = opening.source.clone();
-    let engine = ReaderEngine::new();
+    let mut engine = ReaderEngine::new();
     if let Some(hold) = &hold {
         hold.wait_open();
     }
@@ -1114,6 +1117,12 @@ fn run_worker(start: WorkerOpening, jobs: Receiver<Job>, updates: &Sender<Update
         start,
         toc: book.toc().to_vec(),
     });
+    // The book's embedded fonts (#183), before any layout and while the view takes `Opened` in:
+    // the faces of every stylesheet in its manifest, so what a chapter can name doesn't depend on
+    // which chapter is laid out first. The engine is this book's, and ends with it.
+    engine.register_book_fonts(&BookFonts::of(&book), &book);
+    #[cfg(feature = "testing")]
+    mark(&first_open, |t| &mut t.fonts_registered);
     let mut w = Worker {
         book,
         engine,
@@ -1181,7 +1190,7 @@ impl Worker {
                     settings: ReadingSettings::default(),
                     viewport,
                     scale,
-                    // The bundled fonts are all there are until slice 6.
+                    // A book's fonts are fixed when it opens (#183): one font set per book.
                     font_set: 0,
                 };
                 self.key = Some((key, generation));

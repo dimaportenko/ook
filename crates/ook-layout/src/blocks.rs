@@ -18,8 +18,8 @@ use crate::image::{lone_image, serialize_svg, svg_size};
 use crate::page::ImageSource;
 use crate::sheets::resolve;
 use crate::style::{
-    Break, Cascade, ComputedStyle, Display, Element, Features, Hyphens, ListStyleType, ReplacedSize, Size, TextAlign,
-    TextTransform, VerticalAlign,
+    Break, Cascade, ComputedStyle, Display, Element, Features, FontFamilies, Hyphens, ListStyleType, ReplacedSize,
+    Size, TextAlign, TextTransform, VerticalAlign,
 };
 use crate::text;
 
@@ -219,6 +219,8 @@ pub struct InlineStyle {
     pub italic: bool,
     /// Set in the monospace face (#159).
     pub monospace: bool,
+    /// The book's `font-family` list, which typesetting makes its font stack (#183).
+    pub font_family: FontFamilies,
     pub features: Features,
     /// In points.
     pub letter_spacing: f32,
@@ -235,6 +237,7 @@ impl InlineStyle {
             font_weight: style.font_weight,
             italic: style.italic,
             monospace: style.monospace,
+            font_family: style.font_family.clone(),
             features: style.features.clone(),
             letter_spacing: style.letter_spacing,
             word_spacing: style.word_spacing,
@@ -262,6 +265,10 @@ impl InlineStyle {
     pub(crate) fn fmt_type(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         if self.monospace {
             write!(f, " monospace")?;
+        }
+        // Only a list that names a family says more than ` monospace` does (#183).
+        if self.font_family.names_a_family() {
+            write!(f, " family {}", self.font_family)?;
         }
         write!(f, "{}", self.features)?;
         if self.letter_spacing != 0.0 {

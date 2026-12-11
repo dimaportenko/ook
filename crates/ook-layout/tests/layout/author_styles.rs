@@ -5,10 +5,10 @@
 use crate::support;
 
 use ook_core::{ReadingSettings, Theme};
-use ook_layout::prepass::prepass;
+use ook_layout::prepass::{FontFaceRule, font_faces, prepass};
 use ook_layout::style::{ComputedStyle, TextAlign};
 use ook_layout::{
-    BlockTree, ContentDocument, NoResources, Page, RasterContext, ReaderEngine, ResourceResolver, raster,
+    BlockTree, ContentDocument, NoResources, Page, RasterContext, ReaderEngine, ResourceResolver, Stylesheet, raster,
 };
 use support::Files;
 
@@ -250,6 +250,47 @@ fn simple_supports_unwrapped() {
         @font-face { font-family: X; src: url(\"x.otf\") }
         @keyframes spin { from { a: b } }";
     assert_eq!(squeeze(&prepass(css)), "h1{a: 1 ;} h1{b: 2 ;} h1{c: 3 ;}");
+}
+
+/// #183: the pre-pass reads `@font-face` rules (and still drops them from the CSS): the family
+/// unquoted, `src`'s `url(…)`s in order (`local()` and `format()` dropped), the weight (a range
+/// takes its first value) and the style; at the top level and inside an `@media` or `@supports`
+/// it unwraps. A rule with no family or no `url(…)` is dropped.
+#[test]
+fn font_face_rules_are_read() {
+    let css = r#"@font-face { font-family: "Old Standard"; src: local("Old Standard"), url(fonts/a.woff2) format("woff2"), url('fonts/a.otf'); font-weight: bold; font-style: italic; unicode-range: U+0-7F; font-display: swap }
+        @font-face { font-family: Plain; src: url( b.ttf ); font-weight: 300 700; font-style: oblique 10deg }
+        @media screen { @font-face { font-family: 'In Media'; src: url(c.ttf) } }
+        @media print { @font-face { font-family: Printed; src: url(d.ttf) } }
+        @supports (font-size: 0) { @font-face { font-family: Supported; src: url(e.ttf) } }
+        @font-face { font-family: Local; src: local(Arial) }
+        @font-face { src: url(f.ttf) }
+        p { font-family: Plain }"#;
+    let face = |family: &str, sources: &[&str], weight: u16, italic: bool| FontFaceRule {
+        family: family.to_owned(),
+        sources: sources.iter().map(|s| s.to_string()).collect(),
+        weight,
+        italic,
+    };
+    assert_eq!(
+        font_faces(css),
+        [
+            face("Old Standard", &["fonts/a.woff2", "fonts/a.otf"], 700, true),
+            face("Plain", &["b.ttf"], 300, true),
+            face("In Media", &["c.ttf"], 400, false),
+            face("Supported", &["e.ttf"], 400, false),
+        ]
+    );
+    assert_eq!(squeeze(&prepass(css)), "p{font-family: Plain ;}");
+}
+
+/// #183: a sheet's `@font-face` sources are zip paths, resolved against the sheet's own href
+/// (percent-decoded); a web or `data:` URL drops out.
+#[test]
+fn font_face_sources_resolve_against_the_sheet() {
+    let css = "@font-face { font-family: A; src: url(../fonts/My%20Face.otf), url(https://example.com/a.woff), url(data:font/woff2;base64,AAAA), url(/root.ttf) }";
+    let sheet = Stylesheet::read("OEBPS/css/book.css", css.as_bytes());
+    assert_eq!(sheet.faces()[0].sources, ["OEBPS/fonts/My Face.otf", "root.ttf"]);
 }
 
 #[test]

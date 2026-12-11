@@ -1,0 +1,47 @@
+---
+source: crates/ook-layout/tests/layout/fonts.rs
+expression: tree.to_string()
+---
+container <body> body · 16.0pt/1.40
+  text <h1> 0 · 25.6pt/1.40 w700 center margin 38.4 0.0 25.6 0.0 break-after avoid family "Fixture WOFF2", serif
+    "Chapter 1"
+  text <p> 1 · 16.0pt/1.40 justify indent 24.0 margin 0.0 0.0 9.6 0.0 family "Fixture WOFF2", serif
+    "It is a truth universally acknowledged, that a single man in possession of a goo"… (117 chars)
+  text <p> 2 · 16.0pt/1.40 justify indent 24.0 margin 0.0 0.0 9.6 0.0 family "Fixture WOFF"
+    "However little known the feelings or views of such a man may be on his first ent"… (102 chars)
+  text <p> 3 · 16.0pt/1.40 justify indent 24.0 margin 0.0 0.0 9.6 0.0 family "Fixture Adobe"
+    "this truth is so well fixed in the minds of the surrounding families,"
+  text <p> 4 · 16.0pt/1.40 justify indent 24.0 margin 0.0 0.0 9.6 0.0 family "Fixture Second Source"
+    "that he is considered as the rightful property of some one or other of their dau"… (87 chars)
+  text <p> 5 · 16.0pt/1.40 justify indent 24.0 margin 0.0 0.0 9.6 0.0 family "Fixture Broken", serif
+    "My dear Mr. Bennet, said his lady to him one day, have you heard that Netherfiel"… (102 chars)
+  text <p> 6 · 16.0pt/1.40 justify indent 24.0 margin 0.0 0.0 9.6 0.0 family "Fixture DRM"
+    "Mr. Bennet replied that he had not."
+  text <p> 7 · 16.0pt/1.40 justify indent 24.0 margin 0.0 0.0 9.6 0.0 family "Times New Roman", "Times", "Fixture WOFF", serif
+    "But it is, returned she; for Mrs. Long has just been here, and she told me all a"… (88 chars)
+  text <p> 8 · 16.0pt/1.40 justify indent 24.0 margin 0.0 0.0 9.6 0.0 family serif, "Fixture WOFF"
+    "Mr. Bennet made no answer Ӄ."
+  text <p> 9 · 16.0pt/1.40 justify indent 24.0 margin 0.0 0.0 9.6 0.0 family "Fixture Nowhere", serif, "Fixture WOFF"
+    "Do not you want to know who has taken it Ӄ?"
+  text <p> 10 · 16.0pt/1.40 justify indent 24.0 margin 0.0 0.0 9.6 0.0 monospace family monospace, "Fixture WOFF"
+    "You want to tell me, and I have no objection to hearing it Ӄ."
+  text <p> 11 · 16.0pt/1.40 justify indent 24.0 margin 0.0 0.0 9.6 0.0 family "Fixture Caps" small-caps
+    "This was invitation enough."
+  text <p> 12 · 16.0pt/1.40 justify indent 24.0 margin 0.0 0.0 9.6 0.0 family "Fixture WOFF" small-caps
+    "This was invitation enough."
+  text <p> 13 · 16.0pt/1.40 justify indent 24.0 margin 0.0 0.0 9.6 0.0 family "Fixture Late", serif
+    "Why, my dear, you must know,"
+  text <p> 14 · 16.0pt/1.40 justify indent 24.0 margin 0.0 0.0 9.6 0.0 family "Fixture Inline", serif
+    "Mrs. Long says that Netherfield is taken by a young man of large fortune."
+  text <p> 15 · 16.0pt/1.40 justify indent 24.0 margin 0.0 0.0 9.6 0.0 family "Fixture Styled"
+    "Upright, but slanted."
+    · 16.0pt w400 italic family "Fixture Styled" "but slanted"
+  text <p> 16 · 16.0pt/1.40 justify indent 24.0 margin 0.0 0.0 9.6 0.0 family "Fixture Weighted"
+    "Regular, but heavy."
+    · 16.0pt w700 family "Fixture Weighted" "but heavy"
+  text <p> 17 · 16.0pt/1.40 justify indent 24.0 margin 0.0 0.0 9.6 0.0
+    "In the reading font, a script span, and back."
+    · 16.0pt w400 family "Fixture WOFF" "a script span"
+  container <ol> 18 · 16.0pt/1.40 margin 16.0 0.0 16.0 0.0 padding 0.0 0.0 0.0 32.0 family "Fixture WOFF"
+    text <li> 18/0 · 16.0pt/1.40 list-item decimal family "Fixture WOFF" · marker "1."
+      "A numbered item."

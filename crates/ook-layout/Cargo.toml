@@ -39,6 +39,11 @@ hypher = { version = "0.1.8", default-features = false, features = [
     "spanish",
     "italian",
 ] }
+# A book's embedded fonts (#183): WOFF and WOFF2 decoded to sfnt, pure Rust (MIT); WOFF 1's zlib
+# through the flate2 already in the tree. SHA-1 for IDPF's font obfuscation key: sha1_smol, no
+# dependencies (BSD-3-Clause).
+wuff = "0.2.10"
+sha1_smol = "1.0"
 log.workspace = true
 thiserror.workspace = true
 
