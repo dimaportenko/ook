@@ -16,7 +16,9 @@ Claims a reviewer re-checks rather than reads (slice 4 caught all three kinds st
 
 ## When CI is stuck
 
-A macOS job cancelled at ~15 min with no steps run means GitHub had no runner, not a failure. Don't wait on re-runs: run the same commands locally at the PR's head (in its worktree), then merge on that and say so in the PR (`CI <job> starved; ran locally on <sha>: …`).
+A macOS job cancelled at ~15 min with no steps run means GitHub had no runner, not a failure. So is a job still **pending** (queued, 0 steps run) several minutes after the push: it's starved too, it just hasn't timed out yet. (A job pending for seconds right after a push is only being scheduled.) Don't wait on re-runs: run the same commands locally at the PR's head (in its worktree), then merge on that and say so in the PR (`CI <job> starved; ran locally on <sha>: …`).
+
+Never wait on CI: no `gh pr checks --watch`, no `gh run watch`. They block until the job ends, and a starved one ends only at its timeout (one blocked an agent for 25 minutes in slice 6). Check once (`gh pr checks <pr>`); if `macos` or `ios-sim` haven't run, run `just check` locally at the head and note it on the PR as above.
 
 `just check` covers all three jobs (`linux`, `macos` and `ios-sim`'s `cargo build -p ook-ios --target aarch64-apple-ios-sim`); add `just check-ios` when the PR touches `apps/ios`.
 
@@ -36,6 +38,8 @@ A PR that changes only `*.md` or `docs/**` doesn't run CI (`paths-ignore` in `ci
 ## Budgets say how they're measured
 
 A spec's budget names the reading, not just the number. Slice 5's "the tail is at most 2 frames" read as 2–3 frames (distance from rest) or 6–8 (per-frame motion), and #139 had to report both (#147). Write the definition next to the budget ("frames drawn ≥ 0.5 device px from rest"), so the implementer's test and the measurement agent measure the same thing.
+
+A budget times what the reader waits for, end to end, not one call inside it. Slice 6's 500 ms layout budget timed `paginate` alone, so the heading-level pass beside it (12 → 45 ms on Eliot) went unbudgeted until #161 timed it on the side (#174). Slice 7 budgets a book's whole first open, from `Book::open` to the first frame that draws the page (#180), and records beside it, as sub-spans, the worker's own work and the waits between its steps (for the view's next job, for the next frame).
 
 ## Rune gaps: post early, bump at the next slice
 
