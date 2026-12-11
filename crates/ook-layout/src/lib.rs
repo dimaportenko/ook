@@ -22,8 +22,8 @@ pub mod style;
 mod text;
 mod typeset;
 
-use std::cell::Cell;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use ook_core::{Publication, ReadingSettings};
 use parley::LayoutContext;
@@ -107,8 +107,14 @@ pub struct ReaderEngine {
     lcx: LayoutContext<()>,
     rs_defaults: Vec<Rule<'static>>,
     /// How many content documents this engine has parsed (#174).
-    parses: Cell<u64>,
+    parses: AtomicU64,
 }
+
+// The engine is shared by reference across threads (#174's review): keep it `Sync`.
+const _: fn() = || {
+    fn sync<T: Sync>() {}
+    sync::<ReaderEngine>();
+};
 
 impl Default for ReaderEngine {
     fn default() -> Self {
@@ -122,24 +128,26 @@ impl ReaderEngine {
             fonts: FontLibrary::new(),
             lcx: LayoutContext::new(),
             rs_defaults: SimpleCss.parse(RS_DEFAULTS),
-            parses: Cell::new(0),
+            parses: AtomicU64::new(0),
         }
     }
 
     /// How many content documents this engine has parsed: one for each [`blocks`] or
-    /// [`paginate`] call that got as far as parsing. A caller that wants a chapter's pages and its
+    /// [`paginate`] call that got as far as parsing (so each [`has_text`] counts too, through
+    /// `blocks`). A caller that wants a chapter's pages and its
     /// heading levels gets both from one `paginate` ([`Chapter::heading_level`]), so a lay-out
     /// costs one parse and one cascade (#174).
     ///
     /// [`blocks`]: ReaderEngine::blocks
     /// [`paginate`]: BookEngine::paginate
+    /// [`has_text`]: ReaderEngine::has_text
     pub fn parses(&self) -> u64 {
-        self.parses.get()
+        self.parses.load(Ordering::Relaxed)
     }
 
     /// Parses `text` (a pre-passed content document), counted.
     fn parse<'t>(&self, text: &'t str) -> Result<roxmltree::Document<'t>, ParseError> {
-        self.parses.set(self.parses.get() + 1);
+        self.parses.fetch_add(1, Ordering::Relaxed);
         parse::parse(text)
     }
 

@@ -1119,6 +1119,8 @@ impl Worker {
         match unit {
             Unit::Layout(spine_index) => {
                 self.todo.retain(|&i| i != spine_index);
+                // The difference counts this lay-out's parses only: it runs on the worker's one
+                // thread, with nothing else using the engine meanwhile.
                 #[cfg(feature = "testing")]
                 let parsed = self.engine.parses();
                 let chapter = self.lay_out(spine_index, key.viewport);
