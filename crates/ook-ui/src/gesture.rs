@@ -22,8 +22,12 @@
 //!    release (beyond a line's end, where it selects nothing). Rune decides the long press; a
 //!    sequence it took never reaches the release here.
 //! 4. **A tap goes to the first that applies:** (a) an existing selection, which it clears;
-//!    (b) a link region (slice 7); (c) an edge zone, which turns the page that way; (d) the
-//!    centre, which toggles the chrome.
+//!    (b) a link region, which it follows (#181); (c) an edge zone, which turns the page that
+//!    way; (d) the centre, which toggles the chrome. Rune hit-tests a link's glyph boxes and
+//!    tells the page of a tap on one ([`Input::Link`]), in place of the page's own release: a tap
+//!    off them is an edge or centre tap. Only the link row reads (a), from whether text was
+//!    selected when the sequence went down ([`Scene::text_selected`]); edge and centre taps leave
+//!    it unfed until slice 9.
 //! 5. **A swipe beats a tap** (#137). A finger sequence the page strip's drag hears past the
 //!    touch slop ([`Input::Drag`]: Rune's `claims_drag_axis` took it), mostly horizontal, with no
 //!    text selected when it went down, is a swipe: the strip follows it ([`Verdict::Strip`],
@@ -64,7 +68,16 @@ const WHEEL_TURN: f32 = 40.0;
 /// the window restarts it and adds nothing (ook-reader's debounce).
 const WHEEL_QUIET: f64 = 0.160;
 
+use ook_core::Spot;
 use rune_motion::{VelocityTracker, rubber_band_clamp};
+
+/// A link region on a page (#181): the page's spot, and the region's index in its
+/// `Page::links`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct LinkAt {
+    pub spot: Spot,
+    pub region: usize,
+}
 
 /// What the primary pointer is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -92,6 +105,10 @@ pub(crate) enum Input {
     /// The page strip's drag was cancelled (#137): the system took the touch, Escape, focus loss,
     /// a surface appearing.
     Cancel,
+    /// The primary pointer went up on a link region it went down on, and Rune counted it as a
+    /// click or tap on the link (#181): the sequence's release, in place of [`Input::Up`]. Rune
+    /// hit-tests the link's glyphs and cancels the click past its own slop.
+    Link { region: LinkAt },
     /// The window's content is at this origin on screen (its top-left, in global points), as
     /// the system reports it. A change from the last report is a window move; the first report
     /// isn't. The system reports a position only once it has moved by its own threshold, so any
@@ -154,6 +171,8 @@ pub(crate) enum Verdict {
     ToggleChrome,
     /// Clear the selection.
     ClearSelection,
+    /// Follow a link (#181).
+    FollowLink(LinkAt),
     /// Draw the page on screen at `offset` points from its rest: a finger is dragging the strip.
     Strip {
         offset: f32,
@@ -279,6 +298,8 @@ struct Pending {
     /// Whether text was selected when the sequence started: Rune clears the selection on the
     /// mouse's press, before the release asks what the tap means.
     selection: bool,
+    /// Whether text was selected as it went down, for the link row's rule 4 (a) (#181).
+    text_selected: bool,
 }
 
 impl Pending {
@@ -301,6 +322,7 @@ impl Arbiter {
                     from: at,
                     pointer,
                     selection: scene.selection,
+                    text_selected: scene.text_selected,
                 });
                 self.finger = (pointer == Pointer::Touch).then_some(Finger {
                     from: at,
@@ -358,6 +380,17 @@ impl Arbiter {
                             offset: swipe.offset(at[0], scene),
                         }
                     }
+                    None => Verdict::Nothing,
+                }
+            }
+            // Rule 4 (a) then (b): a tap on a link clears a selection that was there when it went
+            // down, else follows the link. A sequence that's no longer a tap (cancelled, the window
+            // moved, a swipe) follows nothing.
+            Input::Link { region } => {
+                self.finger = None;
+                match self.pending.take() {
+                    Some(p) if p.text_selected => Verdict::ClearSelection,
+                    Some(_) => Verdict::FollowLink(region),
                     None => Verdict::Nothing,
                 }
             }
@@ -544,7 +577,8 @@ pub(crate) fn commit(dx: f32, dy: f32, v: f32) -> isize {
 
 #[cfg(test)]
 mod tests {
-    use super::{Arbiter, Input, Phase, Pointer, Scene, Verdict, commit};
+    use super::{Arbiter, Input, LinkAt, Phase, Pointer, Scene, Verdict, commit};
+    use ook_core::Spot;
 
     /// An 800 × 600 page at the window's origin: the edge zones are its outer 160 pt.
     fn scene() -> Scene {
@@ -1031,6 +1065,79 @@ mod tests {
             assert_eq!(arbiter.step(down, &selected), Verdict::Nothing);
             assert_eq!(arbiter.step(up, &scene()), Verdict::ClearSelection, "a tap at x = {x}");
         }
+    }
+
+    /// Link region 2 of the first page of spine item 1.
+    const LINK: LinkAt = LinkAt {
+        spot: Spot {
+            spine_index: 1,
+            page: 0,
+        },
+        region: 2,
+    };
+
+    /// Rune's tap on link region [`LINK`]: a link's release.
+    fn on_link() -> Input {
+        Input::Link { region: LINK }
+    }
+
+    /// Rule 4 (b): a click or tap on a link follows it, wherever it is on the page (Rune hit-tested
+    /// its glyphs: an edge zone's turn and the centre's chrome lose). Not after the window moved
+    /// during the press (rule 2), or a mouse travelled past the slop (rule 3: Rune cancels its
+    /// click there too).
+    #[test]
+    fn link_tap_follows() {
+        for pointer in [Pointer::Mouse, Pointer::Touch] {
+            for x in [10.0, 400.0, 790.0] {
+                let got = verdict(&[down(pointer, x, 300.0), on_link()], &scene());
+                assert_eq!(got, Verdict::FollowLink(LINK), "{pointer:?} at x = {x}");
+            }
+        }
+        let (here, there) = (Input::WindowAt([400.0, 200.0]), Input::WindowAt([700.0, 360.0]));
+        let moved = [here, down(Pointer::Mouse, 10.0, 12.0), there, on_link()];
+        assert_eq!(verdict(&moved, &scene()), Verdict::Nothing);
+        let travelled = [down(Pointer::Mouse, 400.0, 300.0), to(406.0, 300.0), on_link()];
+        assert_eq!(verdict(&travelled, &scene()), Verdict::Nothing);
+    }
+
+    /// Rule 4 (a) for the link row: with text selected as the sequence went down, a tap on a link
+    /// clears it and doesn't follow, though Rune has cleared it by the release; with none, the
+    /// next tap follows.
+    #[test]
+    fn link_tap_with_selection_clears() {
+        let selected = Scene {
+            text_selected: true,
+            ..scene()
+        };
+        for pointer in [Pointer::Mouse, Pointer::Touch] {
+            let mut arbiter = Arbiter::default();
+            assert_eq!(arbiter.step(down(pointer, 400.0, 300.0), &selected), Verdict::Nothing);
+            assert_eq!(
+                arbiter.step(on_link(), &scene()),
+                Verdict::ClearSelection,
+                "{pointer:?}"
+            );
+            assert_eq!(arbiter.step(down(pointer, 400.0, 300.0), &scene()), Verdict::Nothing);
+            assert_eq!(
+                arbiter.step(on_link(), &scene()),
+                Verdict::FollowLink(LINK),
+                "{pointer:?}"
+            );
+        }
+    }
+
+    /// Rule 5: a finger swipe that went down on a link is a swipe: it moves the strip and its
+    /// release turns, and nothing after it follows the link.
+    #[test]
+    fn swipe_from_link_turns() {
+        let mut arbiter = Arbiter::default();
+        let mut got = Vec::new();
+        for input in swipe(400.0, &[390.0, 340.0, 280.0, 220.0], 0.0) {
+            got.push(arbiter.step(input, &scene()));
+        }
+        assert!(matches!(got[2], Verdict::Strip { .. }), "{got:?}");
+        assert!(matches!(got.last(), Some(Verdict::Settle { turn: 1, .. })), "{got:?}");
+        assert_eq!(arbiter.step(on_link(), &scene()), Verdict::Nothing);
     }
 
     /// A finger at `x`, `y` on the strip's drag, at `t`.

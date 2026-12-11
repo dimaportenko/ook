@@ -28,13 +28,13 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use ook_core::{Publication, ReadingSettings};
 use parley::LayoutContext;
 
-pub use blocks::{Block, BlockTree, ContainerBlock, ElementPath, TextBlock};
+pub use blocks::{Block, BlockTree, ContainerBlock, ElementPath, LinkSpan, LinkTarget, TextBlock};
 pub use cache::{ChapterCache, LayoutKey};
 pub use chapter::Chapter;
 pub use fonts::FontLibrary;
 pub use hyphenate::{Dictionary, SOFT_HYPHEN};
 pub use image::{ImageBox, ImageError, MAX_CROP, decode_image, decode_image_filling};
-pub use page::{Glyph, GlyphRun, Page, Segment};
+pub use page::{Glyph, GlyphRun, LinkFragment, LinkRegion, Page, Segment};
 pub use parse::ParseError;
 pub use raster::{Raster, RasterContext, raster};
 pub use sheets::{Stylesheet, StylesheetCache};

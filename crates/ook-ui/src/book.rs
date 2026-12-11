@@ -88,6 +88,17 @@ pub enum Status {
     Failed(String),
 }
 
+/// What following a link did ([`Book::follow_link`]).
+#[derive(Debug, PartialEq)]
+pub enum Followed {
+    /// It jumped to a place in the book.
+    Jumped,
+    /// It's not the book's: an `href` for the platform to open, or refuse.
+    Open(String),
+    /// Nothing to follow.
+    Nothing,
+}
+
 /// A publication as one page strip: up to three laid-out chapters, from a worker.
 pub struct Book {
     jobs: Sender<Job>,
@@ -97,9 +108,11 @@ pub struct Book {
     gate: Option<Gate>,
     /// Where turns land, once the publication is open.
     nav: Option<Navigator>,
-    /// The spine index the book opened at, and the spine's length.
+    /// The spine index the book opened at.
     opened_at: usize,
-    spine_count: usize,
+    /// The spine's content documents' zip paths: its length, and for resolving a link's `href`
+    /// (#181).
+    spine: Vec<String>,
     /// The publication's ToC, from the worker, which owns the publication.
     toc: Vec<TocEntry>,
     /// The chapter the worker's cache centres on: the awaited landing's, else the current
@@ -159,6 +172,9 @@ pub struct BlockText {
     pub text: PositionedText,
     /// Byte ranges in the layer's text of the soft wraps, which copying drops.
     pub soft_breaks: Vec<Range<usize>>,
+    /// The link region pieces on this layer (#181): each one's byte range in the layer's text,
+    /// and its region's index in the page's [`Page::links`].
+    pub links: Vec<(Range<usize>, usize)>,
 }
 
 /// A mounted page's raster.
@@ -194,7 +210,8 @@ enum Job {
 
 enum Update {
     Opened {
-        spine_count: usize,
+        /// The spine's zip paths.
+        spine: Vec<String>,
         /// Where opening lands: the stored position, else the start of the chapter opened.
         start: Position,
         toc: Vec<TocEntry>,
@@ -254,7 +271,7 @@ impl Book {
             gate,
             nav: None,
             opened_at: 0,
-            spine_count: 0,
+            spine: Vec::new(),
             toc: Vec::new(),
             focus: 0,
             chapters: HashMap::new(),
@@ -326,7 +343,7 @@ impl Book {
     /// else "Chapter N of M".
     pub fn chapter_label(&self) -> Option<String> {
         self.spine_index()
-            .map(|i| chapter_label(&self.toc, i, self.spine_count))
+            .map(|i| chapter_label(&self.toc, i, self.spine.len()))
     }
 
     /// The publication's ToC entries, flattened in reading order (empty until it's open).
@@ -377,7 +394,7 @@ impl Book {
     pub(crate) fn ends(&self) -> (bool, bool) {
         let Some(spot) = self.spot() else { return (false, false) };
         let first = spot.spine_index == 0 && spot.page == 0;
-        let last = spot.spine_index + 1 == self.spine_count && spot.page + 1 == self.pages().len();
+        let last = spot.spine_index + 1 == self.spine.len() && spot.page + 1 == self.pages().len();
         (first, last)
     }
 
@@ -490,7 +507,7 @@ impl Book {
 
     /// The focus chapter and its neighbours.
     fn window(&self) -> RangeInclusive<usize> {
-        window(self.focus, self.spine_count)
+        window(self.focus, self.spine.len())
     }
 
     /// A page turn: `delta` pages forward (or back, if negative), across chapters. At the
@@ -539,6 +556,30 @@ impl Book {
             resolve(&chapters[&spine_index].chapter, t)
         });
         self.go(next);
+    }
+
+    /// Follows link region `region` of the page at `spot` (#181): an `href` to a place in the
+    /// spine is a jump there, a **landing** as a ToC entry's is; any other is for the platform
+    /// to open, or refuse (Rune opens `http`, `https` and `mailto` only). A bare `#` is nothing:
+    /// it's a script's handle (a popup's), not a place. No back stack.
+    pub fn follow_link(&mut self, spot: Spot, region: usize) -> Followed {
+        let Some(href) = self
+            .page(spot)
+            .and_then(|p| p.links.get(region))
+            .map(|r| r.href.clone())
+        else {
+            return Followed::Nothing;
+        };
+        if href.trim() == "#" {
+            return Followed::Nothing;
+        }
+        match ook_core::epub::resolve_internal_link(&self.spine, spot.spine_index, &href) {
+            Some(target) => {
+                self.jump(target.spine_index, target.fragment.as_deref());
+                Followed::Jumped
+            }
+            None => Followed::Open(href),
+        }
     }
 
     /// Acts on the navigator's answer: commits the reading position for a landing, re-centres
@@ -747,16 +788,12 @@ impl Book {
 
     fn apply(&mut self, update: Update) -> bool {
         match update {
-            Update::Opened {
-                spine_count,
-                start,
-                toc,
-            } => {
+            Update::Opened { spine, start, toc } => {
                 self.toc = toc;
                 // Opening the book awaits its stored position, or the start of its first chapter.
                 let at = start.spine_index;
-                self.nav = Some(Navigator::open(spine_count, Some(start)));
-                (self.opened_at, self.focus, self.spine_count) = (at, at, spine_count);
+                self.nav = Some(Navigator::open(spine.len(), Some(start)));
+                (self.opened_at, self.focus, self.spine) = (at, at, spine);
             }
             Update::Laid {
                 spine_index,
@@ -982,7 +1019,7 @@ fn run_worker(
     let spine_count = book.spine().len();
     let start_spine = start.spine_index;
     send(Update::Opened {
-        spine_count,
+        spine: book.spine().to_vec(),
         start,
         toc: book.toc().to_vec(),
     });
@@ -1297,11 +1334,23 @@ fn block_texts(page: &Page, chapter: &Chapter) -> Vec<BlockText> {
             .filter(|&&b| range.contains(&b))
             .map(|&b| b - range.start..b - range.start + 1)
             .collect();
+        let links = page
+            .links
+            .iter()
+            .enumerate()
+            .flat_map(|(region, r)| r.fragments.iter().map(move |f| (region, f)))
+            .filter_map(|(region, f)| {
+                let text = f.text.clone()?;
+                (range.start <= text.start && text.end <= range.end)
+                    .then(|| (text.start - range.start..text.end - range.start, region))
+            })
+            .collect();
         texts.push(BlockText {
             heading: chapter.heading_level(*block),
             rect,
             text: PositionedText::new(&page.text[range.clone()], shifted).view_box(rect[2], rect[3]),
             soft_breaks,
+            links,
         });
     }
     texts

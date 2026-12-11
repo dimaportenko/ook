@@ -1,7 +1,7 @@
 //! The text-anchor invariants (ADR-0003, #13), as properties over the seven XHTML fixtures, every
-//! content document of `pg1661.epub` (#61) and `se-the-time-machine.epub` that has text,
-//! `media-supports/` and the sloppy EPUB 2's chapter, each laid out with its own stylesheets
-//! (#156), at viewports
+//! content document of `pg1661.epub` (#61), `se-the-time-machine.epub` and `links.epub` (#181)
+//! that has text, `media-supports/` and the sloppy EPUB 2's chapter, each laid out with its own
+//! stylesheets (#156), at viewports
 //! 320–1600 × 480–1200 pt, snapped to device pixels at scale 1, 2 or 3, with the font size, line
 //! height and margins varied.
 //!
@@ -76,7 +76,8 @@ impl std::fmt::Debug for Document {
 }
 
 /// The seven XHTML fixtures, `media-supports/`, then the spine documents with text of pg1661 (all
-/// but the cover), The Time Machine (all but the titlepage's image) and the sloppy EPUB 2.
+/// but the cover), The Time Machine (all but the titlepage's image), the sloppy EPUB 2 and
+/// `links.epub`.
 static DOCUMENTS: LazyLock<Vec<Document>> = LazyLock::new(|| {
     let mut documents: Vec<Document> = [
         "red-headed-league.xhtml",
@@ -107,6 +108,7 @@ static DOCUMENTS: LazyLock<Vec<Document>> = LazyLock::new(|| {
         ("pg1661.epub", 14),
         ("se-the-time-machine.epub", 17),
         ("sloppy-epub2.epub", 1),
+        ("links.epub", 4),
     ] {
         let book = Arc::new(Publication::open(ook_testkit::fixture(fixture)).expect("the fixture opens"));
         let before = documents.len();

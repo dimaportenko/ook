@@ -16,5 +16,6 @@ mod golden;
 mod hyphenation;
 mod images;
 mod inline;
+mod links;
 mod pages;
 mod perf;

@@ -25,6 +25,29 @@ pub struct Page {
     pub soft_breaks: Vec<usize>,
     /// Where each line's text came from, in page order.
     pub segments: Vec<Segment>,
+    /// One **link region** per link on the page, in the order their first pieces come (#181).
+    pub links: Vec<LinkRegion>,
+}
+
+/// The part of a page one link covers (a **link region**): its target as the book wrote it,
+/// and a piece per line it covers here. A link across a page break has a region on each page.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LinkRegion {
+    /// The `href` as the book wrote it: resolving it is `ook-core`'s (#17).
+    pub href: String,
+    /// The `a` element's path: what tells this link from another with the same `href`.
+    pub path: ElementPath,
+    pub fragments: Vec<LinkFragment>,
+}
+
+/// One line's piece of a [`LinkRegion`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct LinkFragment {
+    /// Its `[x, y, w, h]` in page points: the union of its chars' boxes.
+    pub rect: [f32; 4],
+    /// Its byte range in [`Page::text`]; `None` for a piece with no text (an image in a link,
+    /// #184).
+    pub text: Option<Range<usize>>,
 }
 
 impl Page {
@@ -33,15 +56,38 @@ impl Page {
         self.text.split_terminator('\n')
     }
 
+    /// Adds a line's piece of the link `href` (the `a` at `path`) to its region, which it starts
+    /// if it's the link's first piece on the page.
+    pub(crate) fn add_link(&mut self, href: &str, path: &ElementPath, fragment: LinkFragment) {
+        match self.links.iter_mut().find(|r| r.path == *path) {
+            Some(region) => region.fragments.push(fragment),
+            None => self.links.push(LinkRegion {
+                href: href.to_owned(),
+                path: path.clone(),
+                fragments: vec![fragment],
+            }),
+        }
+    }
+
     /// How far the page's contents reach now: [`Page::truncate`] takes it back there.
     pub(crate) fn mark(&self) -> PageMark {
-        PageMark(self.parts().map(|part| part.len()))
+        PageMark(
+            self.parts().map(|part| part.len()),
+            self.links.iter().map(|r| r.fragments.len()).collect(),
+        )
     }
 
     /// Drops everything added since `mark` (the paginator stepping back to an earlier break).
     pub(crate) fn truncate(&mut self, mark: PageMark) {
-        for (part, len) in self.parts_mut().into_iter().zip(mark.0) {
+        let PageMark(parts, links) = mark;
+        for (part, len) in self.parts_mut().into_iter().zip(parts) {
             part.truncate(len);
+        }
+        // A region's pieces only grow, and regions are only added: the ones the mark saw keep
+        // their pieces then, and the rest go.
+        self.links.truncate(links.len());
+        for (region, len) in self.links.iter_mut().zip(links) {
+            region.fragments.truncate(len);
         }
     }
 
@@ -57,6 +103,8 @@ impl Page {
             rects,
             soft_breaks,
             segments,
+            // Regions grow piece by piece: [`Page::mark`] counts them itself.
+            links: _,
         } = self;
         [runs, fills, text, rects, soft_breaks, segments]
     }
@@ -71,14 +119,16 @@ impl Page {
             rects,
             soft_breaks,
             segments,
+            links: _,
         } = self;
         [runs, fills, text, rects, soft_breaks, segments]
     }
 }
 
-/// A [`Page`]'s contents' lengths, from [`Page::mark`].
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct PageMark([usize; 6]);
+/// A [`Page`]'s contents' lengths, from [`Page::mark`]: its parts', and each link region's
+/// pieces'.
+#[derive(Clone, Debug)]
+pub(crate) struct PageMark([usize; 6], Vec<usize>);
 
 /// A page part that only grows: a list or the text.
 trait Part {

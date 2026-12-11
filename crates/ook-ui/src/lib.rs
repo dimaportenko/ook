@@ -27,8 +27,8 @@ use ook_core::page_label;
 use ook_core::{Spot, TocEntry};
 use ook_layout::Viewport;
 use rune::{
-    Align, App, AppSpec, Current, Cx, El, GesturePhase, Icon, Key, KeyEvent, LiveRegion, PointerButton, TextStyle, Tx,
-    WakeKey, Waker, WheelEvent, col, el, oklch, positioned_text, row, text,
+    Align, App, AppSpec, Current, Cx, El, GesturePhase, Icon, Key, KeyEvent, Link, LinkPaint, LiveRegion,
+    PointerButton, TextStyle, Tx, WakeKey, Waker, WheelEvent, col, el, oklch, positioned_text, row, text,
 };
 use rune_kit::{ControlSize, IconButton, IconButtonVariant, Kit, PaletteSeed, Placement, Popover, popover};
 
@@ -44,10 +44,10 @@ mod strip;
 pub mod testing;
 
 use book::OpeningWatch;
-pub use book::{Book, Opening, Status};
+pub use book::{Book, Followed, Opening, Status};
 #[doc(hidden)]
 pub use gate::Gate;
-use gesture::{Arbiter, Input, Phase, Pointer, Verdict};
+use gesture::{Arbiter, Input, LinkAt, Phase, Pointer, Verdict};
 
 /// Unix seconds now: the wall clock in the apps (`ook_core::clock::now_secs`), a settable one in
 /// tests (`testing::TestLibrary`), so no test reads the wall clock.
@@ -229,6 +229,9 @@ pub struct State {
     gesture: Arbiter,
     /// The page's rect in window points (the safe area's), as last laid out.
     page_rect: [f32; 4],
+    /// Whether text on the page is selected, as the page last heard (#181): a mouse press clears
+    /// Rune's selection before the page hears the press (see `step`).
+    selection_heard: bool,
     /// The page strip's motion (#135).
     strip: strip::Strip,
     /// Whether the system asks for reduced motion, as the view last read it (`Cx` has the reader,
@@ -257,6 +260,7 @@ impl State {
             toc_open: false,
             gesture: Arbiter::default(),
             page_rect: [0.0; 4],
+            selection_heard: false,
             strip: strip::Strip::default(),
             reduced_motion: std::cell::Cell::new(false),
             #[cfg(target_os = "macos")]
@@ -301,6 +305,8 @@ fn open(s: &mut State, opening: Result<Opening, String>, tx: &mut Tx) {
     });
     s.chrome_shown = false;
     s.toc_open = false;
+    // The old book's page took its selection with it.
+    s.selection_heard = false;
     // A press held across Close and the reopen would otherwise end on the new book's page as
     // the old arbiter's tap (`press_held_across_close_and_reopen_does_nothing`).
     s.gesture = Arbiter::default();
@@ -468,6 +474,13 @@ fn selection() -> rune::Color {
         a: alpha,
     }
 }
+/// A link's look while it's pressed (#181): the theme's ink at a low alpha behind each of its
+/// lines (fog: tuned by eye in the walk, #187). Links keep the book's own look at rest, in ink,
+/// until slice 8's accent (#180, decision 3).
+fn link_pressed() -> rune::Color {
+    rune::Color { a: 0.12, ..ink() }
+}
+
 /// The "N of M" label's colour: quieter than the text.
 fn folio() -> rune::Color {
     oklch(0.55, 0.0, 0.0)
@@ -536,13 +549,24 @@ fn scene(s: &State) -> gesture::Scene {
 
 /// Hands the gesture arbiter one input, does what it says, and returns what it said.
 fn step(s: &mut State, input: Input, tx: &mut Tx) -> Verdict {
+    // Rune clears the selection on a mouse press (it starts a new one there) before the page's
+    // press observer runs, so for a mouse's `Down` the selection is the one the page last heard
+    // of (`selection_heard`). A finger's press clears nothing until it lifts.
+    let heard = matches!(
+        input,
+        Input::Down {
+            pointer: Pointer::Mouse,
+            ..
+        }
+    ) && s.selection_heard;
     let scene = gesture::Scene {
-        // Read for rule 5's veto only (#137); rule 4 (a)'s `selection` stays unfed (`scene`).
+        // Read at `Down` for rule 5's veto (#137) and the link row's rule 4 (a) (#181); rule 4
+        // (a)'s `selection` for edge and centre taps stays unfed (`scene`).
         // After a long press Rune's menu and handles take the next press themselves, but with no
         // menu up (a selection made by caret browsing, #23, or one left after the menu went) Rune
         // hands the finger to the strip and this is the only veto:
         // `selection_without_menu_vetoes_swipe`.
-        text_selected: tx.text_selection().is_some(),
+        text_selected: tx.text_selection().is_some() || heard,
         strip_offset: s.strip.offset(tx.clock()),
         ..scene(s)
     };
@@ -555,8 +579,10 @@ fn step(s: &mut State, input: Input, tx: &mut Tx) -> Verdict {
             s.chrome_shown = !s.chrome_shown;
             tx.instant();
         }
-        // Not reached until the scene's `selection` is fed (slice 9, see `scene`).
+        // A tap on a link with text selected (#181); edge and centre taps give it once the
+        // scene's `selection` is fed (slice 9, see `scene`).
         Verdict::ClearSelection => tx.clear_text_selection(),
+        Verdict::FollowLink(at) => follow_link(s, at, tx),
         Verdict::Declined => {}
         // A finger drags the strip: only its live offset moves, so the view doesn't run again.
         Verdict::Strip { offset } => {
@@ -598,6 +624,45 @@ fn on_strip_drag(s: &mut State, d: &mut rune::Drag, tx: &mut Tx) {
         rune::Phase::Up => Input::Up { at, t: Some(t) },
     };
     step(s, input, tx);
+}
+
+/// The selection on the page changed (Rune hears it once a frame, after that frame's presses): what
+/// a mouse's `Down` reads, as its press has cleared Rune's own by then (see [`step`]).
+fn on_selection_change(s: &mut State, change: &rune::SelectionChange, tx: &mut Tx) {
+    s.selection_heard = change.selection().is_some();
+    tx.live_only();
+}
+
+/// Rune counted a click or tap on link region `id` of the page at `spot` (#181): the sequence's
+/// release. Only the primary button follows a link, as only it turns a page: Rune calls this
+/// for a middle click too.
+fn on_link(s: &mut State, spot: Spot, id: &str, tx: &mut Tx) {
+    if tx.button() != PointerButton::Primary {
+        return;
+    }
+    let Ok(region) = id.parse::<usize>() else { return };
+    step(
+        s,
+        Input::Link {
+            region: LinkAt { spot, region },
+        },
+        tx,
+    );
+}
+
+/// Follows a link (#181): a place in the book is a jump, as a ToC entry's; anything else goes to
+/// the platform, which opens `http`, `https` and `mailto` (Safari, Mail) and refuses the rest.
+fn follow_link(s: &mut State, at: LinkAt, tx: &mut Tx) {
+    let Some(book) = &mut s.book else { return };
+    match book.follow_link(at.spot, at.region) {
+        Followed::Jumped => tx.instant(),
+        Followed::Open(href) => {
+            if let Err(e) = tx.open_url(&href) {
+                log::warn!("link {href:?} not opened: {e}");
+            }
+        }
+        Followed::Nothing => {}
+    }
 }
 
 /// A pointer went down anywhere in the window, starting a sequence (Rune ignores a button or
@@ -754,6 +819,10 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         // under it, and the moves reach the stage during a selection drag too. The release is the
         // page's `on_background_press`.
         .on_any_press(on_pointer_down)
+        // The selection as the link row's mouse `Down` reads it (#181). On the stage, not the
+        // pages: a page's key changes across chapters, and a page that unmounts holding the
+        // selection would never report it gone (#189's review).
+        .on_selection_change(on_selection_change)
         .on_pointer_move_local(on_pointer_move);
     // What overlays the view (the ToC popover and its outside-press scrim), over everything.
     let mut layer = Vec::new();
@@ -1133,6 +1202,23 @@ fn page_el(book: &Book, current: Spot, spot: Spot, dx: f32) -> El {
             Some(level) => layer.role("heading").level(level),
             None => layer.role("paragraph"),
         };
+        if !block.links.is_empty() {
+            // Rune's link spans hit-test the links' glyphs (#181); the arbiter decides (ADR-0005).
+            // Not Tab stops (`focusable(false)` before `link`): Space stays a turn key, and a
+            // press never focuses the layer (#84). No link menu on a long press or right click
+            // (#17): a long press selects, as anywhere on the page.
+            //
+            // The pressed tint is set but Rune at `f178aae` paints no `LinkPaint` on a
+            // `positioned_text`, and none under a finger anywhere (a touch never hovers): the
+            // Rune issue drafted on #181, `pressed_link_shows_tint`'s ignored halves. Nothing to
+            // remove when the bump fixes it: the tint shows.
+            layer = layer.focusable(false).link_menu(false);
+            for (range, region) in &block.links {
+                layer = layer
+                    .link(Link::new(range.clone(), region.to_string()).pressed(LinkPaint::new().bg(link_pressed())));
+            }
+            layer = layer.on_link(move |s: &mut State, id: &str, tx: &mut Tx| on_link(s, spot, id, tx));
+        }
         el = el.child(layer);
     }
     el

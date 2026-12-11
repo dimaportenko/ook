@@ -310,8 +310,23 @@ pub fn dump_pages(pages: &[Page]) -> String {
             out.push_str(hyphen);
             out.push('\n');
         }
+        dump_links(page, &mut out);
     }
     out
+}
+
+/// The page's link regions (#181): each one's `href` and `a` path, then each piece's text and
+/// rect (whole points).
+fn dump_links(page: &Page, out: &mut String) {
+    for region in &page.links {
+        let path: Vec<String> = region.path.iter().map(u32::to_string).collect();
+        out.push_str(&format!("link {:?} at {}\n", region.href, path.join("/")));
+        for f in &region.fragments {
+            let text = f.text.clone().map_or("", |t| &page.text[t]);
+            let [x, y, w, h] = f.rect.map(|v| v.round() as i32);
+            out.push_str(&format!("  {text:?} [{x} {y} {w} {h}]\n"));
+        }
+    }
 }
 
 /// The hyphen drawn at the end of line `s` (#160), if one is: a run with no source text (drawn,

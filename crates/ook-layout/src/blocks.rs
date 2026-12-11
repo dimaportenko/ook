@@ -141,6 +141,24 @@ pub struct TextBlock {
     /// For each char of `text`, its offset (in Unicode scalar values) in the source element's
     /// descendant text, plus one more entry: the offset where the block's source ends.
     pub source: Vec<usize>,
+    /// The links over its text (an `a[href]`, #9's intrinsic link behaviour), in order: an `a`
+    /// inside the block, or one around it.
+    pub links: Vec<LinkSpan>,
+}
+
+/// A link over a byte range of a [`TextBlock`]'s text.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LinkSpan {
+    pub range: Range<usize>,
+    pub link: Arc<LinkTarget>,
+}
+
+/// An `a[href]`: its `href` as the book wrote it (`ook-layout` only emits hrefs; resolving them
+/// is `ook-core`'s, #17), and the `a` element's path, which tells one link from another.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LinkTarget {
+    pub href: String,
+    pub path: ElementPath,
 }
 
 /// The inline style of a run of text. Its `text-transform` is already in the text.
@@ -390,8 +408,8 @@ impl Builder<'_> {
                     out.push(b);
                 }
             } else {
-                let r = run.get_or_insert_with(|| InlineRun::new(offset));
-                r.node(child, self.styles);
+                let r = run.get_or_insert_with(|| InlineRun::new(offset, enclosing_link(node, path)));
+                r.node(child, &child_path(), self.styles);
             }
             offset += text_len(child);
             if child.is_element() {
@@ -425,13 +443,16 @@ impl Builder<'_> {
                 children,
             }));
         }
-        let mut run = InlineRun::new(0);
-        for child in node.children() {
-            run.node(child, self.styles);
-        }
+        let mut run = InlineRun::new(0, enclosing_link(node, &path));
+        run.children(node, &path, self.styles);
         let end = text_len(node);
         match run.finish(end) {
-            Some((text, spans, source)) => Some(Block::Text(TextBlock {
+            Some(Collapsed {
+                text,
+                spans,
+                source,
+                links,
+            }) => Some(Block::Text(TextBlock {
                 tag,
                 anonymous: false,
                 path,
@@ -440,6 +461,7 @@ impl Builder<'_> {
                 text,
                 spans,
                 source,
+                links,
             })),
             // An empty block still has its edges.
             None => Some(Block::Container(ContainerBlock {
@@ -453,16 +475,55 @@ impl Builder<'_> {
     }
 }
 
+/// The `a[href]` that `node` (at `path`) is, or is inside, if any, up to `<body>`: the link a
+/// block's text starts in (a block-level `a`, or an `a` around blocks).
+fn enclosing_link(node: roxmltree::Node<'_, '_>, path: &[u32]) -> Option<Arc<LinkTarget>> {
+    // `node` is `path.len()` elements below `<body>`; its `k`th element ancestor (itself at 0)
+    // is at `path[..len - k]`.
+    node.ancestors()
+        .filter(|n| n.is_element())
+        .take(path.len())
+        .enumerate()
+        .find_map(|(k, n)| link_of(n, &path[..path.len() - k]))
+}
+
+/// The link `node` (at `path`) makes, if it's an `a` with an `href`.
+fn link_of(node: roxmltree::Node<'_, '_>, path: &[u32]) -> Option<Arc<LinkTarget>> {
+    let href = node.attribute("href")?;
+    node.tag_name().name().eq_ignore_ascii_case("a").then(|| {
+        Arc::new(LinkTarget {
+            href: href.to_owned(),
+            path: Arc::from(path),
+        })
+    })
+}
+
+/// What one flow of inline content collapses to: a [`TextBlock`]'s text, spans, source map and
+/// links.
+struct Collapsed {
+    text: String,
+    spans: Vec<Span>,
+    source: Vec<usize>,
+    links: Vec<LinkSpan>,
+}
+
+/// A char waiting to be pushed (a collapsed space, a cell gap): its source offset, style and
+/// link.
+type Waiting = (usize, InlineStyle, Option<Arc<LinkTarget>>);
+
 /// Inline content being collapsed into one flow of text.
 struct InlineRun {
     text: String,
     spans: Vec<Span>,
     source: Vec<usize>,
+    links: Vec<LinkSpan>,
+    /// The link the next text is in.
+    link: Option<Arc<LinkTarget>>,
     /// The source offset of the whitespace waiting to become one space.
-    pending_space: Option<(usize, InlineStyle)>,
+    pending_space: Option<Waiting>,
     /// The source offset of a table cell's start, waiting to become a [`CELL_GAP`] before its
     /// first char (an empty cell adds none).
-    pending_gap: Option<(usize, InlineStyle)>,
+    pending_gap: Option<Waiting>,
     /// The source offset of the next char.
     offset: usize,
     /// For each char of `text`, the dictionary it's hyphenated with: `None` unless it's
@@ -473,11 +534,13 @@ struct InlineRun {
 }
 
 impl InlineRun {
-    fn new(offset: usize) -> InlineRun {
+    fn new(offset: usize, link: Option<Arc<LinkTarget>>) -> InlineRun {
         InlineRun {
             text: String::new(),
             spans: Vec::new(),
             source: Vec::new(),
+            links: Vec::new(),
+            link,
             pending_space: None,
             pending_gap: None,
             offset,
@@ -486,7 +549,19 @@ impl InlineRun {
         }
     }
 
-    fn node(&mut self, node: roxmltree::Node<'_, '_>, styles: &Styles) {
+    /// `node`'s children (`node` at `path`).
+    fn children(&mut self, node: roxmltree::Node<'_, '_>, path: &[u32], styles: &Styles) {
+        let mut index = 0u32;
+        for child in node.children() {
+            self.node(child, &[path, &[index]].concat(), styles);
+            if child.is_element() {
+                index += 1;
+            }
+        }
+    }
+
+    /// `node`, at `path` if it's an element.
+    fn node(&mut self, node: roxmltree::Node<'_, '_>, path: &[u32], styles: &Styles) {
         if node.is_text() {
             let style = styles.parent_of(node);
             self.text_node(node.text().unwrap_or(""), style);
@@ -513,11 +588,15 @@ impl InlineRun {
         // A cell after another in its row starts with the cell gap, which takes the place of the
         // whitespace between the cells.
         if style.display == Display::TableCell && !self.text.is_empty() && !self.text.ends_with('\n') {
-            self.pending_gap = Some((self.offset, InlineStyle::of(style)));
+            self.pending_gap = Some((self.offset, InlineStyle::of(style), self.link.clone()));
         }
-        for child in node.children() {
-            self.node(child, styles);
-        }
+        // An `a[href]` links what's in it (the innermost one, if they nest).
+        let outer = match link_of(node, path) {
+            Some(link) => self.link.replace(link),
+            None => self.link.clone(),
+        };
+        self.children(node, path, styles);
+        self.link = outer;
     }
 
     fn text_node(&mut self, text: &str, style: &ComputedStyle) {
@@ -534,9 +613,9 @@ impl InlineRun {
                 continue;
             }
             let shown = style.preserve_whitespace && c != '\r' || !c.is_ascii_whitespace();
-            if shown && let Some((gap_at, gap_style)) = self.pending_gap.take() {
+            if shown && let Some((gap_at, gap_style, gap_link)) = self.pending_gap.take() {
                 self.pending_space = None;
-                self.push(CELL_GAP, gap_at, gap_style);
+                self.push_linked(CELL_GAP, gap_at, gap_style, gap_link);
             }
             if style.preserve_whitespace {
                 match c {
@@ -546,14 +625,14 @@ impl InlineRun {
                 }
             } else if c.is_ascii_whitespace() {
                 if self.pending_space.is_none() {
-                    self.pending_space = Some((at, inline.clone()));
+                    self.pending_space = Some((at, inline.clone(), self.link.clone()));
                 }
             } else {
-                if let Some((space_at, space_style)) = self.pending_space.take()
+                if let Some((space_at, space_style, space_link)) = self.pending_space.take()
                     && !self.text.is_empty()
                     && !self.text.ends_with('\n')
                 {
-                    self.push(' ', space_at, space_style);
+                    self.push_linked(' ', space_at, space_style, space_link);
                 }
                 self.shown(c, at, &inline, style.text_transform);
             }
@@ -583,6 +662,11 @@ impl InlineRun {
     }
 
     fn push(&mut self, c: char, source: usize, style: InlineStyle) {
+        self.push_linked(c, source, style, self.link.clone());
+    }
+
+    /// [`InlineRun::push`], in `link` (or no link).
+    fn push_linked(&mut self, c: char, source: usize, style: InlineStyle, link: Option<Arc<LinkTarget>>) {
         let start = self.text.len();
         self.text.push(c);
         self.source.push(source);
@@ -594,12 +678,19 @@ impl InlineRun {
                 style,
             }),
         }
+        let Some(link) = link else { return };
+        match self.links.last_mut() {
+            Some(l) if l.link == link && l.range.end == start => l.range.end = self.text.len(),
+            _ => self.links.push(LinkSpan {
+                range: start..self.text.len(),
+                link,
+            }),
+        }
     }
 
     /// The collapsed text, or `None` when nothing but whitespace was there. `end` is where the
     /// source ends.
-    #[allow(clippy::type_complexity)]
-    fn finish(mut self, end: usize) -> Option<(String, Vec<Span>, Vec<usize>)> {
+    fn finish(mut self, end: usize) -> Option<Collapsed> {
         // A trailing hard break adds no line of its own.
         while self.text.ends_with('\n') && !self.text.trim().is_empty() {
             let len = self.text.len() - 1;
@@ -612,13 +703,24 @@ impl InlineRun {
                     self.spans.pop();
                 }
             }
+            if let Some(link) = self.links.last_mut().filter(|l| l.range.end > len) {
+                link.range.end = len;
+                if link.range.is_empty() {
+                    self.links.pop();
+                }
+            }
         }
         if self.text.trim().is_empty() {
             return None;
         }
         self.insert_soft_hyphens();
         self.source.push(end);
-        Some((self.text, self.spans, self.source))
+        Some(Collapsed {
+            text: self.text,
+            spans: self.spans,
+            source: self.source,
+            links: self.links,
+        })
     }
 
     /// Under `hyphens: auto`, a soft hyphen at each of the dictionary's break points (#160), as
@@ -635,6 +737,9 @@ impl InlineRun {
         let shift = |at: usize| SOFT_HYPHEN.len_utf8() * points.partition_point(|&p| p < at);
         for span in &mut self.spans {
             span.range = span.range.start + shift(span.range.start)..span.range.end + shift(span.range.end);
+        }
+        for link in &mut self.links {
+            link.range = link.range.start + shift(link.range.start)..link.range.end + shift(link.range.end);
         }
         let mut text = String::with_capacity(self.text.len() + shift(usize::MAX));
         let mut source = Vec::with_capacity(self.source.len() + points.len());
@@ -658,7 +763,12 @@ impl InlineRun {
         style: &ComputedStyle,
     ) -> Option<Block> {
         let end = self.offset;
-        let (text, spans, source) = self.finish(end)?;
+        let Collapsed {
+            text,
+            spans,
+            source,
+            links,
+        } = self.finish(end)?;
         Some(Block::Text(TextBlock {
             tag: tag(container),
             anonymous: true,
@@ -678,6 +788,7 @@ impl InlineRun {
             text,
             spans,
             source,
+            links,
         }))
     }
 }
@@ -728,6 +839,14 @@ impl fmt::Display for BlockTree {
                     let base = InlineStyle::of(&t.style);
                     for span in t.spans.iter().filter(|s| s.style != base) {
                         writeln!(f, "{pad}  · {} {}", span.style, quoted(&t.text[span.range.clone()], 40))?;
+                    }
+                    for l in &t.links {
+                        let (href, path) = (&l.link.href, path_str(&l.link.path));
+                        writeln!(
+                            f,
+                            "{pad}  · link {href:?} {path} {}",
+                            quoted(&t.text[l.range.clone()], 40)
+                        )?;
                     }
                 }
             }
