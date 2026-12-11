@@ -1,5 +1,7 @@
 //! The corpus sweep (#14, #31): every content document of every book in the corpus parses,
 //! cascades with the book's own stylesheets (#156) and lays out at two viewports without a panic, and the text-anchor invariants hold.
+//! Each layout's first and last page are drawn, and every page with an image (#182), its images
+//! decoded from the book: the slowest such page is printed.
 //! Ignored: `just corpus` downloads the books into `./corpus` (gitignored) and runs it in
 //! release. `OOK_CORPUS` points it at another directory.
 
@@ -39,6 +41,9 @@ struct BookReport {
     skipped: Vec<String>,
     failures: Vec<String>,
     time: Duration,
+    /// The pages drawn that have images, and the slowest of them: its time and where it is.
+    image_pages: usize,
+    slowest_image_page: Option<(Duration, String)>,
 }
 
 #[test]
@@ -67,6 +72,7 @@ fn corpus_every_document_lays_out_and_keeps_its_anchors() {
     let mut reports = reports.into_inner().unwrap();
     reports.sort_by(|a, b| a.name.cmp(&b.name));
     let (mut documents, mut skipped, mut failures) = (0, 0, 0);
+    let (mut image_pages, mut slowest): (usize, Option<(Duration, String)>) = (0, None);
     for r in &reports {
         eprintln!(
             "{:<62} {:>4} docs {:>3} skipped {:>3} failed  {:>6.2} s",
@@ -85,6 +91,18 @@ fn corpus_every_document_lays_out_and_keeps_its_anchors() {
         documents += r.documents;
         skipped += r.skipped.len();
         failures += r.failures.len();
+        image_pages += r.image_pages;
+        if let Some((time, at)) = &r.slowest_image_page
+            && slowest.as_ref().is_none_or(|(t, _)| time > t)
+        {
+            slowest = Some((*time, format!("{} {at}", r.name)));
+        }
+    }
+    if let Some((time, at)) = &slowest {
+        eprintln!(
+            "pages with images drawn at 2×: {image_pages}, the slowest {:.1} ms: {at}",
+            time.as_secs_f64() * 1e3
+        );
     }
     eprintln!(
         "corpus: {} books, {documents} content documents ({skipped} skipped) at {} viewports in {:.1} s on {workers} threads: {failures} failures",
@@ -185,6 +203,8 @@ fn sweep_book(path: &Path, engine: &mut ReaderEngine) -> BookReport {
         skipped: Vec::new(),
         failures: Vec::new(),
         time: Duration::ZERO,
+        image_pages: 0,
+        slowest_image_page: None,
     };
     match Publication::open(path) {
         Err(e) => report.failures.push(format!("open: {e}")),
@@ -199,7 +219,14 @@ fn sweep_book(path: &Path, engine: &mut ReaderEngine) -> BookReport {
                 };
                 let document = ContentDocument { href, bytes: &bytes };
                 match catch(|| sweep_document(document, &publication, engine)) {
-                    Ok(Ok(())) => {}
+                    Ok(Ok(drawn)) => {
+                        report.image_pages += drawn.len();
+                        for (time, page) in drawn {
+                            if report.slowest_image_page.as_ref().is_none_or(|(t, _)| time > *t) {
+                                report.slowest_image_page = Some((time, format!("spine {i} {href} {page}")));
+                            }
+                        }
+                    }
                     Ok(Err(Outcome::Skipped(why))) => report.skipped.push(format!("spine {i} {href}: {why}")),
                     Ok(Err(Outcome::Failed(why))) => report.failures.push(format!("spine {i} {href}: {why}")),
                     Err(panic) => {
@@ -221,12 +248,13 @@ enum Outcome {
 }
 
 /// Lays `document` out at every viewport and checks the invariants on each layout and across
-/// each pair, then rasterizes each layout's first and last page.
+/// each pair, then rasterizes each layout's first and last page and every page with an image:
+/// returns how long each of those took, and which page it was.
 fn sweep_document(
     document: ContentDocument<'_>,
     resources: &dyn ResourceResolver,
     engine: &mut ReaderEngine,
-) -> Result<(), Outcome> {
+) -> Result<Vec<(Duration, String)>, Outcome> {
     let settings = ReadingSettings::default();
     let blocks = engine.blocks(document, resources, &settings).map_err(layout_error)?;
     let chapters: Vec<Chapter> = VIEWPORTS
@@ -239,6 +267,7 @@ fn sweep_document(
         Outcome::Failed(format!("{invariant} at {}×{}: {why}", viewport.width, viewport.height))
     };
     let mut cx = RasterContext::new();
+    let mut drawn = Vec::new();
     for (chapter, viewport) in chapters.iter().zip(&VIEWPORTS) {
         invariants::page_of_anchor_of_is_identity(chapter)
             .map_err(|why| failed(viewport, "page_of_anchor_of_is_identity", why))?;
@@ -258,11 +287,21 @@ fn sweep_document(
             })?;
         }
         let pages = chapter.pages();
-        for page in [pages.first(), pages.last()].into_iter().flatten() {
-            raster(page, 2.0, Theme::Day, &mut cx);
+        let last = pages.len() - 1;
+        for (i, page) in pages.iter().enumerate() {
+            let images = !page.images.is_empty();
+            if !(images || i == 0 || i == last) {
+                continue;
+            }
+            let t = Instant::now();
+            raster(page, 2.0, Theme::Day, &mut cx, resources);
+            if images {
+                let at = format!("page {} at {}×{}", i + 1, viewport.width, viewport.height);
+                drawn.push((t.elapsed(), format!("{at} ({} images)", page.images.len())));
+            }
         }
     }
-    Ok(())
+    Ok(drawn)
 }
 
 fn layout_error(e: LayoutError) -> Outcome {

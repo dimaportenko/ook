@@ -5,6 +5,9 @@
 //! text. An element's text starts at a fixed offset there, so an anchor `path:offset` is the
 //! offset `start(path) + offset`, and every line's segment covers a range of it. The lines'
 //! ranges run in reading order and never overlap, so `page_of` is a binary search.
+//!
+//! An image has no text (#182): a page that starts with a **replaced block** anchors to
+//! `path:0` of its element, and `page_of` an image's path is the page it's on.
 
 use std::collections::HashMap;
 use std::ops::Range;
@@ -24,8 +27,12 @@ pub struct Chapter {
     /// The path of every element in `<body>` with an `id` attribute, by that id. A duplicated
     /// id names its first element in document order.
     ids: HashMap<String, Vec<u32>>,
-    /// Every line in reading order: where its source ends in the body's text, and its page.
+    /// Every line in reading order: where its source ends in the body's text, and its page. A
+    /// replaced block is here too, where its element starts, so an anchor in text that isn't
+    /// rendered just before it goes to it.
     lines: Vec<(usize, usize)>,
+    /// The page each image is on, by its element's path (#182).
+    images: HashMap<Vec<u32>, usize>,
     /// Each text block's heading level, by its index ([`Segment::block`](crate::Segment)).
     headings: Vec<Option<u32>>,
 }
@@ -35,17 +42,30 @@ impl Chapter {
     /// `headings`. Panics if a segment names an element `body` doesn't have.
     pub(crate) fn new(pages: Vec<Page>, body: roxmltree::Node<'_, '_>, headings: Vec<Option<u32>>) -> Chapter {
         let Index { elements, ids } = Index::of(body);
-        let lines = pages
+        let mut lines: Vec<(usize, usize)> = pages
             .iter()
             .enumerate()
             .flat_map(|(i, page)| page.segments.iter().map(move |s| (i, s)))
             .map(|(i, s)| (elements[&*s.path].start + s.source.end, i))
             .collect();
+        let mut images = HashMap::new();
+        for (i, page) in pages.iter().enumerate() {
+            for image in &page.images {
+                images.entry(image.path.to_vec()).or_insert(i);
+                if image.block {
+                    lines.push((elements[&*image.path].start, i));
+                }
+            }
+        }
+        // In reading order: by place in the source, then by page (an image's element can start
+        // where the text before it ends).
+        lines.sort_unstable();
         Chapter {
             pages,
             elements,
             ids,
             lines,
+            images,
             headings,
         }
     }
@@ -88,24 +108,49 @@ impl Chapter {
         &self.pages
     }
 
-    /// The text anchor of page `page`'s first char: what a turn or opening the chapter stores
-    /// as the reading position. Panics if there's no such page.
+    /// The text anchor of page `page`'s first char, or `path:0` of the replaced block it starts
+    /// with (#182): what a turn or opening the chapter stores as the reading position. Panics if
+    /// there's no such page.
     pub fn anchor_of(&self, page: usize) -> TextAnchor {
-        match self.pages[page].segments.first() {
+        let page = &self.pages[page];
+        // A page whose first content is an image anchors to its element (#182): a replaced block
+        // above the page's first line with text, or an image on a line of its own above it (its
+        // line has an empty source range, so it names no char: the next page's first char would
+        // claim it). A page with no line of text anchors to its first image. An image below the
+        // first text line never does: a blank `<br>` line above the text doesn't count (ADR-0003).
+        let first_text_top = page.segments.iter().find(|s| !s.text.is_empty()).map(|s| {
+            let first = page.text[..s.text.start].chars().count();
+            page.rects[first][1]
+        });
+        let first_image = page
+            .images
+            .iter()
+            .find(|i| first_text_top.is_none_or(|top| i.rect[1] + i.rect[3] <= top + 0.01));
+        if let Some(image) = first_image {
+            return TextAnchor {
+                path: image.path.to_vec(),
+                offset: 0,
+            };
+        }
+        match page.segments.first() {
             Some(s) => TextAnchor {
                 path: s.path.to_vec(),
                 offset: s.source.start,
             },
-            // Only a chapter with no text has a page without lines.
+            // Only a chapter with no text or images has a page with neither.
             None => TextAnchor::default(),
         }
     }
 
-    /// The page holding `anchor`'s char (#13). An anchor in content that isn't rendered (hidden
-    /// text, collapsed whitespace between blocks, a dropped image) goes to the next rendered
-    /// char, and one past the end of the chapter's text to the last page. A path the content
+    /// The page holding `anchor`'s char (#13), or the image its path names (#182). An anchor in
+    /// content that isn't rendered (hidden text, collapsed whitespace between blocks, an image
+    /// with no file) goes to the next rendered char or replaced block, and one past the end of
+    /// the chapter's text to the last page. A path the content
     /// document doesn't have goes to the chapter start, with a warning: it never blocks.
     pub fn page_of(&self, anchor: &TextAnchor) -> usize {
+        if let Some(&page) = self.images.get(anchor.path.as_slice()) {
+            return page;
+        }
         let Some(element) = self.elements.get(anchor.path.as_slice()) else {
             log::warn!("text anchor {anchor} names no element of this chapter: opening at its start");
             return 0;

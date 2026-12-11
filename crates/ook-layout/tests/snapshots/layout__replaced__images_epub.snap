@@ -1,0 +1,84 @@
+---
+source: crates/ook-layout/tests/layout/replaced.rs
+assertion_line: 294
+expression: out
+---
+=== cover
+--- page 1
+image block at 0/0 [24 24 552 812] epub/images/cover.jpg
+=== figures
+--- page 1
+0:0..10          Chapter I.
+1:0..72          It is a truth universally acknowledged, that a single man in possession
+1:72..117        of a good fortune, must be in want of a wife.
+3:0..66          Mr. Bennet was so odd a mixture of quick parts, sarcastic humour,
+3:66..87         reserve, and caprice.
+4:0..67          However little known the feelings or views of such a man may be on
+4:67..144        his first entering a neighbourhood, this truth is so well fixed in the minds
+4:144..211       of the surrounding families, that he is considered as the rightful
+4:211..260       property of some one or other of their daughters.
+4:260..326       The experience of three-and-twenty years had been insufficient to
+4:326..365       make his wife understand his character.
+9:0..68          “My dear Mr. Bennet,” said his lady to him one day, “have you heard
+9:68..142        that Netherfield Park is let at last?” Mr. Bennet replied that he had not.
+image block at 2/0 [150 138 300 100] epub/images/figure.png
+image inline at 3/0 [135 252 12 12] epub/images/ornament.png
+image block at 4/0 [200 389 200 100] epub/images/float.png
+image block at 5/0 [24 541 276 92] epub/images/figure.png
+image block at 6/0 [426 633 150 50] epub/images/figure.png
+image block at 7/0 [24 683 120 60] epub/images/drawing.svg
+image block at 8/0 [24 743 80 40] inline svg (195 bytes)
+--- page 2
+14:0..70         “But it is,” returned she; “for Mrs. Long has just been here, and she
+14:70..140       told me all about it.” Mr. Bennet made no answer. “Do not you want to
+14:140..214      know who has taken it?” cried his wife impatiently. “You want to tell me,
+14:214..281      and I have no objection to hearing it.” This was invitation enough.
+image block at 10/0 [24 24 120 80] epub/images/broken.png
+=== tall
+--- page 1
+0:0..72          It is a truth universally acknowledged, that a single man in possession
+0:72..117        of a good fortune, must be in want of a wife.
+--- page 2
+image block at 1/0 [24 24 41 812] epub/images/tall.png
+--- page 3
+2:0..68          “My dear Mr. Bennet,” said his lady to him one day, “have you heard
+2:68..142        that Netherfield Park is let at last?” Mr. Bennet replied that he had not.
+=== bottom
+--- page 1
+0:0..67          However little known the feelings or views of such a man may be on
+0:67..144        his first entering a neighbourhood, this truth is so well fixed in the minds
+0:144..211       of the surrounding families, that he is considered as the rightful
+0:211..260       property of some one or other of their daughters.
+1:0..70          “But it is,” returned she; “for Mrs. Long has just been here, and she
+1:70..140        told me all about it.” Mr. Bennet made no answer. “Do not you want to
+1:140..214       know who has taken it?” cried his wife impatiently. “You want to tell me,
+1:214..281       and I have no objection to hearing it.” This was invitation enough.
+2:0..67          However little known the feelings or views of such a man may be on
+2:67..144        his first entering a neighbourhood, this truth is so well fixed in the minds
+2:144..211       of the surrounding families, that he is considered as the rightful
+2:211..260       property of some one or other of their daughters.
+3:0..70          “But it is,” returned she; “for Mrs. Long has just been here, and she
+3:70..140        told me all about it.” Mr. Bennet made no answer. “Do not you want to
+3:140..214       know who has taken it?” cried his wife impatiently. “You want to tell me,
+3:214..281       and I have no objection to hearing it.” This was invitation enough.
+4:0..67          However little known the feelings or views of such a man may be on
+4:67..144        his first entering a neighbourhood, this truth is so well fixed in the minds
+4:144..211       of the surrounding families, that he is considered as the rightful
+4:211..260       property of some one or other of their daughters.
+5:0..70          “But it is,” returned she; “for Mrs. Long has just been here, and she
+5:70..140        told me all about it.” Mr. Bennet made no answer. “Do not you want to
+5:140..214       know who has taken it?” cried his wife impatiently. “You want to tell me,
+5:214..281       and I have no objection to hearing it.” This was invitation enough.
+6:0..67          However little known the feelings or views of such a man may be on
+6:67..144        his first entering a neighbourhood, this truth is so well fixed in the minds
+6:144..211       of the surrounding families, that he is considered as the rightful
+6:211..260       property of some one or other of their daughters.
+7:0..68          “My dear Mr. Bennet,” said his lady to him one day, “have you heard
+7:68..142        that Netherfield Park is let at last?” Mr. Bennet replied that he had not.
+--- page 2
+9:0..72          It is a truth universally acknowledged, that a single man in possession
+9:72..117        of a good fortune, must be in want of a wife.
+image block at 8/0 [24 24 300 100] epub/images/figure.png
+=== plate
+--- page 1
+image block at 0/0 [24 24 400 300] epub/images/plate.jpg

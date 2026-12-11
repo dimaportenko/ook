@@ -88,6 +88,9 @@ fn exif_orientation_is_applied() {
 
     let r = decode_image(&turned, None, ImageBox::new(30, 10)).unwrap();
     assert_eq!((r.width, r.height), (15, 10), "the box fit comes after the turn");
+    // Layout sizes it turned too (#182): its header's size, read once per book.
+    let info = ook_layout::ImageInfo::read("turned.jpg", &turned).unwrap();
+    assert_eq!(info.size, [30.0, 20.0], "layout's size is the turned one");
 
     // Orientation 8 turns it the other way, and the same pixels without the tag are as before.
     let r = decode_image(&with_exif_orientation(&stored, 8), None, ImageBox::new(200, 200)).unwrap();

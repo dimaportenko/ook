@@ -84,7 +84,18 @@ enum Fit {
 /// lose a quarter or more, so they're fitted whole instead.
 pub const MAX_CROP: f32 = 0.15;
 
+/// The trailer that makes an image panic the decoder, in test builds only (the `testing`
+/// feature): a book image's decode runs under its own `catch_unwind` (#182), and this is how a
+/// test shows one panicking decode leaves its box empty and the book reading. The image's header
+/// still reads, so it has a size and a box.
+#[cfg(feature = "testing")]
+pub const PANICS_THE_DECODER: &[u8] = b"ook-test: this image panics the decoder";
+
 fn decode(bytes: &[u8], media_type: Option<&str>, target: ImageBox, fit: Fit) -> Result<Raster, ImageError> {
+    #[cfg(feature = "testing")]
+    if bytes.ends_with(PANICS_THE_DECODER) {
+        panic!("a test fault: an image that panics the decoder");
+    }
     if target.width == 0 || target.height == 0 {
         return Err(ImageError::EmptyBox);
     }
@@ -272,4 +283,197 @@ fn is_svg_type(media_type: &str) -> bool {
 /// SVG, or one whose `<svg` comes later, needs its media type.
 fn looks_like_svg(bytes: &[u8]) -> bool {
     bytes[..bytes.len().min(1024)].windows(4).any(|w| w == b"<svg")
+}
+
+/// The media type to decode a book image with, from its zip path: only an SVG needs one (an SVG
+/// whose `<svg` comes past its first kilobyte isn't sniffed).
+pub(crate) fn media_type_of(href: &str) -> Option<&'static str> {
+    let lower = href.to_ascii_lowercase();
+    lower.ends_with(".svg").then_some("image/svg+xml")
+}
+
+/// A book image as layout sizes it (#182): its own size, read from its header once per book
+/// ([`crate::StylesheetCache`] keeps them), and what to draw in its place.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ImageInfo {
+    /// Its own width and height in CSS pixels (1 px = 1 pt), turned upright (a JPEG's EXIF).
+    pub size: [f32; 2],
+    /// An SVG file whose only drawn content is one `<image>` (the EPUB cover idiom) draws that
+    /// image: its zip path, resolved against the SVG's. `None` draws the file itself.
+    pub draws: Option<String>,
+}
+
+impl ImageInfo {
+    /// Reads the image at zip path `href` from its header; `None` (with a warning) when its size
+    /// can't be read: a format the reader doesn't decode, or a header that doesn't parse.
+    pub fn read(href: &str, bytes: &[u8]) -> Option<ImageInfo> {
+        let info = match image::guess_format(bytes) {
+            Ok(format @ (ImageFormat::Jpeg | ImageFormat::Png | ImageFormat::Gif | ImageFormat::WebP)) => {
+                raster_size(bytes, format).map(|size| ImageInfo { size, draws: None })
+            }
+            _ if media_type_of(href).is_some() || looks_like_svg(bytes) => svg_info(href, bytes),
+            _ => None,
+        };
+        if info.is_none() {
+            log::warn!("image {href}: its size can't be read: laid out as nothing");
+        }
+        info
+    }
+}
+
+/// A raster image's size from its header, turned as its EXIF turns it (#119).
+fn raster_size(bytes: &[u8], format: ImageFormat) -> Option<[f32; 2]> {
+    let mut decoder = ImageReader::with_format(Cursor::new(bytes), format)
+        .into_decoder()
+        .ok()?;
+    let (w, h) = decoder.dimensions();
+    let quarter = format == ImageFormat::Jpeg
+        && matches!(
+            decoder.orientation(),
+            Ok(Orientation::Rotate90
+                | Orientation::Rotate270
+                | Orientation::Rotate90FlipH
+                | Orientation::Rotate270FlipH)
+        );
+    let (w, h) = if quarter { (h, w) } else { (w, h) };
+    (w > 0 && h > 0).then_some([w as f32, h as f32])
+}
+
+/// An SVG file's size (usvg's: its `width`/`height`, else its `viewBox`), and the image it draws
+/// if it's the cover idiom.
+fn svg_info(href: &str, bytes: &[u8]) -> Option<ImageInfo> {
+    let size = svg_size(bytes)?;
+    let text = std::str::from_utf8(bytes).ok();
+    let draws = text.and_then(|t| {
+        let options = roxmltree::ParsingOptions {
+            allow_dtd: true,
+            ..roxmltree::ParsingOptions::default()
+        };
+        let doc = roxmltree::Document::parse_with_options(t, options).ok()?;
+        let inner = lone_image(doc.root_element())?;
+        crate::sheets::resolve(href, inner)
+    });
+    Some(ImageInfo { size, draws })
+}
+
+/// An SVG's size as usvg reads it.
+pub(crate) fn svg_size(bytes: &[u8]) -> Option<[f32; 2]> {
+    let tree = usvg::Tree::from_data(bytes, &usvg::Options::default()).ok()?;
+    let size = tree.size();
+    Some([size.width(), size.height()])
+}
+
+/// The SVG elements that draw something.
+const SVG_DRAWN: [&str; 12] = [
+    "image",
+    "path",
+    "rect",
+    "circle",
+    "ellipse",
+    "line",
+    "polyline",
+    "polygon",
+    "text",
+    "use",
+    "foreignObject",
+    "switch",
+];
+
+/// The SVG elements whose content draws nothing by itself.
+const SVG_UNDRAWN: [&str; 11] = [
+    "defs",
+    "title",
+    "desc",
+    "metadata",
+    "style",
+    "symbol",
+    "clipPath",
+    "mask",
+    "pattern",
+    "marker",
+    "linearGradient",
+];
+
+/// The `href` of `svg`'s one `<image>`, when that's all it draws (the EPUB cover idiom: an SVG
+/// wrapping one raster image, #182). Resvg as Rune builds it draws no raster image inside an SVG,
+/// so this one is drawn in the SVG's place; any other SVG `image` draws nothing.
+pub(crate) fn lone_image<'a>(svg: roxmltree::Node<'a, '_>) -> Option<&'a str> {
+    fn drawn<'a, 'i>(node: roxmltree::Node<'a, 'i>, out: &mut Vec<roxmltree::Node<'a, 'i>>) {
+        for child in node.children().filter(|c| c.is_element()) {
+            let name = child.tag_name().name();
+            if SVG_UNDRAWN.contains(&name) {
+                continue;
+            }
+            if SVG_DRAWN.contains(&name) {
+                out.push(child);
+            } else {
+                drawn(child, out);
+            }
+        }
+    }
+    let mut out = Vec::new();
+    drawn(svg, &mut out);
+    match out.as_slice() {
+        [image] if image.tag_name().name() == "image" => image
+            .attribute((XLINK, "href"))
+            .or_else(|| image.attribute("href"))
+            .filter(|h| !h.trim().is_empty()),
+        _ => None,
+    }
+}
+
+const SVG: &str = "http://www.w3.org/2000/svg";
+const XLINK: &str = "http://www.w3.org/1999/xlink";
+
+/// An inline `<svg>` of a content document as a standalone SVG file (#17, #182): its subtree
+/// written out again with the SVG and XLink namespaces declared, since the content document may
+/// declare them anywhere above it. Elements and attributes in any other namespace (`epub:type`,
+/// an XHTML `<span>` in a `foreignObject`) are left out.
+pub(crate) fn serialize_svg(svg: roxmltree::Node<'_, '_>) -> Vec<u8> {
+    fn escape(text: &str, out: &mut String) {
+        for c in text.chars() {
+            match c {
+                '&' => out.push_str("&amp;"),
+                '<' => out.push_str("&lt;"),
+                '>' => out.push_str("&gt;"),
+                '"' => out.push_str("&quot;"),
+                c => out.push(c),
+            }
+        }
+    }
+    // An `<svg>` a sloppy book left in the XHTML namespace has its content there too.
+    fn element(node: roxmltree::Node<'_, '_>, own: Option<&str>, root: bool, out: &mut String) {
+        let ns = node.tag_name().namespace();
+        if !root && ns != Some(SVG) && ns != own {
+            return;
+        }
+        let name = node.tag_name().name();
+        out.push('<');
+        out.push_str(name);
+        if root {
+            out.push_str(&format!(r#" xmlns="{SVG}" xmlns:xlink="{XLINK}""#));
+        }
+        for a in node.attributes() {
+            let prefix = match a.namespace() {
+                None => "",
+                Some(XLINK) => "xlink:",
+                Some(_) => continue,
+            };
+            out.push_str(&format!(" {prefix}{}=\"", a.name()));
+            escape(a.value(), out);
+            out.push('"');
+        }
+        out.push('>');
+        for child in node.children() {
+            if child.is_element() {
+                element(child, own, false, out);
+            } else if let Some(text) = child.text().filter(|_| child.is_text()) {
+                escape(text, out);
+            }
+        }
+        out.push_str(&format!("</{name}>"));
+    }
+    let mut out = String::new();
+    element(svg, svg.tag_name().namespace(), true, &mut out);
+    out.into_bytes()
 }

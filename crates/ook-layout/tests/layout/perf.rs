@@ -38,7 +38,7 @@ fn layout_red_headed_league_under_200ms() {
         .iter()
         .map(|p| {
             let t = Instant::now();
-            raster(p, 2.0, Theme::Day, &mut cx);
+            raster(p, 2.0, Theme::Day, &mut cx, &NoResources);
             t.elapsed().as_secs_f64() * 1e3
         })
         .collect();

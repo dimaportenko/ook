@@ -30,7 +30,7 @@ rune-mac.workspace = true
 [features]
 # `ook_ui::testing`: fake services and helpers for driving the app headless. Tests only; the apps
 # never turn it on.
-testing = ["dep:ook-testkit", "dep:tempfile"]
+testing = ["dep:ook-testkit", "dep:tempfile", "ook-layout/testing"]
 
 [dev-dependencies]
 # This crate's own tests use `testing`.

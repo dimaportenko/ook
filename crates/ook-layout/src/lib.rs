@@ -28,13 +28,17 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use ook_core::{Publication, ReadingSettings};
 use parley::LayoutContext;
 
-pub use blocks::{Block, BlockTree, ContainerBlock, ElementPath, LinkSpan, LinkTarget, TextBlock};
+pub use blocks::{
+    Block, BlockTree, ContainerBlock, ElementPath, Image, InlineImage, LinkSpan, LinkTarget, ReplacedBlock, TextBlock,
+};
 pub use cache::{ChapterCache, LayoutKey};
 pub use chapter::Chapter;
 pub use fonts::FontLibrary;
 pub use hyphenate::{Dictionary, SOFT_HYPHEN};
-pub use image::{ImageBox, ImageError, MAX_CROP, decode_image, decode_image_filling};
-pub use page::{Glyph, GlyphRun, LinkFragment, LinkRegion, Page, Segment};
+#[cfg(feature = "testing")]
+pub use image::PANICS_THE_DECODER;
+pub use image::{ImageBox, ImageError, ImageInfo, MAX_CROP, decode_image, decode_image_filling};
+pub use page::{Glyph, GlyphRun, ImageSource, LinkFragment, LinkRegion, Page, PageImage, Segment};
 pub use parse::ParseError;
 pub use raster::{Raster, RasterContext, raster};
 pub use sheets::{Stylesheet, StylesheetCache};
@@ -64,6 +68,17 @@ pub trait ResourceResolver {
             return None;
         };
         Some(Arc::new(Stylesheet::read(href, &bytes)))
+    }
+
+    /// The image at zip path `href`, its size read from its header (#182); `None` (with a
+    /// warning) when there's no such file or its size can't be read. Read afresh on every call:
+    /// a [`StylesheetCache`] reads each image's once.
+    fn image(&self, href: &str) -> Option<ImageInfo> {
+        let Some(bytes) = self.resource(href) else {
+            log::warn!("image {href} is missing: laid out as nothing");
+            return None;
+        };
+        ImageInfo::read(href, &bytes)
     }
 }
 
@@ -133,14 +148,12 @@ impl ReaderEngine {
     }
 
     /// How many content documents this engine has parsed: one for each [`blocks`] or
-    /// [`paginate`] call that got as far as parsing (so each [`has_text`] counts too, through
-    /// `blocks`). A caller that wants a chapter's pages and its
+    /// [`paginate`] call that got as far as parsing. A caller that wants a chapter's pages and its
     /// heading levels gets both from one `paginate` ([`Chapter::heading_level`]), so a lay-out
     /// costs one parse and one cascade (#174).
     ///
     /// [`blocks`]: ReaderEngine::blocks
     /// [`paginate`]: BookEngine::paginate
-    /// [`has_text`]: ReaderEngine::has_text
     pub fn parses(&self) -> u64 {
         self.parses.load(Ordering::Relaxed)
     }
@@ -175,14 +188,13 @@ impl ReaderEngine {
         let sheets = sheets::author_sheets(doc, href, resources);
         let author: Vec<Rule<'_>> = sheets.iter().flat_map(|s| SimpleCss.parse(s.css())).collect();
         let cascade = Cascade::new(&self.rs_defaults, &author);
-        Ok(blocks::build(body, &cascade, &ComputedStyle::root(settings)))
-    }
-
-    /// Whether the content document's body has any text to show, styled by its own stylesheets:
-    /// a cover or an image wrapper has none.
-    pub fn has_text(&self, document: ContentDocument<'_>, resources: &dyn ResourceResolver) -> bool {
-        self.blocks(document, resources, &ReadingSettings::default())
-            .is_ok_and(|tree| !tree.text_blocks().is_empty())
+        Ok(blocks::build(
+            body,
+            &cascade,
+            &ComputedStyle::root(settings),
+            href,
+            resources,
+        ))
     }
 }
 

@@ -1,12 +1,21 @@
 //! Rasterizing a [`Page`] to RGBA through swash, on the CPU (ADR-0001). The UI only wraps the
 //! bytes in `rune::Pixels`, so pages are golden-testable without a GPU or Rune.
+//!
+//! A page's images are decoded here (#182), on the thread that draws the page (the book view's
+//! worker), at the size they're drawn in device pixels, each time the page is drawn: no decoded
+//! image is kept. Each decode runs under its own `catch_unwind`, so an image that can't be read,
+//! or that panics its decoder, leaves its box empty with a warning and the page draws.
+
+use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use ook_core::Theme;
 use swash::FontRef;
 use swash::scale::{Render, ScaleContext, Source};
 use swash::zeno::{Format, Vector};
 
-use crate::page::Page;
+use crate::ResourceResolver;
+use crate::image::{ImageBox, decode_image, media_type_of};
+use crate::page::{ImageSource, Page, PageImage};
 
 /// Swash's glyph cache. Keep one per thread and reuse it across pages.
 #[derive(Default)]
@@ -33,8 +42,15 @@ impl std::fmt::Debug for Raster {
     }
 }
 
-/// `page` at `scale` device pixels per point, its text in `theme`'s colours on its paper.
-pub fn raster(page: &Page, scale: f32, theme: Theme, cx: &mut RasterContext) -> Raster {
+/// `page` at `scale` device pixels per point, its text in `theme`'s colours on its paper, and its
+/// images from `resources` over it, each fitted to its box, aspect kept.
+pub fn raster(
+    page: &Page,
+    scale: f32,
+    theme: Theme,
+    cx: &mut RasterContext,
+    resources: &dyn ResourceResolver,
+) -> Raster {
     let w = (page.width * scale).round().max(1.0) as i32;
     let h = (page.height * scale).round().max(1.0) as i32;
     let mut coverage = vec![0u8; (w * h) as usize];
@@ -87,10 +103,98 @@ pub fn raster(page: &Page, scale: f32, theme: Theme, cx: &mut RasterContext) -> 
         let mix = |p: u8, i: u8| ((p as u32 * (255 - a) + i as u32 * a + 127) / 255) as u8;
         rgba.extend_from_slice(&[mix(paper[0], ink[0]), mix(paper[1], ink[1]), mix(paper[2], ink[2]), 255]);
     }
-    Raster {
+    let mut out = Raster {
         width: w as u32,
         height: h as u32,
         rgba,
+    };
+    for image in &page.images {
+        if let Some(decoded) = decode(image, scale, resources) {
+            composite(&mut out, &decoded, image.rect.map(|v| v * scale));
+        }
+    }
+    out
+}
+
+/// `image` decoded to its box at `scale`, or `None` (with a warning) when it can't be: no file,
+/// a decoder error, or a decoder panic, caught here so it costs only this image (#182, story 26).
+fn decode(image: &PageImage, scale: f32, resources: &dyn ResourceResolver) -> Option<Raster> {
+    let [_, _, w, h] = image.rect.map(|v| v * scale);
+    let target = ImageBox::new(w.round().max(1.0) as u32, h.round().max(1.0) as u32);
+    let decoded = catch_unwind(AssertUnwindSafe(|| match &image.source {
+        ImageSource::Href(href) => resources
+            .resource(href)
+            .map(|bytes| decode_image(&bytes, media_type_of(href), target)),
+        ImageSource::Svg(bytes) => Some(decode_image(bytes, Some("image/svg+xml"), target)),
+    }));
+    let what = &image.source;
+    match decoded {
+        Ok(Some(Ok(raster))) => Some(raster),
+        Ok(Some(Err(e))) => {
+            log::warn!("image {what:?}: {e}: its box is left empty");
+            None
+        }
+        Ok(None) => {
+            log::warn!("image {what:?} is missing: its box is left empty");
+            None
+        }
+        Err(_) => {
+            log::warn!("image {what:?} panicked its decoder: its box is left empty");
+            None
+        }
+    }
+}
+
+/// Draws `image` over `page`, fitted to the box `[x, y, w, h]` (device pixels), aspect kept and
+/// centred in it, blended by its alpha, sampled bilinearly: a decoded raster is no larger than its
+/// box, so it's only ever grown, when it's smaller than the box.
+fn composite(page: &mut Raster, image: &Raster, [x, y, w, h]: [f32; 4]) {
+    let (iw, ih) = (image.width as f32, image.height as f32);
+    if iw == 0.0 || ih == 0.0 {
+        return;
+    }
+    let s = (w / iw).min(h / ih);
+    let (dw, dh) = (iw * s, ih * s);
+    // On whole pixels, so an image drawn at its own size is copied pixel for pixel.
+    let (x0, y0) = ((x + (w - dw) / 2.0).round(), (y + (h - dh) / 2.0).round());
+    let cols = (x0.max(0.0) as u32)..((x0 + dw).round().max(0.0) as u32).min(page.width);
+    let rows = (y0.max(0.0) as u32)..((y0 + dh).round().max(0.0) as u32).min(page.height);
+    let at = |px: i64, py: i64| {
+        let (px, py) = (
+            px.clamp(0, image.width as i64 - 1),
+            py.clamp(0, image.height as i64 - 1),
+        );
+        let i = ((py as u32 * image.width + px as u32) * 4) as usize;
+        &image.rgba[i..i + 4]
+    };
+    for py in rows {
+        let v = (py as f32 + 0.5 - y0) / s - 0.5;
+        let (vy, fy) = (v.floor(), v - v.floor());
+        for px in cols.clone() {
+            let u = (px as f32 + 0.5 - x0) / s - 0.5;
+            let (ux, fx) = (u.floor(), u - u.floor());
+            let (ux, vy) = (ux as i64, vy as i64);
+            let corners = [
+                (at(ux, vy), (1.0 - fx) * (1.0 - fy)),
+                (at(ux + 1, vy), fx * (1.0 - fy)),
+                (at(ux, vy + 1), (1.0 - fx) * fy),
+                (at(ux + 1, vy + 1), fx * fy),
+            ];
+            // Premultiplied while sampled, so a transparent pixel's colour doesn't bleed.
+            let mut sample = [0.0f32; 4];
+            for (p, k) in corners {
+                let a = p[3] as f32 / 255.0 * k;
+                for (s, &c) in sample.iter_mut().zip(&p[..3]) {
+                    *s += c as f32 * a;
+                }
+                sample[3] += a;
+            }
+            let a = sample[3].clamp(0.0, 1.0);
+            let d = ((py * page.width + px) * 4) as usize;
+            for (out, colour) in page.rgba[d..d + 3].iter_mut().zip(sample) {
+                *out = (colour + *out as f32 * (1.0 - a)).round().clamp(0.0, 255.0) as u8;
+            }
+        }
     }
 }
 

@@ -15,6 +15,12 @@
 //! none does, `orphans` and `widows` yield before an `avoid`. Every page keeps at least its first line, so a rule never blocks progress. A forced
 //! break (`break-before`/`-after: page`) ends the page where it stands, unless the page has no
 //! text yet: then there's nothing to end, so no page is left empty.
+//!
+//! Images (#182): a **replaced block** is placed like a line that can't split: one that doesn't
+//! fit in what's left of the page moves whole to the next (the break before it is a checkpoint
+//! like a line's), and its size is clamped first, aspect kept, to the column and the page's
+//! content height, so it always fits a page of its own. An image inline in a line is a parley
+//! inline box, which grows its line as needed.
 
 use std::borrow::Cow;
 use std::cmp::Reverse;
@@ -24,13 +30,14 @@ use std::ops::Range;
 use ook_core::ReadingSettings;
 use parley::{
     Alignment, AlignmentOptions, BaseDirection, FontFamily, FontFamilyName, FontFeature, FontFeatures, FontStyle,
-    FontWeight, IndentOptions, Layout, LayoutContext, LineHeight, PositionedLayoutItem, StyleProperty,
+    FontWeight, IndentOptions, InlineBox, InlineBoxKind, Layout, LayoutContext, LineHeight, PositionedLayoutItem,
+    StyleProperty,
 };
 
-use crate::blocks::{Block, BlockTree, InlineStyle, Marker, Span, TextBlock};
+use crate::blocks::{Block, BlockTree, Image, InlineStyle, Marker, ReplacedBlock, Span, TextBlock};
 use crate::fonts::FontLibrary;
 use crate::hyphenate::SOFT_HYPHEN;
-use crate::page::{Glyph, GlyphRun, LinkFragment, Page, PageMark, Segment};
+use crate::page::{Glyph, GlyphRun, ImageSource, LinkFragment, Page, PageImage, PageMark, Segment};
 use crate::style::{BASE_FONT_SIZE, Break, Caps, TextAlign, VerticalAlign};
 
 /// The size of the area a chapter is laid out for, in points.
@@ -120,6 +127,7 @@ fn new_page(viewport: Viewport) -> Page {
         soft_breaks: Vec::new(),
         segments: Vec::new(),
         links: Vec::new(),
+        images: Vec::new(),
     }
 }
 
@@ -187,6 +195,18 @@ enum Event {
         text: usize,
         line: usize,
     },
+    /// Replaced block `i` (#182).
+    Replaced(usize),
+}
+
+/// A replaced block, sized and placed in its column (#182).
+struct Placed {
+    /// Its left edge, width and height.
+    x: f32,
+    width: f32,
+    height: f32,
+    path: crate::ElementPath,
+    source: ImageSource,
 }
 
 /// A text block, laid out.
@@ -204,6 +224,7 @@ struct Plan<'t> {
     events: Vec<Event>,
     boxes: Vec<EdgeBox>,
     texts: Vec<Text<'t>>,
+    replaced: Vec<Placed>,
 }
 
 impl Plan<'_> {
@@ -221,6 +242,7 @@ impl Plan<'_> {
                 Event::Open(i) => stack.edge(self.boxes[i].top_edge()),
                 Event::Close(i) => stack.edge(self.boxes[i].bottom_edge()),
                 Event::Line { text, line } => stack.edge(self.line_height(text, line).max(f32::MIN_POSITIVE)),
+                Event::Replaced(i) => stack.edge(self.replaced[i].height.max(f32::MIN_POSITIVE)),
                 _ => {}
             }
         }
@@ -284,6 +306,7 @@ impl<'t> Planner<'t, '_> {
                 events: Vec::new(),
                 boxes: Vec::new(),
                 texts: Vec::new(),
+                replaced: Vec::new(),
             },
             open: Vec::new(),
             markers: 0,
@@ -302,6 +325,7 @@ impl<'t> Planner<'t, '_> {
         let (style, marker) = match block {
             Block::Container(c) => (&c.style, &c.marker),
             Block::Text(t) => (&t.style, &t.marker),
+            Block::Replaced(r) => (&r.style, &None),
         };
         let enter = self.plan.events.len();
         self.plan.events.push(Event::Enter {
@@ -361,6 +385,7 @@ impl<'t> Planner<'t, '_> {
                 }
             }
             Block::Text(t) => self.text(t, x, width),
+            Block::Replaced(r) => self.replaced(r, x, width),
         }
         // A marker no line took (an item with no text) isn't drawn.
         if self.markers > owner {
@@ -406,6 +431,39 @@ impl<'t> Planner<'t, '_> {
         });
     }
 
+    /// The height an image may take (#182): the page's content height, less the edges of the
+    /// boxes open around it, which reopen on every page.
+    fn image_room(&self) -> f32 {
+        let boxes = &self.plan.boxes;
+        let edges: f32 = (self.open.iter())
+            .map(|&i| boxes[i].top_edge() + boxes[i].bottom_edge())
+            .sum();
+        (self.geometry.height - edges).max(1.0)
+    }
+
+    /// Replaced block `r`, sized for a column `width` wide at `x` and the page height the open
+    /// boxes' edges leave, placed by its alignment.
+    fn replaced(&mut self, r: &ReplacedBlock, x: f32, width: f32) {
+        let [w, h] = image_size(&r.image, width, self.image_room());
+        let rtl = r.style.rtl;
+        let left = match r.align {
+            TextAlign::Left => x,
+            TextAlign::Right => x + width - w,
+            TextAlign::Center => x + (width - w) / 2.0,
+            TextAlign::Start | TextAlign::Justify if !rtl => x,
+            TextAlign::End if rtl => x,
+            TextAlign::Start | TextAlign::Justify | TextAlign::End => x + width - w,
+        };
+        self.plan.replaced.push(Placed {
+            x: left,
+            width: w,
+            height: h,
+            path: r.path.clone(),
+            source: r.image.source.clone(),
+        });
+        self.plan.events.push(Event::Replaced(self.plan.replaced.len() - 1));
+    }
+
     fn layout(&mut self, block: &TextBlock, width: f32) -> Layout<()> {
         let style = &block.style;
         // The two families' names, shared (no copy per block), borrowed by the builder below.
@@ -424,6 +482,8 @@ impl<'t> Planner<'t, '_> {
             .filter(|s| s.style.features.caps != Caps::Normal && !small_caps[s.style.monospace as usize])
             .collect();
         let (shaped, shrunk) = synthesize_small_caps(&block.text, &synthesized);
+        // The height an image in the text may take, as a replaced block's.
+        let room = self.image_room();
         let mut b = self.lcx.ranged_builder(&mut self.fonts.cx, &shaped, 1.0, false);
         b.set_base_direction(if style.rtl {
             BaseDirection::Rtl
@@ -480,6 +540,24 @@ impl<'t> Planner<'t, '_> {
         for (range, size) in shrunk {
             b.push(StyleProperty::FontSize(size), range);
         }
+        // Each image in the text, an inline box at its size (#182), on the baseline of the text
+        // around it, raised or lowered by its own `vertical-align`.
+        for (k, image) in block.images.iter().enumerate() {
+            let [w, h] = image_size(&image.image, width, room);
+            b.push_inline_box(InlineBox {
+                id: k as u64,
+                kind: InlineBoxKind::InFlow,
+                index: image.index,
+                width: w,
+                height: h,
+                baseline: None,
+                vertical_align: match image.vertical_align {
+                    VerticalAlign::Baseline => parley::VerticalAlign::BASELINE,
+                    VerticalAlign::Sub => parley::VerticalAlign::SUB,
+                    VerticalAlign::Super => parley::VerticalAlign::SUPER,
+                },
+            });
+        }
         let mut layout = b.build(&shaped);
         if style.text_indent != 0.0 {
             layout.set_text_indent(
@@ -500,6 +578,41 @@ impl<'t> Planner<'t, '_> {
         layout.align(alignment(style.text_align), options);
         layout
     }
+}
+
+/// The size image `image` is drawn at (#182), in a column `column` wide on a page whose content is
+/// `page` tall: the book's `width` and `height` (a percentage is of the column, or of the page
+/// height), one given and the other following the image's aspect, else its own size at 1 px =
+/// 1 pt; then shrunk, aspect kept, to its `max-width` and `max-height`, and to the column and the
+/// page.
+fn image_size(image: &Image, column: f32, page: f32) -> [f32; 2] {
+    let [iw, ih] = image.intrinsic;
+    let aspect = if ih > 0.0 { iw / ih } else { 1.0 };
+    let s = &image.size;
+    let (mut w, mut h) = match (s.width.map(|w| w.resolve(column)), s.height.map(|h| h.resolve(page))) {
+        (Some(w), Some(h)) => (w, h),
+        (Some(w), None) => (w, w / aspect),
+        (None, Some(h)) => (h * aspect, h),
+        (None, None) => (iw, ih),
+    };
+    let limits = [
+        (
+            s.max_width.map(|m| m.resolve(column)),
+            s.max_height.map(|m| m.resolve(page)),
+        ),
+        (Some(column), Some(page)),
+    ];
+    for (max_w, max_h) in limits {
+        let k = [max_w.map(|m| m / w), max_h.map(|m| m / h)]
+            .into_iter()
+            .flatten()
+            .filter(|k| k.is_finite())
+            .fold(1.0f32, f32::min);
+        if k < 1.0 {
+            (w, h) = (w * k, h * k);
+        }
+    }
+    [w.max(0.0), h.max(0.0)]
 }
 
 fn alignment(align: TextAlign) -> Alignment {
@@ -683,6 +796,7 @@ impl Paginator<'_, '_> {
             Event::Marker(m) => self.markers.push(m.clone()),
             Event::DropMarkers(n) => self.markers.truncate(*n),
             Event::Line { text, line } => return self.line(at, *text, *line),
+            Event::Replaced(i) => return self.replaced(at, *i),
         }
         at + 1
     }
@@ -694,7 +808,7 @@ impl Paginator<'_, '_> {
             Break::Avoid => self.avoid = true,
             // A forced break on a page with no text yet would leave it empty: it's skipped (#13).
             Break::Page => {
-                if !self.page.text.is_empty() {
+                if self.page.has_content() {
                     self.break_page();
                 }
             }
@@ -884,29 +998,11 @@ impl Paginator<'_, '_> {
         let t = &plan.texts[text];
         let l = t.layout.get(line).expect("a planned line");
         let height = line_height(&l);
-        if !self.page.text.is_empty() {
+        if self.page.has_content() {
             let cost = self.cost(text, line);
             self.checkpoints.push(self.checkpoint(at, cost));
             if !self.fits(height) {
-                // The latest of the least costly: a break that keeps every rule if there is one
-                // on the page. The page keeps its first line whichever it is.
-                let (best, _) = self
-                    .checkpoints
-                    .iter()
-                    .enumerate()
-                    .min_by_key(|(i, c)| (c.cost, Reverse(*i)))
-                    .expect("this line's checkpoint");
-                let checkpoint = self.checkpoints.swap_remove(best);
-                let cursor = checkpoint.cursor;
-                // Progress: the page keeps its first line, so the walk never comes back to it.
-                debug_assert!(
-                    self.first_at.is_some_and(|first| cursor > first),
-                    "a break at event {cursor} would leave the page from event {:?} empty",
-                    self.first_at
-                );
-                self.restore(checkpoint);
-                self.break_page();
-                return cursor;
+                return self.break_at_best();
             }
         }
         self.make_room(height);
@@ -922,6 +1018,66 @@ impl Paginator<'_, '_> {
         self.first.get_or_insert((text, line));
         self.first_at.get_or_insert(at);
         self.last = Some((text, line));
+        self.avoid = false;
+        at + 1
+    }
+
+    /// Breaks the page at the best checkpoint (the latest of the least costly: a break that keeps
+    /// every rule if there is one on the page) and returns the event to go on from. The page
+    /// keeps its first line or image whichever checkpoint it is.
+    fn break_at_best(&mut self) -> usize {
+        let (best, _) = self
+            .checkpoints
+            .iter()
+            .enumerate()
+            .min_by_key(|(i, c)| (c.cost, Reverse(*i)))
+            .expect("this line's checkpoint");
+        let checkpoint = self.checkpoints.swap_remove(best);
+        let cursor = checkpoint.cursor;
+        // Progress: the page keeps its first line, so the walk never comes back to it.
+        debug_assert!(
+            self.first_at.is_some_and(|first| cursor > first),
+            "a break at event {cursor} would leave the page from event {:?} empty",
+            self.first_at
+        );
+        self.restore(checkpoint);
+        self.break_page();
+        cursor
+    }
+
+    /// Replaced block `i`, at event `at` (#182): never split. If it doesn't fit in what's left of
+    /// a page with something on it, the page breaks at the best checkpoint (the one before it,
+    /// unless a rule says otherwise) and it starts the next. Its size already fits a page.
+    fn replaced(&mut self, at: usize, i: usize) -> usize {
+        let r = &self.plan.replaced[i];
+        if self.page.has_content() {
+            // Only `avoid`s count against a break before an image: `orphans` and `widows` count
+            // lines (#13).
+            let kept = self.blocks.iter().any(|b| b.keep && b.started);
+            let cost = Cost {
+                avoid: self.avoid || kept,
+                lines: false,
+            };
+            self.checkpoints.push(self.checkpoint(at, cost));
+            if !self.fits(r.height) {
+                return self.break_at_best();
+            }
+        }
+        self.make_room(r.height);
+        let top = self.geometry.top + self.y;
+        self.page.images.push(PageImage {
+            rect: [r.x, top, r.width, r.height],
+            path: r.path.clone(),
+            source: r.source.clone(),
+            block: true,
+        });
+        self.y += r.height;
+        for b in &mut self.blocks {
+            b.started = true;
+        }
+        self.first_at.get_or_insert(at);
+        // The next line isn't the next of a block's lines: no `orphans` or `widows` across it.
+        self.last = None;
         self.avoid = false;
         at + 1
     }
@@ -1163,7 +1319,7 @@ impl Paginator<'_, '_> {
         let (block, chars, dx) = (text.block, &text.chars, text.x);
         let height = line_height(line);
         let dy = top - line.metrics().block_min_coord;
-        let range = line.text_range();
+        let range = line_range(line, block);
         // A box per byte of the line, filled from the clusters (justification is in their advance).
         let mut boxes: Vec<Option<[f32; 4]>> = vec![None; range.len()];
         let mut consumed: HashMap<usize, usize> = HashMap::new();
@@ -1184,8 +1340,19 @@ impl Paginator<'_, '_> {
             .map(|(i, _)| range.start + i);
 
         for item in line.items() {
-            let PositionedLayoutItem::GlyphRun(gr) = item else {
-                continue;
+            let gr = match item {
+                PositionedLayoutItem::GlyphRun(gr) => gr,
+                // An image in the line (#182), at its place.
+                PositionedLayoutItem::InlineBox(b) => {
+                    let image = &block.images[b.id as usize];
+                    self.page.images.push(PageImage {
+                        rect: [b.x + dx, b.y + dy, b.width, b.height],
+                        path: image.path.clone(),
+                        source: image.image.source.clone(),
+                        block: false,
+                    });
+                    continue;
+                }
             };
             let run = gr.run();
             let text = run.text_range();
@@ -1302,11 +1469,11 @@ impl Paginator<'_, '_> {
     fn finish(mut self) -> Vec<Page> {
         // Empty boxes after the last line (a closing `hr`): placed if they fit, never on a page
         // of their own.
-        if self.pending_end(false) > self.geometry.height + 0.01 && !self.page.text.is_empty() {
+        if self.pending_end(false) > self.geometry.height + 0.01 && self.page.has_content() {
             self.pending.clear();
         }
         self.flush(false);
-        if !self.page.text.is_empty() || self.pages.is_empty() {
+        if self.page.has_content() || self.pages.is_empty() {
             self.pages.push(self.page);
         }
         self.pages
@@ -1365,6 +1532,27 @@ fn fit<const N: usize>(budget: f32, parts: [f32; N]) -> [f32; N] {
         left -= part;
         part
     })
+}
+
+/// The byte range of `block`'s text on `line`. A line holding only images (#182) has none:
+/// parley 0.12 gives it `usize::MAX..0` (`line_break.rs` unions only text runs), so it's the
+/// empty range where its first image sits. Fixed upstream by linebender/parley#902 (0.13.0:
+/// in-flow inline boxes are U+FFFC chars in the text, so a box-only line has a range). Drop
+/// this when Rune's pin reaches parley ≥ 0.13; that migration also has to insert a U+FFFC per
+/// image under `RangedBuilder`, which moves `InlineImage::index` and the text maps.
+fn line_range(line: &parley::Line<'_, ()>, block: &TextBlock) -> Range<usize> {
+    let range = line.text_range();
+    if range.start <= range.end {
+        return range;
+    }
+    let at = line
+        .items()
+        .find_map(|item| match item {
+            PositionedLayoutItem::InlineBox(b) => block.images.get(b.id as usize).map(|i| i.index),
+            PositionedLayoutItem::GlyphRun(_) => None,
+        })
+        .unwrap_or(0);
+    at..at
 }
 
 fn line_height(line: &parley::Line<'_, ()>) -> f32 {

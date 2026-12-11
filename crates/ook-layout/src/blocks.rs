@@ -1,22 +1,32 @@
-//! The block model (#9): container blocks holding text blocks. Replaced blocks are dropped
-//! with a debug log until slice 7. Every text block keeps its source element's path and, for
-//! each of its chars, the offset in that element's source text (ADR-0003), so collapsing
-//! whitespace never loses the way back to the source.
+//! The block model (#9): container blocks holding text blocks and replaced blocks (#182). Every
+//! text block keeps its source element's path and, for each of its chars, the offset in that
+//! element's source text (ADR-0003), so collapsing whitespace never loses the way back to the
+//! source.
+//!
+//! An image (`img`, or an inline `<svg>`) alone in its block, whitespace aside, is a **replaced
+//! block**, placed by that block's `text-align`; a floated one is a centred replaced block,
+//! wherever it is (the text around it splits there); any other is an [`InlineImage`] in its
+//! text block's line. `video`, `audio`, `object`, `embed`, `iframe` and `canvas` are dropped.
 
 use std::fmt;
 use std::ops::Range;
 use std::sync::Arc;
 
+use crate::ResourceResolver;
 use crate::hyphenate::{self, SOFT_HYPHEN};
+use crate::image::{lone_image, serialize_svg, svg_size};
+use crate::page::ImageSource;
+use crate::sheets::resolve;
 use crate::style::{
-    Break, Cascade, ComputedStyle, Display, Element, Features, Hyphens, ListStyleType, TextTransform, VerticalAlign,
+    Break, Cascade, ComputedStyle, Display, Element, Features, Hyphens, ListStyleType, ReplacedSize, Size, TextAlign,
+    TextTransform, VerticalAlign,
 };
 use crate::text;
 
 /// Element-child indices from `<body>`, 0-based (ADR-0003). `<body>` itself is the empty path.
 pub type ElementPath = Arc<[u32]>;
 
-/// Elements whose content is an image rather than text: dropped until slice 7.
+/// Elements whose content isn't text: images (`img`, `svg`) are drawn (#182), the rest dropped.
 const REPLACED: [&str; 9] = [
     "img", "image", "svg", "video", "audio", "object", "embed", "iframe", "canvas",
 ];
@@ -29,6 +39,44 @@ pub const CELL_GAP: char = '\u{2003}';
 pub enum Block {
     Container(ContainerBlock),
     Text(TextBlock),
+    Replaced(ReplacedBlock),
+}
+
+/// A **replaced block** (#182): an image laid out as a block of its own, never split.
+#[derive(Clone, Debug)]
+pub struct ReplacedBlock {
+    /// The element's tag (`img`, `svg`).
+    pub tag: String,
+    /// The image element's path: a page that starts with this block anchors to it (ADR-0003).
+    pub path: ElementPath,
+    /// The image element's own style: its margins, borders and breaks.
+    pub style: ComputedStyle,
+    /// Where it sits in its column: the `text-align` of the block holding it (`justify` is the
+    /// start); a floated image is centred.
+    pub align: TextAlign,
+    pub image: Image,
+}
+
+/// An image in a line of text (#182): a parley inline box at its size, on the baseline.
+#[derive(Clone, Debug, PartialEq)]
+pub struct InlineImage {
+    /// Its byte offset in its [`TextBlock`]'s text: it sits before the char there.
+    pub index: usize,
+    pub path: ElementPath,
+    pub image: Image,
+    /// Its own `vertical-align`, against the text it's in.
+    pub vertical_align: VerticalAlign,
+}
+
+/// An image as layout sizes it (#182).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Image {
+    pub source: ImageSource,
+    /// Its own size in CSS pixels (1 px = 1 pt), read from its header.
+    pub intrinsic: [f32; 2],
+    /// The size the book asks for: its CSS `width`, `height`, `max-width` and `max-height`, and
+    /// where the CSS gives no `width` or `height`, its `width` and `height` attributes.
+    pub size: ReplacedSize,
 }
 
 /// A block that holds other blocks and contributes only its edges.
@@ -144,6 +192,8 @@ pub struct TextBlock {
     /// The links over its text (an `a[href]`, #9's intrinsic link behaviour), in order: an `a`
     /// inside the block, or one around it.
     pub links: Vec<LinkSpan>,
+    /// The images in its lines (#182), in order.
+    pub images: Vec<InlineImage>,
 }
 
 /// A link over a byte range of a [`TextBlock`]'s text.
@@ -263,6 +313,7 @@ impl BlockTree {
                 match b {
                     Block::Container(c) => walk(&c.children, out),
                     Block::Text(t) => out.push(t),
+                    Block::Replaced(_) => {}
                 }
             }
         }
@@ -272,11 +323,23 @@ impl BlockTree {
     }
 }
 
-/// Builds the block tree of `body`.
-pub fn build(body: roxmltree::Node<'_, '_>, cascade: &Cascade<'_>, root: &ComputedStyle) -> BlockTree {
+/// Builds the block tree of `body`, from the content document at zip path `href`, whose images'
+/// sizes come from `resources`.
+pub fn build(
+    body: roxmltree::Node<'_, '_>,
+    cascade: &Cascade<'_>,
+    root: &ComputedStyle,
+    href: &str,
+    resources: &dyn ResourceResolver,
+) -> BlockTree {
     let styles = Styles::compute(body, cascade, root);
     let body_style = styles.get(body).clone();
-    let children = Builder { styles: &styles }.children(body, &[]);
+    let children = Builder {
+        styles: &styles,
+        href,
+        resources,
+    }
+    .children(body, &[]);
     BlockTree {
         body: ContainerBlock {
             tag: "body".into(),
@@ -355,9 +418,76 @@ fn text_len(node: roxmltree::Node<'_, '_>) -> usize {
 
 struct Builder<'s> {
     styles: &'s Styles,
+    /// The content document's zip path: an image's `src` resolves against it.
+    href: &'s str,
+    resources: &'s dyn ResourceResolver,
 }
 
 impl Builder<'_> {
+    /// The image `node` (an `img` or `svg`, styled `style`) draws, sized: `None` (logged) for one
+    /// that isn't an image, has no file, or whose size can't be read: it lays out as nothing.
+    fn image(&self, node: roxmltree::Node<'_, '_>, style: &ComputedStyle) -> Option<Image> {
+        let tag = node.tag_name().name().to_ascii_lowercase();
+        let (source, intrinsic) = match tag.as_str() {
+            "img" => {
+                let src = node.attribute("src").unwrap_or("").trim();
+                let Some(href) = resolve(self.href, src) else {
+                    if src.get(..5).is_some_and(|s| s.eq_ignore_ascii_case("data:")) {
+                        log::debug!("a data: image skipped (only the book's files are read)");
+                    } else {
+                        log::debug!("dropped <img> with no src in the book: {src:?}");
+                    }
+                    return None;
+                };
+                let info = self.resources.image(&href)?;
+                (ImageSource::Href(info.draws.unwrap_or(href)), info.size)
+            }
+            "svg" => {
+                let bytes = serialize_svg(node);
+                let Some(size) = svg_size(&bytes) else {
+                    log::warn!("an inline <svg> in {} doesn't parse: laid out as nothing", self.href);
+                    return None;
+                };
+                // The cover idiom: an SVG wrapping one image draws that image, resolved against
+                // the SVG's own href (an inline SVG's is its document's).
+                let source = match lone_image(node).and_then(|inner| resolve(self.href, inner)) {
+                    Some(inner) => ImageSource::Href(inner),
+                    None => ImageSource::Svg(Arc::from(bytes)),
+                };
+                (source, size)
+            }
+            _ => {
+                log::debug!("dropped <{tag}> (only images are drawn)");
+                return None;
+            }
+        };
+        // The attributes are presentational hints: any CSS size beats them.
+        let attribute = |name| node.attribute(name).and_then(Size::attribute);
+        let size = ReplacedSize {
+            width: style.size.width.or_else(|| attribute("width")),
+            height: style.size.height.or_else(|| attribute("height")),
+            ..style.size
+        };
+        Some(Image {
+            source,
+            intrinsic,
+            size,
+        })
+    }
+
+    /// A replaced block for the image `node` (at `path`), aligned in a block styled `holder`.
+    fn replaced(&self, node: roxmltree::Node<'_, '_>, path: &[u32], holder: &ComputedStyle) -> Option<Block> {
+        let style = self.styles.get(node);
+        let image = self.image(node, style)?;
+        Some(Block::Replaced(ReplacedBlock {
+            tag: tag(node),
+            path: Arc::from(path),
+            style: style.clone(),
+            align: placed(style, holder),
+            image,
+        }))
+    }
+
     /// Whether `node` takes part as a block: it's display: block, or an inline element that
     /// holds blocks (it then passes through as a container).
     fn is_block(&self, node: roxmltree::Node<'_, '_>) -> bool {
@@ -409,7 +539,7 @@ impl Builder<'_> {
                 }
             } else {
                 let r = run.get_or_insert_with(|| InlineRun::new(offset, enclosing_link(node, path)));
-                r.node(child, &child_path(), self.styles);
+                r.node(child, &child_path(), self);
             }
             offset += text_len(child);
             if child.is_element() {
@@ -429,8 +559,9 @@ impl Builder<'_> {
             return None;
         }
         if is_replaced(node) {
-            log::debug!("dropped replaced block <{tag}> at {path:?} (images come in slice 7)");
-            return None;
+            // A block-level image, placed by the block holding it.
+            let holder = node.parent_element().map_or(&style, |p| self.styles.get(p));
+            return self.replaced(node, path, holder);
         }
         let path: ElementPath = Arc::from(path);
         if self.has_block_child(node) {
@@ -444,34 +575,86 @@ impl Builder<'_> {
             }));
         }
         let mut run = InlineRun::new(0, enclosing_link(node, &path));
-        run.children(node, &path, self.styles);
+        run.children(node, &path, self);
         let end = text_len(node);
-        match run.finish(end) {
-            Some(Collapsed {
-                text,
-                spans,
-                source,
-                links,
-            }) => Some(Block::Text(TextBlock {
-                tag,
-                anonymous: false,
-                path,
-                style,
-                marker,
-                text,
-                spans,
-                source,
-                links,
-            })),
-            // An empty block still has its edges.
-            None => Some(Block::Container(ContainerBlock {
-                tag,
-                path,
-                style,
-                marker,
-                children: Vec::new(),
-            })),
+        let mut pieces = run.finish(end);
+        if let [Piece::Text(_)] = pieces.as_slice() {
+            let Some(Piece::Text(c)) = pieces.pop() else {
+                unreachable!()
+            };
+            return Some(Block::Text(c.block(tag, false, path, style, marker)));
         }
+        // An empty block still has its edges; one whose images are blocks, or whose text a float
+        // splits, holds them.
+        let children = pieces
+            .into_iter()
+            .map(|piece| piece.block(&tag, &path, &style))
+            .collect();
+        Some(Block::Container(ContainerBlock {
+            tag,
+            path,
+            style,
+            marker,
+            children,
+        }))
+    }
+}
+
+/// What one flow of inline content becomes (#182): runs of text, and the images that are blocks
+/// of their own (alone, whitespace aside, or floated), in order.
+enum Piece {
+    Text(Collapsed),
+    Image(Found),
+}
+
+impl Piece {
+    /// The piece as a block inside a block styled `holder` (with tag `tag`, at `path`): its text
+    /// an anonymous text block, its image a replaced block.
+    fn block(self, tag: &str, path: &ElementPath, holder: &ComputedStyle) -> Block {
+        match self {
+            Piece::Text(c) => Block::Text(c.block(tag.to_owned(), true, path.clone(), anonymous(holder), None)),
+            Piece::Image(found) => Block::Replaced(ReplacedBlock {
+                tag: found.tag,
+                path: found.image.path,
+                align: placed(&found.style, holder),
+                style: found.style,
+                image: found.image.image,
+            }),
+        }
+    }
+}
+
+/// Where a replaced block styled `style` sits in a block styled `holder`: centred if it floats
+/// (#9), else by the holder's `text-align`.
+fn placed(style: &ComputedStyle, holder: &ComputedStyle) -> TextAlign {
+    if style.float {
+        TextAlign::Center
+    } else {
+        holder.text_align
+    }
+}
+
+/// An image found in inline content, with what makes it a block or not.
+#[derive(Clone)]
+struct Found {
+    tag: String,
+    style: ComputedStyle,
+    image: InlineImage,
+}
+
+/// The style of an anonymous block of `holder`'s inline content: its own, without the edges and
+/// breaks, which are the holder's.
+fn anonymous(holder: &ComputedStyle) -> ComputedStyle {
+    ComputedStyle {
+        display: Display::Block,
+        margin: [0.0; 4],
+        padding: [0.0; 4],
+        border: [0.0; 4],
+        // Its container's breaks are the container's (#158).
+        break_before: Break::Auto,
+        break_after: Break::Auto,
+        break_inside_avoid: false,
+        ..holder.clone()
     }
 }
 
@@ -498,13 +681,96 @@ fn link_of(node: roxmltree::Node<'_, '_>, path: &[u32]) -> Option<Arc<LinkTarget
     })
 }
 
-/// What one flow of inline content collapses to: a [`TextBlock`]'s text, spans, source map and
-/// links.
+/// What one flow of inline content collapses to: a [`TextBlock`]'s text, spans, source map,
+/// links and inline images.
 struct Collapsed {
     text: String,
     spans: Vec<Span>,
     source: Vec<usize>,
     links: Vec<LinkSpan>,
+    images: Vec<InlineImage>,
+}
+
+impl Collapsed {
+    fn block(
+        self,
+        tag: String,
+        anonymous: bool,
+        path: ElementPath,
+        style: ComputedStyle,
+        marker: Option<Marker>,
+    ) -> TextBlock {
+        TextBlock {
+            tag,
+            anonymous,
+            path,
+            style,
+            marker,
+            text: self.text,
+            spans: self.spans,
+            source: self.source,
+            links: self.links,
+            images: self.images,
+        }
+    }
+
+    /// Splits off the text from byte `at` on (a float's place, #182), its own spans, source,
+    /// links and images moved to start at 0.
+    fn split_off(&mut self, at: usize) -> Collapsed {
+        let chars = self.text[..at].chars().count();
+        let text = self.text.split_off(at);
+        // The source map has one more entry than chars: where the text ends. Both halves keep it.
+        let source = self.source[chars..].to_vec();
+        self.source.truncate(chars + 1);
+        let clip = |r: &Range<usize>| r.start.max(at) - at..r.end.max(at) - at;
+        let spans = (self.spans.iter())
+            .map(|s| Span {
+                range: clip(&s.range),
+                style: s.style.clone(),
+            })
+            .filter(|s| !s.range.is_empty())
+            .collect();
+        let links = (self.links.iter())
+            .map(|l| LinkSpan {
+                range: clip(&l.range),
+                link: l.link.clone(),
+            })
+            .filter(|l| !l.range.is_empty())
+            .collect();
+        let images = (self.images.iter())
+            .filter(|i| i.index >= at)
+            .map(|i| InlineImage {
+                index: i.index - at,
+                ..i.clone()
+            })
+            .collect();
+        for s in &mut self.spans {
+            s.range.end = s.range.end.min(at);
+        }
+        self.spans.retain(|s| !s.range.is_empty());
+        for l in &mut self.links {
+            l.range.end = l.range.end.min(at);
+        }
+        self.links.retain(|l| !l.range.is_empty());
+        self.images.retain(|i| i.index < at);
+        Collapsed {
+            text,
+            spans,
+            source,
+            links,
+            images,
+        }
+    }
+
+    /// Drops the whitespace a split left at the start: a line never starts with a collapsed space.
+    fn trim_start(&mut self) {
+        let n = self.text.len() - self.text.trim_start_matches(' ').len();
+        if n == 0 {
+            return;
+        }
+        let rest = self.split_off(n);
+        *self = rest;
+    }
 }
 
 /// A char waiting to be pushed (a collapsed space, a cell gap): its source offset, style and
@@ -517,6 +783,8 @@ struct InlineRun {
     spans: Vec<Span>,
     source: Vec<usize>,
     links: Vec<LinkSpan>,
+    /// The images found, at their byte offsets in `text`.
+    images: Vec<Found>,
     /// The link the next text is in.
     link: Option<Arc<LinkTarget>>,
     /// The source offset of the whitespace waiting to become one space.
@@ -540,6 +808,7 @@ impl InlineRun {
             spans: Vec::new(),
             source: Vec::new(),
             links: Vec::new(),
+            images: Vec::new(),
             link,
             pending_space: None,
             pending_gap: None,
@@ -550,10 +819,10 @@ impl InlineRun {
     }
 
     /// `node`'s children (`node` at `path`).
-    fn children(&mut self, node: roxmltree::Node<'_, '_>, path: &[u32], styles: &Styles) {
+    fn children(&mut self, node: roxmltree::Node<'_, '_>, path: &[u32], builder: &Builder<'_>) {
         let mut index = 0u32;
         for child in node.children() {
-            self.node(child, &[path, &[index]].concat(), styles);
+            self.node(child, &[path, &[index]].concat(), builder);
             if child.is_element() {
                 index += 1;
             }
@@ -561,7 +830,8 @@ impl InlineRun {
     }
 
     /// `node`, at `path` if it's an element.
-    fn node(&mut self, node: roxmltree::Node<'_, '_>, path: &[u32], styles: &Styles) {
+    fn node(&mut self, node: roxmltree::Node<'_, '_>, path: &[u32], builder: &Builder<'_>) {
+        let styles = builder.styles;
         if node.is_text() {
             let style = styles.parent_of(node);
             self.text_node(node.text().unwrap_or(""), style);
@@ -572,10 +842,31 @@ impl InlineRun {
         }
         let style = styles.get(node);
         let tag = node.tag_name().name();
-        if style.display == Display::None || is_replaced(node) {
-            if is_replaced(node) {
-                log::debug!("dropped inline replaced element <{tag}> (images come in slice 7)");
+        if style.display != Display::None
+            && is_replaced(node)
+            && let Some(image) = builder.image(node, style)
+        {
+            // In the flow, the whitespace before it is before it; a float takes no place in the
+            // line (#182).
+            if !style.float
+                && let Some((at, space_style, space_link)) = self.pending_space.take()
+                && !self.text.is_empty()
+                && !self.text.ends_with('\n')
+            {
+                self.push_linked(' ', at, space_style, space_link);
             }
+            self.images.push(Found {
+                tag: tag.to_ascii_lowercase(),
+                style: style.clone(),
+                image: InlineImage {
+                    index: self.text.len(),
+                    path: Arc::from(path),
+                    image,
+                    vertical_align: style.vertical_align,
+                },
+            });
+        }
+        if style.display == Display::None || is_replaced(node) {
             self.offset += text_len(node);
             return;
         }
@@ -595,7 +886,7 @@ impl InlineRun {
             Some(link) => self.link.replace(link),
             None => self.link.clone(),
         };
-        self.children(node, path, styles);
+        self.children(node, path, builder);
         self.link = outer;
     }
 
@@ -688,9 +979,47 @@ impl InlineRun {
         }
     }
 
-    /// The collapsed text, or `None` when nothing but whitespace was there. `end` is where the
-    /// source ends.
-    fn finish(mut self, end: usize) -> Option<Collapsed> {
+    /// The pieces the run makes (#182): its text with its images inline, split where an image
+    /// floats (before it, it, after it); a stretch with nothing but whitespace gives its images,
+    /// each a block of its own. `end` is where the source ends.
+    fn finish(self, end: usize) -> Vec<Piece> {
+        let (collapsed, found) = self.collapse(end);
+        let Some(mut rest) = collapsed else {
+            return found.into_iter().map(Piece::Image).collect();
+        };
+        let mut pieces = Vec::new();
+        // The inline images of `rest` so far, and where `rest` starts in the whole text.
+        let (mut inline, mut base) = (Vec::new(), 0);
+        for f in found {
+            let at = f.image.index.saturating_sub(base).min(rest.text.len());
+            if !f.style.float {
+                inline.push(Found {
+                    image: InlineImage {
+                        index: at,
+                        ..f.image.clone()
+                    },
+                    ..f
+                });
+                continue;
+            }
+            let mut after = rest.split_off(at);
+            let trimmed = after.text.len() - after.text.trim_start_matches(' ').len();
+            after.trim_start();
+            emit(
+                &mut pieces,
+                std::mem::replace(&mut rest, after),
+                std::mem::take(&mut inline),
+            );
+            pieces.push(Piece::Image(f));
+            base += at + trimmed;
+        }
+        emit(&mut pieces, rest, inline);
+        pieces
+    }
+
+    /// The collapsed text, or `None` when nothing but whitespace was there, and the images found,
+    /// their offsets in that text. `end` is where the source ends.
+    fn collapse(mut self, end: usize) -> (Option<Collapsed>, Vec<Found>) {
         // A trailing hard break adds no line of its own.
         while self.text.ends_with('\n') && !self.text.trim().is_empty() {
             let len = self.text.len() - 1;
@@ -710,31 +1039,44 @@ impl InlineRun {
                 }
             }
         }
+        let mut found = std::mem::take(&mut self.images);
         if self.text.trim().is_empty() {
-            return None;
+            return (None, found);
         }
-        self.insert_soft_hyphens();
+        let len = self.text.len();
+        for f in &mut found {
+            f.image.index = f.image.index.min(len);
+        }
+        let shift = self.insert_soft_hyphens();
+        for f in &mut found {
+            f.image.index += shift(f.image.index);
+        }
         self.source.push(end);
-        Some(Collapsed {
+        let collapsed = Collapsed {
             text: self.text,
             spans: self.spans,
             source: self.source,
             links: self.links,
-        })
+            images: Vec::new(),
+        };
+        (Some(collapsed), found)
     }
 
     /// Under `hyphens: auto`, a soft hyphen at each of the dictionary's break points (#160), as
     /// shown (after `text-transform`). Each maps to the source offset of the char after it, so
     /// it's in that char's span and adds no source text: anchors never count one.
-    fn insert_soft_hyphens(&mut self) {
-        if self.langs.iter().all(Option::is_none) {
-            return;
-        }
-        let points = hyphenate::break_points(&self.text, &self.langs);
+    /// Returns how far each byte offset of the old text moved.
+    fn insert_soft_hyphens(&mut self) -> impl Fn(usize) -> usize + use<> {
+        let points = if self.langs.iter().all(Option::is_none) {
+            Vec::new()
+        } else {
+            hyphenate::break_points(&self.text, &self.langs)
+        };
+        let positions = points.clone();
+        let shift = move |at: usize| SOFT_HYPHEN.len_utf8() * positions.partition_point(|&p| p < at);
         if points.is_empty() {
-            return;
+            return shift;
         }
-        let shift = |at: usize| SOFT_HYPHEN.len_utf8() * points.partition_point(|&p| p < at);
         for span in &mut self.spans {
             span.range = span.range.start + shift(span.range.start)..span.range.end + shift(span.range.end);
         }
@@ -753,44 +1095,35 @@ impl InlineRun {
             source.push(at);
         }
         (self.text, self.source) = (text, source);
+        shift
     }
 
-    /// An anonymous text block of `container`'s inline content.
-    fn finish_anonymous(
-        self,
-        container: roxmltree::Node<'_, '_>,
-        path: &[u32],
-        style: &ComputedStyle,
-    ) -> Option<Block> {
+    /// The blocks of `container`'s inline content (at `path`, styled `style`): anonymous text
+    /// blocks and the images that are blocks of their own.
+    fn finish_anonymous(self, container: roxmltree::Node<'_, '_>, path: &[u32], style: &ComputedStyle) -> Vec<Block> {
         let end = self.offset;
-        let Collapsed {
-            text,
-            spans,
-            source,
-            links,
-        } = self.finish(end)?;
-        Some(Block::Text(TextBlock {
-            tag: tag(container),
-            anonymous: true,
-            path: Arc::from(path),
-            style: ComputedStyle {
-                display: Display::Block,
-                margin: [0.0; 4],
-                padding: [0.0; 4],
-                border: [0.0; 4],
-                // Its container's breaks are the container's (#158).
-                break_before: Break::Auto,
-                break_after: Break::Auto,
-                break_inside_avoid: false,
-                ..style.clone()
-            },
-            marker: None,
-            text,
-            spans,
-            source,
-            links,
-        }))
+        let (tag, path) = (tag(container), Arc::from(path));
+        (self.finish(end).into_iter())
+            .map(|piece| piece.block(&tag, &path, style))
+            .collect()
     }
+}
+
+/// Adds a stretch of text between floats to `pieces`, with its inline images: a text piece, or
+/// when it's only whitespace, its images as blocks of their own.
+fn emit(pieces: &mut Vec<Piece>, mut text: Collapsed, inline: Vec<Found>) {
+    if text.text.trim().is_empty() {
+        pieces.extend(inline.into_iter().map(Piece::Image));
+        return;
+    }
+    let len = text.text.len();
+    text.images = (inline.into_iter())
+        .map(|f| InlineImage {
+            index: f.image.index.min(len),
+            ..f.image
+        })
+        .collect();
+    pieces.push(Piece::Text(text));
 }
 
 fn path_str(path: &[u32]) -> String {
@@ -821,6 +1154,24 @@ impl fmt::Display for BlockTree {
                 Some(m) => writeln!(f, " · marker {}", format!("{m:?}").to_lowercase()),
             }
         }
+        fn image(f: &mut fmt::Formatter<'_>, image: &Image) -> fmt::Result {
+            let [w, h] = image.intrinsic;
+            write!(f, "{:?} {w:.0}×{h:.0}", image.source)?;
+            let s = &image.size;
+            for (name, size) in [
+                ("width", s.width),
+                ("height", s.height),
+                ("max-width", s.max_width),
+                ("max-height", s.max_height),
+            ] {
+                match size {
+                    Some(Size::Pt(pt)) => write!(f, " {name} {pt:.1}")?,
+                    Some(Size::Percent(p)) => write!(f, " {name} {p:.0}%")?,
+                    None => {}
+                }
+            }
+            writeln!(f)
+        }
         fn block(f: &mut fmt::Formatter<'_>, b: &Block, depth: usize) -> fmt::Result {
             let pad = "  ".repeat(depth);
             match b {
@@ -848,6 +1199,16 @@ impl fmt::Display for BlockTree {
                             quoted(&t.text[l.range.clone()], 40)
                         )?;
                     }
+                    for i in &t.images {
+                        write!(f, "{pad}  · image {} at {}: ", path_str(&i.path), i.index)?;
+                        image(f, &i.image)?;
+                    }
+                }
+                Block::Replaced(r) => {
+                    write!(f, "{pad}replaced <{}> {} · {}", r.tag, path_str(&r.path), r.style)?;
+                    writeln!(f, " · {}", format!("{:?}", r.align).to_lowercase())?;
+                    write!(f, "{pad}  ")?;
+                    image(f, &r.image)?;
                 }
             }
             Ok(())
