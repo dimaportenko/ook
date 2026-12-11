@@ -475,3 +475,94 @@ Measured by an agent on 2026-12-10 for [#147](https://github.com/dimaportenko/oo
 **Not measured:** Power Profiler (CPU and GPU impact): it wasn't re-run, since the bump changes neither the frames per turn nor the stop times. Reduce Motion and a real finger stay in the walk, as in slice 5.
 
 The `probe/` libraries were removed (`OOK_PROBE_CLEAN`), the traces were deleted from the Mac, and a clean `main` @ `33657d0` Release was installed over the probe build, with Ook not running. The seeded library from #124 stays in `com.dimaportenko.ook.dev/`.
+
+## Slice 6. Book styling
+
+Measured by an agent on 2026-12-11 for [#161](https://github.com/dimaportenko/ook/issues/161). The budgets come from [#155](https://github.com/dimaportenko/ook/issues/155) ("Testing Decisions"). All of it predates the user's walk ([#162](https://github.com/dimaportenko/ook/issues/162)).
+
+### iPhone
+
+- **Device:** iPhone 13 Pro (iPhone14,2), iOS 27.2.1 (24B156), on USB. The charging state wasn't read: no Power Profiler trace this round, and `devicectl` doesn't report it.
+- **Builds:** both release, Xcode 27.2 (27B52), installed with `xcrun devicectl`, each a dev build (`OOK_DEV_BUILD=1`) with the tap probe (`OOK_PROBE` compilation condition), the Rust probe (`docs/agents/probe-rust.patch`) and two throwaway additions, none of it committed:
+  - **After:** `main` @ `3b73927` (every slice-6 ticket merged: #156–#160, #129, #130).
+  - **Before:** `main` @ `cba51df` (the slice-5 main at Rune `dc94252`, before any slice-6 ticket), as #155 names.
+  - A `[PROBE] paginate <href> spine <n> pages <n> ms <x>` line in `book.rs`'s `lay_out`, with `Instant` around `ReaderEngine::paginate` only (parse, cascade, typeset, paginate; not unzip, not raster). It also printed the time of the `ReaderEngine::blocks` call just before it, which `lay_out` makes once per chapter for the heading levels (below).
+  - A tap-probe step `a@ms` that prints RuneView's `accessibilityElements` (identifier, label, value, traits, frame).
+- **Rune pin:** `dc94252c8f76d06cf9c423197b37de0ac76ba184`
+
+**Method.** Slice 5's (above), with the same frame definition: a **frame** is one of Ook's Metal command buffers that presents (`metal-command-buffer-frame-assignment`, Ook's pid), and a **display-link tick** is a run-loop pass on Ook's main thread (`runloop-events`, `individual_iteration` rows). Times are from a tap's release (touch-up, 80 ms after touch-down). Rest windows last 10 s and start 1 s after the last frame of the input before them, with no probe step inside one. What changed:
+
+- **Libraries:** one book each, seeded on the Mac with the `ook-core` import example plus a stored position at the chapter's start (`INSERT INTO positions … (<id>, <spine>, ':0', 0)`), so a cover tap at 1.5 s after a cold launch opens that chapter and its first layout is the one timed. A fresh library per run and per build (`measuring-on-device.md`, step 2).
+- **Layout times** come from the `[PROBE]` line on the console (`devicectl … --console`), one cold launch per run, `t@1500,101,237;m@7000`. The viewport the worker got was 390 × 763 pt (the probe printed it), at 3×, default reading settings.
+
+| Row | After (`3b73927`) | Before (`cba51df`) | Budget |
+|---|---|---|---|
+| Layout, `se-t-s-eliot-poetry.epub` `epub/text/poetry.xhtml` (spine 2, 170 KB) | **54.5 / 54.3 / 53.7 ms**, 125 pages | 54.0 / 51.9 / 50.8 ms, 93 pages | record; > 500 ms → ticket: **passes** |
+| Layout, `pg-3207.epub` `OEBPS/8656065740308977467_3207-h-2.htm.html` (spine 3, 111 KB) | **28.1 / 29.6 / 28.9 ms**, 35 pages | 27.2 / 27.3 / 27.3 ms, 34 pages | as above: **passes** |
+| Layout, `pg1661` spine 3 (`…1661-h-2.htm.xhtml`, II. The Red-Headed League) | **39.7 / 39.0 / 39.6 ms**, 42 pages | 39.7 / 42.7 / 39.7 ms, 41 pages | record |
+| Layout, `se-william-shakespeare-hamlet.epub` `epub/text/act-1.xhtml` (spine 4, 132 KB; #164's cascade cost) | 37.6 / 37.4 / 37.6 ms, 47 pages | 34.7 / 34.7 / 33.5 ms, 42 pages | record (not in #161's list) |
+| The heading-level pass (`ReaderEngine::blocks`) on the same first open, just before `paginate`, not inside the budget's span | Eliot 45.7 / 43.7 / 42.8 ms; pg-3207 13.4 / 15.0 / 14.1; pg1661 8.7 / 8.4 / 8.4; Hamlet 29.4 / 30.9 / 31.4 | Eliot 11.8 / 14.4 / 14.1 ms; pg-3207 7.4 / 7.7 / 7.5; pg1661 4.0 / 4.0 / 3.8; Hamlet 10.4 / 9.8 / 10.1 | — |
+| Memory with the chapter open (`phys_footprint`, `m@7000`; #168's bundled Plex Mono) | Eliot 181.2 / 181.2 / 180.5 MB; pg-3207 157.5 / 177.8 / 177.5; pg1661 174.8 / 167.2 / 179.1; Hamlet 163.0 / 169.5 / 162.5 | Eliot 163.9 / 179.4 / 168.5 MB; pg-3207 164.5 / 165.6 / 169.6; pg1661 176.4 / 171.9 / 169.3; Hamlet 175.9 / 148.0 / 175.8 | record |
+| Frames and main-thread run-loop passes over 10 s at rest after opening the Eliot chapter | 0 / 0 in each run (`h1`–`h3`) | — | 0 / 0 |
+| … after a tap turn in it | 0 / 0 in each run | — (#154: 0 / 0) | 0 / 0 |
+| Frames stop after a tap turn in the Eliot chapter | 497.1 / 495.8 / 496.4 ms after the release, 55 / 58 / 58 frames from touch-down | #154: 490.4–503.6 ms, 57–59 frames | ≤ ~800 ms |
+| RuneView's `accessibilityElements` at slice 3's five points | Same shape as slice 3's (below), in all three runs | slice 3's re-measure | same shape |
+
+**Layout.** Every chapter lays out far under 500 ms on the phone, so no ticket. Eliot's `poetry.xhtml`, now hyphenated (#160) and under Standard Ebooks' CSS (#156–#159), takes the same 51–55 ms as before the slice, with 125 pages against 93: the verse's own indents and spacing make the pages longer. Hamlet's act 1 is 8 % slower (#164 found +28 % for its cascade on the Mac), pg-3207's prose 5 %, and pg1661 the same. What grew is the separate `blocks` pass that `lay_out` runs first, once per chapter, to find the heading levels: it parses and cascades the document again, now with the book's stylesheets, at 43–46 ms for Eliot (from 12–14 ms) and 29–31 ms for Hamlet (from 10). From cover tap to the chapter laid out, Eliot's first open costs about 100 ms of worker time (before: about 65 ms), still under #130's 300 ms "Opening…" delay. No budget covers that pass, so there's no ticket; it's the first thing to share with `paginate` if opening a long chapter ever becomes slow.
+
+**Memory (#168).** The footprint with a chapter open varies by 15–30 MB from run to run on the same build (148–181 MB before, 157–181 MB after), so this reading can't resolve a font of a few hundred KB. Nothing points to Plex Mono adding dirty memory (`include_bytes!` keeps it in the binary's read-only data, clean and file-backed), but that's not shown by this number. The library's footprint was broken down in neither build ([#133](https://github.com/dimaportenko/ook/issues/133)).
+
+**Frames (`h1`–`h3`, Animation Hitches plus Points of Interest, 30 s each).** Plan `t@1500,101,237;t@15000,375,422`: open the Eliot chapter from the library, then a tap turn. Opening drew 10 frames, the last 195 / 203 / 195 ms after the cover tap's release. The longest gap in a turn (80–90 ms) is the probe's 80 ms hold, between the touch-down's frame and the release that starts the slide. Each trace was 104 MB on the Mac.
+
+**Accessibility tree (rule 13).** VoiceOver stays off, as in slice 3. Three untraced runs of the after build (fresh libraries `y1`–`y3`, pg1661 stored at spine 3) read RuneView's `accessibilityElements` at slice 3's five points, with the plan `t@1500,101,237;a@4000;t@5000,375,422;a@7500;t@8500,20,422;t@10000,20,422;a@12500;t@13500,195,70;a@15500;t@16500,369,69;a@19000`. All three runs gave the same list:
+
+1. The first page of spine 3: its 9 text blocks (`text-0-0` to `text-0-8`), nothing else. The heading "II." carries the header trait (65536); the rest are static text (64).
+2. After a turn: page 2's 5 blocks (`text-1-*`).
+3. After two back turns, the second across the chapter boundary: spine 2's last page's 2 blocks (`text-40-0`, `text-40-1`). Slice 3 had 1 block there (`text-39-0`): this slice's styles lay the chapters out differently (spine 3 is now 42 pages, from 41).
+4. With the chrome shown: those blocks, plus Close book (button), the chapter label "I. A SCANDAL IN BOHEMIA", the build stamp ("3b73927-dirty", static text; the stamp shows in dev builds, #89) and Table of contents (button, "collapsed").
+5. With the ToC open: the same, with the ToC button "expanded", plus 16 ToC entries (`toc-0` to `toc-15`; the current chapter's entry also carries the selected trait). The entries below the list's view aren't listed.
+
+No neighbour page is in the list. Every element's frame (`accessibilityFrameInContainerSpace`) lies inside the 390 × 844 pt view, from the 47 pt safe-area top down to 810 pt. `accessibilityFrame` itself read `{0, 0, 0, 0}` for every element with VoiceOver off (Rune sets the container-space frame, and UIKit converts it only for an assistive technology, presumably), so a probe has to read the container-space frame (`measuring-on-device.md`, Traps). Same shape as slice 3: page blocks on screen only, chrome labelled, no neighbour page. The build stamp is new since slice 3 (#89) and isn't in a Release build for distribution.
+
+**Synthetic taps aren't a finger**, as before.
+
+**Not measured:**
+- Power, launch and the slide's tail: nothing in slice 6 touches them, and #161 doesn't ask.
+- VoiceOver by ear, and the text-input check (a long-press selection): in the walk (#162, steps 8–11).
+
+**The phone afterwards.** The `probe/` libraries were removed (`OOK_PROBE_CLEAN`) and the traces deleted from the Mac. The walk's five books (listed in #162: The Time Machine, Eliot's Poetry and Hamlet from Standard Ebooks, Moby-Dick and Pride and Prejudice from Project Gutenberg) were imported into the dev library, `com.dimaportenko.ook.dev/`, through a probe-build launch with `OOK_PROBE_IMPORT` pointed at a probe folder of them and no `OOK_PROBE_DIR`, so it stays there with the seed from #124. Then a clean **Debug** build of `main` @ `3b73927` was installed over the probe build (it prints `ook: 3b73927`), with Ook not running. That replaces #161's "clean `main` Release build": #162's walk needs a Debug build with the commit stamp.
+
+### macOS
+
+- **Machine:** Apple M1 Pro, macOS 26.6.2
+- **Build:** `main` @ `3b73927`: release for `just perf` and `just corpus`, debug for `--snap`
+- **Rune pin:** `dc94252c8f76d06cf9c423197b37de0ac76ba184`
+
+`just perf`, three runs. The load average was 18–59 from other work on the Mac throughout, so the spread here is load:
+
+| Measurement | Value | Slice 5 | Budget |
+|---|---|---|---|
+| Red-Headed League, layout first run | 28.8 / 19.1 / 18.4 ms | 16.2 ms | 200 ms |
+| … next runs | 18.2–26.9 / 21.9–25.3 / 17.0–23.5 ms | 15.2–15.8 ms | 200 ms |
+| The Time Machine `chapter-5.xhtml` (new, #155), layout first run | 21.0 / 21.5 / 15.6 ms | — (#164: 11.8 ms) | 200 ms |
+| … next runs | 14.6–23.9 / 14.9–17.3 / 14.1–15.5 ms | — (#164: 11.0–11.4 ms) | 200 ms |
+| Raster per page @2x, Red-Headed League | median 9.6 / 9.5 / 9.6 ms over 23 pages, 7.7–29.8 ms | median 9.4 ms, 5.7–10.3 ms | — |
+
+```text
+9.2 10.3 9.5 9.5 8.6 9.9 10.1 8.5 9.9 9.4 8.8 7.7 9.7 8.7 9.6 9.7 9.5 9.8 9.4 9.3 9.2 10.2 7.8
+```
+
+(the second run's raster line). Both layouts are about a tenth of the budget. They're 10–40 % over slice 5's and #164's figures, which were taken at a load of 45 and lower. The third run's Time Machine (14.1–15.6 ms) is the least loaded reading. Not a regression to chase at this load; nothing needs a ticket.
+
+Frames at rest (Rune's frame stats, `--snap OUT --scene X --settle --data-dir <tmp> corpus/se-h-g-wells-the-time-machine.epub --spine 2`, chapter 1): `at-rest frames 0` for `book`, `book-chrome` and `book-toc`. One run each: the headless clock is virtual, so a run repeats exactly.
+
+`just corpus`: 0 failures, no panics. The two Standard Ebooks titles that never downloaded are the same two as in every earlier run (`corpus.txt` lists 71; 69 are on disk).
+
+```text
+corpus covers: 69 books, 6 without a cover, 126 decodes, 0 errors, 0 panics or oversize, the slowest 108.7 ms, in 4.2 s
+corpus: 69 books, 4755 content documents (0 skipped) at 2 viewports in 55.4 s on 10 threads: 0 failures
+```
+
+**#152's window scripts in a real window: not run.** They need a real window on the Mac, and the user was at it. They move to the walk (#162).
+
+**The walk's Mac library.** The five books were imported into `ook-walk-data` (beside the main checkout) with the `ook-core` import example, as books 4–8. Its earlier books were left alone.
