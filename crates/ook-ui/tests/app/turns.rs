@@ -116,19 +116,20 @@ fn clock(rt: &mut Rt) -> f64 {
 /// more" is taken on the pixel grid: the edge rounded to its device pixel changed. That's where
 /// the slide's rest is (within half a device pixel of 0).
 ///
-/// The slide also asks to be woken at its rest, between that last move and the still frame: a
-/// host draws only when asked, and Rune's own spring runs far past the last visible pixel
-/// (`Slide::rest_at`), so the wake is what lands it there if nothing else draws.
+/// Rune settles the strip's binding there (`rest_within`), and a host draws only while Rune
+/// animates, so the model has landed by the still frame: it asks for no wake of its own, and
+/// waits for no frame Rune doesn't draw (`Slide::rest_at`).
+///
+/// No headless test tells Rune's settle from the model's: without `rest_within`, the model's
+/// landing (`Strip::land`'s snap) stops the binding in the same frame, with the same pixels
+/// (#176's PR). What `rest_within` buys is that the landing moves nothing on screen.
 fn assert_slides_then_stops(rt: &mut Rt, scale: f32, rest: f32) {
-    let start = clock(rt);
-    let mut wake = None;
     let mut frames = Vec::new();
     for _ in 0..120 {
         rt.frame(FRAME);
-        wake = wake.or(rt.wake_deadline());
         let (_, x) = current_edge(rt);
         frames.push(((x * scale).round(), x, rt.animating));
-        if !rt.animating && rt.wake_deadline().is_none() {
+        if !rt.animating {
             break;
         }
     }
@@ -149,16 +150,8 @@ fn assert_slides_then_stops(rt: &mut Rt, scale: f32, rest: f32) {
         "still {} s after the release",
         b as f64 * FRAME
     );
-    // Frame k ran at `start + (k + 1) · FRAME`.
-    let at = |k: usize| start + (k + 1) as f64 * FRAME;
-    let wake = wake.expect("the slide asked to be woken at its rest");
-    assert!(
-        wake > at(a) - FRAME && wake <= at(b) + 1e-9,
-        "it asked to wake at {wake}, not between the last move ({}) and the still frame ({})",
-        at(a),
-        at(b)
-    );
     assert_eq!(current_edge(rt).1, rest);
+    assert!(!sliding(rt), "Rune is still and the model still slides");
     assert_eq!(rt.wake_deadline(), None, "a wake left at rest");
 }
 
@@ -447,8 +440,16 @@ fn toc_jump_snaps() {
     rt.frame(FRAME);
     assert_eq!(rt.state.book().unwrap().spine_index(), Some(4), "jumped");
     assert!(!sliding(&rt), "a jump doesn't slide");
-    assert_eq!(current_edge(&rt).1, 0.0);
-    assert!(!rt.animating);
+    // Rune still draws the ToC button's press, a frame old (13 frames since Rune `f178aae`, none
+    // at `dc94252`): the chrome, not the strip. The page stays drawn at rest until Rune is still.
+    for frames in 0.. {
+        assert_eq!(current_edge(&rt).1, 0.0, "{frames} frames after the jump");
+        if !rt.animating {
+            break;
+        }
+        assert!(frames < 20, "still animating {frames} frames after the jump");
+        rt.frame(FRAME);
+    }
 
     // A jump into a chapter that isn't laid out, picked while a turn waits for its own chapter,
     // replaces the turn: when it lands, it lands at once too.
