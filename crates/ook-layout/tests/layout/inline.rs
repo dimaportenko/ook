@@ -129,6 +129,12 @@ fn font_variant_numeric_maps_to_features() {
         oldstyle,
         "font-feature-settings"
     );
+    let inherited = page("", r#"<div style="font-feature-settings: 'onum'"><p>1888</p></div>"#);
+    assert_eq!(
+        ids(&inherited.runs.iter().collect::<Vec<_>>()),
+        oldstyle,
+        "font-feature-settings is inherited"
+    );
     assert_eq!(
         digits("font-variant-numeric: oldstyle-nums; font-feature-settings: 'onum' off"),
         plain,

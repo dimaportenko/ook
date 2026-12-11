@@ -12,6 +12,7 @@ mod cache;
 mod corpus;
 mod edges;
 mod examples;
+mod fonts;
 mod golden;
 mod hyphenation;
 mod images;

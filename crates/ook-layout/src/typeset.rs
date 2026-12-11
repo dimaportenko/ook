@@ -35,7 +35,7 @@ use parley::{
 };
 
 use crate::blocks::{Block, BlockTree, Image, InlineStyle, Marker, ReplacedBlock, Span, TextBlock};
-use crate::fonts::FontLibrary;
+use crate::fonts::{Family, FontLibrary};
 use crate::hyphenate::SOFT_HYPHEN;
 use crate::page::{Glyph, GlyphRun, ImageSource, LinkFragment, Page, PageImage, PageMark, Segment};
 use crate::style::{BASE_FONT_SIZE, Break, Caps, TextAlign, VerticalAlign};
@@ -86,12 +86,14 @@ pub(crate) fn paginate(
     lcx: &mut LayoutContext<()>,
     settings: &ReadingSettings,
     viewport: Viewport,
+    document: &str,
 ) -> Vec<Page> {
     let geometry = Geometry::new(viewport, settings, fonts);
-    let plan = Planner::plan(tree, fonts, lcx, geometry);
+    let plan = Planner::plan(tree, fonts, lcx, geometry, document);
     let mut p = Paginator {
         fonts,
         lcx,
+        document,
         geometry,
         plan: &plan,
         pages: Vec::new(),
@@ -288,6 +290,8 @@ impl Stack {
 struct Planner<'t, 'f> {
     fonts: &'f mut FontLibrary,
     lcx: &'f mut LayoutContext<()>,
+    /// The content document's href: whose own `<style>` fonts its stacks see (#183).
+    document: &'f str,
     geometry: Geometry,
     plan: Plan<'t>,
     /// The edge boxes open around what's being planned, outermost first.
@@ -297,10 +301,17 @@ struct Planner<'t, 'f> {
 }
 
 impl<'t> Planner<'t, '_> {
-    fn plan(tree: &'t BlockTree, fonts: &mut FontLibrary, lcx: &mut LayoutContext<()>, geometry: Geometry) -> Plan<'t> {
+    fn plan(
+        tree: &'t BlockTree,
+        fonts: &mut FontLibrary,
+        lcx: &mut LayoutContext<()>,
+        geometry: Geometry,
+        document: &str,
+    ) -> Plan<'t> {
         let mut planner = Planner {
             fonts,
             lcx,
+            document,
             geometry,
             plan: Plan {
                 events: Vec::new(),
@@ -466,20 +477,23 @@ impl<'t> Planner<'t, '_> {
 
     fn layout(&mut self, block: &TextBlock, width: f32) -> Layout<()> {
         let style = &block.style;
-        // The two families' names, shared (no copy per block), borrowed by the builder below.
-        let (reading, mono) = (self.fonts.family_name(false), self.fonts.family_name(true));
-        let family = |mono_face: bool| {
-            let name = if mono_face { &mono } else { &reading };
-            FontFamily::Single(FontFamilyName::Named(Cow::Borrowed(&**name)))
-        };
-        let (block_family, mono_family) = (family(style.monospace), family(!style.monospace));
-        let small_caps = [false, true].map(|mono| self.fonts.has_small_caps(mono));
-        // The small-caps switch (#159): small caps in a face without them (IBM Plex Mono) are
-        // synthesized, so parley shapes the text with those spans' lowercase as capitals.
-        let synthesized: Vec<&Span> = block
-            .spans
-            .iter()
-            .filter(|s| s.style.features.caps != Caps::Normal && !small_caps[s.style.monospace as usize])
+        // The font stacks of the block and of each span whose family differs (#183), their names
+        // shared (no copy per span), borrowed by the builder below.
+        let block_stack = self.fonts.stack(&style.font_family, self.document);
+        let span_stacks: Vec<Option<Vec<Family>>> = (block.spans.iter())
+            .map(|s| &s.style)
+            .map(|s| (s.font_family != style.font_family).then(|| self.fonts.stack(&s.font_family, self.document)))
+            .collect();
+        // The small-caps switch (#159): small caps are real in a face with `smcp` and
+        // synthesized in one without (IBM Plex Mono, most embedded faces), so parley shapes the
+        // text with those spans' lowercase as capitals. Read per face: the span's stack's first
+        // (#183).
+        let synthesized: Vec<&Span> = (block.spans.iter().zip(&span_stacks))
+            .filter(|(s, stack)| {
+                let first = stack.as_deref().unwrap_or(&block_stack).first();
+                s.style.features.caps != Caps::Normal && !first.is_some_and(|f| f.smcp)
+            })
+            .map(|(s, _)| s)
             .collect();
         let (shaped, shrunk) = synthesize_small_caps(&block.text, &synthesized);
         // The height an image in the text may take, as a replaced block's.
@@ -490,13 +504,15 @@ impl<'t> Planner<'t, '_> {
         } else {
             BaseDirection::Ltr
         });
-        b.push_default(StyleProperty::FontFamily(block_family));
+        b.push_default(StyleProperty::FontFamily(FontFamily::List(Cow::Owned(names(
+            &block_stack,
+        )))));
         b.push_default(StyleProperty::FontSize(style.font_size));
         b.push_default(StyleProperty::LineHeight(LineHeight::FontSizeRelative(
             style.line_height,
         )));
         b.push_default(StyleProperty::FontWeight(FontWeight::new(style.font_weight as f32)));
-        for span in &block.spans {
+        for (span, stack) in block.spans.iter().zip(&span_stacks) {
             let (s, range) = (&span.style, span.range.clone());
             b.push(StyleProperty::FontSize(s.font_size), range.clone());
             b.push(
@@ -506,8 +522,11 @@ impl<'t> Planner<'t, '_> {
             if s.italic {
                 b.push(StyleProperty::FontStyle(FontStyle::Italic), range.clone());
             }
-            if s.monospace != style.monospace {
-                b.push(StyleProperty::FontFamily(mono_family.clone()), range.clone());
+            if let Some(stack) = stack {
+                b.push(
+                    StyleProperty::FontFamily(FontFamily::List(Cow::Owned(names(stack)))),
+                    range.clone(),
+                );
             }
             let features = features(s);
             if !features.is_empty() {
@@ -624,6 +643,13 @@ fn alignment(align: TextAlign) -> Alignment {
         TextAlign::Center => Alignment::Center,
         TextAlign::Justify => Alignment::Justify,
     }
+}
+
+/// A font stack as parley takes it, its names borrowed.
+fn names(stack: &[Family]) -> Vec<FontFamilyName<'_>> {
+    (stack.iter())
+        .map(|f| FontFamilyName::Named(Cow::Borrowed(&*f.name)))
+        .collect()
 }
 
 /// A synthesized small capital's size, as a share of its text's (#155's fog: about a capital's
@@ -743,6 +769,8 @@ struct Checkpoint {
 struct Paginator<'a, 't> {
     fonts: &'a mut FontLibrary,
     lcx: &'a mut LayoutContext<()>,
+    /// The content document's href (#183).
+    document: &'a str,
     geometry: Geometry,
     plan: &'a Plan<'t>,
     pages: Vec<Page>,
@@ -1212,11 +1240,10 @@ impl Paginator<'_, '_> {
             Marker::Text(text) => {
                 // In the item's own family (a `::marker` inherits from its `li`), not its first
                 // run's: an item that opens with `<code>` keeps a reading-font number (#159).
-                let family = self.fonts.family_for(block.style.monospace).to_owned();
+                let stack = self.fonts.stack(&block.style.font_family, self.document);
+                let names = names(&stack);
                 let mut b = self.lcx.ranged_builder(&mut self.fonts.cx, text, 1.0, false);
-                b.push_default(StyleProperty::FontFamily(FontFamily::Single(FontFamilyName::Named(
-                    Cow::Owned(family),
-                ))));
+                b.push_default(StyleProperty::FontFamily(FontFamily::List(Cow::Owned(names))));
                 b.push_default(StyleProperty::FontSize(size));
                 b.push_default(StyleProperty::FontWeight(FontWeight::new(style.font_weight as f32)));
                 if style.italic {
@@ -1238,6 +1265,8 @@ impl Paginator<'_, '_> {
                         font: run.font().clone(),
                         size: run.font_size(),
                         coords: run.normalized_coords().iter().map(|c| c.to_bits()).collect(),
+                        embolden: run.synthesis().embolden(),
+                        skew: run.synthesis().skew(),
                         glyphs: gr
                             .positioned_glyphs()
                             .map(|g| Glyph {
@@ -1301,6 +1330,9 @@ impl Paginator<'_, '_> {
             font: font.clone(),
             size,
             coords,
+            // The hyphen is drawn as its last char's run is.
+            embolden: run.synthesis().embolden(),
+            skew: run.synthesis().skew(),
             glyphs: vec![Glyph {
                 id: id.into(),
                 x,
@@ -1361,6 +1393,8 @@ impl Paginator<'_, '_> {
                 font: run.font().clone(),
                 size: run.font_size(),
                 coords: run.normalized_coords().iter().map(|c| c.to_bits()).collect(),
+                embolden: run.synthesis().embolden(),
+                skew: run.synthesis().skew(),
                 glyphs: gr
                     .positioned_glyphs()
                     .map(|g| Glyph {

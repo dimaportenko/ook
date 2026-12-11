@@ -205,6 +205,11 @@ pub struct GlyphRun {
     pub size: f32,
     /// Normalized variation coordinates (empty for static faces).
     pub coords: Vec<i16>,
+    /// Faux bold and the faux italic's slant in degrees, which parley asks for when the face
+    /// it picked is lighter or more upright than the text asks for (#183: an embedded family
+    /// with no bold or italic face). `raster` draws them.
+    pub embolden: bool,
+    pub skew: Option<f32>,
     pub glyphs: Vec<Glyph>,
     /// The run's source element (ADR-0003).
     pub path: ElementPath,

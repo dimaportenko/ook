@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use crate::ResourceResolver;
 use crate::image::ImageInfo;
-use crate::prepass::{imports, media_applies, prepass};
+use crate::prepass::{FontFaceRule, font_faces, imports, media_applies, prepass};
 
 /// A stylesheet as the cascade reads it: its CSS after the pre-passes, and the sheets it
 /// imports, resolved to zip paths (only those whose media list applies).
@@ -18,6 +18,7 @@ use crate::prepass::{imports, media_applies, prepass};
 pub struct Stylesheet {
     css: String,
     imports: Vec<String>,
+    faces: Vec<FontFaceRule>,
 }
 
 impl Stylesheet {
@@ -35,12 +36,25 @@ impl Stylesheet {
                 .filter(|(_, applies)| *applies)
                 .filter_map(|(target, _)| resolve(href, &target))
                 .collect(),
+            faces: font_faces(text)
+                .into_iter()
+                .map(|mut face| {
+                    face.sources = face.sources.iter().filter_map(|url| resolve(href, url)).collect();
+                    face
+                })
+                .collect(),
         }
     }
 
     /// The CSS, pre-passed.
     pub fn css(&self) -> &str {
         &self.css
+    }
+
+    /// Its `@font-face` rules (#183), each source resolved to a zip path against the sheet's
+    /// href (a `data:` or web URL drops out).
+    pub fn faces(&self) -> &[FontFaceRule] {
+        &self.faces
     }
 }
 
@@ -137,6 +151,23 @@ pub(crate) fn author_sheets(
         }
     }
     sheets
+}
+
+/// The `@font-face` rules of a content document's own `<style>`s (#183), their sources resolved
+/// against the document's href: the faces only that document can use.
+pub(crate) fn inline_faces(doc: &roxmltree::Document<'_>, href: &str) -> Vec<FontFaceRule> {
+    doc.descendants()
+        .filter(|n| n.is_element() && n.tag_name().name().eq_ignore_ascii_case("style"))
+        .filter(|n| {
+            n.attribute("type")
+                .is_none_or(|t| t.trim().is_empty() || t.trim().eq_ignore_ascii_case("text/css"))
+                && media_applies(n.attribute("media").unwrap_or(""))
+        })
+        .flat_map(|n| {
+            let text: String = n.descendants().filter_map(|n| n.text()).collect();
+            Stylesheet::from_text(href, &text).faces
+        })
+        .collect()
 }
 
 /// `target`, written in the file at zip path `base`, as a zip path: relative to `base`'s

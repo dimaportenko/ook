@@ -133,7 +133,7 @@ A character that neither the font it's set in nor any bundled face can draw, sho
 _Avoid_: Tofu, box, notdef
 
 **Reader-owned property**:
-A style property only **reading settings** control. Font family, line height, text and background colour, page margins and body font size are reader-owned, and **author styles** for them are ignored.
+A style property only **reading settings** control. Line height, text and background colour, page margins and body font size are reader-owned, and **author styles** for them are ignored. Font family is reader-owned outside the Publisher font choice; under it, the book's `font-family` list is a font stack of its **embedded fonts**, the generics standing for the reading font (`monospace` for Plex Mono) and any other name skipped (ADR-0002's slice-7 addendum).
 _Avoid_: Locked property
 
 ## The block model

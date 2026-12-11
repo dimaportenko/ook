@@ -14,6 +14,8 @@ doctest = false
 [dependencies]
 # Default features include `threadsafe`, so a `Publication` can move to the layout worker.
 rbook.workspace = true
+# `META-INF/encryption.xml` (#183): already built for ook-layout.
+roxmltree.workspace = true
 percent-encoding.workspace = true
 thiserror.workspace = true
 log.workspace = true

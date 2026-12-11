@@ -1,5 +1,8 @@
 //! The corpus sweep (#14, #31): every content document of every book in the corpus parses,
 //! cascades with the book's own stylesheets (#156) and lays out at two viewports without a panic, and the text-anchor invariants hold.
+//! Each book gets its own engine with the book's embedded fonts registered, as the book view
+//! does at open (#183): the sweep prints each book's fonts, which loaded and which didn't and
+//! why, and how many glyphs drew as `.notdef` (glyph 0) at the first viewport.
 //! Each layout's first and last page are drawn, and every page with an image (#182), its images
 //! decoded from the book: the slowest such page is printed.
 //! Ignored: `just corpus` downloads the books into `./corpus` (gitignored) and runs it in
@@ -16,8 +19,8 @@ use std::time::{Duration, Instant};
 
 use ook_core::{Publication, ReadingSettings, Theme};
 use ook_layout::{
-    BookEngine, Chapter, ContentDocument, LayoutError, ParseError, RasterContext, ReaderEngine, ResourceResolver,
-    StylesheetCache, Viewport, decode_image_filling, raster,
+    BookEngine, BookFonts, Chapter, ContentDocument, FontLoad, LayoutError, ParseError, RasterContext, ReaderEngine,
+    ResourceResolver, StylesheetCache, Viewport, decode_image_filling, raster,
 };
 use support::{MAC_CELL, PHONE_CELL, invariants};
 
@@ -44,6 +47,10 @@ struct BookReport {
     /// The pages drawn that have images, and the slowest of them: its time and where it is.
     image_pages: usize,
     slowest_image_page: Option<(Duration, String)>,
+    /// Its embedded fonts' sources: how each went (#183).
+    fonts: Vec<FontLoad>,
+    /// Glyphs drawn as `.notdef` at the first viewport.
+    notdefs: usize,
 }
 
 #[test]
@@ -58,9 +65,8 @@ fn corpus_every_document_lays_out_and_keeps_its_anchors() {
     std::thread::scope(|s| {
         for _ in 0..workers {
             s.spawn(|| {
-                let mut engine = ReaderEngine::new();
                 while let Some(book) = books.get(next.fetch_add(1, Ordering::Relaxed)) {
-                    let report = sweep_book(book, &mut engine);
+                    let report = sweep_book(book);
                     reports.lock().unwrap().push(report);
                 }
             });
@@ -73,15 +79,37 @@ fn corpus_every_document_lays_out_and_keeps_its_anchors() {
     reports.sort_by(|a, b| a.name.cmp(&b.name));
     let (mut documents, mut skipped, mut failures) = (0, 0, 0);
     let (mut image_pages, mut slowest): (usize, Option<(Duration, String)>) = (0, None);
+    let (mut with_fonts, mut fonts_loaded, mut fonts_failed) = (0, 0, 0);
     for r in &reports {
         eprintln!(
-            "{:<62} {:>4} docs {:>3} skipped {:>3} failed  {:>6.2} s",
+            "{:<62} {:>4} docs {:>3} skipped {:>3} failed  {:>6.2} s  {:>5} .notdef",
             r.name,
             r.documents,
             r.skipped.len(),
             r.failures.len(),
-            r.time.as_secs_f64()
+            r.time.as_secs_f64(),
+            r.notdefs,
         );
+        if !r.fonts.is_empty() {
+            with_fonts += 1;
+            let loaded: Vec<&FontLoad> = r.fonts.iter().filter(|f| f.error.is_none()).collect();
+            fonts_loaded += loaded.len();
+            let families: std::collections::BTreeSet<&str> = loaded.iter().map(|f| f.family.as_str()).collect();
+            eprintln!(
+                "    fonts    {} loaded ({})",
+                loaded.len(),
+                families.into_iter().collect::<Vec<_>>().join(", ")
+            );
+        }
+        for f in r.fonts.iter().filter(|f| f.error.is_some()) {
+            fonts_failed += 1;
+            eprintln!(
+                "    font     {} for {:?}: {}",
+                f.source,
+                f.family,
+                f.error.as_deref().unwrap_or_default()
+            );
+        }
         for s in &r.skipped {
             eprintln!("    skipped  {s}");
         }
@@ -104,6 +132,9 @@ fn corpus_every_document_lays_out_and_keeps_its_anchors() {
             time.as_secs_f64() * 1e3
         );
     }
+    eprintln!(
+        "corpus fonts: {with_fonts} books with embedded fonts, {fonts_loaded} sources loaded, {fonts_failed} skipped"
+    );
     eprintln!(
         "corpus: {} books, {documents} content documents ({skipped} skipped) at {} viewports in {:.1} s on {workers} threads: {failures} failures",
         reports.len(),
@@ -195,7 +226,14 @@ fn corpus_covers_decode() {
     );
 }
 
-fn sweep_book(path: &Path, engine: &mut ReaderEngine) -> BookReport {
+/// An engine made for `book`, its fonts registered (#183), and how each source went.
+fn book_engine(book: &StylesheetCache<Publication>) -> (ReaderEngine, Vec<FontLoad>) {
+    let mut engine = ReaderEngine::new();
+    let loads = engine.register_book_fonts(&BookFonts::of(book), book);
+    (engine, loads)
+}
+
+fn sweep_book(path: &Path) -> BookReport {
     let start = Instant::now();
     let mut report = BookReport {
         name: path.file_stem().unwrap().to_string_lossy().into_owned(),
@@ -205,12 +243,25 @@ fn sweep_book(path: &Path, engine: &mut ReaderEngine) -> BookReport {
         time: Duration::ZERO,
         image_pages: 0,
         slowest_image_page: None,
+        fonts: Vec::new(),
+        notdefs: 0,
     };
     match Publication::open(path) {
         Err(e) => report.failures.push(format!("open: {e}")),
         Ok(publication) => {
             // As the book view has it: each stylesheet read once per book.
             let publication = StylesheetCache::new(publication);
+            // One engine per book, as the book view has it: a book's fonts never reach another's.
+            let mut engine = match catch(|| book_engine(&publication)) {
+                Ok((engine, loads)) => {
+                    report.fonts = loads;
+                    engine
+                }
+                Err(panic) => {
+                    report.failures.push(format!("fonts: PANIC {panic}"));
+                    return report;
+                }
+            };
             for (i, href) in publication.spine().iter().enumerate() {
                 report.documents += 1;
                 let Some(bytes) = publication.content_document(i) else {
@@ -218,8 +269,9 @@ fn sweep_book(path: &Path, engine: &mut ReaderEngine) -> BookReport {
                     continue;
                 };
                 let document = ContentDocument { href, bytes: &bytes };
-                match catch(|| sweep_document(document, &publication, engine)) {
-                    Ok(Ok(drawn)) => {
+                match catch(|| sweep_document(document, &publication, &mut engine)) {
+                    Ok(Ok((drawn, notdefs))) => {
+                        report.notdefs += notdefs;
                         report.image_pages += drawn.len();
                         for (time, page) in drawn {
                             if report.slowest_image_page.as_ref().is_none_or(|(t, _)| time > *t) {
@@ -232,7 +284,7 @@ fn sweep_book(path: &Path, engine: &mut ReaderEngine) -> BookReport {
                     Err(panic) => {
                         report.failures.push(format!("spine {i} {href}: PANIC {panic}"));
                         // A panic can leave the engine's caches half-updated.
-                        *engine = ReaderEngine::new();
+                        engine = book_engine(&publication).0;
                     }
                 }
             }
@@ -249,12 +301,13 @@ enum Outcome {
 
 /// Lays `document` out at every viewport and checks the invariants on each layout and across
 /// each pair, then rasterizes each layout's first and last page and every page with an image:
-/// returns how long each of those took, and which page it was.
+/// returns how long each of those took, and which page it was; and how many glyphs the first
+/// layout draws as `.notdef`.
 fn sweep_document(
     document: ContentDocument<'_>,
     resources: &dyn ResourceResolver,
     engine: &mut ReaderEngine,
-) -> Result<Vec<(Duration, String)>, Outcome> {
+) -> Result<(Vec<(Duration, String)>, usize), Outcome> {
     let settings = ReadingSettings::default();
     let blocks = engine.blocks(document, resources, &settings).map_err(layout_error)?;
     let chapters: Vec<Chapter> = VIEWPORTS
@@ -301,7 +354,12 @@ fn sweep_document(
             }
         }
     }
-    Ok(drawn)
+    let notdefs = (chapters[0].pages().iter())
+        .flat_map(|p| &p.runs)
+        .flat_map(|r| &r.glyphs)
+        .filter(|g| g.id == 0)
+        .count();
+    Ok((drawn, notdefs))
 }
 
 fn layout_error(e: LayoutError) -> Outcome {

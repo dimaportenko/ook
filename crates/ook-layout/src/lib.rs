@@ -10,6 +10,7 @@
 pub mod blocks;
 mod cache;
 mod chapter;
+mod embedded;
 mod fonts;
 mod hyphenate;
 mod image;
@@ -33,7 +34,10 @@ pub use blocks::{
 };
 pub use cache::{ChapterCache, LayoutKey};
 pub use chapter::Chapter;
-pub use fonts::FontLibrary;
+#[cfg(feature = "testing")]
+pub use embedded::PANICS_THE_FONT_LOADER;
+pub use embedded::{BookFonts, MAX_FONT_BYTES};
+pub use fonts::{FontLibrary, FontLoad};
 pub use hyphenate::{Dictionary, SOFT_HYPHEN};
 #[cfg(feature = "testing")]
 pub use image::PANICS_THE_DECODER;
@@ -147,6 +151,15 @@ impl ReaderEngine {
         }
     }
 
+    /// Registers the book's embedded fonts (#183): the `@font-face` faces of every stylesheet in
+    /// its manifest, read through `resources`, before its first layout. The engine is the
+    /// book's: make one per book, so a book's faces never reach another's text. What a chapter
+    /// can name is then fixed for the book, whichever chapter is laid out first. Returns how
+    /// each source went (a failed one is skipped with a warning; the text falls back).
+    pub fn register_book_fonts(&mut self, book: &BookFonts, resources: &dyn ResourceResolver) -> Vec<FontLoad> {
+        self.fonts.register_book(book, resources)
+    }
+
     /// How many content documents this engine has parsed: one for each [`blocks`] or
     /// [`paginate`] call that got as far as parsing. A caller that wants a chapter's pages and its
     /// heading levels gets both from one `paginate` ([`Chapter::heading_level`]), so a lay-out
@@ -211,7 +224,13 @@ impl BookEngine for ReaderEngine {
         let body = parse::body(&doc)?;
         let tree = self.build(&doc, document.href, resources, settings)?;
         let headings = tree.text_blocks().iter().map(|b| b.heading_level()).collect();
-        let pages = typeset::paginate(&tree, &mut self.fonts, &mut self.lcx, settings, viewport);
+        // The document's own `<style>` faces, for it alone (#183): registered at its first
+        // layout, under names no other document's stack can reach.
+        if !self.fonts.has_document(document.href) {
+            let faces = sheets::inline_faces(&doc, document.href);
+            self.fonts.register_document(document.href, &faces, resources);
+        }
+        let pages = typeset::paginate(&tree, &mut self.fonts, &mut self.lcx, settings, viewport, document.href);
         Ok(Chapter::new(pages, body, headings))
     }
 }

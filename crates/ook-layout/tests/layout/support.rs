@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use ook_core::{Publication, ReadingSettings};
 use ook_layout::{
-    BlockTree, BookEngine, Chapter, ContentDocument, GlyphRun, ImageBox, NoResources, Page, ReaderEngine,
+    BlockTree, BookEngine, BookFonts, Chapter, ContentDocument, GlyphRun, ImageBox, NoResources, Page, ReaderEngine,
     ResourceResolver, Segment, Viewport,
 };
 
@@ -73,6 +73,49 @@ pub fn chapter_with(document: ContentDocument<'_>, resources: &dyn ResourceResol
     ReaderEngine::new()
         .paginate(document, resources, &ReadingSettings::default(), viewport)
         .expect("the document parses")
+}
+
+/// An engine for `book` as the book view makes one at open: its embedded fonts registered
+/// (#183).
+pub fn book_engine(book: &Publication) -> ReaderEngine {
+    let mut engine = ReaderEngine::new();
+    engine.register_book_fonts(&BookFonts::of(book), book);
+    engine
+}
+
+/// The family name (from its `name` table) of the face `run` is drawn in: "Literata", "IBM Plex
+/// Mono", or an embedded face's own name.
+pub fn face_of(run: &GlyphRun) -> String {
+    let font = swash::FontRef::from_index(run.font.data.data(), run.font.index as usize).expect("a run's font parses");
+    (font.localized_strings())
+        .find_by_id(swash::StringId::Family, None)
+        .map(|s| s.chars().collect())
+        .unwrap_or_default()
+}
+
+/// Each char of the first line holding `phrase`, with the face it's drawn in (its glyph run's,
+/// by source offset: the fixtures' lines collapse no whitespace). A char no run draws (a space
+/// at a line's end) is left out.
+pub fn faces_in_line(chapter: &Chapter, phrase: &str) -> Vec<(char, String)> {
+    for page in chapter.pages() {
+        for s in &page.segments {
+            if page.text[s.text.clone()].contains(phrase) {
+                return faces_of_line(page, s);
+            }
+        }
+    }
+    panic!("no line holds {phrase:?}");
+}
+
+/// Each char of line `s` of `page`, with the face it's drawn in (as [`faces_in_line`]).
+pub fn faces_of_line(page: &Page, s: &Segment) -> Vec<(char, String)> {
+    (page.text[s.text.clone()].chars().enumerate())
+        .filter_map(|(i, c)| {
+            let at = s.source.start + i;
+            let run = (page.runs.iter()).find(|r| *r.path == *s.path && r.source.contains(&at))?;
+            Some((c, face_of(run)))
+        })
+        .collect()
 }
 
 /// A folder of `fixtures/` as a publication's files: a zip path is a path under it.

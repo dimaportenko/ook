@@ -19,7 +19,9 @@ pub struct LayoutKey {
     /// Device pixels per point.
     pub scale: f32,
     /// Which fonts the engine sets text in. The caller picks the value and changes it whenever
-    /// the fonts do (the bundled set is all there is until slice 6's publication fonts).
+    /// the fonts do. It stays 0 in the book view: a book's embedded fonts register when it opens,
+    /// into an engine made for it (#183), so the faces a chapter can see never change while the
+    /// book is open.
     pub font_set: u64,
 }
 
