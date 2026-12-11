@@ -206,5 +206,8 @@ link "chapter-1.xhtml#noteref-2" at 0/5/1/0/0
 --- page 2
 0/5/2/0:271..335 if we do nothing more. The first thing that put us out was that
 0/5/2/0:335..353 advertisement.” ↩︎
+0/6:0..27        The advertisement: show it.
 link "chapter-2.xhtml#noteref-3" at 0/5/2/0/0
   "↩\u{fe0e}" [181 46 8 22]
+link "#" at 0/6/0
+  "show it" [198 85 55 22]

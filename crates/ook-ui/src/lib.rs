@@ -44,7 +44,7 @@ mod strip;
 pub mod testing;
 
 use book::OpeningWatch;
-pub use book::{Book, Opening, Status};
+pub use book::{Book, Followed, Opening, Status};
 #[doc(hidden)]
 pub use gate::Gate;
 use gesture::{Arbiter, Input, LinkAt, Phase, Pointer, Verdict};
@@ -626,7 +626,7 @@ fn on_strip_drag(s: &mut State, d: &mut rune::Drag, tx: &mut Tx) {
     step(s, input, tx);
 }
 
-/// The page's selection changed (Rune hears it once a frame, after that frame's presses): what
+/// The selection on the page changed (Rune hears it once a frame, after that frame's presses): what
 /// a mouse's `Down` reads, as its press has cleared Rune's own by then (see [`step`]).
 fn on_selection_change(s: &mut State, change: &rune::SelectionChange, tx: &mut Tx) {
     s.selection_heard = change.selection().is_some();
@@ -655,12 +655,13 @@ fn on_link(s: &mut State, spot: Spot, id: &str, tx: &mut Tx) {
 fn follow_link(s: &mut State, at: LinkAt, tx: &mut Tx) {
     let Some(book) = &mut s.book else { return };
     match book.follow_link(at.spot, at.region) {
-        None => tx.instant(),
-        Some(href) => {
+        Followed::Jumped => tx.instant(),
+        Followed::Open(href) => {
             if let Err(e) = tx.open_url(&href) {
                 log::warn!("link {href:?} not opened: {e}");
             }
         }
+        Followed::Nothing => {}
     }
 }
 
@@ -818,6 +819,10 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         // under it, and the moves reach the stage during a selection drag too. The release is the
         // page's `on_background_press`.
         .on_any_press(on_pointer_down)
+        // The selection as the link row's mouse `Down` reads it (#181). On the stage, not the
+        // pages: a page's key changes across chapters, and a page that unmounts holding the
+        // selection would never report it gone (#189's review).
+        .on_selection_change(on_selection_change)
         .on_pointer_move_local(on_pointer_move);
     // What overlays the view (the ToC popover and its outside-press scrim), over everything.
     let mut layer = Vec::new();
@@ -1172,7 +1177,6 @@ fn page_el(book: &Book, current: Spot, spot: Spot, dx: f32) -> El {
         // Selection doesn't need focus. Only the page on screen is focusable: the hidden
         // neighbours came first in the Tab order (#86).
         .on_background_press(on_page_press)
-        .on_selection_change(on_selection_change)
         .focusable(spot == current)
         .keyboard_focus_only()
         .on_key_preview(on_key)

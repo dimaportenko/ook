@@ -251,6 +251,39 @@ fn tap_on_link_with_selection_clears_selection() {
     assert_eq!(shown(&rt), spot(CHAPTER_1, 0), "the tap with no menu followed the link");
 }
 
+/// A selection that went with its chapter (turned out of, so its page unmounted) is gone for the
+/// link row too: the next click on a link follows it (#189's review: the page that held the
+/// selection unmounted unheard, and every mouse click on a link after it only "cleared").
+#[test]
+fn click_on_link_follows_after_a_selection_left_with_its_chapter() {
+    let mut rt = book_at(CHAPTER_1);
+    let text = rt.state.book().unwrap().pages()[0].text.clone();
+    let rects = rt.state.book().unwrap().pages()[0].rects.clone();
+    let at = |word: &str, last: bool| {
+        let i = text.find(word).unwrap() + if last { word.len() - 1 } else { 0 };
+        let [x, y, w, h] = rects[text[..i].chars().count()];
+        (x + w * 0.5, y + h * 0.5)
+    };
+    let ((x0, y0), (x1, _)) = (at("afraid", false), at("engaged", true));
+    drag(&mut rt, (x0 - 3.0, y0), (x1 + 3.0, y0));
+    assert!(rt.selected_text().is_some(), "nothing selected");
+    let pages = rt.state.book().unwrap().pages().len();
+    for _ in 0..pages {
+        key(&mut rt, Key::Right);
+    }
+    assert_eq!(shown(&rt).spine_index, CHAPTER_2);
+    for _ in 0..pages {
+        key(&mut rt, Key::Left);
+    }
+    for _ in 0..120 {
+        rt.frame(FRAME);
+    }
+    assert_eq!(rt.selected_text(), None);
+    let at = link(&rt, "chapter-2.xhtml");
+    click(&mut rt, at);
+    assert_eq!(shown(&rt), spot(CHAPTER_2, 0));
+}
+
 /// A noteref lands on the page of the endnotes that holds its note, not the endnotes' start.
 #[test]
 fn noteref_jumps_to_target_page() {
@@ -298,6 +331,22 @@ fn unsupported_scheme_opens_nothing() {
         assert_eq!(opened(&mut rt), Vec::<String>::new(), "{href}");
         assert_eq!((shown(&rt), chrome(&rt)), (spot(CHAPTER_1, 0), false), "{href}");
     }
+}
+
+/// A bare `#` (a script's popup handle in many EPUBs) is no place: it does nothing, where
+/// resolving it would land on the chapter's start.
+#[test]
+fn empty_fragment_link_does_nothing() {
+    let mut rt = book_at(ENDNOTES);
+    key(&mut rt, Key::Right);
+    let here = shown(&rt);
+    assert!(here.page > 0, "the link is past the endnotes' first page");
+    let position = rt.state.book().unwrap().position().cloned();
+    let at = link(&rt, "#");
+    tap(&mut rt, at);
+    assert_eq!(opened(&mut rt), Vec::<String>::new());
+    assert_eq!((shown(&rt), chrome(&rt)), (here, false));
+    assert_eq!(rt.state.book().unwrap().position().cloned(), position);
 }
 
 /// A link to a file outside the spine does nothing: it isn't a jump, and the platform refuses it
@@ -567,7 +616,7 @@ fn pressed_link_shows_tint() {
 /// The touch half of [`pressed_link_shows_tint`]: a finger held on a link shows it pressed too.
 ///
 /// **Ignored: a Rune gap.** Besides the one above, Rune paints `pressed` only on a hovered link
-/// (`runtime/selection/links.rs:489`) and touch never hovers (`el/text/selection/links.rs:60`):
+/// (`runtime/selection/links.rs:489`) and touch never hovers (`runtime/input/hover.rs:164`):
 /// even a plain `text` link shows no pressed look under a finger. The issue drafted on #181.
 #[test]
 #[ignore = "Rune gap: no pressed LinkPaint under touch at f178aae (the issue drafted on #181)"]
