@@ -25,6 +25,14 @@ pub fn services() -> Services {
     }
 }
 
+/// The committed fixture `name` (in `fixtures/`), as [`services`] opens Sherlock Holmes.
+pub fn fixture_services(name: &str) -> Services {
+    Services {
+        build_stamp: Some(STAMP),
+        ..Services::new(ook_testkit::fixture(name))
+    }
+}
+
 /// The build stamp tests see in the chrome (#89), in place of the real commit.
 pub const STAMP: &str = "abc1234";
 
@@ -122,9 +130,14 @@ pub fn headless(services: Services, size: (f32, f32), scale: f32) -> Runtime<Sta
 /// chapter the book opens at until [`open_gate`]. For "a turn into a chapter that isn't laid out
 /// yet", without racing the worker.
 pub fn gated_services() -> Services {
+    gate_neighbours(services())
+}
+
+/// `services` with the worker's neighbour layouts held back, as [`gated_services`].
+pub fn gate_neighbours(services: Services) -> Services {
     Services {
         neighbour_gate: Some(Gate::closed()),
-        ..services()
+        ..services
     }
 }
 

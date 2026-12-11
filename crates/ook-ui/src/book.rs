@@ -100,6 +100,8 @@ pub struct Book {
     /// The spine index the book opened at, and the spine's length.
     opened_at: usize,
     spine_count: usize,
+    /// The spine's content documents' zip paths, for resolving a link's `href` (#181).
+    spine: Vec<String>,
     /// The publication's ToC, from the worker, which owns the publication.
     toc: Vec<TocEntry>,
     /// The chapter the worker's cache centres on: the awaited landing's, else the current
@@ -159,6 +161,9 @@ pub struct BlockText {
     pub text: PositionedText,
     /// Byte ranges in the layer's text of the soft wraps, which copying drops.
     pub soft_breaks: Vec<Range<usize>>,
+    /// The link region pieces on this layer (#181): each one's byte range in the layer's text,
+    /// and its region's index in the page's [`Page::links`].
+    pub links: Vec<(Range<usize>, usize)>,
 }
 
 /// A mounted page's raster.
@@ -194,7 +199,8 @@ enum Job {
 
 enum Update {
     Opened {
-        spine_count: usize,
+        /// The spine's zip paths.
+        spine: Vec<String>,
         /// Where opening lands: the stored position, else the start of the chapter opened.
         start: Position,
         toc: Vec<TocEntry>,
@@ -255,6 +261,7 @@ impl Book {
             nav: None,
             opened_at: 0,
             spine_count: 0,
+            spine: Vec::new(),
             toc: Vec::new(),
             focus: 0,
             chapters: HashMap::new(),
@@ -541,6 +548,20 @@ impl Book {
         self.go(next);
     }
 
+    /// Follows link region `region` of the page at `spot` (#181): an `href` to a place in the
+    /// spine is a jump there, a **landing** as a ToC entry's is; any other is returned for the
+    /// platform to open, or refuse (Rune opens `http`, `https` and `mailto` only). No back stack.
+    pub fn follow_link(&mut self, spot: Spot, region: usize) -> Option<String> {
+        let href = self.page(spot)?.links.get(region)?.href.clone();
+        match ook_core::epub::resolve_internal_link(&self.spine, spot.spine_index, &href) {
+            Some(target) => {
+                self.jump(target.spine_index, target.fragment.as_deref());
+                None
+            }
+            None => Some(href),
+        }
+    }
+
     /// Acts on the navigator's answer: commits the reading position for a landing, re-centres
     /// the worker, and mounts the pages around the current one.
     fn go(&mut self, next: Move) {
@@ -747,12 +768,10 @@ impl Book {
 
     fn apply(&mut self, update: Update) -> bool {
         match update {
-            Update::Opened {
-                spine_count,
-                start,
-                toc,
-            } => {
+            Update::Opened { spine, start, toc } => {
                 self.toc = toc;
+                let spine_count = spine.len();
+                self.spine = spine;
                 // Opening the book awaits its stored position, or the start of its first chapter.
                 let at = start.spine_index;
                 self.nav = Some(Navigator::open(spine_count, Some(start)));
@@ -982,7 +1001,7 @@ fn run_worker(
     let spine_count = book.spine().len();
     let start_spine = start.spine_index;
     send(Update::Opened {
-        spine_count,
+        spine: book.spine().to_vec(),
         start,
         toc: book.toc().to_vec(),
     });
@@ -1297,11 +1316,23 @@ fn block_texts(page: &Page, chapter: &Chapter) -> Vec<BlockText> {
             .filter(|&&b| range.contains(&b))
             .map(|&b| b - range.start..b - range.start + 1)
             .collect();
+        let links = page
+            .links
+            .iter()
+            .enumerate()
+            .flat_map(|(region, r)| r.fragments.iter().map(move |f| (region, f)))
+            .filter_map(|(region, f)| {
+                let text = f.text.clone()?;
+                (range.start <= text.start && text.end <= range.end)
+                    .then(|| (text.start - range.start..text.end - range.start, region))
+            })
+            .collect();
         texts.push(BlockText {
             heading: chapter.heading_level(*block),
             rect,
             text: PositionedText::new(&page.text[range.clone()], shifted).view_box(rect[2], rect[3]),
             soft_breaks,
+            links,
         });
     }
     texts

@@ -30,7 +30,7 @@ use parley::{
 use crate::blocks::{Block, BlockTree, InlineStyle, Marker, Span, TextBlock};
 use crate::fonts::FontLibrary;
 use crate::hyphenate::SOFT_HYPHEN;
-use crate::page::{Glyph, GlyphRun, Page, PageMark, Segment};
+use crate::page::{Glyph, GlyphRun, LinkFragment, Page, PageMark, Segment};
 use crate::style::{BASE_FONT_SIZE, Break, Caps, TextAlign, VerticalAlign};
 
 /// The size of the area a chapter is laid out for, in points.
@@ -119,6 +119,7 @@ fn new_page(viewport: Viewport) -> Page {
         rects: Vec::new(),
         soft_breaks: Vec::new(),
         segments: Vec::new(),
+        links: Vec::new(),
     }
 }
 
@@ -925,6 +926,52 @@ impl Paginator<'_, '_> {
         at + 1
     }
 
+    /// Adds this line's piece of each link of `block` on it (#181): the link's chars on the line,
+    /// less the whitespace at either end, as a byte range in the page text and the union of
+    /// their boxes. `placed` is each char the line put in the page text: its byte in the
+    /// block's text and in the page's.
+    fn place_links(&mut self, block: &TextBlock, placed: &[(usize, usize, char)]) {
+        let (Some(first), Some(last)) = (placed.first(), placed.last()) else {
+            return;
+        };
+        let line = first.0..last.0 + last.2.len_utf8();
+        for link in block
+            .links
+            .iter()
+            .filter(|l| l.range.start < line.end && line.start < l.range.end)
+        {
+            // A link's own leading space (`said<a> the</a>`), and the space a wrapped line hangs at
+            // its end, aren't the link's to show.
+            let chars: Vec<&(usize, usize, char)> = placed
+                .iter()
+                .filter(|(at, _, _)| link.range.contains(at))
+                .skip_while(|(_, _, c)| c.is_whitespace())
+                .collect();
+            let Some(end) = chars.iter().rposition(|(_, _, c)| !c.is_whitespace()) else {
+                continue;
+            };
+            let chars = &chars[..=end];
+            let page_chars = self.page.text[..chars[0].1].chars().count();
+            let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
+            for (k, _) in chars.iter().enumerate() {
+                let [x, y, w, h] = self.page.rects[page_chars + k];
+                if w > 0.0 || h > 0.0 {
+                    (x0, y0, x1, y1) = (x0.min(x), y0.min(y), x1.max(x + w), y1.max(y + h));
+                }
+            }
+            if x0 > x1 {
+                continue;
+            }
+            let (_, from, _) = *chars[0];
+            let (_, to, c) = *chars[chars.len() - 1];
+            let fragment = LinkFragment {
+                rect: [x0, y0, x1 - x0, y1 - y0],
+                text: Some(from..to + c.len_utf8()),
+            };
+            self.page.add_link(&link.link.href, &link.link.path, fragment);
+        }
+    }
+
     /// The rules a break before line `line` of text block `text` would go against.
     fn cost(&self, text: usize, line: usize) -> Cost {
         // A break inside a kept block. (One that fits on a page is split only when no break
@@ -1226,14 +1273,18 @@ impl Paginator<'_, '_> {
         let body = line_text.strip_suffix('\n').unwrap_or(line_text);
         let start = self.page.text.len();
         let end_x = boxes.iter().flatten().map(|b| b[0] + b[2]).fold(dx, f32::max);
+        // Where each of the line's chars went in the page text (a soft hyphen goes nowhere).
+        let mut placed: Vec<(usize, usize, char)> = Vec::with_capacity(body.len());
         for (i, c) in body.char_indices() {
             // A soft hyphen is never page text (#160): copy and anchors never see one.
             if c == SOFT_HYPHEN {
                 continue;
             }
+            placed.push((range.start + i, self.page.text.len(), c));
             self.page.text.push(c);
             self.page.rects.push(boxes[i].unwrap_or([end_x, top, 0.0, height]));
         }
+        self.place_links(block, &placed);
         self.page.segments.push(Segment {
             text: start..self.page.text.len(),
             block: index,
