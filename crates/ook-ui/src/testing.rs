@@ -222,6 +222,12 @@ pub fn jump_to(rt: &mut Runtime<State>, spine_index: usize) {
     });
 }
 
+/// Each chapter layout the book's worker has sent, in order: its spine index and how many
+/// content documents the engine parsed for it (#174). Empty with no book open.
+pub fn parses_per_layout(rt: &Runtime<State>) -> Vec<(usize, u64)> {
+    rt.state.book().map(|b| b.parses().to_vec()).unwrap_or_default()
+}
+
 /// The library's decoded covers' bytes, and those of the covers on screen.
 pub fn cover_footprint(rt: &Runtime<State>) -> (usize, usize) {
     rt.state.shelf.cover_footprint()

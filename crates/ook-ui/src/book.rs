@@ -130,6 +130,10 @@ pub struct Book {
     /// poll that finds it loading; and whether that time has come (#130).
     opening_due: Option<f64>,
     opening_slow: bool,
+    /// Each layout the worker sent, in order: its chapter and how many content documents the
+    /// engine parsed for it (#174).
+    #[cfg(feature = "testing")]
+    parses: Vec<(usize, u64)>,
 }
 
 /// A laid-out chapter the book view holds.
@@ -200,6 +204,9 @@ enum Update {
         generation: u64,
         chapter: Arc<Chapter>,
         texts: Vec<Vec<BlockText>>,
+        /// How many content documents the engine parsed for this layout (#174).
+        #[cfg(feature = "testing")]
+        parses: u64,
     },
     Drawn {
         generation: u64,
@@ -260,6 +267,8 @@ impl Book {
             landed_turn: false,
             opening_due: None,
             opening_slow: false,
+            #[cfg(feature = "testing")]
+            parses: Vec::new(),
         }
     }
 
@@ -659,6 +668,13 @@ impl Book {
         }
     }
 
+    /// Each layout the worker has sent so far: its chapter and how many content documents the
+    /// engine parsed for it.
+    #[cfg(feature = "testing")]
+    pub(crate) fn parses(&self) -> &[(usize, u64)] {
+        &self.parses
+    }
+
     /// The tests' gate, if the book has one.
     #[cfg(feature = "testing")]
     pub(crate) fn gate(&self) -> Option<&Gate> {
@@ -747,7 +763,13 @@ impl Book {
                 generation,
                 chapter,
                 texts,
-            } => return self.laid(spine_index, generation, chapter, texts),
+                #[cfg(feature = "testing")]
+                parses,
+            } => {
+                #[cfg(feature = "testing")]
+                self.parses.push((spine_index, parses));
+                return self.laid(spine_index, generation, chapter, texts);
+            }
             Update::Drawn {
                 generation,
                 spot,
@@ -887,8 +909,6 @@ struct Worker {
     rasters: VecDeque<(Spot, u64)>,
     /// The pages mounted at the latest ask.
     mounted: Vec<Spot>,
-    /// Which text blocks are headings, per chapter: the same for every layout of it.
-    headings: HashMap<usize, Vec<Option<u32>>>,
     cx: RasterContext,
 }
 
@@ -979,7 +999,6 @@ fn run_worker(
         todo: Vec::new(),
         rasters: VecDeque::new(),
         mounted: Vec::new(),
-        headings: HashMap::new(),
         cx: RasterContext::new(),
     };
     // One unit of work at a time (a chapter's layout, a page's raster), taking in every job
@@ -1100,8 +1119,12 @@ impl Worker {
         match unit {
             Unit::Layout(spine_index) => {
                 self.todo.retain(|&i| i != spine_index);
-                let (chapter, headings) = self.lay_out(spine_index, key.viewport);
-                let texts = chapter.pages().iter().map(|p| block_texts(p, headings)).collect();
+                // The difference counts this lay-out's parses only: it runs on the worker's one
+                // thread, with nothing else using the engine meanwhile.
+                #[cfg(feature = "testing")]
+                let parsed = self.engine.parses();
+                let chapter = self.lay_out(spine_index, key.viewport);
+                let texts = chapter.pages().iter().map(|p| block_texts(p, &chapter)).collect();
                 let chapter = Arc::new(chapter);
                 self.cache.insert(spine_index, key, chapter.clone());
                 send(Update::Laid {
@@ -1109,6 +1132,8 @@ impl Worker {
                     generation,
                     chapter,
                     texts,
+                    #[cfg(feature = "testing")]
+                    parses: self.engine.parses() - parsed,
                 });
             }
             Unit::Raster(k) => {
@@ -1131,9 +1156,10 @@ impl Worker {
         }
     }
 
-    /// Lays out content document `spine_index`, and gives its text blocks' heading levels. One
-    /// that fails to parse is laid out as one page saying so (logged), so turns pass over it.
-    fn lay_out(&mut self, spine_index: usize, viewport: Viewport) -> (Chapter, &[Option<u32>]) {
+    /// Lays out content document `spine_index`, with its text blocks' heading levels from the
+    /// same parse (#174). One that fails to parse is laid out as one page saying so (logged), so
+    /// turns pass over it.
+    fn lay_out(&mut self, spine_index: usize, viewport: Viewport) -> Chapter {
         #[cfg(feature = "testing")]
         crate::testing::fault::lay_out_panics(&self.source, spine_index, self.opened_at);
         let settings = ReadingSettings::default();
@@ -1143,17 +1169,7 @@ impl Worker {
             href: &href,
             bytes: &bytes,
         };
-        let engine = &mut self.engine;
-        let book = &self.book;
-        // The same resources as the layout below: an author `display: none` that removed a text
-        // block from one and not the other would shift every heading level after it.
-        let headings = self.headings.entry(spine_index).or_insert_with(|| {
-            engine
-                .blocks(document, book, &settings)
-                .map(|tree| tree.text_blocks().iter().map(|b| heading_level(&b.tag)).collect())
-                .unwrap_or_default()
-        });
-        let chapter = match engine.paginate(document, &self.book, &settings, viewport) {
+        match self.engine.paginate(document, &self.book, &settings, viewport) {
             Ok(chapter) => chapter,
             Err(e) => {
                 log::warn!("{href}: {e}: showing a page saying so");
@@ -1162,12 +1178,11 @@ impl Worker {
                     href: &href,
                     bytes: page.as_bytes(),
                 };
-                engine
+                self.engine
                     .paginate(failed, &self.book, &settings, viewport)
                     .expect("the failed-chapter page lays out")
             }
-        };
-        (chapter, headings)
+        }
     }
 }
 
@@ -1221,15 +1236,9 @@ fn open(opening: &Opening, engine: &ReaderEngine) -> Result<(StylesheetCache<Pub
     Ok((book, start))
 }
 
-/// The heading level of a block's tag: 1 for `h1` up to 6 for `h6`.
-fn heading_level(tag: &str) -> Option<u32> {
-    let level = tag.strip_prefix('h')?.parse().ok()?;
-    (1..=6).contains(&level).then_some(level)
-}
-
 /// Splits a page into one text layer per block: each run of consecutive lines from one text
-/// block, given its heading level from `headings` (by text block index).
-fn block_texts(page: &Page, headings: &[Option<u32>]) -> Vec<BlockText> {
+/// block, given its heading level from the `chapter` the page is in.
+fn block_texts(page: &Page, chapter: &Chapter) -> Vec<BlockText> {
     // Each block's byte range in the page text, up to the end of its last line.
     let mut spans: Vec<(usize, Range<usize>)> = Vec::new();
     for segment in &page.segments {
@@ -1289,7 +1298,7 @@ fn block_texts(page: &Page, headings: &[Option<u32>]) -> Vec<BlockText> {
             .map(|&b| b - range.start..b - range.start + 1)
             .collect();
         texts.push(BlockText {
-            heading: headings.get(*block).copied().flatten(),
+            heading: chapter.heading_level(*block),
             rect,
             text: PositionedText::new(&page.text[range.clone()], shifted).view_box(rect[2], rect[3]),
             soft_breaks,

@@ -23,6 +23,7 @@ mod text;
 mod typeset;
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use ook_core::{Publication, ReadingSettings};
 use parley::LayoutContext;
@@ -105,7 +106,15 @@ pub struct ReaderEngine {
     fonts: FontLibrary,
     lcx: LayoutContext<()>,
     rs_defaults: Vec<Rule<'static>>,
+    /// How many content documents this engine has parsed (#174).
+    parses: AtomicU64,
 }
+
+// The engine is shared by reference across threads (#174's review): keep it `Sync`.
+const _: fn() = || {
+    fn sync<T: Sync>() {}
+    sync::<ReaderEngine>();
+};
 
 impl Default for ReaderEngine {
     fn default() -> Self {
@@ -119,7 +128,27 @@ impl ReaderEngine {
             fonts: FontLibrary::new(),
             lcx: LayoutContext::new(),
             rs_defaults: SimpleCss.parse(RS_DEFAULTS),
+            parses: AtomicU64::new(0),
         }
+    }
+
+    /// How many content documents this engine has parsed: one for each [`blocks`] or
+    /// [`paginate`] call that got as far as parsing (so each [`has_text`] counts too, through
+    /// `blocks`). A caller that wants a chapter's pages and its
+    /// heading levels gets both from one `paginate` ([`Chapter::heading_level`]), so a lay-out
+    /// costs one parse and one cascade (#174).
+    ///
+    /// [`blocks`]: ReaderEngine::blocks
+    /// [`paginate`]: BookEngine::paginate
+    /// [`has_text`]: ReaderEngine::has_text
+    pub fn parses(&self) -> u64 {
+        self.parses.load(Ordering::Relaxed)
+    }
+
+    /// Parses `text` (a pre-passed content document), counted.
+    fn parse<'t>(&self, text: &'t str) -> Result<roxmltree::Document<'t>, ParseError> {
+        self.parses.fetch_add(1, Ordering::Relaxed);
+        parse::parse(text)
     }
 
     /// The content document's blocks, styled by its own stylesheets (from `resources`) under
@@ -131,7 +160,7 @@ impl ReaderEngine {
         settings: &ReadingSettings,
     ) -> Result<BlockTree, LayoutError> {
         let text = parse::prepare(document.bytes);
-        let doc = parse::parse(&text)?;
+        let doc = self.parse(&text)?;
         Ok(self.build(&doc, document.href, resources, settings)?)
     }
 
@@ -166,10 +195,11 @@ impl BookEngine for ReaderEngine {
         viewport: Viewport,
     ) -> Result<Chapter, LayoutError> {
         let text = parse::prepare(document.bytes);
-        let doc = parse::parse(&text)?;
+        let doc = self.parse(&text)?;
         let body = parse::body(&doc)?;
         let tree = self.build(&doc, document.href, resources, settings)?;
+        let headings = tree.text_blocks().iter().map(|b| b.heading_level()).collect();
         let pages = typeset::paginate(&tree, &mut self.fonts, &mut self.lcx, settings, viewport);
-        Ok(Chapter::new(pages, body))
+        Ok(Chapter::new(pages, body, headings))
     }
 }

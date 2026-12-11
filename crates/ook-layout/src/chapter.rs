@@ -26,12 +26,14 @@ pub struct Chapter {
     ids: HashMap<String, Vec<u32>>,
     /// Every line in reading order: where its source ends in the body's text, and its page.
     lines: Vec<(usize, usize)>,
+    /// Each text block's heading level, by its index ([`Segment::block`](crate::Segment)).
+    headings: Vec<Option<u32>>,
 }
 
 impl Chapter {
-    /// Indexes `pages`, laid out from `body`. Panics if a segment names an element `body`
-    /// doesn't have.
-    pub(crate) fn new(pages: Vec<Page>, body: roxmltree::Node<'_, '_>) -> Chapter {
+    /// Indexes `pages`, laid out from `body`, whose text blocks have the heading levels
+    /// `headings`. Panics if a segment names an element `body` doesn't have.
+    pub(crate) fn new(pages: Vec<Page>, body: roxmltree::Node<'_, '_>, headings: Vec<Option<u32>>) -> Chapter {
         let Index { elements, ids } = Index::of(body);
         let lines = pages
             .iter()
@@ -44,7 +46,15 @@ impl Chapter {
             elements,
             ids,
             lines,
+            headings,
         }
+    }
+
+    /// The heading level of text block `block` ([`Segment::block`](crate::Segment)), from the
+    /// same parse and cascade as the pages (#174): 1 for an `h1` up to 6 for an `h6`, `None` for
+    /// any other block or an index past the last.
+    pub fn heading_level(&self, block: usize) -> Option<u32> {
+        self.headings.get(block).copied().flatten()
     }
 
     /// The text anchor a fragment `#id` names (#13): `path:0` of the element in `<body>` whose
