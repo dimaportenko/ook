@@ -430,8 +430,13 @@ impl Builder<'_> {
         let tag = node.tag_name().name().to_ascii_lowercase();
         let (source, intrinsic) = match tag.as_str() {
             "img" => {
-                let Some(href) = node.attribute("src").and_then(|src| resolve(self.href, src)) else {
-                    log::debug!("dropped <img> with no src in the book");
+                let src = node.attribute("src").unwrap_or("").trim();
+                let Some(href) = resolve(self.href, src) else {
+                    if src.get(..5).is_some_and(|s| s.eq_ignore_ascii_case("data:")) {
+                        log::debug!("a data: image skipped (only the book's files are read)");
+                    } else {
+                        log::debug!("dropped <img> with no src in the book: {src:?}");
+                    }
                     return None;
                 };
                 let info = self.resources.image(&href)?;
@@ -478,11 +483,7 @@ impl Builder<'_> {
             tag: tag(node),
             path: Arc::from(path),
             style: style.clone(),
-            align: if style.float {
-                TextAlign::Center
-            } else {
-                holder.text_align
-            },
+            align: placed(style, holder),
             image,
         }))
     }
@@ -615,15 +616,21 @@ impl Piece {
             Piece::Image(found) => Block::Replaced(ReplacedBlock {
                 tag: found.tag,
                 path: found.image.path,
-                align: if found.style.float {
-                    TextAlign::Center
-                } else {
-                    holder.text_align
-                },
+                align: placed(&found.style, holder),
                 style: found.style,
                 image: found.image.image,
             }),
         }
+    }
+}
+
+/// Where a replaced block styled `style` sits in a block styled `holder`: centred if it floats
+/// (#9), else by the holder's `text-align`.
+fn placed(style: &ComputedStyle, holder: &ComputedStyle) -> TextAlign {
+    if style.float {
+        TextAlign::Center
+    } else {
+        holder.text_align
     }
 }
 

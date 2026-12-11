@@ -122,7 +122,10 @@ static DOCUMENTS: LazyLock<Vec<Document>> = LazyLock::new(|| {
                 bytes,
                 resources: Resources::Book(book.clone()),
             };
-            if fixture == "images.epub" || engine.has_text(document.content(), document.resources()) {
+            let has_text = engine
+                .blocks(document.content(), document.resources(), &ReadingSettings::default())
+                .is_ok_and(|tree| !tree.text_blocks().is_empty());
+            if fixture == "images.epub" || has_text {
                 documents.push(document);
             }
         }

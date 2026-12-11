@@ -1,9 +1,9 @@
 //! A book's whole first open, timed (#180's first-open budget, #182): from `Book::open` to the
 //! first frame that draws the landed page with its pixels, through a headless runtime in an
 //! iPhone-sized window (390 × 844 pt at 3×, portrait insets), with every step's instant from the
-//! `testing` hook (`Book::first_open_timings`). Ignored: `just perf` runs them in release and they
-//! print their numbers; they gate nothing. The worker's own work and the waits between its steps
-//! are printed apart.
+//! `testing` hook (`Book::first_open_timings`). The rows are ignored: `just perf` runs them in
+//! release and they print their numbers, the worker's own work and the waits between its steps
+//! apart; they gate nothing. One fast test pins the hook itself.
 //!
 //! Each row opens the book from a library, by a tap on its cover, three times in fresh runtimes:
 //! pg1661 at spine 3 (a stored position at its start), an illustrated page of `pgimg-1342` (a
@@ -104,6 +104,47 @@ fn report(row: &str, run: usize, t: &FirstOpen) {
 fn row(name: &str, bytes: &[u8], stored: Option<&Position>) {
     for run in 1..=RUNS {
         report(name, run, &first_open(bytes, stored));
+    }
+}
+
+/// The hook the rows read (#182): every step of a first open is recorded, and the steps that
+/// cause one another come in order, on the worker and on the view. Not a timing: it runs in
+/// `cargo test`.
+#[test]
+fn first_open_records_every_step_in_order() {
+    let services = ook_ui::Services {
+        spine: Some(3),
+        ..testing::services()
+    };
+    let mut rt = testing::headless(services, PHONE, 3.0);
+    settle(&mut rt);
+    let t = rt.state.book().expect("a book").first_open_timings();
+    let steps = [
+        ("open", t.open),
+        ("publication_opened", t.publication_opened),
+        ("opened_taken", t.opened_taken),
+        ("layout_received", t.layout_received),
+        ("paginated", t.paginated),
+        ("laid_sent", t.laid_sent),
+        ("landed", t.landed),
+        ("raster_received", t.raster_received),
+        ("rastered", t.rastered),
+        ("drawn_taken", t.drawn_taken),
+        ("frame", t.frame),
+    ];
+    for (name, step) in &steps {
+        assert!(step.is_some(), "{name} wasn't recorded: {t:?}");
+    }
+    let at = |name: &str| steps.iter().find(|(n, _)| *n == name).and_then(|(_, s)| *s).unwrap();
+    for chain in [
+        &["open", "publication_opened", "opened_taken"][..],
+        &["layout_received", "paginated", "laid_sent", "landed"],
+        &["raster_received", "rastered", "drawn_taken", "frame"],
+        &["landed", "frame"],
+    ] {
+        for pair in chain.windows(2) {
+            assert!(at(pair[0]) <= at(pair[1]), "{} after {}: {t:?}", pair[0], pair[1]);
+        }
     }
 }
 

@@ -431,14 +431,20 @@ impl<'t> Planner<'t, '_> {
         });
     }
 
-    /// Replaced block `r`, sized for a column `width` wide at `x` and the page height the open
-    /// boxes' edges leave, placed by its alignment.
-    fn replaced(&mut self, r: &ReplacedBlock, x: f32, width: f32) {
+    /// The height an image may take (#182): the page's content height, less the edges of the
+    /// boxes open around it, which reopen on every page.
+    fn image_room(&self) -> f32 {
         let boxes = &self.plan.boxes;
         let edges: f32 = (self.open.iter())
             .map(|&i| boxes[i].top_edge() + boxes[i].bottom_edge())
             .sum();
-        let [w, h] = image_size(&r.image, width, (self.geometry.height - edges).max(1.0));
+        (self.geometry.height - edges).max(1.0)
+    }
+
+    /// Replaced block `r`, sized for a column `width` wide at `x` and the page height the open
+    /// boxes' edges leave, placed by its alignment.
+    fn replaced(&mut self, r: &ReplacedBlock, x: f32, width: f32) {
+        let [w, h] = image_size(&r.image, width, self.image_room());
         let rtl = r.style.rtl;
         let left = match r.align {
             TextAlign::Left => x,
@@ -476,6 +482,8 @@ impl<'t> Planner<'t, '_> {
             .filter(|s| s.style.features.caps != Caps::Normal && !small_caps[s.style.monospace as usize])
             .collect();
         let (shaped, shrunk) = synthesize_small_caps(&block.text, &synthesized);
+        // The height an image in the text may take, as a replaced block's.
+        let room = self.image_room();
         let mut b = self.lcx.ranged_builder(&mut self.fonts.cx, &shaped, 1.0, false);
         b.set_base_direction(if style.rtl {
             BaseDirection::Rtl
@@ -535,7 +543,7 @@ impl<'t> Planner<'t, '_> {
         // Each image in the text, an inline box at its size (#182), on the baseline of the text
         // around it, raised or lowered by its own `vertical-align`.
         for (k, image) in block.images.iter().enumerate() {
-            let [w, h] = image_size(&image.image, width, self.geometry.height);
+            let [w, h] = image_size(&image.image, width, room);
             b.push_inline_box(InlineBox {
                 id: k as u64,
                 kind: InlineBoxKind::InFlow,
@@ -1526,11 +1534,12 @@ fn fit<const N: usize>(budget: f32, parts: [f32; N]) -> [f32; N] {
     })
 }
 
-/// The byte range of `block`'s text on `line`. A line holding only images (#182) has none: parley
-/// 0.12 gives it `usize::MAX..0` (the union of no text runs, `line_break.rs`), so it's the empty
-/// range where its first image sits. A workaround for parley's quirk: the upstream issue is
-/// drafted in #182's PR for the user's OK, not posted; drop this when a Rune bump brings a parley
-/// that gives such a line a range at its box.
+/// The byte range of `block`'s text on `line`. A line holding only images (#182) has none:
+/// parley 0.12 gives it `usize::MAX..0` (`line_break.rs` unions only text runs), so it's the
+/// empty range where its first image sits. Fixed upstream by linebender/parley#902 (0.13.0:
+/// in-flow inline boxes are U+FFFC chars in the text, so a box-only line has a range). Drop
+/// this when Rune's pin reaches parley ≥ 0.13; that migration also has to insert a U+FFFC per
+/// image under `RangedBuilder`, which moves `InlineImage::index` and the text maps.
 fn line_range(line: &parley::Line<'_, ()>, block: &TextBlock) -> Range<usize> {
     let range = line.text_range();
     if range.start <= range.end {

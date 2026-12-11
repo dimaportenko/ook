@@ -148,14 +148,12 @@ impl ReaderEngine {
     }
 
     /// How many content documents this engine has parsed: one for each [`blocks`] or
-    /// [`paginate`] call that got as far as parsing (so each [`has_text`] counts too, through
-    /// `blocks`). A caller that wants a chapter's pages and its
+    /// [`paginate`] call that got as far as parsing. A caller that wants a chapter's pages and its
     /// heading levels gets both from one `paginate` ([`Chapter::heading_level`]), so a lay-out
     /// costs one parse and one cascade (#174).
     ///
     /// [`blocks`]: ReaderEngine::blocks
     /// [`paginate`]: BookEngine::paginate
-    /// [`has_text`]: ReaderEngine::has_text
     pub fn parses(&self) -> u64 {
         self.parses.load(Ordering::Relaxed)
     }
@@ -197,13 +195,6 @@ impl ReaderEngine {
             href,
             resources,
         ))
-    }
-
-    /// Whether the content document's body has any text to show, styled by its own stylesheets:
-    /// a cover or an image wrapper has none.
-    pub fn has_text(&self, document: ContentDocument<'_>, resources: &dyn ResourceResolver) -> bool {
-        self.blocks(document, resources, &ReadingSettings::default())
-            .is_ok_and(|tree| !tree.text_blocks().is_empty())
     }
 }
 

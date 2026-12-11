@@ -113,17 +113,19 @@ impl Chapter {
     /// there's no such page.
     pub fn anchor_of(&self, page: usize) -> TextAnchor {
         let page = &self.pages[page];
-        // A page that starts with a replaced block anchors to its element (#182); so does one
-        // whose first line has no text (only images, or a `<br>` after them): that line's empty
-        // source range names no char of its own, so the next page's first char would claim it.
-        let first_line_top = page.segments.first().and_then(|s| {
+        // A page whose first content is an image anchors to its element (#182): a replaced block
+        // above the page's first line with text, or an image on a line of its own above it (its
+        // line has an empty source range, so it names no char: the next page's first char would
+        // claim it). A page with no line of text anchors to its first image. An image below the
+        // first text line never does: a blank `<br>` line above the text doesn't count (ADR-0003).
+        let first_text_top = page.segments.iter().find(|s| !s.text.is_empty()).map(|s| {
             let first = page.text[..s.text.start].chars().count();
-            (!s.text.is_empty()).then(|| page.rects[first][1])
+            page.rects[first][1]
         });
         let first_image = page
             .images
             .iter()
-            .find(|i| first_line_top.is_none_or(|top| i.block && i.rect[1] < top));
+            .find(|i| first_text_top.is_none_or(|top| i.rect[1] + i.rect[3] <= top + 0.01));
         if let Some(image) = first_image {
             return TextAnchor {
                 path: image.path.to_vec(),

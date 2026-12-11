@@ -429,6 +429,97 @@ fn page_starting_with_an_image_line_anchors_to_the_image() {
     support::invariants::page_of_anchor_of_is_identity(&chapter).unwrap();
 }
 
+/// A page whose first line is blank (a `<br>`) anchors to its text, not to an image further
+/// down it, inline or a block: a relayout would otherwise land past that text (ADR-0003).
+#[test]
+fn page_starting_with_a_blank_line_anchors_to_its_text() {
+    for (body, want) in [
+        (
+            format!(
+                "<p style='margin-bottom:790px'>Before it.</p><p><br/>Then text, and <img src='{PNG}'/> inline.</p>"
+            ),
+            "1:0",
+        ),
+        (
+            format!(
+                "<p style='margin-bottom:790px'>Before it.</p><p><br/><br/>Then text.</p><div><img src='{PNG}'/></div>"
+            ),
+            "1:0",
+        ),
+    ] {
+        let chapter = lay_out("", &body);
+        assert_eq!(chapter.pages().len(), 2, "{body}");
+        assert_eq!(chapter.anchor_of(1).to_string(), want, "{body}");
+        support::invariants::page_of_anchor_of_is_identity(&chapter).unwrap();
+    }
+}
+
+/// The `avoid`s count against a break before an image that doesn't fit (#13, #182): a heading
+/// with `break-after: avoid`, and a caption in a `break-inside: avoid` block, move to the next
+/// page with their image.
+#[test]
+fn image_that_does_not_fit_takes_what_avoids_a_break_before_it() {
+    for (css, body, first) in [
+        (
+            "h2 { break-after: avoid } img { height: 200px }",
+            format!("<p style='margin-bottom:600px'>Before it.</p><h2>The plate</h2><div><img src='{PNG}'/></div>"),
+            "The plate",
+        ),
+        (
+            "div.kept { break-inside: avoid } img { height: 200px }",
+            format!(
+                "<p style='margin-bottom:600px'>Before it.</p><div class='kept'><p>Its caption.</p><img src='{PNG}'/></div>"
+            ),
+            "Its caption.",
+        ),
+    ] {
+        let chapter = lay_out(css, &body);
+        let (page, _) = the_image(&chapter);
+        assert_eq!(page, 1, "{body}: the image moved");
+        assert_eq!(chapter.pages()[0].text, "Before it.\n", "{body}");
+        assert!(
+            chapter.pages()[1].text.starts_with(first),
+            "{body}: {:?}",
+            chapter.pages()[1].text
+        );
+    }
+}
+
+/// An image in a line is never taller than the page's content either (#182), even a narrow one.
+#[test]
+fn tall_inline_image_clamped_to_page() {
+    let chapter = lay_out(
+        "img { width: 10px; height: 3000px }",
+        &format!("<p>Text <img src='{PNG}'/> more.</p>"),
+    );
+    let (_, image) = the_image(&chapter);
+    assert!(!image.block);
+    let [_, _, w, h] = image.rect;
+    assert!(close(h, CONTENT_HEIGHT), "as tall as the page's content: {h}");
+    assert!(close(w, 10.0 * CONTENT_HEIGHT / 3000.0), "shrunk with it: {w}");
+}
+
+/// An image whose box has another aspect (both `width` and `height` given) is drawn contained in
+/// it, centred, its aspect kept: paper either side, not stretched (#182).
+#[test]
+fn image_drawn_contained_in_its_box() {
+    let chapter = lay_out("", &format!("<div><img src='{PNG}' width='60' height='30'/></div>"));
+    let (_, image) = the_image(&chapter);
+    let [x, y, w, h] = image.rect;
+    assert!(close(w, 60.0) && close(h, 30.0), "{:?}", image.rect);
+    let r = draw(&chapter, 0, &Folder::fixture("."));
+    let (paper, _) = Theme::Day.colors();
+    // Drawn 20 × 30 in the middle third: red over blue there, paper in the outer thirds.
+    assert_eq!(pixel(&r, x + 30.0, y + 5.0), [255, 0, 0], "red at its middle's top");
+    assert_eq!(
+        pixel(&r, x + 30.0, y + 25.0),
+        [0, 0, 255],
+        "blue at its middle's bottom"
+    );
+    assert_eq!(pixel(&r, x + 5.0, y + 15.0), paper[..3], "paper left of it");
+    assert_eq!(pixel(&r, x + 55.0, y + 15.0), paper[..3], "paper right of it");
+}
+
 /// A document with nothing but an image (a cover, a plate) lays out to a page holding it, so a
 /// turn lands on it (#182).
 #[test]

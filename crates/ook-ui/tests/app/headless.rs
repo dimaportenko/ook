@@ -2066,9 +2066,9 @@ fn calibre_like_epub() -> Vec<u8> {
 
 /// #125: a book lands where it opens, here spine 2, even when the view asks for its first
 /// layout before the book has opened: with no stored position (a loose book's `--spine`; #125
-/// was the first-text scan, which #182 replaced with the cover) and with one (#108). On the iPhone the first layout often went out first; it carried the
-/// view's placeholder focus 0, the worker laid out spines 0 and 1, and the view waited for
-/// spine 2 on a white page forever. The headless runtime can't pin that order (the worker
+/// was the first-text scan, which #182 replaced with the cover) and with one (#108). On the
+/// iPhone the first layout often went out first; it carried the view's placeholder focus 0, the
+/// worker laid out spines 0 and 1, and the view waited for spine 2 on a white page forever. The headless runtime can't pin that order (the worker
 /// usually opens before the first layout report), so this drives the `Book` directly:
 /// `resize` before any `poll` always sends the layout first.
 #[test]
