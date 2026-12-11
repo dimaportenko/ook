@@ -191,6 +191,17 @@ fn generic_families_give_reading_font_at_their_place() {
     // `monospace, "Fixture WOFF"`: Plex Mono at its place.
     assert_eq!(face_of_char(&chapter, "no objection", 'o'), PLEX);
     assert_eq!(face_of_char(&chapter, "hearing it", KA), SCRIPT);
+    // `ui-monospace` is `monospace` too.
+    let d = open(CHAPTER_1);
+    let xhtml = br#"<html xmlns="http://www.w3.org/1999/xhtml"><body><p style="font-family: ui-monospace">A system mono.</p></body></html>"#;
+    let document = ContentDocument {
+        href: CHAPTER_1,
+        bytes: xhtml,
+    };
+    let chapter = book_engine(&d.book)
+        .paginate(document, &d.book, &ReadingSettings::default(), VIEWPORT)
+        .unwrap();
+    assert_eq!(faces(&chapter, "system mono"), [PLEX]);
 }
 
 #[test]
@@ -318,4 +329,198 @@ fn embedded_font_page() {
     let r = raster(&chapter.pages()[0], 2.0, Theme::Day, &mut RasterContext::new(), &d.book);
     let path = "crates/ook-layout/tests/golden/embedded_font_page.png";
     assert_png_golden(path, &Image::new(r.width, r.height, r.rgba), Tolerance::default());
+}
+
+/// A family with only a regular face (the fixture's WOFF) set in bold and in italic: parley asks
+/// for faux bold and faux italic, and the raster draws them. The same word three times: the bold
+/// one carries more ink, and the italic one leans right (its ink sits further right at the top
+/// of the line than at the bottom).
+#[test]
+fn synthetic_bold_and_italic_are_drawn() {
+    let d = open(CHAPTER_1);
+    let xhtml = br#"<html xmlns="http://www.w3.org/1999/xhtml"><head><link rel="stylesheet" href="../css/book.css"/></head><body>
+<p class="woff">Mummy</p><p class="woff"><b>Mummy</b></p><p class="woff"><i>Mummy</i></p>
+</body></html>"#;
+    let document = ContentDocument {
+        href: CHAPTER_1,
+        bytes: xhtml,
+    };
+    let chapter = book_engine(&d.book)
+        .paginate(document, &d.book, &ReadingSettings::default(), VIEWPORT)
+        .unwrap();
+    let page = &chapter.pages()[0];
+    let r = raster(page, 2.0, Theme::Day, &mut RasterContext::new(), &d.book);
+    // Each line's ink: its total, and how far right its top half's ink sits past its bottom
+    // half's, in device pixels.
+    let ink = |line: usize| {
+        let s = &page.segments[line];
+        let first = page.text[..s.text.start].chars().count();
+        let n = page.text[s.text.clone()].chars().count();
+        let rects = &page.rects[first..first + n];
+        let (x0, y0) = rects
+            .iter()
+            .fold((f32::MAX, f32::MAX), |(x, y), r| (x.min(r[0]), y.min(r[1])));
+        let (x1, y1) = (rects.iter()).fold((0f32, 0f32), |(x, y), r| (x.max(r[0] + r[2]), y.max(r[1] + r[3])));
+        let (x0, x1) = ((x0 - 8.0) * 2.0, (x1 + 8.0) * 2.0);
+        let (y0, y1) = (y0 * 2.0, y1 * 2.0);
+        let mid = (y0 + y1) / 2.0;
+        let (mut total, mut halves) = (0f64, [(0f64, 0f64); 2]);
+        for y in y0 as u32..y1 as u32 {
+            for x in x0.max(0.0) as u32..(x1 as u32).min(r.width) {
+                let a = 255.0 - r.rgba[((y * r.width + x) * 4) as usize] as f64;
+                total += a;
+                let h = &mut halves[usize::from(y as f32 >= mid)];
+                (h.0, h.1) = (h.0 + a * x as f64, h.1 + a);
+            }
+        }
+        (total, halves[0].0 / halves[0].1 - halves[1].0 / halves[1].1)
+    };
+    let ([regular, bold, italic], faces) = (
+        [0, 1, 2].map(ink),
+        [0, 1, 2].map(|l| distinct(faces_of_line(page, &page.segments[l]))),
+    );
+    assert!(faces.iter().all(|f| f == &[SCRIPT]), "{faces:?}");
+    assert!(
+        bold.0 > regular.0 * 1.15,
+        "bold ink {} vs regular {}",
+        bold.0,
+        regular.0
+    );
+    assert!(
+        italic.1 > regular.1 + 3.0,
+        "italic lean {} vs regular {}",
+        italic.1,
+        regular.1
+    );
+}
+
+/// The book with extra files and `@font-face` rules added to its stylesheet.
+struct Patched<'a> {
+    book: &'a ook_core::Publication,
+    css: &'static str,
+    files: Vec<(&'static str, Vec<u8>)>,
+}
+
+impl ook_layout::ResourceResolver for Patched<'_> {
+    fn resource(&self, href: &str) -> Option<Vec<u8>> {
+        if let Some((_, bytes)) = self.files.iter().find(|(h, _)| *h == href) {
+            return Some(bytes.clone());
+        }
+        let mut bytes = ook_layout::ResourceResolver::resource(self.book, href)?;
+        if href == "EPUB/css/book.css" {
+            bytes.extend_from_slice(self.css.as_bytes());
+        }
+        Some(bytes)
+    }
+}
+
+/// A WOFF 1 file of one table whose header claims `claimed` bytes once inflated, holding a small
+/// zlib stream: what a zlib bomb looks like before it's inflated.
+fn woff_claiming(claimed: u32) -> Vec<u8> {
+    use std::io::Write;
+    let mut z = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::best());
+    z.write_all(&vec![0u8; 64 * 1024]).unwrap();
+    let data = z.finish().unwrap();
+    let be32 = |v: u32| v.to_be_bytes();
+    let mut out = Vec::new();
+    let total = (44 + 20 + data.len()) as u32;
+    out.extend(b"wOFF");
+    out.extend(be32(0x0001_0000)); // flavor: TrueType
+    out.extend(be32(total));
+    out.extend(1u16.to_be_bytes()); // one table
+    out.extend(0u16.to_be_bytes());
+    out.extend(be32(12 + 16 + claimed)); // totalSfntSize
+    out.extend([0, 1, 0, 0]); // version
+    out.extend([0u8; 20]); // no metadata, no private data
+    out.extend(b"glyf");
+    out.extend(be32(64)); // offset
+    out.extend(be32(data.len() as u32)); // compLength
+    out.extend(be32(claimed)); // origLength
+    out.extend(be32(0)); // checksum
+    out.extend(data);
+    out
+}
+
+/// A font source over the size limit is refused unread, and a WOFF whose tables claim more than
+/// the limit once inflated (a zlib bomb, 1 GiB here) is refused before anything is inflated: on
+/// an iPhone either would take the app past its memory limit, which no `catch_unwind` survives.
+/// The book opens, and their families fall back to the reading font.
+#[test]
+fn oversized_and_bomb_fonts_fall_back() {
+    let d = open(CHAPTER_1);
+    let resources = Patched {
+        book: &d.book,
+        css: r#"
+@font-face { font-family: "Fixture Bomb"; src: url(../fonts/bomb.woff); }
+@font-face { font-family: "Fixture Huge"; src: url(../fonts/huge.ttf); }
+"#,
+        files: vec![
+            ("EPUB/fonts/bomb.woff", woff_claiming(1 << 30)),
+            ("EPUB/fonts/huge.ttf", vec![0; 33 * 1024 * 1024]),
+        ],
+    };
+    let mut engine = ReaderEngine::new();
+    let loads = engine.register_book_fonts(&BookFonts::of(&d.book), &resources);
+    let error = |family: &str| {
+        let load = loads.iter().find(|l| l.family == family).expect("its source was tried");
+        load.error.clone().unwrap_or_default()
+    };
+    assert!(
+        error("Fixture Bomb").contains("tables claim over 33554432 bytes"),
+        "{loads:?}"
+    );
+    assert!(
+        error("Fixture Huge").contains("over the 33554432-byte limit"),
+        "{loads:?}"
+    );
+    let xhtml = br#"<html xmlns="http://www.w3.org/1999/xhtml"><head><link rel="stylesheet" href="../css/book.css"/></head><body>
+<p style="font-family: 'Fixture Bomb'">A bomb.</p><p style="font-family: 'Fixture Huge'">A huge one.</p>
+</body></html>"#;
+    let document = ContentDocument {
+        href: CHAPTER_1,
+        bytes: xhtml,
+    };
+    let chapter = engine
+        .paginate(document, &resources, &ReadingSettings::default(), VIEWPORT)
+        .unwrap();
+    assert_eq!(faces(&chapter, "A bomb"), [LITERATA]);
+    assert_eq!(faces(&chapter, "A huge"), [LITERATA]);
+}
+
+/// What's drawn for text but isn't its glyphs carries the text's faux bold too: a list marker
+/// (in its item's style) and the hyphen drawn at a hyphenated line's end (in its last char's run).
+#[test]
+fn faux_bold_carries_to_markers_and_hyphens() {
+    let d = open(CHAPTER_1);
+    let xhtml = br#"<html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><link rel="stylesheet" href="../css/book.css"/></head><body>
+<ol class="woff" style="font-weight: bold"><li>Mummy</li></ol>
+<p class="woff" style="font-weight: bold; hyphens: auto; text-align: justify">However little known the feelings or views of such a man may be on his first entering a neighbourhood, this truth is so well fixed in the minds of the surrounding families, that he is considered as the rightful property of some one or other of their daughters.</p>
+</body></html>"#;
+    let document = ContentDocument {
+        href: CHAPTER_1,
+        bytes: xhtml,
+    };
+    let narrow = ook_layout::Viewport {
+        width: 260.0,
+        height: 860.0,
+    };
+    let chapter = book_engine(&d.book)
+        .paginate(document, &d.book, &ReadingSettings::default(), narrow)
+        .unwrap();
+    let page = &chapter.pages()[0];
+    let item = &page.segments[0];
+    let marker = (page.runs.iter())
+        .find(|r| *r.path == *item.path && r.source.is_empty())
+        .expect("the item's marker");
+    assert_eq!((face_of(marker).as_str(), marker.embolden), (SCRIPT, true));
+    let hyphens: Vec<_> = page
+        .segments
+        .iter()
+        .filter_map(|s| support::drawn_hyphen(page, s))
+        .collect();
+    assert!(!hyphens.is_empty(), "a line ends hyphenated");
+    assert!(
+        hyphens.iter().all(|h| face_of(h) == SCRIPT && h.embolden),
+        "{hyphens:?}"
+    );
 }

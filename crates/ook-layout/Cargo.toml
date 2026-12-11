@@ -39,10 +39,12 @@ hypher = { version = "0.1.8", default-features = false, features = [
     "spanish",
     "italian",
 ] }
-# A book's embedded fonts (#183): WOFF and WOFF2 decoded to sfnt, pure Rust (MIT); WOFF 1's zlib
-# through the flate2 already in the tree. SHA-1 for IDPF's font obfuscation key: sha1_smol, no
-# dependencies (BSD-3-Clause).
-wuff = "0.2.10"
+# A book's embedded fonts (#183): WOFF and WOFF2 decoded to sfnt, pure Rust (MIT). WOFF 1's zlib
+# goes through our own capped closure on the flate2 already in the tree (zip's zlib-rs backend),
+# so wuff's own `z` is off. SHA-1 for IDPF's font obfuscation key: sha1_smol, no dependencies
+# (BSD-3-Clause).
+wuff = { version = "0.2.10", default-features = false, features = ["brotli"] }
+flate2 = { version = "1.1", default-features = false, features = ["zlib-rs"] }
 sha1_smol = "1.0"
 log.workspace = true
 thiserror.workspace = true

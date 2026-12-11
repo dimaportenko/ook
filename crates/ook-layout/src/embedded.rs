@@ -31,6 +31,16 @@ impl BookFonts {
     }
 }
 
+/// The largest font a book may ship, before and after decoding: a source bigger than this is
+/// refused unread, and a WOFF whose tables claim more is refused before inflating (a zlib bomb
+/// would otherwise take the app past its memory limit, which no `catch_unwind` survives).
+pub const MAX_FONT_BYTES: usize = 32 * 1024 * 1024;
+
+/// Test builds only (the `testing` feature): a font source ending in these bytes panics its
+/// loader, so a headless test shows one panicking font costs only that source (#183).
+#[cfg(feature = "testing")]
+pub const PANICS_THE_FONT_LOADER: &[u8] = b"ook-test: this font panics its loader";
+
 /// How many bytes each obfuscation scheme XORs at a file's start.
 const IDPF_LENGTH: usize = 1040;
 const ADOBE_LENGTH: usize = 1024;
@@ -38,6 +48,13 @@ const ADOBE_LENGTH: usize = 1024;
 /// The font at zip path `href` as an sfnt (TrueType, OpenType or a collection), or why not.
 pub(crate) fn load(href: &str, resources: &dyn ResourceResolver, book: &BookFonts) -> Result<Vec<u8>, String> {
     let mut bytes = resources.resource(href).ok_or("no such file")?;
+    #[cfg(feature = "testing")]
+    if bytes.ends_with(PANICS_THE_FONT_LOADER) {
+        panic!("a test fault: a font that panics its loader");
+    }
+    if bytes.len() > MAX_FONT_BYTES {
+        return Err(format!("{} bytes, over the {MAX_FONT_BYTES}-byte limit", bytes.len()));
+    }
     if let Some(entry) = book.encrypted.iter().find(|e| e.href == href) {
         deobfuscate(&mut bytes, &entry.algorithm, book.identifier.as_deref())?;
     }
@@ -73,13 +90,14 @@ fn idpf_key(identifier: &str) -> [u8; 20] {
     sha1_smol::Sha1::from(stripped.as_bytes()).digest().bytes()
 }
 
-/// Adobe's key: the 16 bytes of the UUID in the identifier (`urn:uuid:` and dashes dropped).
+/// Adobe's key: the 16 bytes of the UUID in the identifier (`urn:uuid:`, dashes and whitespace
+/// dropped: an OPF may wrap a long identifier).
 fn adobe_key(identifier: &str) -> Option<[u8; 16]> {
-    let id = identifier.trim();
+    let id: String = identifier.chars().filter(|c| !c.is_whitespace()).collect();
     let id = id
         .get(..9)
         .filter(|p| p.eq_ignore_ascii_case("urn:uuid:"))
-        .map_or(id, |_| &id[9..]);
+        .map_or(id.as_str(), |_| &id[9..]);
     let hex: Vec<u8> = id.bytes().filter(|&b| b != b'-').collect();
     if hex.len() != 32 {
         return None;
@@ -96,7 +114,27 @@ fn adobe_key(identifier: &str) -> Option<[u8; 16]> {
 fn sfnt(bytes: Vec<u8>) -> Result<Vec<u8>, String> {
     match bytes.get(..4) {
         Some([0, 1, 0, 0] | b"OTTO" | b"true" | b"ttcf") => Ok(bytes),
-        Some(b"wOFF") => wuff::decompress_woff1(&bytes).map_err(|e| format!("WOFF doesn't decode: {e:?}")),
+        Some(b"wOFF") => {
+            // Each table's inflated size is what the file claims, before inflating: a running
+            // total over the limit is refused there, and inflation never writes past the size
+            // claimed (`decompress_vec` stays within the capacity it's given).
+            let (mut total, mut over) = (0usize, false);
+            let mut inflate = |compressed: &[u8], size: usize| -> Result<Vec<u8>, Box<dyn std::error::Error>> {
+                total = total.saturating_add(size);
+                if total > MAX_FONT_BYTES {
+                    over = true;
+                    return Err("over the limit".into());
+                }
+                let mut out = Vec::with_capacity(size);
+                flate2::Decompress::new(true).decompress_vec(compressed, &mut out, flate2::FlushDecompress::Finish)?;
+                Ok(out)
+            };
+            let decoded = wuff::decompress_woff1_with_custom_z(&bytes, &mut inflate);
+            decoded.map_err(|e| match over {
+                true => format!("WOFF whose tables claim over {MAX_FONT_BYTES} bytes"),
+                false => format!("WOFF doesn't decode: {e:?}"),
+            })
+        }
         Some(b"wOF2") => wuff::decompress_woff2(&bytes).map_err(|e| format!("WOFF2 doesn't decode: {e:?}")),
         _ => Err("not a font format the reader reads (TrueType, OpenType, WOFF, WOFF2)".into()),
     }

@@ -34,6 +34,10 @@ LICENCE_OUT = "fixtures/embedded-font-OFL.txt"
 DATE = (2026, 12, 11, 0, 0, 0)
 # The package's unique identifier: a UUID, so Adobe's key (its 16 bytes) exists too.
 IDENTIFIER = "urn:uuid:5d1c3d7e-8a6b-4f2e-9c1d-0b7a6e5f4c3b"
+# As the package writes it: wrapped, a newline and spaces inside it and around it, which both keys
+# drop (IDPF's strips all whitespace; Adobe's reads the UUID's hex digits). rbook trims the ends
+# only, so the whitespace inside is what reaches the keys.
+IDENTIFIER_AS_WRITTEN = "\n    " + IDENTIFIER.replace("-4f2e-", "-\n    4f2e-") + "  \n"
 # 2026-12-11 in the `head` table's seconds since 1904.
 HEAD_TIME = 3_848_342_400
 
@@ -112,7 +116,8 @@ CHAPTER_2_HEAD = """<link rel="stylesheet" type="text/css" href="../css/late.css
 
 CHAPTER_2 = """<h1>Chapter 2</h1>
 <p class="inline">Mr. Bennet was among the earliest of those who waited on Mr. Bingley.</p>
-<p class="late">He had always intended to visit him.</p>"""
+<p class="late">He had always intended to visit him.</p>
+<p class="woff">One face: <b>made bold</b> and <i>made slanted</i>.</p>"""
 
 LINK = '<link rel="stylesheet" type="text/css" href="../css/book.css"/>'
 
@@ -139,7 +144,7 @@ def opf():
     return f"""<?xml version="1.0" encoding="utf-8"?>
 <package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="uid" xml:lang="en">
 <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
-<dc:identifier id="uid">{IDENTIFIER}</dc:identifier>
+<dc:identifier id="uid">{IDENTIFIER_AS_WRITTEN}</dc:identifier>
 <dc:title>Embedded fonts</dc:title>
 <dc:language>en</dc:language>
 <meta property="dcterms:modified">2026-12-11T00:00:00Z</meta>
@@ -235,19 +240,19 @@ def xor(data, key, length):
 
 
 def idpf(data):
-    key = hashlib.sha1("".join(IDENTIFIER.split()).encode("utf-8")).digest()
+    key = hashlib.sha1("".join(IDENTIFIER_AS_WRITTEN.split()).encode("utf-8")).digest()
     return xor(data, key, 1040)
 
 
 def adobe(data):
-    key = bytes.fromhex(IDENTIFIER.removeprefix("urn:uuid:").replace("-", ""))
+    key = bytes.fromhex("".join(IDENTIFIER_AS_WRITTEN.split()).removeprefix("urn:uuid:").replace("-", ""))
     return xor(data, key, 1024)
 
 
 def main():
     if len(sys.argv) != 2:
         sys.exit(__doc__)
-    text = "".join(body for *_, body in DOCUMENTS) + "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
+    text = "".join(body for *_, body in DOCUMENTS) + "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ-\u2010"
     ttf = save(subset_face(sys.argv[1], text))
     woff = save(TTFont(io.BytesIO(ttf), recalcTimestamp=False), "woff")
     woff2 = save(TTFont(io.BytesIO(ttf), recalcTimestamp=False), "woff2")

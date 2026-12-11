@@ -11,7 +11,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use ook_core::Theme;
 use swash::FontRef;
 use swash::scale::{Render, ScaleContext, Source};
-use swash::zeno::{Format, Vector};
+use swash::zeno::{Angle, Format, Transform, Vector};
 
 use crate::ResourceResolver;
 use crate::image::{ImageBox, decode_image, media_type_of};
@@ -61,17 +61,26 @@ pub fn raster(
         let Some(font) = FontRef::from_index(run.font.data.data(), run.font.index as usize) else {
             continue;
         };
+        let px_size = run.size * scale;
         let mut scaler =
             cx.0.builder(font)
-                .size(run.size * scale)
+                .size(px_size)
                 .hint(false)
                 .normalized_coords(run.coords.iter())
                 .build();
+        // Parley's synthesis (#183): faux bold thickens each stroke by an em/24 in all (as
+        // FreeType's `FT_GlyphSlot_Embolden`), faux italic slants the outline by its angle.
+        let embolden = if run.embolden { px_size / 48.0 } else { 0.0 };
+        let skew = run
+            .skew
+            .map(|deg| Transform::skew(Angle::from_degrees(deg), Angle::ZERO));
         for glyph in &run.glyphs {
             let (px, py) = (glyph.x * scale, glyph.y * scale);
             let (ix, iy) = (px.floor(), py.floor());
             let Some(img) = Render::new(&[Source::Outline])
                 .format(Format::Alpha)
+                .embolden(embolden)
+                .transform(skew)
                 .offset(Vector::new(px - ix, py - iy))
                 .render(&mut scaler, glyph.id as u16)
             else {

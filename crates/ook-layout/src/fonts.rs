@@ -14,6 +14,7 @@
 //! own order ([`FontLibrary::stack`]), which parley falls back through per character.
 
 use std::collections::HashMap;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -60,8 +61,8 @@ pub struct FontLoad {
     pub error: Option<String>,
 }
 
-/// Each engine's book faces get their own prefix: two books' families never meet.
-static BOOKS: AtomicU64 = AtomicU64::new(0);
+/// The next engine's prefix for its book's faces: two books' families never meet.
+static NEXT_BOOK_PREFIX: AtomicU64 = AtomicU64::new(0);
 
 /// The fonts book text is set in, and the parley context that holds them.
 pub struct FontLibrary {
@@ -103,7 +104,7 @@ impl FontLibrary {
             cx,
             reading,
             mono,
-            prefix: format!("ook-book-{}", BOOKS.fetch_add(1, Ordering::Relaxed)),
+            prefix: format!("ook-book-{}", NEXT_BOOK_PREFIX.fetch_add(1, Ordering::Relaxed)),
             book: BookFonts::default(),
             book_faces: HashMap::new(),
             document_faces: HashMap::new(),
@@ -139,6 +140,11 @@ impl FontLibrary {
         loads
     }
 
+    /// Whether content document `href`'s own faces have been registered (even if it had none).
+    pub(crate) fn has_document(&self, href: &str) -> bool {
+        self.document_faces.contains_key(href)
+    }
+
     /// Registers the faces of the content document `href`'s own `<style>`s, once per document:
     /// under names carrying its href, so only it sees them (#183).
     pub(crate) fn register_document(&mut self, href: &str, faces: &[FontFaceRule], resources: &dyn ResourceResolver) {
@@ -170,42 +176,50 @@ impl FontLibrary {
             let name = format!("{prefix}:{}", face.family);
             let mut ok = false;
             for source in &face.sources {
-                let font = loaded.entry(source).or_insert_with(|| {
-                    let bytes = embedded::load(source, resources, &self.book)?;
-                    // Whether it parses is fontique's to say, below.
-                    let smcp = FontRef::from_index(&bytes, 0)
-                        .is_some_and(|font| font.features().any(|f| f.tag() == swash::tag_from_bytes(b"smcp")));
-                    Ok((Blob::new(Arc::new(bytes)), smcp))
-                });
-                let error = match font {
-                    Ok((blob, smcp)) => {
-                        let fonts = self.cx.collection.register_fonts(
-                            blob.clone(),
-                            Some(FontInfoOverride {
-                                family_name: Some(&name),
-                                weight: Some(FontWeight::new(face.weight as f32)),
-                                style: Some(if face.italic {
-                                    FontStyle::Italic
-                                } else {
-                                    FontStyle::Normal
-                                }),
-                                ..FontInfoOverride::default()
+                // Each source under its own `catch_unwind` (as each image decode is, #182): a
+                // decoder or parser that panics on one font costs that source, never the book.
+                let attempt = catch_unwind(AssertUnwindSafe(|| {
+                    let font = loaded.entry(source).or_insert_with(|| {
+                        let bytes = embedded::load(source, resources, &self.book)?;
+                        // Whether it parses is fontique's to say, below.
+                        let smcp = FontRef::from_index(&bytes, 0)
+                            .is_some_and(|font| font.features().any(|f| f.tag() == swash::tag_from_bytes(b"smcp")));
+                        Ok((Blob::new(Arc::new(bytes)), smcp))
+                    });
+                    let (blob, smcp) = font.as_ref().map_err(Clone::clone)?;
+                    let fonts = self.cx.collection.register_fonts(
+                        blob.clone(),
+                        Some(FontInfoOverride {
+                            family_name: Some(&name),
+                            weight: Some(FontWeight::new(face.weight as f32)),
+                            style: Some(if face.italic {
+                                FontStyle::Italic
+                            } else {
+                                FontStyle::Normal
                             }),
-                        );
-                        if fonts.is_empty() {
-                            Some("doesn't parse as a font".to_owned())
-                        } else {
-                            registered.push((
-                                face.family.to_lowercase(),
-                                Family {
-                                    name: Arc::from(name.as_str()),
-                                    smcp: *smcp,
-                                },
-                            ));
-                            None
-                        }
+                            ..FontInfoOverride::default()
+                        }),
+                    );
+                    if fonts.is_empty() {
+                        return Err("doesn't parse as a font".to_owned());
                     }
-                    Err(e) => Some(e.clone()),
+                    Ok(Family {
+                        name: Arc::from(name.as_str()),
+                        smcp: *smcp,
+                    })
+                }));
+                let error = match attempt {
+                    Ok(Ok(family)) => {
+                        registered.push((face.family.to_lowercase(), family));
+                        None
+                    }
+                    Ok(Err(e)) => Some(e),
+                    Err(panic) => {
+                        let detail = (panic.downcast_ref::<&str>().map(|s| s.to_string()))
+                            .or_else(|| panic.downcast_ref::<String>().cloned())
+                            .unwrap_or_else(|| "no reason given".into());
+                        Some(format!("reading it panicked ({detail})"))
+                    }
                 };
                 if let Some(e) = &error {
                     log::warn!("font {source} for \"{}\": {e}: skipped", face.family);

@@ -423,7 +423,7 @@ pub enum FamilyName {
     /// A generic family that stands for the reading font: `serif`, `sans-serif`, `cursive`,
     /// `fantasy`, `system-ui` and the other generics but one.
     Reading,
-    /// The generic `monospace`: IBM Plex Mono (ADR-0002's addendum).
+    /// The generic `monospace` (or `ui-monospace`): IBM Plex Mono (ADR-0002's addendum).
     Monospace,
 }
 
@@ -450,7 +450,9 @@ impl FontFamilies {
                 continue;
             }
             out.push(match words.as_slice() {
-                [w] if w.eq_ignore_ascii_case("monospace") => FamilyName::Monospace,
+                [w] if w.eq_ignore_ascii_case("monospace") || w.eq_ignore_ascii_case("ui-monospace") => {
+                    FamilyName::Monospace
+                }
                 [w] if GENERIC_FAMILIES.iter().any(|g| w.eq_ignore_ascii_case(g)) => FamilyName::Reading,
                 _ => FamilyName::Named(words.join(" ")),
             });
@@ -474,7 +476,8 @@ impl FontFamilies {
     }
 }
 
-/// CSS's generic families other than `monospace` (CSS Fonts 4): each is the reading font.
+/// CSS's generic families other than `monospace` and `ui-monospace` (CSS Fonts 4): each is the
+/// reading font.
 const GENERIC_FAMILIES: &[&str] = &[
     "serif",
     "sans-serif",
@@ -483,7 +486,6 @@ const GENERIC_FAMILIES: &[&str] = &[
     "system-ui",
     "ui-serif",
     "ui-sans-serif",
-    "ui-monospace",
     "ui-rounded",
     "math",
     "emoji",
@@ -653,8 +655,10 @@ pub struct Features {
     pub numeric: Numeric,
     /// The standard ligatures (`liga`, `clig`) stay on.
     pub ligatures: bool,
-    /// `font-feature-settings`, after the rest (so it wins, as in CSS).
-    pub settings: Arc<[FeatureSetting]>,
+    /// `font-feature-settings`, after the rest (so it wins, as in CSS); `None` for none. Not an
+    /// empty `Arc<[T]>`: its `default()` is one static allocation, whose count every thread
+    /// would bump on every style it clones (#183's review).
+    pub settings: Option<Arc<[FeatureSetting]>>,
 }
 
 impl Features {
@@ -674,7 +678,7 @@ impl Features {
         if !self.ligatures {
             out.extend([*b"liga", *b"clig"].map(|tag| FeatureSetting { tag, value: 0 }));
         }
-        out.extend(self.settings.iter().copied());
+        out.extend(self.settings.iter().flat_map(|s| s.iter()).copied());
         out
     }
 }
@@ -693,7 +697,7 @@ impl fmt::Display for Features {
         if !self.ligatures {
             write!(f, " no-ligatures")?;
         }
-        for s in self.settings.iter() {
+        for s in self.settings.iter().flat_map(|s| s.iter()) {
             write!(f, " {:?} {}", String::from_utf8_lossy(&s.tag), s.value)?;
         }
         Ok(())
@@ -1393,10 +1397,10 @@ impl Specified {
             caps: self.caps.unwrap_or(parent.features.caps),
             numeric: self.numeric.unwrap_or(parent.features.numeric),
             ligatures: self.ligatures.unwrap_or(parent.features.ligatures),
-            settings: self
-                .feature_settings
-                .clone()
-                .unwrap_or_else(|| parent.features.settings.clone()),
+            settings: match &self.feature_settings {
+                Some(settings) => (!settings.is_empty()).then(|| settings.clone()),
+                None => parent.features.settings.clone(),
+            },
         };
         let (underline, line_through) = self.decoration.unwrap_or((false, false));
         ComputedStyle {

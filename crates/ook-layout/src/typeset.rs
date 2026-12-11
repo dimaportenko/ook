@@ -1265,6 +1265,8 @@ impl Paginator<'_, '_> {
                         font: run.font().clone(),
                         size: run.font_size(),
                         coords: run.normalized_coords().iter().map(|c| c.to_bits()).collect(),
+                        embolden: run.synthesis().embolden(),
+                        skew: run.synthesis().skew(),
                         glyphs: gr
                             .positioned_glyphs()
                             .map(|g| Glyph {
@@ -1328,6 +1330,9 @@ impl Paginator<'_, '_> {
             font: font.clone(),
             size,
             coords,
+            // The hyphen is drawn as its last char's run is.
+            embolden: run.synthesis().embolden(),
+            skew: run.synthesis().skew(),
             glyphs: vec![Glyph {
                 id: id.into(),
                 x,
@@ -1388,6 +1393,8 @@ impl Paginator<'_, '_> {
                 font: run.font().clone(),
                 size: run.font_size(),
                 coords: run.normalized_coords().iter().map(|c| c.to_bits()).collect(),
+                embolden: run.synthesis().embolden(),
+                skew: run.synthesis().skew(),
                 glyphs: gr
                     .positioned_glyphs()
                     .map(|g| Glyph {

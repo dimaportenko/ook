@@ -34,7 +34,9 @@ pub use blocks::{
 };
 pub use cache::{ChapterCache, LayoutKey};
 pub use chapter::Chapter;
-pub use embedded::BookFonts;
+#[cfg(feature = "testing")]
+pub use embedded::PANICS_THE_FONT_LOADER;
+pub use embedded::{BookFonts, MAX_FONT_BYTES};
 pub use fonts::{FontLibrary, FontLoad};
 pub use hyphenate::{Dictionary, SOFT_HYPHEN};
 #[cfg(feature = "testing")]
@@ -224,8 +226,10 @@ impl BookEngine for ReaderEngine {
         let headings = tree.text_blocks().iter().map(|b| b.heading_level()).collect();
         // The document's own `<style>` faces, for it alone (#183): registered at its first
         // layout, under names no other document's stack can reach.
-        let faces = sheets::inline_faces(&doc, document.href);
-        self.fonts.register_document(document.href, &faces, resources);
+        if !self.fonts.has_document(document.href) {
+            let faces = sheets::inline_faces(&doc, document.href);
+            self.fonts.register_document(document.href, &faces, resources);
+        }
         let pages = typeset::paginate(&tree, &mut self.fonts, &mut self.lcx, settings, viewport, document.href);
         Ok(Chapter::new(pages, body, headings))
     }
