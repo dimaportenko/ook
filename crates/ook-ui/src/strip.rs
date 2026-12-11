@@ -12,9 +12,15 @@
 //! with the `Live`, in one commit.
 //!
 //! Rune settles the binding once it stays within half a device pixel of its target
-//! ([`Strip::binding`]'s `rest_within`), and the model rests at the same moment or a moment
-//! before ([`Slide::settle`]). Rune draws every frame until it settles, so the model lands in a
-//! frame Rune draws anyway, with no wake of its own.
+//! ([`Strip::binding`]'s `rest_within`), and the model lands the strip at its own rest
+//! ([`Slide::settle`]), which comes no later than that. Rune draws every frame until it settles,
+//! so the model lands in a frame Rune draws anyway, with no wake of its own. That holds because
+//! Rune's spring is never ahead of the model: on a host, `FrameClock::split` gives a motion at
+//! most `RESUME_STEP` of the frame that starts it ([`RUNE_STEP`] below), less on a gap under it,
+//! so the model lands in Rune's settle frame or before it. Headless `Runtime::frame(dt)` doesn't
+//! split: a slide's first frame stepped more than 1/120 s puts Rune ahead, Rune goes still while
+//! the model still slides (`sliding()`), and nothing lands it. Tests step a slide's first frame
+//! 1/120 s or less.
 
 use ook_core::Spot;
 use rune::{Live, Tx};
@@ -22,7 +28,8 @@ use rune::{Live, Tx};
 use crate::slide::{REST_PIXELS, SPRING, Slide};
 
 /// How far along Rune draws a spring in the frame that starts it: its `RESUME_STEP` (1/120 s,
-/// `frame/clock.rs` at `abfa9db`). Rune latches a `Live` before it steps the frame's motion, and a
+/// `frame/clock.rs` at `f178aae`: `split` steps it `gap.clamp(0, RESUME_STEP)`, so less on hosts
+/// above 120 Hz). Rune latches a `Live` before it steps the frame's motion, and a
 /// motion started in a frame gets at most this much of the frame's step, however long the window
 /// was idle. So the spring a turn starts in `poll` at `clock` starts at `clock − RUNE_STEP`, and
 /// the model starts its own there to agree with every drawn frame (`model_tracks_the_drawn_strip`).

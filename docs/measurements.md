@@ -567,3 +567,36 @@ corpus: 69 books, 4755 content documents (0 skipped) at 2 viewports in 55.4 s on
 **#152's window scripts in a real window: not run.** They need a real window on the Mac, and the user was at it. They move to the walk (#162).
 
 **The walk's Mac library.** The five books were imported into `ook-walk-data` (beside the main checkout) with the `ook-core` import example, as books 4–8. Its earlier books were left alone.
+
+## #176 Rune bump re-measure: Rune `f178aae`, `rest_within`
+
+Measured by an agent on 2026-12-11 for [#176](https://github.com/dimaportenko/ook/issues/176) (PR #177). The strip's binding now settles on Rune's `rest_within(0.5 / scale)` (position-only since [anomalyco/rune#5483](https://github.com/anomalyco/rune/issues/5483)), and the rest wake is gone. The model still lands the strip at its own rest. This re-runs [#147](#re-measure-at-rune-dc94252-147)'s swipe and tap traces against the same budget: **reading B**, `animating` false within 2 frames (120 Hz) of the last frame drawn ≥ 0.5 device px from rest.
+
+- **Device:** iPhone 13 Pro (iPhone14,2), iOS 27.2.1, on USB
+- **Build:** release, PR #177 @ `d004a08` (stamp `d004a08-dirty`: the probe, uncommitted), Xcode 27.2. The same probe build as #147: `OOK_DEV_BUILD=1`, the tap probe (`OOK_PROBE`), `docs/agents/probe-rust.patch`, and throwaway `[PROBE]` lines in `strip.rs` (each release and slide with its start offset, velocity and `rest_in_ms`, and each landing). New: a throwaway `[PROBE] poll` line on every poll while the strip springs (Rune's clock and the model's offset in device px), behind its own `OOK_PROBE_POLL` variable, set only in the console runs. None of it is committed.
+- **Rune pin:** `f178aaec3722c77d6d75fb6ad02a2e789c9ab7ff`
+
+**Method.** #147's, unchanged: the same plans, times, rest windows, frame definition, spring model (±182.22 pt at ∓1500 pt/s for every swipe, 390 pt at 0 pt/s for a tap) and `RUNE_STEP` first-frame convention. Six Animation Hitches plus Points of Interest traces, `sw1`–`sw3` (58 s) and `tp1`–`tp3` (60 s), each on its own fresh one-book library (pg1661 at spine 3's start). Two console runs, `csw` and `ctp`, with the same plans, on libraries of their own. With the console's own release speeds (1469–1654 pt/s) instead of 1500, the swipe counts below move by one turn (35 or 36 of 63 at 3 frames).
+
+**Changes to #147's method:**
+- **The per-poll check #147 named** ("Open", above) was run: in `csw` and `ctp`, the polls in each slide whose offset is ≥ 0.5 device px from rest, counted back from the landing poll.
+- **Two traces were recorded again.** The first `tp2` and `tp3` recordings ended after 2.0–2.6 s ("Error encountered", "Target app exited") with no frames and no probe steps. A console run on a spare library showed Ook running normally, and both were recorded again on fresh libraries.
+- **A turn lost from the trace.** In the second `tp2`, one tap turn (at 32.5 s) has no command buffer from any process in the first 315 ms after the release, while Ook's main thread ran 144 passes there. The recording dropped data, as in #147's `sw2`. That turn is left out: `tp2` counts 19 taps, 59 in all. Its run's per-turn ranges below were recorded with that turn in and the frame exports were deleted after, so `tp2`'s upper stop time isn't known (its other 19 stops were 497.7 ms or more).
+
+| Measurement | #176 (`f178aae`, `rest_within`) | #147 (`dc94252`, computed snap) | Budget |
+|---|---|---|---|
+| **Tail, reading B, app's own clock** (`[PROBE] poll`: polls ≥ 0.5 px from rest → the landing poll) | **1 frame in all 43 slides**: 21 swipe slides (`csw`), 22 in `ctp` (20 tap turns, the cancelled drag's spring-back, and the three quick taps' last slide). The landing poll is 0.44–0.49 px from rest; the poll before it is ≥ 0.5 px | 1 frame in all 42 (inferred from `rest_at` and the landing clock, not per poll) | ≤ 2 frames: **pass** |
+| Tail, reading B, trace and spring model | Swipes: 1–3 frames, 7–27 ms; 3 frames in 36 of 63 (10 / 15 / 11 a run). The boundary back swipe, in `sw1` / `sw2` / `sw3`: 3 / 1 / 2 frames. Taps: 2 frames in all 59, 16–21 ms | Swipes 2–3 frames, 3 in 34 of 62; taps 2 in all 60 | ≤ 2 frames: swipes over by one frame in 36 of 63 on this method; taps pass |
+| Tail, reading A (moved ≥ 0.5 px since the frame before) | Swipes 4–8 frames; taps 5–8 | Swipes 5–8; taps 6–8 | for comparison only |
+| Frames stop after a swipe's lift | 426.7–437.2 / 427.0–438.2 / 431.3–440.8 ms (`sw1`–`sw3`), 62–68 frames from touch-down. Console: released from ±207.78 pt at 1469–1654 pt/s, slides from ∓182.22 pt, `rest_in_ms` 419.4–423.1 | 429.5–447.6 ms, 63–68 frames | ≤ ~800 ms |
+| Frames stop after a tap turn | 493.2–497.5 / from 497.7 / 493.5–501.6 ms (`tp1`–`tp3`), 56–59 frames. Console: slides from 390 pt, `rest_in_ms` 484.7 | 490.4–503.6 ms, 57–59 frames | ≤ ~800 ms |
+| … after the cancelled drag | 356.4 / 358.4 / 353.8 ms after the lift, 109 / 107 / 108 frames from touch-down. Console: a release from −21.60 pt at −50.4 pt/s, no slide, one landing | 344.3–356.0 ms, 107–109 frames | ≤ ~800 ms; no turn |
+| … after three quick tap turns, 200 ms apart | 494.8 / 492.1 / 486.4 ms after the last release, 100 / 99 / 99 frames from the first touch-down. Console: three slides, one landing | 486.1–486.2 ms, 98–100 frames | ≤ ~800 ms |
+| Frames and main-thread run-loop passes over 10 s at rest | 0 / 0 in every window: after the boundary swipe and the last swipe (`sw1`–`sw3`), after the cancel and the quick taps (`tp1`–`tp3`). No wake fires at rest | 0 / 0 | 0 / 0 |
+| Animation Hitches | `sw1`: one 16.7 ms hitch and `sw3` one 41.7 ms hitch, both during launch, before the book opens. `tp3`: one 25.0 ms hitch 427 ms after a tap's release, as its slide ends. `sw2`, `tp1`, `tp2`: none. Ook's frames still skip (gaps up to 25–39 ms in a turn) | three: two in turns, one in a rest window | record; flag any hitch |
+
+**Does B pass?** Yes, on the decisive check #147 named: every poll Rune ran in a slide, read on the app's own clock, puts the landing one frame after the last poll drawn ≥ 0.5 px from rest, in all 43 slides. The trace-and-model method still reads swipes one frame over in about half the turns (36 of 63, against 34 of 62 at `dc94252`). It times a frame by its Metal command buffer, about a vsync after the draw (#147's note), and it says the same with the computed snap. Taps pass on both. Stop times, frames per turn and the rest windows match #147 within a few ms.
+
+**Not measured:** Power Profiler (the frames per turn and stop times didn't change); Reduce Motion and a real finger stay in the walk.
+
+The `probe/` libraries were removed (`OOK_PROBE_CLEAN`), the traces and seeds were deleted from the Mac, and a clean Debug build of `main` @ `a10e493` (stamp `ook: a10e493`) was installed over the probe build for the walk (#162), with Ook not running. The dev library in `com.dimaportenko.ook.dev/` (the #124 seed and the walk's books) was left as it was.

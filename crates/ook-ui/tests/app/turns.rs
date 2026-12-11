@@ -120,9 +120,9 @@ fn clock(rt: &mut Rt) -> f64 {
 /// animates, so the model has landed by the still frame: it asks for no wake of its own, and
 /// waits for no frame Rune doesn't draw (`Slide::rest_at`).
 ///
-/// No headless test tells Rune's settle from the model's: without `rest_within`, the model's
-/// landing (`Strip::land`'s snap) stops the binding in the same frame, with the same pixels
-/// (#176's PR). What `rest_within` buys is that the landing moves nothing on screen.
+/// `rest_within` is inert while the model lands the strip every slide: without it, the model's
+/// landing (`Strip::land`'s snap) stops the binding with the same pixels in every frame (#176's
+/// PR). It states Rune's own rest, and no headless or by-hand check can see it.
 fn assert_slides_then_stops(rt: &mut Rt, scale: f32, rest: f32) {
     let mut frames = Vec::new();
     for _ in 0..120 {

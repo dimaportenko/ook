@@ -192,10 +192,10 @@ mod tests {
 
     /// The model's rest is within two 120 Hz frames of the last frame the page moved by half a
     /// device pixel or more (#135's "stops animating"), within half a device pixel of 0 for good
-    /// from [`REST_STEP`] after it, and within 600 ms of the turn, at 1×, 2× and 3×, from rest and from a slide
-    /// under way. And it comes no later than Rune's binding settles under `rest_within(0.5 /
-    /// scale)` (`Strip::binding`), and at most [`REST_STEP`] before: the strip lands in the poll of
-    /// a frame Rune draws anyway, so it needs no wake of its own.
+    /// from [`REST_STEP`] after it, and within 600 ms of the turn, at 1×, 2× and 3×, from rest
+    /// and from a slide under way. And it comes no later than Rune's binding settles under
+    /// `rest_within(0.5 / scale)` (`Strip::binding`), and at most [`REST_STEP`] before: the strip
+    /// lands in the poll of a frame Rune draws anyway, so it needs no wake of its own.
     #[test]
     fn rest_within_half_a_device_pixel() {
         for scale in [1.0, 2.0, 3.0] {
