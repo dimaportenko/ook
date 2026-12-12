@@ -45,7 +45,7 @@ corpus:
 
 # Build and run the commit under test (#89): `just walk` is origin/main, `just walk 94` is PR #94's head,
 # or give a branch, tag or commit. One persistent worktree, `ook-walk`, so rebuilds stay warm; the
-# window shows the commit (tap the centre for the chrome). See docs/agents/delegating.md.
+# window shows the commit (in the chrome at the top). See docs/agents/delegating.md.
 # `--library` opens the library over the persistent ook-walk-data folder; `--fresh` empties it first.
 walk *args:
     scripts/walk.sh {{args}}

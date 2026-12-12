@@ -134,13 +134,8 @@ fn open_by(rt: &mut Rt, press: fn(&mut Rt, (f32, f32)), at: (f32, f32)) {
     assert!(rt.state.book().is_some(), "the press at {at:?} opened no book");
 }
 
-/// The chrome's chapter label, if the chrome is shown.
-fn chrome_shown(rt: &Rt) -> bool {
-    rt.presented("chrome").is_some()
-}
-
 /// The book on its first page, with nothing done to it: The Adventures of Sherlock Holmes opens
-/// on its cover, spine 0 (#182).
+/// on its cover, spine 0 (#182), its chrome shown (#198) and its ToC closed.
 fn assert_on_first_page(rt: &Rt, how: &str) {
     let book = rt.state.book().unwrap_or_else(|| panic!("{how}: no book open"));
     assert!(
@@ -153,7 +148,8 @@ fn assert_on_first_page(rt: &Rt, how: &str) {
         (Some(0), 0),
         "{how}: the page turned"
     );
-    assert!(!chrome_shown(rt), "{how}: the chrome is shown");
+    assert!(rt.presented("chrome").is_some(), "{how}: no chrome");
+    assert!(rt.presented("toc-list").is_none(), "{how}: the ToC is open");
 }
 
 /// Close in the chrome goes back to the library (#106; it quit until slice 4, `close_quits`),
@@ -170,9 +166,6 @@ fn close_returns_to_library() {
     ] {
         let at = centre_of(&rt, &cover(id));
         open_by(&mut rt, press, at);
-        let centre = centre_of(&rt, "book");
-        press(&mut rt, centre);
-        assert!(chrome_shown(&rt));
         let close = centre_of(&rt, "chrome-close");
         press(&mut rt, close);
 
@@ -207,8 +200,6 @@ fn opening_floats_book_to_top() {
     library.set_now(300);
     let at = centre_of(&rt, &cover(older));
     open_by(&mut rt, click, at);
-    let centre = centre_of(&rt, "book");
-    click(&mut rt, centre);
     let close = centre_of(&rt, "chrome-close");
     click(&mut rt, close);
     assert_eq!(grid_titles(&rt), ["An Older Book", "A Newer Book"]);
@@ -219,10 +210,9 @@ fn opening_floats_book_to_top() {
 /// ADR-0005 and #102's input-overlap table: the press that opens a book is the cover's (rule 1),
 /// the book view mounts under the pointer with a fresh arbiter, and the release with no page
 /// sequence under way means nothing (rule 2). So a cover over the page's edge zone doesn't turn
-/// it and one over its centre doesn't show the chrome, by a finger on the phone and a click on
-/// the Mac.
+/// it, by a finger on the phone and a click on the Mac.
 #[test]
-fn opening_from_a_cover_tap_neither_turns_nor_shows_chrome() {
+fn opening_from_a_cover_tap_does_not_turn() {
     let library = TestLibrary::new();
     let ids: Vec<i64> = ["a", "b", "c"].iter().map(|n| library.seed_fixture(n)).collect();
     let rt = phone(&library);
@@ -264,19 +254,17 @@ fn opening_from_a_cover_tap_neither_turns_nor_shows_chrome() {
     }
 }
 
-/// A book opens the same way every time (#102): the chrome hidden, the ToC closed and nothing
-/// focused, however the last one was left. Here the last was closed with the chrome shown and
-/// the ToC open over it, which only VoiceOver can do: the ToC's scrim takes a pointer press on
-/// Close, so it presses the button through accessibility.
+/// A book opens the same way every time (#102): the ToC closed and nothing focused, however the
+/// last one was left. Here the last was closed with the ToC open, which only VoiceOver can do:
+/// the ToC's scrim takes a pointer press on Close, so it presses the button through
+/// accessibility.
 #[test]
-fn reopen_resets_chrome_and_toc() {
+fn reopen_resets_toc() {
     let library = TestLibrary::new();
     let id = library.seed_fixture("holmes");
     let mut rt = mac(&library);
     let at = centre_of(&rt, &cover(id));
     open_by(&mut rt, click, at);
-    let centre = centre_of(&rt, "book");
-    click(&mut rt, centre);
     let toc = centre_of(&rt, "chrome-toc");
     click(&mut rt, toc);
     assert!(rt.presented("toc-list").is_some(), "the ToC didn't open");
@@ -293,15 +281,11 @@ fn reopen_resets_chrome_and_toc() {
     assert_on_first_page(&rt, "reopened");
     assert!(rt.presented("toc-list").is_none(), "the ToC is open");
     assert_eq!(rt.presented_focus_key(), None, "something is focused");
-    // A ToC left open would hold the turn keys, and show again with the chrome.
+    // A ToC left open would hold the turn keys.
     key(&mut rt, Key::Right);
     // From the one-page cover (#182) to the next chapter's first page.
     let spot = rt.state.book().unwrap().spot().unwrap();
     assert_eq!((spot.spine_index, spot.page), (1, 0), "→ didn't turn the reopened book");
-    let centre = centre_of(&rt, "book");
-    click(&mut rt, centre);
-    assert!(chrome_shown(&rt));
-    assert!(rt.presented("toc-list").is_none(), "the ToC came back with the chrome");
 }
 
 /// On the library the turn keys aren't page input (ADR-0005 rule 6 is the book screen's): with
@@ -357,9 +341,6 @@ fn press_held_across_close_and_reopen_does_nothing() {
     let mut rt = mac(&library);
     let at = centre_of(&rt, &cover(id));
     open_by(&mut rt, click, at);
-    let centre = centre_of(&rt, "book");
-    click(&mut rt, centre);
-    assert!(chrome_shown(&rt));
 
     rt.pointer_move(780.0, 300.0);
     rt.pointer_down(780.0, 300.0);
@@ -374,11 +355,30 @@ fn press_held_across_close_and_reopen_does_nothing() {
     assert_on_first_page(&rt, "a press held across close and reopen");
 }
 
+/// The page on screen starts at the chrome's bottom and is laid out at the height left below it
+/// (#198): nothing of it sits under the chrome.
+fn assert_page_below_chrome(rt: &Rt, how: &str) {
+    let [_, top, _, height] = rect(rt, "chrome");
+    let [_, page_top] = testing::page_origin(rt);
+    assert_eq!(
+        page_top,
+        top + height,
+        "{how}: the page's top isn't the chrome's bottom"
+    );
+    let book = rt.state.book().expect("a book");
+    let page = book.page(book.spot().expect("a page")).expect("laid out");
+    assert_eq!(
+        page_top + page.height,
+        MAC.1,
+        "{how}: the page isn't laid out at the height below the chrome"
+    );
+}
+
 /// The traffic lights' band on macOS: the library's header and the book's chrome start below
 /// it, so a title-bar drag starts on empty paper and Close isn't under the red light (#121's
 /// review). The band is AppKit's 28 pt, as Rune's native window sets it; with no traffic lights
 /// (iOS, full screen) the rows start at the top, and a revealed full-screen menu bar pushes them
-/// below it.
+/// below it. The page starts below the chrome in each (#198).
 #[test]
 fn header_and_chrome_sit_below_the_titlebar_band() {
     const BAND: f32 = 28.0;
@@ -393,12 +393,11 @@ fn header_and_chrome_sit_below_the_titlebar_band() {
 
     let at = centre_of(&rt, &cover(id));
     open_by(&mut rt, click, at);
-    let centre = centre_of(&rt, "book");
-    click(&mut rt, centre);
     for key in ["chrome", "chrome-close"] {
         let r = rect(&rt, key);
         assert!(r[1] >= BAND, "{key} {r:?} is under the {BAND} pt band");
     }
+    assert_page_below_chrome(&rt, "with the band");
     let close = centre_of(&rt, "chrome-close");
     click(&mut rt, close);
     assert!(
@@ -425,14 +424,17 @@ fn header_and_chrome_sit_below_the_titlebar_band() {
     assert_eq!(rect(&rt, "library-header")[1], 0.0);
     let at = centre_of(&rt, &cover(id));
     open_by(&mut rt, click, at);
-    let centre = centre_of(&rt, "book");
-    click(&mut rt, centre);
     assert_eq!(rect(&rt, "chrome")[1], 0.0);
+    assert_page_below_chrome(&rt, "with no band");
 
-    // Full screen with the menu bar revealed over the content.
+    // Full screen with the menu bar revealed over the content: a resize, laid out once the
+    // debounce passes.
     rt.set_full_screen_top_inset(40.0);
     settle(&mut rt);
+    rt.frame(0.2);
+    settle(&mut rt);
     assert!(rect(&rt, "chrome")[1] >= 40.0, "the chrome is under the menu bar");
+    assert_page_below_chrome(&rt, "under the menu bar");
     let close = centre_of(&rt, "chrome-close");
     click(&mut rt, close);
     assert!(
@@ -1257,8 +1259,6 @@ fn library_takes_input_while_importing() {
     assert_eq!(grid_titles(&rt), ["The Adventures of Sherlock Holmes"]);
 
     let close_book = |rt: &mut Rt| {
-        let centre = centre_of(rt, "book");
-        tap(rt, centre);
         let close = centre_of(rt, "chrome-close");
         tap(rt, close);
         assert!(rt.state.book().is_none(), "Close left the book open");
@@ -1322,8 +1322,6 @@ fn not_animating_in_library_states() {
 
     let at = centre_of(&rt, &cover(id));
     open_by(&mut rt, tap, at);
-    let centre = centre_of(&rt, "book");
-    tap(&mut rt, centre);
     let close = centre_of(&rt, "chrome-close");
     tap(&mut rt, close);
     assert!(rt.state.book().is_none());
@@ -1377,10 +1375,8 @@ fn open_book(rt: &mut Rt, id: i64) {
     open_by(rt, tap, at);
 }
 
-/// Closes the open book through the chrome, by taps: the centre shows the chrome, then Close.
+/// Closes the open book by a tap on the chrome's Close.
 fn close_book(rt: &mut Rt) {
-    let centre = centre_of(rt, "book");
-    tap(rt, centre);
     let close = centre_of(rt, "chrome-close");
     tap(rt, close);
     assert!(rt.state.book().is_none(), "Close left the book open");
@@ -1452,7 +1448,44 @@ fn reopen_restores_page() {
     close_book(&mut rt);
     open_book(&mut rt, id);
     assert_eq!(place(&rt), left);
-    assert!(!chrome_shown(&rt), "the chrome is shown");
+}
+
+/// #198: the page is shorter than it was before the chrome took a row above it, so a position
+/// saved at one page height opens at another. The position is a text anchor, so the book lands
+/// on the page holding it, the position unchanged: here a Mac window whose titlebar band goes
+/// between close and reopen, so the page is laid out 28 pt taller.
+#[test]
+fn reopen_at_a_new_page_height_lands_on_the_same_text() {
+    let library = TestLibrary::new();
+    let id = library.seed_fixture("holmes");
+    let mut rt = mac(&library);
+    let at = centre_of(&rt, &cover(id));
+    open_by(&mut rt, click, at);
+    for _ in 0..6 {
+        key(&mut rt, Key::Right);
+    }
+    let (left, position) = place(&rt);
+    let height = rt.state.book().unwrap().page(left).unwrap().height;
+    let close = centre_of(&rt, "chrome-close");
+    click(&mut rt, close);
+
+    rt.set_titlebar_inset(0.0);
+    settle(&mut rt);
+    let at = centre_of(&rt, &cover(id));
+    open_by(&mut rt, click, at);
+    let (spot, reopened) = place(&rt);
+    let book = rt.state.book().unwrap();
+    let page = book.page(spot).unwrap();
+    assert_eq!(page.height, height + 28.0, "laid out at the new height");
+    assert_eq!(reopened, position, "the reading position moved");
+    assert_eq!(spot.spine_index, position.spine_index);
+    assert!(
+        page.segments
+            .iter()
+            .any(|s| *s.path == *position.anchor.path && s.source.contains(&position.anchor.offset)),
+        "page {spot:?} doesn't hold {:?}",
+        position.anchor
+    );
 }
 
 /// Close saves too (#102), and that save is the only one a turn in Close's own frame gets: Rune
@@ -1467,8 +1500,6 @@ fn turn_in_the_frame_of_close_is_saved() {
         let mut rt = phone(&library);
         open_book(&mut rt, id);
         read_into(&mut rt, 2, 1);
-        let centre = centre_of(&rt, "book");
-        tap(&mut rt, centre);
         let close = centre_of(&rt, "chrome-close");
         let before = place(&rt);
         rt.key(KeyEvent {
@@ -1636,14 +1667,13 @@ fn toc_jump_with_fragment_is_saved() {
     let section = story + toc[story..].iter().position(|e| e.label == "III.").unwrap();
     let target = toc[section].target.clone();
     let fragment = target.fragment.clone().expect("the section's entry names a fragment");
-    let centre = centre_of(&rt, "book");
-    tap(&mut rt, centre);
     let button = centre_of(&rt, "chrome-toc");
     tap(&mut rt, button);
     let entry = centre_of(&rt, &format!("toc-{section}"));
     tap(&mut rt, entry);
     let (spot, jumped) = place(&rt);
-    let anchor = chapter_at(target.spine_index, (390.0, 751.0))
+    // The safe area less the chrome (#198).
+    let anchor = chapter_at(target.spine_index, (390.0, 751.0 - 44.0))
         .fragment_anchor(&fragment)
         .unwrap();
     assert_eq!((jumped.spine_index, &jumped.anchor), (target.spine_index, &anchor));

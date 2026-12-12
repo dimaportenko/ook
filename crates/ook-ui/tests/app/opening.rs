@@ -14,6 +14,8 @@ const PHONE: (f32, f32) = (390.0, 844.0);
 /// A book held loading, the first frame run (which starts the timer), on the virtual clock at 0.
 fn held(services: Services) -> Rt {
     let mut rt = testing::headless(testing::hold_opening(services), PHONE, 3.0);
+    // An iPhone has no traffic lights (the headless runtime reports the macOS host's).
+    rt.set_titlebar_inset(0.0);
     rt.frame(0.0);
     assert!(matches!(rt.state.book().unwrap().status(), Status::Loading));
     rt
@@ -25,16 +27,19 @@ fn says_opening(rt: &Rt) -> bool {
     rt.presented("opening").is_some()
 }
 
-/// What the whole view draws at scale 3 that isn't white paper: the darkest channel and the
-/// bounding box (x0, y0, x1, y1) in device pixels, `None` when it is all paper. (Not
-/// `capture_subtree_pixels("opening")`: that subtree's transparent pixels read as black.)
+/// What the view draws below the chrome (the page's part, #198) at scale 3 that isn't white
+/// paper: the darkest channel and the bounding box (x0, y0, x1, y1) in device pixels of the whole
+/// view, `None` when it is all paper. (Not `capture_subtree_pixels("opening")`: that subtree's
+/// transparent pixels read as black.)
 fn ink(rt: &mut Rt) -> Option<(u8, [usize; 4])> {
+    let ([_, top, _, height], _) = rt.presented("chrome").expect("the chrome shows while loading");
+    let below = ((top + height) * 3.0).ceil() as usize;
     let pixels = rt.capture_subtree_pixels("book").expect("the view draws");
     let (w, h, rgba) = pixels.to_rgba().expect("CPU pixels");
     let (w, h) = (w as usize, h as usize);
     assert_eq!((w, h), (1170, 2532), "the view is drawn at 3x");
     let mut found: Option<(u8, [usize; 4])> = None;
-    for y in 0..h {
+    for y in below..h {
         for x in 0..w {
             let i = (y * w + x) * 4;
             let min = rgba[i].min(rgba[i + 1]).min(rgba[i + 2]);
@@ -80,7 +85,8 @@ fn opening_shows_at_300ms_of_loading_and_the_page_replaces_it() {
         rt.frame(0.01);
     }
     assert!(says_opening(&rt), "Opening… isn't up at {} s", rt.clock());
-    // Drawn in the folio grey (darkest channel about 113), centred on the page.
+    // Drawn in the folio grey (darkest channel about 113), centred on the page: 44 to 844 pt,
+    // below the chrome.
     let (darkest, [x0, y0, x1, y1]) = ink(&mut rt).expect("Opening… draws nothing at 320 ms");
     assert!(
         (100..=125).contains(&darkest),
@@ -88,8 +94,8 @@ fn opening_shows_at_300ms_of_loading_and_the_page_replaces_it() {
     );
     let (cx, cy) = ((x0 + x1) / 2, (y0 + y1) / 2);
     assert!(
-        cx.abs_diff(585) <= 6 && cy.abs_diff(1266) <= 8,
-        "the text's box {x0},{y0}-{x1},{y1} is centred on {cx},{cy}, not the page's 585,1266"
+        cx.abs_diff(585) <= 6 && cy.abs_diff(1332) <= 8,
+        "the text's box {x0},{y0}-{x1},{y1} is centred on {cx},{cy}, not the page's 585,1332"
     );
     for _ in 0..600 {
         rt.frame(0.01);

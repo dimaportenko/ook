@@ -56,8 +56,7 @@ fn spot(spine_index: usize, page: usize) -> Spot {
     Spot { spine_index, page }
 }
 
-/// Piece `k` of the link to `href` on the page on screen, `[x, y, w, h]` in window points (the
-/// page fills the window).
+/// Piece `k` of the link to `href` on the page on screen, `[x, y, w, h]` in window points.
 fn piece(rt: &Rt, href: &str, k: usize) -> [f32; 4] {
     let book = rt.state.book().expect("a book");
     let page = &book.pages()[book.current()];
@@ -66,7 +65,9 @@ fn piece(rt: &Rt, href: &str, k: usize) -> [f32; 4] {
         .iter()
         .find(|r| r.href == href)
         .unwrap_or_else(|| panic!("no link to {href:?} on the page"));
-    region.fragments[k].rect
+    let [x, y, w, h] = region.fragments[k].rect;
+    let [ox, oy] = testing::page_origin(rt);
+    [ox + x, oy + y, w, h]
 }
 
 fn centre([x, y, w, h]: [f32; 4]) -> (f32, f32) {
@@ -125,8 +126,21 @@ fn key(rt: &mut Rt, key: Key) {
     settle(rt);
 }
 
-/// Whether the chrome is up (a centre tap's toggle).
-fn chrome(rt: &Rt) -> bool {
+/// Shift+Tab: from nothing focused, it reaches the page on screen first, the last Tab stop after
+/// the chrome's buttons (#198).
+fn back_tab(rt: &mut Rt) {
+    rt.key(KeyEvent {
+        key: Key::Tab,
+        mods: Mods {
+            shift: true,
+            ..Mods::default()
+        },
+    });
+    settle(rt);
+}
+
+/// Whether the chrome is shown: it's always, and nothing on the page hides it (#198).
+fn chrome_shown(rt: &Rt) -> bool {
     rt.presented("chrome").is_some()
 }
 
@@ -215,11 +229,12 @@ fn tap_on_link_with_selection_clears_selection() {
     let mut rt = book_at(CHAPTER_1);
     let text = rt.state.book().unwrap().pages()[0].text.clone();
     let rects = rt.state.book().unwrap().pages()[0].rects.clone();
+    let [ox, oy] = testing::page_origin(&rt);
     // The centre of `word`'s first char, or its last.
     let at = |word: &str, last: bool| {
         let i = text.find(word).unwrap() + if last { word.len() - 1 } else { 0 };
         let [x, y, w, h] = rects[text[..i].chars().count()];
-        (x + w * 0.5, y + h * 0.5)
+        (ox + x + w * 0.5, oy + y + h * 0.5)
     };
     let ((x0, y0), (x1, _), word) = (at("afraid", false), at("engaged", true), at("afraid", false));
     drag(&mut rt, (x0 - 3.0, y0), (x1 + 3.0, y0));
@@ -259,10 +274,11 @@ fn click_on_link_follows_after_a_selection_left_with_its_chapter() {
     let mut rt = book_at(CHAPTER_1);
     let text = rt.state.book().unwrap().pages()[0].text.clone();
     let rects = rt.state.book().unwrap().pages()[0].rects.clone();
+    let [ox, oy] = testing::page_origin(&rt);
     let at = |word: &str, last: bool| {
         let i = text.find(word).unwrap() + if last { word.len() - 1 } else { 0 };
         let [x, y, w, h] = rects[text[..i].chars().count()];
-        (x + w * 0.5, y + h * 0.5)
+        (ox + x + w * 0.5, oy + y + h * 0.5)
     };
     let ((x0, y0), (x1, _)) = (at("afraid", false), at("engaged", true));
     drag(&mut rt, (x0 - 3.0, y0), (x1 + 3.0, y0));
@@ -307,7 +323,7 @@ fn external_link_opens_via_platform() {
     let at = link(&rt, href);
     tap(&mut rt, at);
     assert_eq!(opened(&mut rt), [href]);
-    assert_eq!((shown(&rt), chrome(&rt)), (spot(CHAPTER_1, 0), false));
+    assert_eq!((shown(&rt), chrome_shown(&rt)), (spot(CHAPTER_1, 0), true));
 }
 
 /// An email link goes to the platform (Mail).
@@ -317,11 +333,11 @@ fn mailto_opens_via_platform() {
     let at = link(&rt, "mailto:reader@example.com");
     tap(&mut rt, at);
     assert_eq!(opened(&mut rt), ["mailto:reader@example.com"]);
-    assert_eq!((shown(&rt), chrome(&rt)), (spot(CHAPTER_1, 0), false));
+    assert_eq!((shown(&rt), chrome_shown(&rt)), (spot(CHAPTER_1, 0), true));
 }
 
 /// Any other scheme opens nothing (Rune refuses all but `http`, `https` and `mailto`), and the
-/// tap is still the link's: no turn, no chrome.
+/// tap is still the link's: no turn.
 #[test]
 fn unsupported_scheme_opens_nothing() {
     let mut rt = book_at(CHAPTER_1);
@@ -329,7 +345,7 @@ fn unsupported_scheme_opens_nothing() {
         let at = link(&rt, href);
         tap(&mut rt, at);
         assert_eq!(opened(&mut rt), Vec::<String>::new(), "{href}");
-        assert_eq!((shown(&rt), chrome(&rt)), (spot(CHAPTER_1, 0), false), "{href}");
+        assert_eq!((shown(&rt), chrome_shown(&rt)), (spot(CHAPTER_1, 0), true), "{href}");
     }
 }
 
@@ -345,7 +361,7 @@ fn empty_fragment_link_does_nothing() {
     let at = link(&rt, "#");
     tap(&mut rt, at);
     assert_eq!(opened(&mut rt), Vec::<String>::new());
-    assert_eq!((shown(&rt), chrome(&rt)), (here, false));
+    assert_eq!((shown(&rt), chrome_shown(&rt)), (here, true));
     assert_eq!(rt.state.book().unwrap().position().cloned(), position);
 }
 
@@ -358,7 +374,7 @@ fn link_outside_spine_does_nothing() {
         let at = centre(piece(&rt, "outside.xhtml", k));
         tap(&mut rt, at);
         assert_eq!(opened(&mut rt), Vec::<String>::new(), "piece {k}");
-        assert_eq!((shown(&rt), chrome(&rt)), (spot(CHAPTER_1, 0), false), "piece {k}");
+        assert_eq!((shown(&rt), chrome_shown(&rt)), (spot(CHAPTER_1, 0), true), "piece {k}");
     }
 }
 
@@ -469,7 +485,7 @@ fn long_press_on_link_selects() {
 #[test]
 fn space_turns_on_a_page_with_links() {
     let mut rt = book_at(CHAPTER_1);
-    key(&mut rt, Key::Tab);
+    back_tab(&mut rt);
     assert_eq!(rt.presented_focus_key(), Some("page-0"));
     key(&mut rt, Key::Text(" ".into()));
     assert_eq!(shown(&rt), spot(CHAPTER_1, 1));
@@ -565,12 +581,15 @@ fn middle_click_on_link_does_nothing() {
         rt.button_up(x, y, PointerButton::Middle);
         settle(&mut rt);
         assert_eq!(opened(&mut rt), Vec::<String>::new(), "{href}");
-        assert_eq!((shown(&rt), chrome(&rt)), (spot(CHAPTER_1, 0), false), "{href}");
+        assert_eq!((shown(&rt), chrome_shown(&rt)), (spot(CHAPTER_1, 0), true), "{href}");
     }
 }
 
 /// The mean of `rect` (window points) of the page on screen as drawn, at the window's scale 2.
 fn mean(rt: &mut Rt, [x, y, w, h]: [f32; 4]) -> f32 {
+    // The capture is the page's own, from its top-left.
+    let [ox, oy] = testing::page_origin(rt);
+    let (x, y) = (x - ox, y - oy);
     let key = format!("page-{}", shown(rt).page);
     let pixels = rt.capture_subtree_pixels(&key).expect("the page draws");
     let (width, _, rgba) = pixels.to_rgba().expect("CPU pixels");
@@ -639,8 +658,8 @@ fn ornament(rt: &Rt) -> ([f32; 4], (f32, f32)) {
 }
 
 /// An image in a link is a link (#184): a click or a tap anywhere on it follows the link, its
-/// lower half too (where the text band below would otherwise be over it), and neither toggles
-/// the chrome (it's in the centre zone) nor turns.
+/// lower half too (where the text band below would otherwise be over it), and doesn't turn (it's
+/// in the centre zone).
 #[test]
 fn image_link_tap_follows() {
     for follow in [click, tap] {
@@ -657,7 +676,7 @@ fn image_link_tap_follows() {
         ] {
             follow(&mut rt, at);
             assert_eq!(opened(&mut rt), [ORNAMENT], "{at:?}");
-            assert_eq!((shown(&rt), chrome(&rt)), (spot(CHAPTER_1, 0), false), "{at:?}");
+            assert_eq!((shown(&rt), chrome_shown(&rt)), (spot(CHAPTER_1, 0), true), "{at:?}");
         }
     }
 }
@@ -681,7 +700,7 @@ fn swipe_from_image_link_turns() {
 
 /// Rule 3 for an image link: Rune runs its press on any release over it, so a mouse drag that
 /// starts on it, goes 40 pt away and comes back to let go on it is still no tap: it follows
-/// nothing, and doesn't turn or toggle the chrome.
+/// nothing, and doesn't turn.
 #[test]
 fn mouse_drag_across_image_link_does_not_follow() {
     let mut rt = book_at(CHAPTER_1);
@@ -696,7 +715,7 @@ fn mouse_drag_across_image_link_does_not_follow() {
     rt.pointer_up(x, y);
     settle(&mut rt);
     assert_eq!(opened(&mut rt), Vec::<String>::new());
-    assert_eq!((shown(&rt), chrome(&rt)), (spot(CHAPTER_1, 0), false));
+    assert_eq!((shown(&rt), chrome_shown(&rt)), (spot(CHAPTER_1, 0), true));
 }
 
 /// An image link isn't a Tab stop (links aren't until slice 9), and a click on it doesn't focus
@@ -708,13 +727,23 @@ fn image_link_is_not_a_tab_stop() {
     click(&mut rt, at);
     assert_eq!(opened(&mut rt), [ORNAMENT]);
     assert_eq!(rt.presented_focus_key(), None, "the click focused something");
-    key(&mut rt, Key::Tab);
-    assert_eq!(rt.presented_focus_key(), Some("page-0"));
-    key(&mut rt, Key::Tab);
+    // Round the Tab stops twice: the chrome's and the page, never the image link.
+    let mut stops = Vec::new();
+    for _ in 0..6 {
+        key(&mut rt, Key::Tab);
+        stops.push(rt.presented_focus_key().unwrap_or("nothing").to_owned());
+    }
     assert!(
-        !rt.presented_focus_key().is_some_and(|k| k.starts_with("image-")),
-        "Tab reached the image link"
+        stops.iter().any(|k| k == "page-0"),
+        "Tab never reached the page: {stops:?}"
     );
+    assert!(
+        !stops.iter().any(|k| k.starts_with("image-")),
+        "Tab reached the image link: {stops:?}"
+    );
+    while rt.presented_focus_key() != Some("page-0") {
+        key(&mut rt, Key::Tab);
+    }
     key(&mut rt, Key::Text(" ".into()));
     assert_eq!(shown(&rt), spot(CHAPTER_1, 1));
     assert_eq!(opened(&mut rt), Vec::<String>::new());
@@ -728,10 +757,11 @@ fn tap_on_image_link_with_selection_clears_selection() {
     let mut rt = book_at(CHAPTER_1);
     let text = rt.state.book().unwrap().pages()[0].text.clone();
     let rects = rt.state.book().unwrap().pages()[0].rects.clone();
+    let [ox, oy] = testing::page_origin(&rt);
     let at = |word: &str, last: bool| {
         let i = text.find(word).unwrap() + if last { word.len() - 1 } else { 0 };
         let [x, y, w, h] = rects[text[..i].chars().count()];
-        (x + w * 0.5, y + h * 0.5)
+        (ox + x + w * 0.5, oy + y + h * 0.5)
     };
     let ((x0, y0), (x1, _), word) = (at("afraid", false), at("engaged", true), at("afraid", false));
     drag(&mut rt, (x0 - 3.0, y0), (x1 + 3.0, y0));
@@ -773,7 +803,7 @@ fn long_press_on_image_link_follows_nothing() {
     rt.touch(1, TouchPhase::Ended, x, y, 72.0 * FRAME);
     settle(&mut rt);
     assert_eq!(opened(&mut rt), Vec::<String>::new());
-    assert_eq!((shown(&rt), chrome(&rt)), (spot(CHAPTER_1, 0), false));
+    assert_eq!((shown(&rt), chrome_shown(&rt)), (spot(CHAPTER_1, 0), true));
 }
 
 /// **Ignored: a Rune gap.** A mouse click held for the long press (0.5 s) on a text link still

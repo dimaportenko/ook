@@ -6,7 +6,7 @@
 //!
 //! The rules, highest first, and where each one lives:
 //!
-//! 1. **A surface over the page takes every press on it** (the chrome bar, the ToC and its
+//! 1. **A surface over the page takes every press on it** (the header, the ToC and its
 //!    scrim). Rune's hit-testing enforces it: such a press never reaches the page's handlers, so
 //!    the arbiter hears a [`Input::Down`] at most (the window-wide press observer) and never the
 //!    release, and gives no verdict. A surface that holds the keyboard (the ToC) also takes the
@@ -23,7 +23,8 @@
 //!    sequence it took never reaches the release here.
 //! 4. **A tap goes to the first that applies:** (a) an existing selection, which it clears;
 //!    (b) a link region, which it follows (#181); (c) an edge zone, which turns the page that
-//!    way; (d) the centre, which toggles the chrome. Rune hit-tests a link's glyph boxes and
+//!    way; (d) the centre, which means nothing (#198: the header is always shown, so there's
+//!    no chrome to toggle; ADR-0005's addendum). Rune hit-tests a link's glyph boxes and
 //!    tells the page of a tap on one ([`Input::Link`]), in place of the page's own release: a tap
 //!    off them is an edge or centre tap. Only the link row reads (a), from whether text was
 //!    selected when the sequence went down ([`Scene::text_selected`]); edge and centre taps leave
@@ -51,7 +52,7 @@ const MOUSE_SLOP: f32 = 4.0;
 /// `runtime/input/touch_machine.rs`). Change it with Rune's.
 const TOUCH_SLOP: f32 = 8.0;
 /// The share of the page's width at either edge where a tap turns the page (ook-reader's turn
-/// zones). The centre between them toggles the chrome.
+/// zones). A tap in the centre between them means nothing (#198).
 const EDGE_ZONE: f32 = 0.2;
 /// How far a swipe has to go sideways to turn when it's let go (ook-reader's `SWIPE_MIN_PX`).
 const SWIPE_MIN: f32 = 40.0;
@@ -167,8 +168,6 @@ pub(crate) enum Verdict {
     Nothing,
     /// Turn this many pages, forward if positive.
     Turn(isize),
-    /// Show or hide the chrome.
-    ToggleChrome,
     /// Clear the selection.
     ClearSelection,
     /// Follow a link (#181).
@@ -555,7 +554,8 @@ fn tap([x, _]: [f32; 2], selection: bool, scene: &Scene) -> Verdict {
     } else if x > left + width * (1.0 - EDGE_ZONE) {
         Verdict::Turn(1)
     } else {
-        Verdict::ToggleChrome
+        // The centre (#198): the header is always shown, so there's nothing to toggle.
+        Verdict::Nothing
     }
 }
 
@@ -942,21 +942,19 @@ mod tests {
             ..Scene::default()
         };
         assert_eq!(verdict(&tap(Pointer::Touch, 105.0, 300.0), &inset), Verdict::Turn(-1));
-        assert_eq!(
-            verdict(&tap(Pointer::Touch, 115.0, 300.0), &inset),
-            Verdict::ToggleChrome
-        );
-        assert_eq!(
-            verdict(&tap(Pointer::Touch, 285.0, 300.0), &inset),
-            Verdict::ToggleChrome
-        );
+        assert_eq!(verdict(&tap(Pointer::Touch, 115.0, 300.0), &inset), Verdict::Nothing);
+        assert_eq!(verdict(&tap(Pointer::Touch, 285.0, 300.0), &inset), Verdict::Nothing);
         assert_eq!(verdict(&tap(Pointer::Touch, 295.0, 300.0), &inset), Verdict::Turn(1));
     }
 
+    /// Rule 4 (d), #198: the header is always shown, so a tap or click in the centre asks for
+    /// nothing (with text selected it still clears it: `selection_clears_before_turn`).
     #[test]
-    fn tap_in_centre_toggles_chrome() {
-        for x in [170.0, 400.0, 630.0] {
-            assert_eq!(verdict(&tap(Pointer::Touch, x, 300.0), &scene()), Verdict::ToggleChrome);
+    fn tap_in_centre_does_nothing() {
+        for pointer in [Pointer::Mouse, Pointer::Touch] {
+            for x in [170.0, 400.0, 630.0] {
+                assert_eq!(verdict(&tap(pointer, x, 300.0), &scene()), Verdict::Nothing, "{x}");
+            }
         }
     }
 
@@ -997,20 +995,16 @@ mod tests {
     /// afresh.
     #[test]
     fn window_moved_cancels_tap() {
-        let [down, up] = tap(Pointer::Mouse, 400.0, 12.0);
+        let [down, up] = tap(Pointer::Mouse, 790.0, 12.0);
         let (here, there) = (Input::WindowAt([400.0, 200.0]), Input::WindowAt([700.0, 360.0]));
         assert_eq!(verdict(&[here, down, there, up], &scene()), Verdict::Nothing);
         let again = [here, down, there, up, down, up];
-        assert_eq!(verdict(&again, &scene()), Verdict::ToggleChrome);
-        assert_eq!(verdict(&[here, there, down, up], &scene()), Verdict::ToggleChrome);
-        assert_eq!(
-            verdict(&[down, here, up], &scene()),
-            Verdict::ToggleChrome,
-            "first report"
-        );
+        assert_eq!(verdict(&again, &scene()), Verdict::Turn(1));
+        assert_eq!(verdict(&[here, there, down, up], &scene()), Verdict::Turn(1));
+        assert_eq!(verdict(&[down, here, up], &scene()), Verdict::Turn(1), "first report");
         assert_eq!(
             verdict(&[here, down, here, up], &scene()),
-            Verdict::ToggleChrome,
+            Verdict::Turn(1),
             "same origin"
         );
     }
@@ -1082,7 +1076,7 @@ mod tests {
     }
 
     /// Rule 4 (b): a click or tap on a link follows it, wherever it is on the page (Rune hit-tested
-    /// its glyphs: an edge zone's turn and the centre's chrome lose). Not after the window moved
+    /// its glyphs: an edge zone's turn loses). Not after the window moved
     /// during the press (rule 2), or a mouse travelled past the slop (rule 3: Rune cancels its
     /// click there too).
     #[test]
@@ -1365,18 +1359,15 @@ mod tests {
         }
     }
 
-    /// Rule 4 (d) mid-slide: a centre tap toggles the chrome, and leaves the slide alone (it gives
+    /// Rule 4 (d) mid-slide: a centre tap means nothing, and leaves the slide alone (it gives
     /// no strip verdict); an edge tap turns.
     #[test]
-    fn centre_tap_mid_slide_toggles_chrome() {
+    fn centre_tap_mid_slide_does_nothing() {
         let sliding = Scene {
             strip_offset: 200.0,
             ..scene()
         };
-        assert_eq!(
-            verdict(&tap(Pointer::Touch, 400.0, 300.0), &sliding),
-            Verdict::ToggleChrome
-        );
+        assert_eq!(verdict(&tap(Pointer::Touch, 400.0, 300.0), &sliding), Verdict::Nothing);
         assert_eq!(verdict(&tap(Pointer::Touch, 790.0, 300.0), &sliding), Verdict::Turn(1));
     }
 
