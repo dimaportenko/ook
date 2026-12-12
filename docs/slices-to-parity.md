@@ -365,6 +365,7 @@ parley follows the version the pinned Rune uses (0.12 with the spike's pin). `oo
   - Feed the arbiter's `Scene::selection` together with the ~300 ms edge-tap deferral (ADR-0005 rule 4 (a), #79). The row and its unit test exist, but the scene says "no selection" until then: Rune selects a word on the second of two quick taps at one point, so without the deferral the third quick edge tap would clear that selection instead of turning.
 - **Accessibility**, per #23:
   - VoiceOver/AX activation of a link, text or image, follows it. Today Rune accepts the action but the arbiter never sees a tap (#180, #184).
+  - An image inside a line of text (a drop cap, say) gets its node after its paragraph's, so VoiceOver reads the paragraph, then the image; order it where it sits (`ImageLayer::before`, `book.rs`'s `page_layers`, #186).
   - An image link with no `alt` gets a fallback label: the web host for `http(s)`, the address for `mailto`, the target chapter's title for an internal link (#184).
   - "Next page" and "Previous page" custom actions on the document, and on each paragraph for iOS
   - labelled turn-zone buttons
