@@ -295,6 +295,10 @@ fn worker_failing_mid_swap_draws_the_new_theme() {
     testing::open_gate(&mut rt);
     settle(&mut rt);
     failed_in(&mut rt, Theme::Night);
+    // A theme picked once the book has failed draws at once: no raster will come to swap it
+    // (#211's review, #204's carry-over).
+    testing::choose_theme(&mut rt, Theme::Sepia);
+    failed_in(&mut rt, Theme::Sepia);
 
     // An unreported end: the worker exits on a memory warning, owing the Sepia rasters.
     let services = testing::hold_rasters(testing::services());
@@ -491,8 +495,9 @@ fn library_follows_theme() {
     assert_eq!(rt.system_chrome().status_bar_style, StatusBarStyle::Light);
 }
 
-/// The theme picked is saved and the app reopens in it (#203): a new runtime on the same data
-/// folder draws the library and the next book in Night.
+/// The settings picked are saved and the app reopens in them (#203, #204): a new runtime on the
+/// same data folder draws the library and the next book in Night, and lays the book out under
+/// the four numbers stepped.
 #[test]
 fn settings_persist_across_restart() {
     let library = TestLibrary::new();
@@ -513,11 +518,32 @@ fn settings_persist_across_restart() {
         Theme::Night,
         "saved on the change"
     );
+    for key in ["font-size-up", "line-height-down", "margins-up", "line-length-down"] {
+        let at = centre_of(&rt, key);
+        tap(&mut rt, at);
+    }
+    let stepped = ook_core::Typography {
+        font_size: 125,
+        line_height: 130,
+        page_margins: 125,
+        max_line_length: 65,
+        ..ook_core::Typography::default()
+    };
+    assert_eq!(
+        library.library().settings().unwrap().typography,
+        stepped,
+        "saved on each step"
+    );
+    let pages = rt.state.book().unwrap().pages().len();
     drop(rt);
 
     let mut rt = open(&library);
     assert_eq!(rt.state.settings().theme, Theme::Night);
+    assert_eq!(rt.state.settings().typography, stepped);
     assert_eq!(papers(&mut rt), (Some(Theme::Night), Some(Theme::Night)));
+    let book = rt.state.book().unwrap();
+    assert_eq!(book.typography(), stepped, "the book opened under the saved typography");
+    assert_eq!(book.pages().len(), pages, "laid out as it was");
 }
 
 /// With no data folder (a loose book), the settings start at the defaults and a change is kept
@@ -685,11 +711,19 @@ fn not_animating_after_theme_change() {
     assert_still_for(&mut rt, 10.0, "after a theme change, the panel closed");
 }
 
-/// The reading settings panel to a screen reader (#203): the Theme picker labelled, with the
-/// theme as its value.
+/// The reading settings panel to a screen reader (#203, #204): the Theme picker labelled, with
+/// the theme as its value; each stepper a group labelled with its setting, holding its buttons
+/// and its value, the font size's − dimmed at its 75 % limit.
 #[test]
 fn a11y_reading_settings_panel() {
     let mut rt = league(testing::services());
+    testing::choose_typography(
+        &mut rt,
+        ook_core::Typography {
+            font_size: 75,
+            ..ook_core::Typography::default()
+        },
+    );
     open_panel(&mut rt);
     run_out(&mut rt);
     ook_testkit::assert_json_golden(

@@ -16,7 +16,12 @@
 //! The reading position is a spine index and a text anchor held here (ADR-0003). Only
 //! navigation sets it: opening the book (on a library book's stored position, #108), page turns
 //! and jumps (the ToC). A new layout lands on `page_of(anchor)` and leaves it alone, so any number
-//! of resizes can't drift it.
+//! of resizes or typography changes can't drift it.
+//!
+//! A typography change (#204) is a new layout key, as a resize is: the worker lays out only
+//! under the newest, the current chapter first, by restyling each window chapter's kept,
+//! settings-free blocks (ADR-0002) rather than parsing it again. The page on screen keeps its
+//! pixels until its page under the new key is drawn.
 
 use std::collections::{HashMap, VecDeque};
 use std::ops::{Range, RangeInclusive};
@@ -26,11 +31,11 @@ use std::sync::mpsc::RecvTimeoutError;
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 
 use ook_core::{
-    Move, Navigator, Position, Publication, Spot, Target, TextAnchor, Theme, TocEntry, Typography, chapter_label,
-    toc::entry_index_for_spine,
+    Move, Navigator, Position, Publication, ReadingSettings, Spot, Target, TextAnchor, Theme, TocEntry, Typography,
+    chapter_label, toc::entry_index_for_spine,
 };
 use ook_layout::{
-    BookEngine, BookFonts, Chapter, ChapterCache, ContentDocument, LayoutKey, Page, RasterContext, ReaderEngine,
+    BookFonts, Chapter, ChapterCache, ContentDocument, LayoutKey, Page, RasterContext, ReaderEngine, StyledDocument,
     StylesheetCache, Viewport, raster,
 };
 use rune::{Pixels, PositionedText, Waker};
@@ -163,6 +168,56 @@ pub struct ThemeChange {
     pub frame: Option<std::time::Instant>,
 }
 
+/// When each step of a typography change happened (#204), on the wall clock: the reader waits
+/// from the stepper's release to the first frame that draws the page on screen re-laid out and
+/// landed on the reading position, its new pixels included. The app records the release and the
+/// save; the book and its worker the rest, for the change's layout (`generation`) and the chapter
+/// on screen. Test builds only (the `testing` feature), for #207's device reading; each step
+/// keeps its first instant, and a new change starts it again.
+#[cfg(feature = "testing")]
+#[derive(Clone, Debug, Default)]
+pub struct TypographyChange {
+    /// The layout the change asked for.
+    pub generation: u64,
+    /// The stepper's release: the change's handler ran (UI thread).
+    pub release: Option<std::time::Instant>,
+    /// The settings saved.
+    pub saved: Option<std::time::Instant>,
+    /// The worker got the change's `Job::Layout`.
+    pub layout_received: Option<std::time::Instant>,
+    /// The settings written into the chapter's kept blocks (`apply`, the restyle's first step).
+    pub applied: Option<std::time::Instant>,
+    /// The chapter typeset and paginated.
+    pub paginated: Option<std::time::Instant>,
+    /// Its text layers built and `Laid` sent.
+    pub laid_sent: Option<std::time::Instant>,
+    /// The view took `Laid` in and landed on `page_of(anchor)`.
+    pub landed: Option<std::time::Instant>,
+    /// The worker got the landed page's `Job::Raster`.
+    pub raster_received: Option<std::time::Instant>,
+    /// That raster done.
+    pub rastered: Option<std::time::Instant>,
+    /// The view took its `Drawn` in.
+    pub drawn_taken: Option<std::time::Instant>,
+    /// The first view run that put the landed page's new pixels on it.
+    pub frame: Option<std::time::Instant>,
+}
+
+/// Records the instant of a typography change's step under layout `generation`, once (test
+/// builds): a step of an older layout records nothing.
+#[cfg(feature = "testing")]
+fn mark_typography(
+    timings: &std::sync::Mutex<TypographyChange>,
+    generation: u64,
+    step: impl FnOnce(&mut TypographyChange) -> &mut Option<std::time::Instant>,
+) {
+    let now = std::time::Instant::now();
+    let mut t = timings.lock().unwrap_or_else(|e| e.into_inner());
+    if t.generation == generation {
+        step(&mut t).get_or_insert(now);
+    }
+}
+
 /// Records the instant of a theme change's step for `theme`, once (test builds): a step of an
 /// older change (a raster the worker was already making) records nothing.
 #[cfg(feature = "testing")]
@@ -198,6 +253,9 @@ pub struct Book {
     raster_hold: Option<Gate>,
     /// The theme the pages are asked for in: the reader's, set at once on a change (#203).
     theme: Theme,
+    /// The typography the chapters are laid out under (#204): the reader's, set at once on a
+    /// change, which lays out the window again under a new key.
+    typography: Typography,
     /// The theme the book view draws in: the old one after a change, until the page on screen's
     /// raster in the new one arrives, then the new one for the page, the paper and the chrome in
     /// one frame (the atomic swap). A page whose raster isn't in it counts as not drawn yet.
@@ -249,6 +307,9 @@ pub struct Book {
     /// The latest theme change's steps (#203), shared with the worker.
     #[cfg(feature = "testing")]
     theme_change: Arc<std::sync::Mutex<ThemeChange>>,
+    /// The latest typography change's steps (#204), shared with the worker.
+    #[cfg(feature = "testing")]
+    typography_change: Arc<std::sync::Mutex<TypographyChange>>,
 }
 
 /// A laid-out chapter the book view holds.
@@ -313,6 +374,10 @@ struct Slot {
     next: Option<Pixels>,
     /// The theme it was last asked for in, so it's asked once per theme.
     asked: Option<Theme>,
+    /// `pixels` are the page that was on screen before a re-pagination at the same page size in
+    /// points (a typography change, or a change of scale alone, #204), kept over the page it landed on until that page is drawn: the
+    /// reader never sees a blank page. It still owes its own raster.
+    standin: bool,
 }
 
 impl Slot {
@@ -323,13 +388,14 @@ impl Slot {
             theme: Theme::default(),
             next: None,
             asked: None,
+            standin: false,
         }
     }
 
     /// Whether this page has its raster in `theme` (the book's), on screen or waiting for the
-    /// swap.
+    /// swap. A stand-in is another page's.
     fn has(&self, theme: Theme) -> bool {
-        (self.drawn && self.theme == theme) || self.next.is_some()
+        (self.drawn && !self.standin && self.theme == theme) || self.next.is_some()
     }
 }
 
@@ -340,6 +406,8 @@ enum Job {
     Layout {
         viewport: Viewport,
         scale: f32,
+        /// The reading settings that move text (#204): with the size and scale, the layout key.
+        typography: Typography,
         generation: u64,
     },
     /// Centre on another chapter: lay out what its window lacks, and evict the rest.
@@ -390,15 +458,23 @@ impl Book {
     /// Opens `opening`'s publication on a new worker thread, which calls `wake` whenever it has
     /// something for the UI. `gate` is the tests' hold on neighbour layouts (`None` in the apps).
     pub fn open(opening: Opening, gate: Option<Gate>, wake: Waker) -> Book {
-        Book::open_held(opening, Theme::default(), gate, Holds::default(), wake)
+        Book::open_held(opening, ReadingSettings::default(), gate, Holds::default(), wake)
     }
 
-    /// As [`Book::open`], its pages in `theme`, with the tests' holds (none in the apps): on the
+    /// As [`Book::open`], laid out and drawn under `settings`, with the tests' holds (none in the
+    /// apps): on the
     /// opening itself, while closed the worker opens nothing and sends nothing, so a test can
     /// keep a book loading for as long as it likes without racing the worker (#130); and on the
     /// rasters (#203).
     #[doc(hidden)]
-    pub fn open_held(opening: Opening, theme: Theme, gate: Option<Gate>, holds: Holds, wake: Waker) -> Book {
+    pub fn open_held(
+        opening: Opening,
+        settings: ReadingSettings,
+        gate: Option<Gate>,
+        holds: Holds,
+        wake: Waker,
+    ) -> Book {
+        let ReadingSettings { theme, typography } = settings;
         let Holds { opening: hold, rasters } = holds;
         #[cfg(feature = "testing")]
         let first_open = Arc::new(std::sync::Mutex::new(FirstOpen {
@@ -413,6 +489,8 @@ impl Book {
             theme,
             ..ThemeChange::default()
         }));
+        #[cfg(feature = "testing")]
+        let typography_change = Arc::new(std::sync::Mutex::new(TypographyChange::default()));
         let worker_opening = WorkerOpening {
             opening,
             gate: worker_gate,
@@ -422,17 +500,20 @@ impl Book {
             first_open: first_open.clone(),
             #[cfg(feature = "testing")]
             theme_change: theme_change.clone(),
+            #[cfg(feature = "testing")]
+            typography_change: typography_change.clone(),
         };
         std::thread::Builder::new()
             .name("ook-layout".into())
             .spawn(move || worker(worker_opening, job_rx, update_tx, wake))
             .expect("spawn the layout worker");
         let mut book = Book::with(jobs, updates, Status::Loading, gate);
-        (book.theme, book.shown, book.raster_hold) = (theme, theme, rasters);
+        (book.theme, book.shown, book.raster_hold, book.typography) = (theme, theme, rasters, typography);
         #[cfg(feature = "testing")]
         {
             book.first_open = first_open;
             book.theme_change = theme_change;
+            book.typography_change = typography_change;
         }
         book
     }
@@ -455,6 +536,7 @@ impl Book {
             gate,
             raster_hold: None,
             theme: Theme::default(),
+            typography: Typography::default(),
             shown: Theme::default(),
             nav: None,
             opened_at: 0,
@@ -477,6 +559,8 @@ impl Book {
             first_open: Arc::default(),
             #[cfg(feature = "testing")]
             theme_change: Arc::default(),
+            #[cfg(feature = "testing")]
+            typography_change: Arc::default(),
         }
     }
 
@@ -696,9 +780,58 @@ impl Book {
         self.shown = self.theme;
         for slot in self.rasters.values_mut() {
             if let Some(next) = slot.next.take() {
-                (slot.pixels, slot.drawn, slot.theme) = (next, true, self.theme);
+                (slot.pixels, slot.drawn, slot.theme, slot.standin) = (next, true, self.theme, false);
             }
         }
+    }
+
+    /// The reader changed the typography (#204): the focus window is laid out again under the
+    /// new key, as after a resize but at once (no debounce), the current chapter first. Latest
+    /// wins: each change is a new layout, and one that comes back under an older layout is
+    /// dropped. The page on screen stays until its chapter is laid out under the new key, then
+    /// the view lands on the reading position's page in it, with no slide; its old pixels stay
+    /// over it until it's drawn. Before the first layout (loading), it's what that layout uses.
+    pub fn set_typography(&mut self, typography: Typography) {
+        self.typography = typography;
+        if let Some((viewport, scale)) = self.viewport {
+            self.lay_out(viewport, scale);
+            #[cfg(feature = "testing")]
+            {
+                *self.typography_change.lock().unwrap_or_else(|e| e.into_inner()) = TypographyChange {
+                    generation: self.generation,
+                    ..TypographyChange::default()
+                };
+            }
+        }
+    }
+
+    /// The typography the chapters are laid out under.
+    pub fn typography(&self) -> Typography {
+        self.typography
+    }
+
+    /// The app's steps of the latest typography change (#204): the release and the save.
+    #[cfg(feature = "testing")]
+    pub(crate) fn mark_typography_steps(&self, [release, saved]: [std::time::Instant; 2]) {
+        let mut t = self.typography_change.lock().unwrap_or_else(|e| e.into_inner());
+        if t.generation == self.generation {
+            (t.release, t.saved) = (Some(release), Some(saved));
+        }
+    }
+
+    /// When each step of the latest typography change happened so far (#204).
+    #[cfg(feature = "testing")]
+    pub fn typography_change_timings(&self) -> TypographyChange {
+        self.typography_change.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    /// The layout each chapter held was laid out under (for the tests: which key's chapter is
+    /// drawn), and the latest asked for.
+    #[cfg(feature = "testing")]
+    pub fn layouts(&self) -> (Vec<(usize, u64)>, u64) {
+        let mut held: Vec<(usize, u64)> = self.chapters.iter().map(|(i, h)| (*i, h.generation)).collect();
+        held.sort_unstable();
+        (held, self.generation)
     }
 
     /// The app's steps of the change to `theme` (#203): the release, the save and the kit.
@@ -710,10 +843,18 @@ impl Book {
         }
     }
 
-    /// The view put the page on screen's pixels on it in `theme`: a theme change's last step.
+    /// The view put the page on screen's pixels on it in `theme`: a theme change's last step, and
+    /// a typography change's once they're the page's own under the change's layout.
     #[cfg(feature = "testing")]
     pub(crate) fn drew_page_in(&self, theme: Theme) {
         mark_theme(&self.theme_change, theme, |t| &mut t.frame);
+        let Some(spot) = self.spot() else { return };
+        let own = self.rasters.get(&spot).is_some_and(|r| !r.standin);
+        if let Some(held) = self.chapters.get(&spot.spine_index)
+            && own
+        {
+            mark_typography(&self.typography_change, held.generation, |t| &mut t.frame);
+        }
     }
 
     /// When each step of the latest theme change happened so far (#203).
@@ -1050,6 +1191,7 @@ impl Book {
         let _ = self.jobs.send(Job::Layout {
             viewport,
             scale,
+            typography: self.typography,
             generation: self.generation,
         });
     }
@@ -1147,9 +1289,13 @@ impl Book {
                     slot.next = Some(next);
                 } else {
                     slot.pixels.set(raster.width, raster.height, raster.rgba);
-                    (slot.drawn, slot.theme) = (true, theme);
+                    (slot.drawn, slot.theme, slot.standin) = (true, theme, false);
                 }
                 let here = self.spot() == Some(spot);
+                #[cfg(feature = "testing")]
+                if here {
+                    mark_typography(&self.typography_change, generation, |t| &mut t.drawn_taken);
+                }
                 // The page on screen in the new theme: the view swaps everything in this frame.
                 if here {
                     self.swap_if_ready();
@@ -1180,6 +1326,18 @@ impl Book {
             .chapters
             .get(&spine_index)
             .is_some_and(|h| h.generation != generation);
+        // The page on screen's pixels stay over the page it lands on until that one is drawn
+        // (#204): only at the same page size in points (a typography change, or a change of scale
+        // alone, whose old pixels are drawn at the old scale for that moment); a resize's would be
+        // stretched.
+        let same_size = |old: &Held| {
+            let (old, new) = (&old.chapter.pages()[0], &chapter.pages()[0]);
+            (old.width, old.height) == (new.width, new.height)
+        };
+        let standin = (relaid && on_it && self.chapters.get(&spine_index).is_some_and(same_size))
+            .then(|| nav.spot().and_then(|at| self.rasters.remove(&at)))
+            .flatten()
+            .filter(|r| r.drawn);
         if self
             .chapters
             .get(&spine_index)
@@ -1205,10 +1363,22 @@ impl Book {
             let anchor = Target::Anchor(position.anchor.clone());
             next = nav.jump(spine_index, anchor, |t| resolve(&chapter, t));
         }
-        if matches!(next, Move::Land { .. }) && std::mem::take(&mut self.turn_awaited) {
+        let landed = matches!(next, Move::Land { .. });
+        if landed && std::mem::take(&mut self.turn_awaited) {
             self.landed_turn = true;
         }
         self.go(next);
+        #[cfg(feature = "testing")]
+        if landed && self.spine_index() == Some(spine_index) {
+            mark_typography(&self.typography_change, generation, |t| &mut t.landed);
+        }
+        if let Some(old) = standin
+            && let Some(at) = self.spot().filter(|at| at.spine_index == spine_index)
+            && let Some(slot) = self.rasters.get_mut(&at)
+            && !slot.drawn
+        {
+            (slot.pixels, slot.drawn, slot.theme, slot.standin) = (old.pixels, true, old.theme, true);
+        }
         true
     }
 
@@ -1291,6 +1461,8 @@ struct WorkerOpening {
     first_open: Arc<std::sync::Mutex<FirstOpen>>,
     #[cfg(feature = "testing")]
     theme_change: Arc<std::sync::Mutex<ThemeChange>>,
+    #[cfg(feature = "testing")]
+    typography_change: Arc<std::sync::Mutex<TypographyChange>>,
 }
 
 /// The worker's state: the publication, the engine, the chapter cache and the work it owes.
@@ -1305,6 +1477,10 @@ struct Worker {
     source: Source,
     opened_at: usize,
     cache: ChapterCache,
+    /// The window's chapters parsed and cascaded without the reading settings (#204, ADR-0002):
+    /// a new key (a typography change, a resize) restyles them, with no parse. Kept beside the
+    /// cache and evicted with the window, not with the key.
+    styled: HashMap<usize, StyledDocument>,
     /// The latest layout asked for: its key and generation.
     key: Option<(LayoutKey, u64)>,
     focus: usize,
@@ -1321,6 +1497,8 @@ struct Worker {
     first_open: Arc<std::sync::Mutex<FirstOpen>>,
     #[cfg(feature = "testing")]
     theme_change: Arc<std::sync::Mutex<ThemeChange>>,
+    #[cfg(feature = "testing")]
+    typography_change: Arc<std::sync::Mutex<TypographyChange>>,
 }
 
 /// What the worker does next.
@@ -1367,6 +1545,8 @@ fn run_worker(start: WorkerOpening, jobs: Receiver<Job>, updates: &Sender<Update
         first_open,
         #[cfg(feature = "testing")]
         theme_change,
+        #[cfg(feature = "testing")]
+        typography_change,
     } = start;
     let send = |update: Update| {
         let _ = updates.send(update);
@@ -1410,6 +1590,7 @@ fn run_worker(start: WorkerOpening, jobs: Receiver<Job>, updates: &Sender<Update
         source,
         opened_at: start_spine,
         cache: ChapterCache::new(spine_count),
+        styled: HashMap::new(),
         key: None,
         focus: start_spine,
         todo: Vec::new(),
@@ -1420,6 +1601,8 @@ fn run_worker(start: WorkerOpening, jobs: Receiver<Job>, updates: &Sender<Update
         first_open,
         #[cfg(feature = "testing")]
         theme_change,
+        #[cfg(feature = "testing")]
+        typography_change,
     };
     // One unit of work at a time (a chapter's layout, a page's raster), taking in every job
     // that came in meanwhile before picking the next: latest wins, so a resize or a turn to
@@ -1463,14 +1646,16 @@ impl Worker {
             Job::Layout {
                 viewport,
                 scale,
+                typography,
                 generation,
             } => {
                 #[cfg(feature = "testing")]
-                mark(&self.first_open, |t| &mut t.layout_received);
+                {
+                    mark(&self.first_open, |t| &mut t.layout_received);
+                    mark_typography(&self.typography_change, generation, |t| &mut t.layout_received);
+                }
                 let key = LayoutKey {
-                    // Slice 8's typography is #204's: until then every book is laid out under
-                    // the defaults.
-                    typography: Typography::default(),
+                    typography,
                     viewport,
                     scale,
                     // A book's fonts are fixed when it opens (#183): one font set per book.
@@ -1494,8 +1679,12 @@ impl Worker {
                 self.rasters.push_back((spot, generation, theme));
                 self.mounted = mounted;
             }
-            // A memory warning frees the glyph cache; the next raster builds it again.
-            Job::Trim => self.cx = RasterContext::new(),
+            // A memory warning frees the glyph cache, and the kept styled blocks (#204): the next
+            // raster builds the one again, the next layout of each chapter parses it again.
+            Job::Trim => {
+                self.cx = RasterContext::new();
+                self.styled.clear();
+            }
             #[cfg(feature = "testing")]
             Job::Nudge => {}
         }
@@ -1503,6 +1692,8 @@ impl Worker {
 
     fn refocus(&mut self, focus: usize) {
         self.focus = focus;
+        // The kept blocks go with the window, as the cache's chapters do; a new key keeps them.
+        self.styled.retain(|&i, _| i.abs_diff(focus) <= 1);
         if let Some((key, _)) = self.key {
             self.todo = self.cache.focus(focus, key);
         }
@@ -1556,17 +1747,33 @@ impl Worker {
                 // thread, with nothing else using the engine meanwhile.
                 #[cfg(feature = "testing")]
                 let parsed = self.engine.parses();
-                let chapter = self.lay_out(spine_index, key.viewport);
+                let chapter = self.lay_out(spine_index, &key);
                 #[cfg(feature = "testing")]
-                if spine_index == self.opened_at {
-                    mark(&self.first_open, |t| &mut t.paginated);
+                {
+                    if spine_index == self.opened_at {
+                        mark(&self.first_open, |t| &mut t.paginated);
+                    }
+                    if spine_index == self.focus {
+                        let mut t = self.typography_change.lock().unwrap_or_else(|e| e.into_inner());
+                        if t.generation == generation && t.paginated.is_none() {
+                            let spans = self.engine.spans();
+                            let paginated = std::time::Instant::now();
+                            t.applied = Some(paginated - spans.typeset - spans.paginate);
+                            t.paginated = Some(paginated);
+                        }
+                    }
                 }
                 let layers = chapter.pages().iter().map(|p| page_layers(p, &chapter)).collect();
                 let chapter = Arc::new(chapter);
                 self.cache.insert(spine_index, key, chapter.clone());
                 #[cfg(feature = "testing")]
-                if spine_index == self.opened_at {
-                    mark(&self.first_open, |t| &mut t.laid_sent);
+                {
+                    if spine_index == self.opened_at {
+                        mark(&self.first_open, |t| &mut t.laid_sent);
+                    }
+                    if spine_index == self.focus {
+                        mark_typography(&self.typography_change, generation, |t| &mut t.laid_sent);
+                    }
                 }
                 send(Update::Laid {
                     spine_index,
@@ -1587,11 +1794,18 @@ impl Worker {
                 let Some(page) = chapter.pages().get(spot.page) else {
                     return;
                 };
+                #[cfg(feature = "testing")]
+                if spot.spine_index == self.focus {
+                    mark_typography(&self.typography_change, generation, |t| &mut t.raster_received);
+                }
                 let raster = raster(page, key.scale, theme, &mut self.cx, &self.book);
                 #[cfg(feature = "testing")]
                 {
                     mark(&self.first_open, |t| &mut t.rastered);
                     mark_theme(&self.theme_change, theme, |t| &mut t.rastered);
+                    if spot.spine_index == self.focus {
+                        mark_typography(&self.typography_change, generation, |t| &mut t.rastered);
+                    }
                 }
                 send(Update::Drawn {
                     generation,
@@ -1603,33 +1817,37 @@ impl Worker {
         }
     }
 
-    /// Lays out content document `spine_index`, with its text blocks' heading levels from the
-    /// same parse (#174). One that fails to parse is laid out as one page saying so (logged), so
-    /// turns pass over it.
-    fn lay_out(&mut self, spine_index: usize, viewport: Viewport) -> Chapter {
+    /// Lays out content document `spine_index` under `key`, with its text blocks' heading levels
+    /// from the same parse (#174): a restyle of its kept blocks if the window has them (#204),
+    /// else a parse and cascade, kept for the next key. One that fails to parse is laid out as
+    /// one page saying so (logged), so turns pass over it.
+    fn lay_out(&mut self, spine_index: usize, key: &LayoutKey) -> Chapter {
         #[cfg(feature = "testing")]
         crate::testing::fault::lay_out_panics(&self.source, spine_index, self.opened_at);
-        let settings = Typography::default();
-        let href = self.book.spine()[spine_index].clone();
-        let bytes = self.book.content_document(spine_index).unwrap_or_default();
-        let document = ContentDocument {
-            href: &href,
-            bytes: &bytes,
-        };
-        match self.engine.paginate(document, &self.book, &settings, viewport) {
-            Ok(chapter) => chapter,
-            Err(e) => {
-                log::warn!("{href}: {e}: showing a page saying so");
-                let page = failed_page(&e.to_string());
-                let failed = ContentDocument {
+        let styled = match self.styled.entry(spine_index) {
+            std::collections::hash_map::Entry::Occupied(kept) => kept.into_mut(),
+            std::collections::hash_map::Entry::Vacant(slot) => {
+                let href = self.book.spine()[spine_index].clone();
+                let bytes = self.book.content_document(spine_index).unwrap_or_default();
+                let document = ContentDocument {
                     href: &href,
-                    bytes: page.as_bytes(),
+                    bytes: &bytes,
                 };
-                self.engine
-                    .paginate(failed, &self.book, &settings, viewport)
-                    .expect("the failed-chapter page lays out")
+                let styled = self.engine.style(document, &self.book).unwrap_or_else(|e| {
+                    log::warn!("{href}: {e}: showing a page saying so");
+                    let page = failed_page(&e.to_string());
+                    let failed = ContentDocument {
+                        href: &href,
+                        bytes: page.as_bytes(),
+                    };
+                    self.engine
+                        .style(failed, &self.book)
+                        .expect("the failed-chapter page parses")
+                });
+                slot.insert(styled)
             }
-        }
+        };
+        self.engine.restyle(styled, &key.typography, key.viewport)
     }
 }
 

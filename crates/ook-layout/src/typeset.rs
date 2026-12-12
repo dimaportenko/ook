@@ -26,6 +26,7 @@ use std::borrow::Cow;
 use std::cmp::Reverse;
 use std::collections::HashMap;
 use std::ops::Range;
+use std::time::Instant;
 
 use ook_core::Typography;
 use parley::{
@@ -34,11 +35,12 @@ use parley::{
     StyleProperty,
 };
 
+use crate::Spans;
 use crate::blocks::{Block, BlockTree, Image, InlineStyle, Marker, ReplacedBlock, Span, TextBlock};
 use crate::fonts::{Family, FontLibrary, is_default_ignorable};
 use crate::hyphenate::SOFT_HYPHEN;
 use crate::page::{Glyph, GlyphRun, LinkFragment, Page, PageImage, PageMark, Segment};
-use crate::style::{BASE_FONT_SIZE, Break, Caps, TextAlign, VerticalAlign};
+use crate::style::{Break, Caps, TextAlign, VerticalAlign, body_size};
 
 /// The size of the area a chapter is laid out for, in points.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -66,7 +68,7 @@ impl Geometry {
     /// ook-reader's column: as wide as the page less two gutters scaled by the margin setting,
     /// but no wider than the line-length setting, centred.
     fn new(viewport: Viewport, settings: &Typography, fonts: &FontLibrary) -> Geometry {
-        let body = BASE_FONT_SIZE * settings.font_size as f32 / 100.0;
+        let body = body_size(settings);
         let gutter = (PAGE_GUTTER * settings.page_margins as f32 / 100.0).max(hanging_room(fonts, body));
         let max = settings.max_line_length as f32 * fonts.ch(body);
         let column = (viewport.width - 2.0 * gutter).min(max).max(1.0);
@@ -87,9 +89,13 @@ pub(crate) fn paginate(
     settings: &Typography,
     viewport: Viewport,
     document: &str,
+    spans: &mut Spans,
 ) -> Vec<Page> {
+    let start = Instant::now();
     let geometry = Geometry::new(viewport, settings, fonts);
     let plan = Planner::plan(tree, fonts, lcx, geometry, document);
+    let planned = Instant::now();
+    spans.typeset = planned - start;
     let mut p = Paginator {
         fonts,
         lcx,
@@ -115,7 +121,9 @@ pub(crate) fn paginate(
     while at < plan.events.len() {
         at = p.event(at);
     }
-    p.finish()
+    let pages = p.finish();
+    spans.paginate = planned.elapsed();
+    pages
 }
 
 fn new_page(viewport: Viewport) -> Page {

@@ -25,13 +25,15 @@
 //! library's database as it opens and saved on each change. The header's "Aa" button opens the
 //! reading settings panel ([`panel`]) below it. A theme change repaints the pages on the worker,
 //! with no layout, and the view swaps the page, the paper and the chrome to the new theme in one
-//! frame, once the page on screen's new raster is in.
+//! frame, once the page on screen's new raster is in. A typography step ([`stepper`], #204) lays
+//! the window out again under a new key, restyling the worker's kept blocks with no parse, and
+//! lands on the reading position's page, the old page's pixels kept over it until it's drawn.
 
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use ook_core::page_label;
-use ook_core::{ReadingSettings, Spot, Theme, TocEntry};
+use ook_core::{ReadingSettings, Spot, Theme, TocEntry, Typography};
 use ook_layout::Viewport;
 use rune::{
     Align, App, AppSpec, ColorScheme, Current, Cursor, Cx, El, GesturePhase, Icon, Key, KeyEvent, Link, LinkPaint,
@@ -48,6 +50,7 @@ mod import;
 mod library;
 mod panel;
 mod slide;
+mod stepper;
 mod strip;
 #[cfg(feature = "testing")]
 pub mod testing;
@@ -57,7 +60,7 @@ mod theme;
 pub use book::Holds;
 pub use book::{Book, Followed, Opening, Status};
 #[cfg(feature = "testing")]
-pub use book::{FirstOpen, ThemeChange};
+pub use book::{FirstOpen, ThemeChange, TypographyChange};
 use book::{ImageLayer, OpeningWatch};
 #[doc(hidden)]
 pub use gate::Gate;
@@ -379,6 +382,31 @@ pub(crate) fn choose_theme(s: &mut State, theme: Theme, tx: &mut Tx) {
     tx.instant();
 }
 
+/// The reader stepped a typography setting to `typography` (#204): it's saved, and the book (if
+/// one is open) lays its window out again under it, the page on screen staying until its chapter
+/// is laid out, then landing on the reading position (`Book::set_typography`). A selection on
+/// the page goes: its text moves (#201's overlap table). A step to what the reader already has
+/// does nothing: two presses on + at 225 % in one frame (two clicks, two screen-reader presses)
+/// both run against the panel drawn at 225 %, and the second asks for 250 % again (#212's review).
+pub(crate) fn choose_typography(s: &mut State, typography: Typography, tx: &mut Tx) {
+    if typography == s.settings.typography {
+        return;
+    }
+    #[cfg(feature = "testing")]
+    let release = std::time::Instant::now();
+    s.settings.typography = typography;
+    library::save_settings(s);
+    #[cfg(feature = "testing")]
+    let saved = std::time::Instant::now();
+    if let Some(book) = &mut s.book {
+        book.set_typography(typography);
+        #[cfg(feature = "testing")]
+        book.mark_typography_steps([release, saved]);
+    }
+    tx.clear_text_selection();
+    tx.instant();
+}
+
 /// Draws the screens in the theme they should show now, once a frame from `poll`: the reader's,
 /// or the book's while it waits for the swap. The kit follows (built at the change, or here),
 /// and so does the window's own chrome: the macOS window's appearance (the titlebar and its
@@ -427,7 +455,7 @@ fn open(s: &mut State, opening: Result<Opening, String>, tx: &mut Tx) {
     s.book = Some(match opening {
         Ok(opening) => Book::open_held(
             opening,
-            s.settings.theme,
+            s.settings,
             s.services.neighbour_gate.clone(),
             holds(&s.services),
             wake,
@@ -522,7 +550,7 @@ fn setup(s: &mut State, wake: Waker) {
     if let Some(opening) = s.launch.take() {
         s.book = Some(Book::open_held(
             opening,
-            s.settings.theme,
+            s.settings,
             s.services.neighbour_gate.clone(),
             holds(&s.services),
             wake.clone(),
