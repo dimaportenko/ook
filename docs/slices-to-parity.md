@@ -330,24 +330,25 @@ parley follows the version the pinned Rune uses (0.12 with the spike's pin). `oo
 
 **Platforms:** macOS, iOS. **Depends on:** 4, 6.
 
-**Scope**: all of [Decide how themes and reading settings reach the native app](https://github.com/dimaportenko/ook/issues/18).
-- `ook-core`: port `settings` (steppers, clamps, defaults and slugs; the CSS-generation code is dropped), plus a `settings` table migration. Settings are global and saved on every change.
-- Bundled faces: Literata, plus Charter, Source Sans 3 and Fira Sans, each in four styles, with their licences.
-- `Theme` gains an `accent`. The rune-kit `Kit` is built with `Kit::from_palette` and rebuilt when the theme changes, and every screen follows it.
-- A Settings screen with a "Reader theme" section (the AI section comes in slice 10). An in-reader reading-settings panel with `Select` and our own −/+ stepper.
+**Scope**: all of [Decide how themes and reading settings reach the native app](https://github.com/dimaportenko/ook/issues/18). Spec: [#201](https://github.com/dimaportenko/ook/issues/201), which starts with the Rune bump slice 7 owed (#202: anomalyco/rune#6463 and #6665 are fixed upstream; rule 13's re-checks go to #207 and #208) and folds in #170 (Acknowledgements and third-party notices).
+- `ook-core`: port `settings` (steppers, clamps, defaults and slugs; the CSS-generation code is dropped), plus a `settings` table migration (one row, ook-reader's slugs; each field falls back to its default on its own). Settings are global and saved on every change, in memory only for a loose book with no data folder.
+- Bundled faces: Literata, plus Charter (Bitstream's licence, #201 decision 10), Source Sans 3 and Fira Sans, each in four styles, with their licences. Under Publisher the generic `sans-serif` is Source Sans 3 (#201 decision 3). A chosen face leads every non-monospace run, with the book's embedded families after it as per-character fallback only, then Literata and Plex Mono; `monospace` stays Plex Mono. Line length is in `ch` of the body's face (ADR-0002 addendum).
+- `Theme` gains an `accent`. The rune-kit `Kit` is built with `Kit::from_palette` and rebuilt when the theme changes, and every screen follows it. On macOS the window's colour scheme follows the theme, and on iOS the status bar. Images draw as they are on Night, and links stay in the ink (#201 decisions 4 and 5).
+- A Settings screen, from a gear in the library's header, with "Reader theme" and "Acknowledgements" sections, laid out as ook-reader's (the AI section comes in slice 10). An in-reader **reading settings panel**: a popover from an "Aa" button in the book's header, beside the ToC button, never open with the ToC (#201 decisions 1 and 2), with `Select` and our own −/+ stepper (rune-kit's `NumberField` is an editable text field).
 - Live apply with cost tiers:
-  - a theme change only re-rasters
-  - a typography change or a resize re-applies `ReadingSettings` over the cached cascade and re-lays out off the UI thread; the latest change wins, the old page stays until the new one is ready, and the new page snaps in
+  - a theme change only re-rasters, and the page, header and panel switch together in the frame the current page's new raster lands; the layout key leaves the theme out
+  - a typography change or a resize re-applies `ReadingSettings` over the cached cascade (the cascade is settings-free, and the worker keeps each window chapter's styled blocks, so a change never re-parses) and re-lays out off the UI thread; the latest change wins, the old page stays until the new one is ready, and the new page snaps in
   - the position holds throughout
 
 **Tests:**
-- Ported: the `settings` stepper and clamp tests.
-- Examples: `theme_change_does_not_relayout`, `typography_change_reuses_cascade`.
-- Headless: `font_size_change_keeps_anchor`, `rapid_changes_latest_wins`, `settings_persist_across_restart`, `chrome_follows_theme`.
+- Ported: the `settings` stepper, clamp, slug and table tests.
+- Examples: `theme_change_does_not_relayout`, `typography_change_reuses_cascade`, and the property `restyled_layout_equals_fresh_layout`.
+- Headless: `font_size_change_keeps_anchor`, `rapid_changes_latest_wins`, `settings_persist_across_restart`, `chrome_follows_theme`, `theme_change_swaps_page_and_chrome_in_one_frame`, and the panel's input rows (#201, "Input overlaps").
 - Golden PNGs: `golden/p1_night_literata.png`, `golden/p1_sepia_fira.png`, `golden/p1_day_charter_large.png`.
-- a11y golden `a11y/settings.json`.
+- a11y goldens `a11y/settings.json` and `a11y/reading_settings_panel.json`.
+- `notices_cover_every_locked_crate`: the generated notices (`just notices`, cargo-about) name every crate, font and hyphenation pattern shipped.
 
-**By hand:** step every control on macOS and on an iOS device. On the device, record the typography-change time on a long chapter, and check that the panel draws 0 frames at rest.
+**By hand:** step every control on macOS and on an iOS device. An agent measures on the iPhone (#207), each from the control's release to the first frame drawing the result: a theme change under 100 ms; a typography change under 250 ms on the longest chapter (Eliot's `poetry.xhtml`); five quick steps under 400 ms from the last; 0 raster waits in 5 turns after a change; the panel, its open listbox and the Settings screen at 0 frames at rest; the first open under non-default settings under 300 ms; the settings save p99 under 2 ms. Rule 13 after #202's bump: frames at rest and the #133 footprint are re-measured in #207, and the walk (#208) reruns the iOS selection and VoiceOver spot checks.
 
 ---
 
