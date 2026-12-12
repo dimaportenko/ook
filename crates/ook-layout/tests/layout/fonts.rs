@@ -720,6 +720,43 @@ fn zero_em(run: &GlyphRun) -> f32 {
     font.glyph_metrics(&[]).advance_width(glyph) / f32::from(font.metrics(&[]).units_per_em)
 }
 
+/// The room each side of the column keeps for a hanging hyphen is the body face's hyphen, but
+/// never narrower than Literata's (#205): under Publisher with a body in an embedded face whose
+/// hyphen is narrower (Charter's bytes, 0.32 em to Literata's 0.35 em), at 250 % and margins
+/// ×0.50 the gutter is still Literata's hyphen at the body size and a point.
+#[test]
+fn hanging_room_is_never_narrower_than_literatas() {
+    let d = open(CHAPTER_1);
+    let fonts = ook_testkit::workspace_root().join("crates/ook-layout/fonts");
+    let charter = std::fs::read(fonts.join("Charter-Regular.ttf")).unwrap();
+    let book = Patched {
+        book: &d.book,
+        css: r#"@font-face { font-family: "Fixture Narrow"; src: url(../fonts/narrow.ttf); }"#,
+        files: vec![("EPUB/fonts/narrow.ttf", charter)],
+    };
+    let xhtml = r#"<html xmlns="http://www.w3.org/1999/xhtml"><head><link rel="stylesheet" href="../css/book.css"/></head><body style="font-family: 'Fixture Narrow', serif"><p style="text-align: left; text-indent: 0">Narrow.</p></body></html>"#;
+    let document = ContentDocument {
+        href: CHAPTER_1,
+        bytes: xhtml.as_bytes(),
+    };
+    let mut engine = ReaderEngine::new();
+    engine.register_book_fonts(&BookFonts::of(&d.book), &book);
+    let settings = Typography {
+        font_size: 250,
+        page_margins: 50,
+        ..Typography::default()
+    };
+    let chapter = engine.paginate(document, &book, &settings, VIEWPORT).unwrap();
+    assert_eq!(faces(&chapter, "Narrow"), [CHARTER]);
+    let literata = std::fs::read(fonts.join("Literata-Regular.ttf")).unwrap();
+    let font = swash::FontRef::from_index(&literata, 0).unwrap();
+    let hyphen = font.glyph_metrics(&[]).advance_width(font.charmap().map('\u{2010}'))
+        / f32::from(font.metrics(&[]).units_per_em);
+    let gutter = chapter.pages()[0].rects[0][0];
+    let room = hyphen * 40.0 + 1.0;
+    assert!((gutter - room).abs() < 0.01, "gutter {gutter}, Literata's room {room}");
+}
+
 #[test]
 fn line_length_measures_in_the_body_face() {
     // A window wide enough that the line length sets the column: its width is 70 `ch` of the

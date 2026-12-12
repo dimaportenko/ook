@@ -38,7 +38,10 @@ const PANEL_GAP: f32 = 8.0;
 /// The width of a row's label column, so the controls line up.
 const LABEL_WIDTH: f32 = 96.0;
 
-/// Closes the panel, and its listboxes with it.
+/// Closes the panel, and its listboxes with it. No headless test reaches the two listbox
+/// resets: while a listbox is open Rune's modal takes every press, key and screen-reader action
+/// outside it and closes the listbox itself first (#213's review). They're kept so a panel never
+/// reopens on a listbox left open.
 pub(crate) fn close(s: &mut State) {
     s.panel_open = false;
     s.theme_select = SelectState::new();

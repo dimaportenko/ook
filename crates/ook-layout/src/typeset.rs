@@ -522,6 +522,8 @@ impl<'t> Planner<'t, '_> {
         let synthesized: Vec<&Span> = (block.spans.iter().zip(&span_stacks))
             .filter(|(s, stack)| {
                 let first = stack.as_deref().unwrap_or(&block_stack).first();
+                // Bold is weight 600 and up: CSS's matching for a family with 400 and 700 faces,
+                // as every bundled one has; an embedded family with other weights can differ.
                 let bold = s.style.font_weight >= 600;
                 s.style.features.caps != Caps::Normal && !first.is_some_and(|f| f.smcp(bold, s.style.italic))
             })

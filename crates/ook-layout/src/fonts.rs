@@ -516,8 +516,8 @@ fn merge(families: &mut HashMap<String, Family>, registered: Vec<Registered>) {
     }
 }
 
-/// Registers a family's faces; its name, and whether its regular face (the first) has `smcp` and
-/// how wide its `0` is.
+/// Registers a family's faces (regular, italic, bold, bold italic, in that order); its name,
+/// whether each face has `smcp`, and its regular face's `0` and hyphen widths.
 fn register(cx: &mut FontContext, faces: &[&'static [u8]; 4]) -> Family {
     let mut name = None;
     for bytes in faces {
