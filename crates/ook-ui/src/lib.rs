@@ -17,9 +17,9 @@
 //! The chrome is always shown (#198): a header row at the top of the safe area with a close
 //! button, the chapter label and a ToC button, and the page sits below it, never under it. The
 //! ToC button opens the ToC in a popover, and picking an entry jumps to it, `#fragment` included.
-//! A tap or click in the centre of the page does nothing. What a press, a drag or a key on the page means is
-//! decided in one place, the gesture arbiter ([`gesture`], ADR-0005); the page's handlers only
-//! translate.
+//! A tap or click in the centre of the page does nothing. What a press, a drag or a key on the
+//! page means is decided in one place, the gesture arbiter ([`gesture`], ADR-0005); the page's
+//! handlers only translate.
 
 use std::path::PathBuf;
 use std::sync::Arc;

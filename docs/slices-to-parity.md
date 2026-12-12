@@ -189,13 +189,13 @@ parley follows the version the pinned Rune uses (0.12 with the spike's pin). `oo
   - `turn_back_across_chapter_lands_on_last_page`
   - `turn_into_unlaid_neighbour_completes`
   - `toc_jump_with_fragment`
-  - `centre_tap_toggles_chrome`
+  - `centre_tap_toggles_chrome` (superseded by #198: `centre_tap_does_nothing_and_the_chrome_stays`)
   - `chapter_label_follows_toc`
-  - a11y golden `a11y/book_chrome.json`
+  - a11y golden `a11y/book_chrome.json` (superseded by #198: the chrome is in `book_page.json`)
 
 **By hand:**
 - macOS: read across several chapter boundaries.
-- iOS device: the ToC is usable by touch, the safe areas are respected, frames at rest hold with the chrome shown and hidden, and cross-chapter turns cause no visible wait.
+- iOS device: the ToC is usable by touch, the safe areas are respected, frames at rest hold with the chrome shown (always, since #198; it was shown and hidden), and cross-chapter turns cause no visible wait.
 
 ---
 
@@ -299,7 +299,7 @@ parley follows the version the pinned Rune uses (0.12 with the spike's pin). `oo
 **Platforms:** macOS, iOS. **Depends on:** 4, 6.
 
 **Scope**: all of [Decide what link taps, footnotes and images do in the book view](https://github.com/dimaportenko/ook/issues/17). Spec: [#180](https://github.com/dimaportenko/ook/issues/180), which also folds in #175 (the `↩︎` back-link draws as a box: the fallback chain) and #133 (the iPhone memory trace), and decides #131 (closed, not built: slice 7 adds no job or update kind to the worker).
-- **Link regions** on `Page`, added to the gesture arbiter's tap order (ADR-0005). A tap on a link beats the edge zones and the chrome toggle. A finger swipe that starts on a link still turns the page; a mouse drag that starts on one selects, as anywhere on the page (rule 3). A long press on a link selects, with no link menu. A tap on a link while a selection exists clears the selection: the link row reads the selection at the press (as the swipe veto does); edge and centre taps wait for slice 9's deferral, as before (#180).
+- **Link regions** on `Page`, added to the gesture arbiter's tap order (ADR-0005). A tap on a link beats the edge zones (and, until #198, the chrome toggle). A finger swipe that starts on a link still turns the page; a mouse drag that starts on one selects, as anywhere on the page (rule 3). A long press on a link selects, with no link menu. A tap on a link while a selection exists clears the selection: the link row reads the selection at the press (as the swipe veto does); edge and centre taps wait for slice 9's deferral, as before (#180).
 - Rune hit-tests the links: each text layer carries Rune's link spans (`El::link`, `on_link`), and `on_link` only feeds the arbiter. Links aren't Tab stops yet (Space stays a turn key, and a press never focuses a layer); keyboard and VoiceOver activation is slice 9's (#180).
 - Internal links and noterefs jump through `resolve_internal_link` (a landing, as a ToC jump), with no back stack.
 - `http(s):` and `mailto:` open through Rune's `Tx::open_url`; headless tests read `Runtime::take_url_requests` (no `Platform` service). Other schemes are ignored. A target outside the spine, or a missing fragment, logs a warning.

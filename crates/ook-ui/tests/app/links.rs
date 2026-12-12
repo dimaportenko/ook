@@ -139,9 +139,9 @@ fn back_tab(rt: &mut Rt) {
     settle(rt);
 }
 
-/// Whether the chrome went: it's always shown (#198), and nothing on the page hides it.
-fn chrome_gone(rt: &Rt) -> bool {
-    rt.presented("chrome").is_none()
+/// Whether the chrome is shown: it's always, and nothing on the page hides it (#198).
+fn chrome_shown(rt: &Rt) -> bool {
+    rt.presented("chrome").is_some()
 }
 
 /// What the app asked the platform to open since the last call.
@@ -323,7 +323,7 @@ fn external_link_opens_via_platform() {
     let at = link(&rt, href);
     tap(&mut rt, at);
     assert_eq!(opened(&mut rt), [href]);
-    assert_eq!((shown(&rt), chrome_gone(&rt)), (spot(CHAPTER_1, 0), false));
+    assert_eq!((shown(&rt), chrome_shown(&rt)), (spot(CHAPTER_1, 0), true));
 }
 
 /// An email link goes to the platform (Mail).
@@ -333,7 +333,7 @@ fn mailto_opens_via_platform() {
     let at = link(&rt, "mailto:reader@example.com");
     tap(&mut rt, at);
     assert_eq!(opened(&mut rt), ["mailto:reader@example.com"]);
-    assert_eq!((shown(&rt), chrome_gone(&rt)), (spot(CHAPTER_1, 0), false));
+    assert_eq!((shown(&rt), chrome_shown(&rt)), (spot(CHAPTER_1, 0), true));
 }
 
 /// Any other scheme opens nothing (Rune refuses all but `http`, `https` and `mailto`), and the
@@ -345,7 +345,7 @@ fn unsupported_scheme_opens_nothing() {
         let at = link(&rt, href);
         tap(&mut rt, at);
         assert_eq!(opened(&mut rt), Vec::<String>::new(), "{href}");
-        assert_eq!((shown(&rt), chrome_gone(&rt)), (spot(CHAPTER_1, 0), false), "{href}");
+        assert_eq!((shown(&rt), chrome_shown(&rt)), (spot(CHAPTER_1, 0), true), "{href}");
     }
 }
 
@@ -361,7 +361,7 @@ fn empty_fragment_link_does_nothing() {
     let at = link(&rt, "#");
     tap(&mut rt, at);
     assert_eq!(opened(&mut rt), Vec::<String>::new());
-    assert_eq!((shown(&rt), chrome_gone(&rt)), (here, false));
+    assert_eq!((shown(&rt), chrome_shown(&rt)), (here, true));
     assert_eq!(rt.state.book().unwrap().position().cloned(), position);
 }
 
@@ -374,7 +374,7 @@ fn link_outside_spine_does_nothing() {
         let at = centre(piece(&rt, "outside.xhtml", k));
         tap(&mut rt, at);
         assert_eq!(opened(&mut rt), Vec::<String>::new(), "piece {k}");
-        assert_eq!((shown(&rt), chrome_gone(&rt)), (spot(CHAPTER_1, 0), false), "piece {k}");
+        assert_eq!((shown(&rt), chrome_shown(&rt)), (spot(CHAPTER_1, 0), true), "piece {k}");
     }
 }
 
@@ -581,7 +581,7 @@ fn middle_click_on_link_does_nothing() {
         rt.button_up(x, y, PointerButton::Middle);
         settle(&mut rt);
         assert_eq!(opened(&mut rt), Vec::<String>::new(), "{href}");
-        assert_eq!((shown(&rt), chrome_gone(&rt)), (spot(CHAPTER_1, 0), false), "{href}");
+        assert_eq!((shown(&rt), chrome_shown(&rt)), (spot(CHAPTER_1, 0), true), "{href}");
     }
 }
 
@@ -676,7 +676,7 @@ fn image_link_tap_follows() {
         ] {
             follow(&mut rt, at);
             assert_eq!(opened(&mut rt), [ORNAMENT], "{at:?}");
-            assert_eq!((shown(&rt), chrome_gone(&rt)), (spot(CHAPTER_1, 0), false), "{at:?}");
+            assert_eq!((shown(&rt), chrome_shown(&rt)), (spot(CHAPTER_1, 0), true), "{at:?}");
         }
     }
 }
@@ -715,7 +715,7 @@ fn mouse_drag_across_image_link_does_not_follow() {
     rt.pointer_up(x, y);
     settle(&mut rt);
     assert_eq!(opened(&mut rt), Vec::<String>::new());
-    assert_eq!((shown(&rt), chrome_gone(&rt)), (spot(CHAPTER_1, 0), false));
+    assert_eq!((shown(&rt), chrome_shown(&rt)), (spot(CHAPTER_1, 0), true));
 }
 
 /// An image link isn't a Tab stop (links aren't until slice 9), and a click on it doesn't focus
@@ -803,7 +803,7 @@ fn long_press_on_image_link_follows_nothing() {
     rt.touch(1, TouchPhase::Ended, x, y, 72.0 * FRAME);
     settle(&mut rt);
     assert_eq!(opened(&mut rt), Vec::<String>::new());
-    assert_eq!((shown(&rt), chrome_gone(&rt)), (spot(CHAPTER_1, 0), false));
+    assert_eq!((shown(&rt), chrome_shown(&rt)), (spot(CHAPTER_1, 0), true));
 }
 
 /// **Ignored: a Rune gap.** A mouse click held for the long press (0.5 s) on a text link still
