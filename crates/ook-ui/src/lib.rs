@@ -25,7 +25,9 @@
 //! library's database as it opens and saved on each change. The header's "Aa" button opens the
 //! reading settings panel ([`panel`]) below it. A theme change repaints the pages on the worker,
 //! with no layout, and the view swaps the page, the paper and the chrome to the new theme in one
-//! frame, once the page on screen's new raster is in.
+//! frame, once the page on screen's new raster is in. A typography step ([`stepper`], #204) lays
+//! the window out again under a new key, restyling the worker's kept blocks with no parse, and
+//! lands on the reading position's page, the old page's pixels kept over it until it's drawn.
 
 use std::path::PathBuf;
 use std::sync::Arc;

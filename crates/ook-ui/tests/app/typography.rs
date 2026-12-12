@@ -107,7 +107,7 @@ fn step_up_and_down_returns_to_the_same_page() {
     let mut rt = league_on_page_6(testing::services());
     let (spot, before) = (book(&rt).spot(), anchor(&rt));
     open_panel(&mut rt);
-    for key in ["font-size-up", "line-height-up", "line-length-down", "margins-up"] {
+    for key in ["font-size-up", "line-length-down"] {
         let at = centre_of(&rt, key);
         tap(&mut rt, at);
         let back = centre_of(

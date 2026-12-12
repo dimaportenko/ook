@@ -538,6 +538,10 @@ fn sweep_book(path: &Path) -> BookReport {
     report
 }
 
+/// What a document's sweep gives: how long each page drawn with images took and which it was,
+/// its missing glyphs, and the bytes of its kept blocks.
+type Swept = (Vec<(Duration, String)>, Missing, usize);
+
 enum Outcome {
     Skipped(String),
     Failed(String),
@@ -553,7 +557,7 @@ fn sweep_document(
     document: ContentDocument<'_>,
     resources: &dyn ResourceResolver,
     engine: &mut ReaderEngine,
-) -> Result<(Vec<(Duration, String)>, Missing, usize), Outcome> {
+) -> Result<Swept, Outcome> {
     let settings = Typography::default();
     let blocks = engine.blocks(document, resources, &settings).map_err(layout_error)?;
     let mut styled = engine.style(document, resources).map_err(layout_error)?;
