@@ -1371,12 +1371,17 @@ impl Paginator<'_, '_> {
         let notdef = face.map_or(0.0, |f| f.glyph_metrics(&run.coords).scale(run.size).advance_width(0));
         let p = &self.fonts.placeholder;
         let width = p.advance * run.size;
+        // Plex's own bold or italic where the run is one (a real face of the run's, or one it
+        // synthesizes), so the placeholder matches its neighbours' weight and slant.
+        let attributes = face.map(|f| f.attributes());
+        let bold = run.embolden || attributes.is_some_and(|a| a.weight().0 >= 600);
+        let italic = run.skew.is_some() || attributes.is_some_and(|a| a.style() != swash::Style::Normal);
         let placeholder = GlyphRun {
-            font: p.font.clone(),
+            font: p.face(bold, italic),
             size: run.size,
             coords: Vec::new(),
-            embolden: run.embolden,
-            skew: run.skew,
+            embolden: false,
+            skew: None,
             glyphs: (notdefs.iter())
                 .map(|g| Glyph {
                     id: p.glyph,

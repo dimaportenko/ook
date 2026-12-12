@@ -200,6 +200,29 @@ fn back_link_arrow_draws_a_glyph_not_a_box() {
     );
 }
 
+/// The placeholder matches its neighbours: in bold or italic text it's Plex Mono's bold or
+/// italic face (read off the run's font), and it carries more ink in bold than in regular.
+#[test]
+fn placeholder_matches_its_runs_weight_and_style() {
+    let chapter = page_of(&format!(
+        "<p>{ALEF}</p><p><b>{ALEF}</b></p><p><i>{ALEF}</i></p><p><b><i>{ALEF}</i></b></p>"
+    ));
+    let page = &chapter.pages()[0];
+    let id = glyph_id(page, PLEX, PLACEHOLDER);
+    let attributes: Vec<(u16, bool)> = (page.runs.iter())
+        .filter(|r| r.source.is_empty() && r.glyphs.iter().any(|g| g.id == id))
+        .map(|r| {
+            let font = swash::FontRef::from_index(r.font.data.data(), r.font.index as usize).unwrap();
+            assert!(!r.embolden && r.skew.is_none(), "real faces, not synthesis");
+            (
+                font.attributes().weight().0,
+                font.attributes().style() != swash::Style::Normal,
+            )
+        })
+        .collect();
+    assert_eq!(attributes, [(400, false), (700, false), (400, true), (700, true)]);
+}
+
 /// A missing combining mark is listed alone, not with the letter it sits on, which draws (the
 /// report says which code point a font would have to add): Ulysses' `h̸` (U+0338, in no
 /// bundled face).
@@ -269,6 +292,23 @@ fn missing_glyphs_are_logged_once_per_chapter() {
         "{}",
         missing[0]
     );
+}
+
+/// The debug log names at most 20 code points, then how many more.
+#[test]
+fn missing_glyph_log_is_capped() {
+    let chars: String = ('\u{05d0}'..='\u{05ea}').take(25).collect();
+    let doc = format!(r#"<html xmlns="http://www.w3.org/1999/xhtml"><body><p>{chars}</p></body></html>"#);
+    let logs = support::capture_logs(|| {
+        let mut engine = ReaderEngine::new();
+        let settings = ReadingSettings::default();
+        engine
+            .paginate(support::doc(doc.as_bytes()), &NoResources, &settings, VIEWPORT)
+            .unwrap();
+    });
+    let line = logs.iter().find(|l| l.contains("no face has")).expect("logged");
+    assert_eq!(line.matches("U+05").count(), 20, "{line}");
+    assert!(line.contains("and 5 more"), "{line}");
 }
 
 /// The page at scale 2.

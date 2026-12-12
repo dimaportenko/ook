@@ -182,9 +182,14 @@ impl ReaderEngine {
         if missing.is_empty() || !self.logged_missing.insert(href.to_owned()) {
             return;
         }
-        let list: Vec<String> = (missing.iter())
+        const SHOWN: usize = 20;
+        let mut list: Vec<String> = (missing.iter())
+            .take(SHOWN)
             .map(|(c, n)| format!("U+{:04X} {c} ×{n}", u32::from(*c)))
             .collect();
+        if missing.len() > SHOWN {
+            list.push(format!("and {} more", missing.len() - SHOWN));
+        }
         log::warn!("{href}: no face has {}: each drawn as a placeholder", list.join(", "));
     }
 

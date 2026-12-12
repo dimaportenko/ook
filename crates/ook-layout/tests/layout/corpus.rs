@@ -174,6 +174,13 @@ const MISSING_GLYPHS: &str = "crates/ook-layout/tests/layout/missing-glyphs.txt"
 #[ignore = "corpus sweep: run with `just corpus`"]
 fn corpus_missing_glyphs_within_baseline() {
     let (reports, _, _) = sweep();
+    // A failed document drops its counts, so they'd read as a fall: say so instead.
+    let failed: usize = reports.iter().map(|r| r.failures.len()).sum();
+    assert_eq!(
+        failed, 0,
+        "the sweep failed ({failed} failures, see corpus_every_document_lays_out_and_keeps_its_anchors): \
+         the missing-glyph ratchet was not evaluated"
+    );
     let path = ook_testkit::workspace_root().join(MISSING_GLYPHS);
     let text = std::fs::read_to_string(&path).unwrap_or_default();
     let baseline = parse_baseline(&text);
