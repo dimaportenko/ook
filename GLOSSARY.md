@@ -129,7 +129,7 @@ A font the **publication** ships and its stylesheets name. It sets the book's te
 _Avoid_: Web font, custom font, publisher font
 
 **Missing glyph**:
-A character that neither the font it's set in nor any bundled face can draw, shown as an empty box. Invisible formatting characters are never missing glyphs: they draw nothing.
+A character that neither the font it's set in nor any bundled face can draw. It's drawn as a placeholder, `�`, never the face's blank box, so the reader notices it and can ask for a font (#185). Invisible formatting characters are never missing glyphs: they draw nothing.
 _Avoid_: Tofu, box, notdef
 
 **Reader-owned property**:

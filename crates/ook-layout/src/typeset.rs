@@ -35,7 +35,7 @@ use parley::{
 };
 
 use crate::blocks::{Block, BlockTree, Image, InlineStyle, Marker, ReplacedBlock, Span, TextBlock};
-use crate::fonts::{Family, FontLibrary};
+use crate::fonts::{Family, FontLibrary, is_default_ignorable};
 use crate::hyphenate::SOFT_HYPHEN;
 use crate::page::{Glyph, GlyphRun, LinkFragment, Page, PageImage, PageMark, Segment};
 use crate::style::{BASE_FONT_SIZE, Break, Caps, TextAlign, VerticalAlign};
@@ -130,6 +130,7 @@ fn new_page(viewport: Viewport) -> Page {
         segments: Vec::new(),
         links: Vec::new(),
         images: Vec::new(),
+        missing: Vec::new(),
     }
 }
 
@@ -1350,6 +1351,58 @@ impl Paginator<'_, '_> {
         Some((x, advance))
     }
 
+    /// Draws the **missing glyphs** of the page's glyph run `drawn` (#185): each `.notdef`
+    /// (glyph 0) in it becomes the placeholder, `�` from Plex Mono
+    /// ([`Placeholder`](crate::fonts::Placeholder)), at the run's size, centred where the
+    /// `.notdef` was (the shaped advance is kept, so lines and anchors don't move). `missing` is
+    /// the text of each cluster with a `.notdef`: its chars the run's face has no glyph for, but
+    /// for invisible formatting ones, go to [`Page::missing`]. The user's decision on #180: a
+    /// reader should notice a missing character, not see a blank box, and be able to ask for a
+    /// font. Like a list marker, the placeholder is drawn only: no page text, no char rect, no
+    /// segment.
+    fn draw_missing(&mut self, drawn: usize, missing: &[&str]) {
+        let run = &mut self.page.runs[drawn];
+        let notdefs: Vec<Glyph> = run.glyphs.iter().filter(|g| g.id == 0).copied().collect();
+        if notdefs.is_empty() {
+            return;
+        }
+        run.glyphs.retain(|g| g.id != 0);
+        let face = swash::FontRef::from_index(run.font.data.data(), run.font.index as usize);
+        let notdef = face.map_or(0.0, |f| f.glyph_metrics(&run.coords).scale(run.size).advance_width(0));
+        let p = &self.fonts.placeholder;
+        let width = p.advance * run.size;
+        let placeholder = GlyphRun {
+            font: p.font.clone(),
+            size: run.size,
+            coords: Vec::new(),
+            embolden: run.embolden,
+            skew: run.skew,
+            glyphs: (notdefs.iter())
+                .map(|g| Glyph {
+                    id: p.glyph,
+                    x: g.x + (notdef - width) / 2.0,
+                    y: g.y,
+                })
+                .collect(),
+            path: run.path.clone(),
+            // No source text: the placeholder isn't the book's.
+            source: run.source.start..run.source.start,
+        };
+        for text in missing {
+            let visible = || text.chars().filter(|&c| !is_default_ignorable(c));
+            // The chars the face lacks: not the base a missing combining mark sits on.
+            let lacks: Vec<char> = visible()
+                .filter(|&c| face.is_none_or(|f| f.charmap().map(c) == 0))
+                .collect();
+            if lacks.is_empty() {
+                self.page.missing.extend(visible());
+            } else {
+                self.page.missing.extend(lacks);
+            }
+        }
+        self.page.runs.push(placeholder);
+    }
+
     /// Adds one line of `text` (text block `index`) to the page with its top at `top`: its glyph
     /// runs, its chars with a box each, then a `'\n'`.
     fn place_line(&mut self, line: &parley::Line<'_, ()>, text: &Text<'_>, index: usize, top: f32) {
@@ -1417,6 +1470,9 @@ impl Paginator<'_, '_> {
                 path: block.path.clone(),
                 source: block.source[chars.at(start)]..block.source[chars.at(end)],
             });
+            let drawn = self.page.runs.len() - 1;
+            // The text of the clusters no face in the stack has.
+            let mut missing = Vec::new();
             // A run can span several glyph runs; carry on where the last one stopped.
             let skip = consumed.entry(run.index()).or_default();
             let mut x = gr.offset();
@@ -1440,10 +1496,14 @@ impl Paginator<'_, '_> {
                         *slot = Some([x + dx, top, advance, height]);
                     }
                 }
+                if cluster.glyphs().any(|g| g.id == 0) {
+                    missing.push(&block.text[cluster.text_range()]);
+                }
                 x += advance;
                 n += 1;
             }
             *skip += n;
+            self.draw_missing(drawn, &missing);
             // The glyph run of the char before the line's soft hyphen draws the hyphen after it,
             // and its decorations run under the hyphen too. (One parley run can be several glyph
             // runs, one per style: `infor<i>mation</i>`'s soft hyphen is in the italic one.)

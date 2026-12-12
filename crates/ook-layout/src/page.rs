@@ -30,6 +30,11 @@ pub struct Page {
     /// The images on the page, in reading order (#182): each **replaced block** and each image
     /// inline in a line. They have no page text.
     pub images: Vec<PageImage>,
+    /// The page's **missing glyphs** (#185): each char of its text that no face in its font
+    /// stack has, in drawing order, once per place it's drawn. Each draws a placeholder (`�`),
+    /// not the face's blank box; an invisible formatting char beside one isn't listed. (A list
+    /// marker is digits, Latin letters and `.`, which Literata, at the end of every stack, has.)
+    pub missing: Vec<char>,
 }
 
 /// An image on a [`Page`] (#182): where it's drawn, the element it came from (a page that
@@ -139,7 +144,7 @@ impl Page {
 
     /// Every part of the page that grows as lines are added. The destructuring names each
     /// field, so a new one doesn't compile until it's sorted into a part or the size.
-    fn parts(&self) -> [&dyn Part; 7] {
+    fn parts(&self) -> [&dyn Part; 8] {
         let Page {
             width: _,
             height: _,
@@ -152,11 +157,12 @@ impl Page {
             // Regions grow piece by piece: [`Page::mark`] counts them itself.
             links: _,
             images,
+            missing,
         } = self;
-        [runs, fills, text, rects, soft_breaks, segments, images]
+        [runs, fills, text, rects, soft_breaks, segments, images, missing]
     }
 
-    fn parts_mut(&mut self) -> [&mut dyn Part; 7] {
+    fn parts_mut(&mut self) -> [&mut dyn Part; 8] {
         let Page {
             width: _,
             height: _,
@@ -168,8 +174,9 @@ impl Page {
             segments,
             links: _,
             images,
+            missing,
         } = self;
-        [runs, fills, text, rects, soft_breaks, segments, images]
+        [runs, fills, text, rects, soft_breaks, segments, images, missing]
     }
 
     /// Whether anything is on the page yet: a line or an image.
@@ -181,7 +188,7 @@ impl Page {
 /// A [`Page`]'s contents' lengths, from [`Page::mark`]: its parts', and each link region's
 /// pieces'.
 #[derive(Clone, Debug)]
-pub(crate) struct PageMark([usize; 7], Vec<usize>);
+pub(crate) struct PageMark([usize; 8], Vec<usize>);
 
 /// A page part that only grows: a list or the text.
 trait Part {

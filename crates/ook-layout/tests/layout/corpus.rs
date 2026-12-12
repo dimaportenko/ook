@@ -2,7 +2,8 @@
 //! cascades with the book's own stylesheets (#156) and lays out at two viewports without a panic, and the text-anchor invariants hold.
 //! Each book gets its own engine with the book's embedded fonts registered, as the book view
 //! does at open (#183): the sweep prints each book's fonts, which loaded and which didn't and
-//! why, and how many glyphs drew as `.notdef` (glyph 0) at the first viewport.
+//! why. Its **missing glyphs** at the first viewport (#185), per code point, are held to a
+//! committed baseline, `missing-glyphs.txt`, as a ratchet: `corpus_missing_glyphs_within_baseline`.
 //! Each layout's first and last page are drawn, and every page with an image (#182), its images
 //! decoded from the book: the slowest such page is printed.
 //! Ignored: `just corpus` downloads the books into `./corpus` (gitignored) and runs it in
@@ -11,10 +12,11 @@
 use crate::support;
 
 use std::cell::RefCell;
+use std::collections::BTreeMap;
 use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use ook_core::{Publication, ReadingSettings, Theme};
@@ -36,6 +38,9 @@ const VIEWPORTS: [Viewport; 2] = [
     },
 ];
 
+/// Missing glyphs: how many placeholders each code point draws.
+type Missing = BTreeMap<char, usize>;
+
 /// One book's sweep.
 struct BookReport {
     name: String,
@@ -49,13 +54,19 @@ struct BookReport {
     slowest_image_page: Option<(Duration, String)>,
     /// Its embedded fonts' sources: how each went (#183).
     fonts: Vec<FontLoad>,
-    /// Glyphs drawn as `.notdef` at the first viewport.
-    notdefs: usize,
+    /// Its missing glyphs at the first viewport (the second lays out the same chars): how many
+    /// placeholders each code point draws.
+    missing: Missing,
 }
 
-#[test]
-#[ignore = "corpus sweep: run with `just corpus`"]
-fn corpus_every_document_lays_out_and_keeps_its_anchors() {
+/// The sweep, once for the tests that read it, which `just corpus` runs side by side: each book's
+/// report, by name, and how long it took on how many threads.
+fn sweep() -> &'static (Vec<BookReport>, Duration, usize) {
+    static SWEEP: OnceLock<(Vec<BookReport>, Duration, usize)> = OnceLock::new();
+    SWEEP.get_or_init(sweep_corpus)
+}
+
+fn sweep_corpus() -> (Vec<BookReport>, Duration, usize) {
     let books = corpus_books();
     let quiet = quiet_panics();
     let start = Instant::now();
@@ -77,18 +88,25 @@ fn corpus_every_document_lays_out_and_keeps_its_anchors() {
 
     let mut reports = reports.into_inner().unwrap();
     reports.sort_by(|a, b| a.name.cmp(&b.name));
+    (reports, elapsed, workers)
+}
+
+#[test]
+#[ignore = "corpus sweep: run with `just corpus`"]
+fn corpus_every_document_lays_out_and_keeps_its_anchors() {
+    let (reports, elapsed, workers) = sweep();
     let (mut documents, mut skipped, mut failures) = (0, 0, 0);
     let (mut image_pages, mut slowest): (usize, Option<(Duration, String)>) = (0, None);
     let (mut with_fonts, mut fonts_loaded, mut fonts_failed) = (0, 0, 0);
-    for r in &reports {
+    for r in reports {
         eprintln!(
-            "{:<62} {:>4} docs {:>3} skipped {:>3} failed  {:>6.2} s  {:>5} .notdef",
+            "{:<62} {:>4} docs {:>3} skipped {:>3} failed  {:>6.2} s  {:>5} missing glyphs",
             r.name,
             r.documents,
             r.skipped.len(),
             r.failures.len(),
             r.time.as_secs_f64(),
-            r.notdefs,
+            r.missing.values().sum::<usize>(),
         );
         if !r.fonts.is_empty() {
             with_fonts += 1;
@@ -142,6 +160,127 @@ fn corpus_every_document_lays_out_and_keeps_its_anchors() {
         elapsed.as_secs_f64()
     );
     assert_eq!(failures, 0, "the corpus sweep found failures (listed above)");
+}
+
+/// The committed baseline of the corpus's missing glyphs (#185): a line per book and code point,
+/// with how many placeholders the book draws for it at the sweep's first viewport.
+const MISSING_GLYPHS: &str = "crates/ook-layout/tests/layout/missing-glyphs.txt";
+
+/// The corpus's missing glyphs never grow (#185), a ratchet: a count that rises, or a book or
+/// code point new to the baseline, fails; one that falls passes and asks for a re-bless, so the
+/// baseline only ever comes down. A book the corpus doesn't have (a failed download) is left
+/// out of the comparison and kept in the baseline. `OOK_BLESS=1` rewrites it from the sweep.
+#[test]
+#[ignore = "corpus sweep: run with `just corpus`"]
+fn corpus_missing_glyphs_within_baseline() {
+    let (reports, _, _) = sweep();
+    let path = ook_testkit::workspace_root().join(MISSING_GLYPHS);
+    let text = std::fs::read_to_string(&path).unwrap_or_default();
+    let baseline = parse_baseline(&text);
+    let swept: BTreeMap<&str, &BTreeMap<char, usize>> = reports.iter().map(|r| (r.name.as_str(), &r.missing)).collect();
+
+    let (mut rose, mut fell) = (Vec::new(), Vec::new());
+    for (book, missing) in &swept {
+        let before = baseline.get(*book);
+        for (c, &n) in missing.iter() {
+            let was = before.and_then(|b| b.get(c)).copied().unwrap_or(0);
+            if n > was {
+                rose.push(format!("{book} {} {was} → {n}", code_point(*c)));
+            }
+        }
+        for (c, &was) in before.into_iter().flatten() {
+            let n = missing.get(c).copied().unwrap_or(0);
+            if n < was {
+                fell.push(format!("{book} {} {was} → {n}", code_point(*c)));
+            }
+        }
+    }
+    for book in baseline.keys().filter(|b| !swept.contains_key(b.as_str())) {
+        eprintln!("missing glyphs: {book} isn't in the corpus: its baseline is kept, unchecked");
+    }
+    let books = swept.values().filter(|m| !m.is_empty()).count();
+    let total: usize = swept.values().flat_map(|m| m.values()).sum();
+    let points: usize = swept.values().map(|m| m.len()).sum();
+    eprintln!(
+        "missing glyphs: {total} placeholders for {points} code points in {books} of {} books",
+        swept.len()
+    );
+    for (book, missing) in swept.iter().filter(|(_, m)| !m.is_empty()) {
+        let points: Vec<String> = missing
+            .iter()
+            .map(|(c, n)| format!("{} ×{n}", code_point(*c)))
+            .collect();
+        eprintln!("    {book:<62} {}", points.join(", "));
+    }
+
+    if ook_testkit::Mode::from_env() == ook_testkit::Mode::Bless {
+        let mut blessed: BTreeMap<String, BTreeMap<char, usize>> = baseline;
+        for (book, missing) in &swept {
+            blessed.insert((*book).to_owned(), (*missing).clone());
+        }
+        std::fs::write(&path, write_baseline(&blessed)).expect("the baseline writes");
+        eprintln!("missing glyphs: blessed {}", path.display());
+        return;
+    }
+    for f in &fell {
+        eprintln!("    fewer    {f}");
+    }
+    if !fell.is_empty() {
+        eprintln!(
+            "fewer missing glyphs: re-bless ({} counts fell; `OOK_BLESS=1 just corpus`)",
+            fell.len()
+        );
+    }
+    for r in &rose {
+        eprintln!("    MORE     {r}");
+    }
+    assert!(
+        rose.is_empty(),
+        "{} missing-glyph counts rose over {MISSING_GLYPHS} (listed above)",
+        rose.len()
+    );
+}
+
+/// `U+21A9`.
+fn code_point(c: char) -> String {
+    format!("U+{:04X}", u32::from(c))
+}
+
+/// The baseline's counts, by book then code point. Lines are `book<TAB>U+XXXX<TAB>count`; `#`
+/// starts a comment.
+fn parse_baseline(text: &str) -> BTreeMap<String, BTreeMap<char, usize>> {
+    let mut baseline: BTreeMap<String, BTreeMap<char, usize>> = BTreeMap::new();
+    for line in text
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+    {
+        let parsed = (|| {
+            let mut fields = line.split('\t');
+            let (book, point, count) = (fields.next()?, fields.next()?, fields.next()?);
+            let c = char::from_u32(u32::from_str_radix(point.strip_prefix("U+")?, 16).ok()?)?;
+            Some((book, c, count.parse::<usize>().ok()?))
+        })();
+        let (book, c, count) = parsed.unwrap_or_else(|| panic!("{MISSING_GLYPHS}: can't read {line:?}"));
+        baseline.entry(book.to_owned()).or_default().insert(c, count);
+    }
+    baseline
+}
+
+fn write_baseline(baseline: &BTreeMap<String, BTreeMap<char, usize>>) -> String {
+    let mut out = String::from(
+        "# The corpus's missing glyphs (#185): for each book and each code point no face has, how many\n\
+         # placeholders the book draws for it at `just corpus`'s first viewport (390 × 844 pt). A ratchet:\n\
+         # `corpus_missing_glyphs_within_baseline` fails when a count rises or a line is new. Written by\n\
+         # `OOK_BLESS=1 just corpus`; don't edit by hand.\n\
+         # book\tcode point\tcount\n",
+    );
+    for (book, missing) in baseline {
+        for (c, n) in missing {
+            out.push_str(&format!("{book}\t{}\t{n}\n", code_point(*c)));
+        }
+    }
+    out
 }
 
 /// The corpus's EPUBs, sorted: `./corpus`, or `OOK_CORPUS`.
@@ -244,7 +383,7 @@ fn sweep_book(path: &Path) -> BookReport {
         image_pages: 0,
         slowest_image_page: None,
         fonts: Vec::new(),
-        notdefs: 0,
+        missing: BTreeMap::new(),
     };
     match Publication::open(path) {
         Err(e) => report.failures.push(format!("open: {e}")),
@@ -270,8 +409,10 @@ fn sweep_book(path: &Path) -> BookReport {
                 };
                 let document = ContentDocument { href, bytes: &bytes };
                 match catch(|| sweep_document(document, &publication, &mut engine)) {
-                    Ok(Ok((drawn, notdefs))) => {
-                        report.notdefs += notdefs;
+                    Ok(Ok((drawn, missing))) => {
+                        for (c, n) in missing {
+                            *report.missing.entry(c).or_default() += n;
+                        }
                         report.image_pages += drawn.len();
                         for (time, page) in drawn {
                             if report.slowest_image_page.as_ref().is_none_or(|(t, _)| time > *t) {
@@ -301,13 +442,14 @@ enum Outcome {
 
 /// Lays `document` out at every viewport and checks the invariants on each layout and across
 /// each pair, then rasterizes each layout's first and last page and every page with an image:
-/// returns how long each of those took, and which page it was; and how many glyphs the first
-/// layout draws as `.notdef`.
+/// returns how long each of those took, and which page it was; and the first layout's missing
+/// glyphs. A `.notdef` (glyph 0) drawn at either is a failure: a missing glyph draws the
+/// placeholder.
 fn sweep_document(
     document: ContentDocument<'_>,
     resources: &dyn ResourceResolver,
     engine: &mut ReaderEngine,
-) -> Result<(Vec<(Duration, String)>, usize), Outcome> {
+) -> Result<(Vec<(Duration, String)>, Missing), Outcome> {
     let settings = ReadingSettings::default();
     let blocks = engine.blocks(document, resources, &settings).map_err(layout_error)?;
     let chapters: Vec<Chapter> = VIEWPORTS
@@ -340,6 +482,12 @@ fn sweep_document(
             })?;
         }
         let pages = chapter.pages();
+        if let Some(i) = pages
+            .iter()
+            .position(|p| p.runs.iter().flat_map(|r| &r.glyphs).any(|g| g.id == 0))
+        {
+            return Err(failed(viewport, "draws no `.notdef`", format!("page {} does", i + 1)));
+        }
         let last = pages.len() - 1;
         for (i, page) in pages.iter().enumerate() {
             let images = !page.images.is_empty();
@@ -354,12 +502,7 @@ fn sweep_document(
             }
         }
     }
-    let notdefs = (chapters[0].pages().iter())
-        .flat_map(|p| &p.runs)
-        .flat_map(|r| &r.glyphs)
-        .filter(|g| g.id == 0)
-        .count();
-    Ok((drawn, notdefs))
+    Ok((drawn, chapters[0].missing_glyphs()))
 }
 
 fn layout_error(e: LayoutError) -> Outcome {

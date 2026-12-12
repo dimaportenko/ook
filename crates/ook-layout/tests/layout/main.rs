@@ -18,6 +18,7 @@ mod hyphenation;
 mod images;
 mod inline;
 mod links;
+mod missing;
 mod pages;
 mod perf;
 mod replaced;

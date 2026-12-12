@@ -23,6 +23,7 @@ pub mod style;
 mod text;
 mod typeset;
 
+use std::collections::HashSet;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -127,6 +128,8 @@ pub struct ReaderEngine {
     rs_defaults: Vec<Rule<'static>>,
     /// How many content documents this engine has parsed (#174).
     parses: AtomicU64,
+    /// The content documents whose missing glyphs have been logged (debug builds, #185).
+    logged_missing: HashSet<String>,
 }
 
 // The engine is shared by reference across threads (#174's review): keep it `Sync`.
@@ -148,6 +151,7 @@ impl ReaderEngine {
             lcx: LayoutContext::new(),
             rs_defaults: SimpleCss.parse(RS_DEFAULTS),
             parses: AtomicU64::new(0),
+            logged_missing: HashSet::new(),
         }
     }
 
@@ -169,6 +173,19 @@ impl ReaderEngine {
     /// [`paginate`]: BookEngine::paginate
     pub fn parses(&self) -> u64 {
         self.parses.load(Ordering::Relaxed)
+    }
+
+    /// Logs the chapter's **missing glyphs** (#185), once per content document (a relayout at
+    /// another size or setting draws the same chars): the code points a font would have to add.
+    fn log_missing(&mut self, href: &str, chapter: &Chapter) {
+        let missing = chapter.missing_glyphs();
+        if missing.is_empty() || !self.logged_missing.insert(href.to_owned()) {
+            return;
+        }
+        let list: Vec<String> = (missing.iter())
+            .map(|(c, n)| format!("U+{:04X} {c} ×{n}", u32::from(*c)))
+            .collect();
+        log::warn!("{href}: no face has {}: each drawn as a placeholder", list.join(", "));
     }
 
     /// Parses `text` (a pre-passed content document), counted.
@@ -231,6 +248,10 @@ impl BookEngine for ReaderEngine {
             self.fonts.register_document(document.href, &faces, resources);
         }
         let pages = typeset::paginate(&tree, &mut self.fonts, &mut self.lcx, settings, viewport, document.href);
-        Ok(Chapter::new(pages, body, headings))
+        let chapter = Chapter::new(pages, body, headings);
+        if cfg!(debug_assertions) {
+            self.log_missing(document.href, &chapter);
+        }
+        Ok(chapter)
     }
 }

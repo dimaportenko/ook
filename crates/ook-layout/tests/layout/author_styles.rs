@@ -384,6 +384,7 @@ fn raster_draws_fills() {
         segments: Vec::new(),
         links: Vec::new(),
         images: Vec::new(),
+        missing: Vec::new(),
     };
     let r = raster(&page, 2.0, Theme::Day, &mut RasterContext::new(), &NoResources);
     let (paper, ink) = Theme::Day.colors();
