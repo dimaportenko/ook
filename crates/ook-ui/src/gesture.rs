@@ -219,7 +219,10 @@ pub(crate) enum Verdict {
     /// own, after the turn (#217). `land`: the input can drag the strip (a finger's swipe
     /// starting, a trackpad or a wheel), so the turn lands at once rather than sliding, and the
     /// drag moves the new page from its rest instead of catching the slide and finishing it.
-    Fire { turn: isize, land: bool },
+    Fire {
+        turn: isize,
+        land: bool,
+    },
 }
 
 /// An edge tap's turn, waiting out Rune's double-press window (#217). Rune counts a second press
@@ -1291,7 +1294,11 @@ mod tests {
             let tick = |t| Input::Tick { t };
             assert_eq!(arbiter.step(tick(deadline - 0.001), &scene()), Verdict::Nothing);
             assert_eq!(arbiter.step(tick(deadline), &scene()), Verdict::Turn(1), "{pointer:?}");
-            assert_eq!(arbiter.step(tick(deadline + 1.0), &scene()), Verdict::Nothing, "fired once");
+            assert_eq!(
+                arbiter.step(tick(deadline + 1.0), &scene()),
+                Verdict::Nothing,
+                "fired once"
+            );
         }
         // The window is the scene's, Rune's.
         let mut arbiter = Arbiter::default();
@@ -1314,7 +1321,10 @@ mod tests {
     fn second_tap_in_window_drops_held_turn() {
         // A finger: 0.5 s after the first lift, 39 pt away, the second lift pairs.
         let (_, mut arbiter) = first_tap(Pointer::Touch, 790.0, 0.1);
-        assert_eq!(at(&mut arbiter, down(Pointer::Touch, 762.0, 326.0), 0.45, &scene()), [Verdict::Nothing]);
+        assert_eq!(
+            at(&mut arbiter, down(Pointer::Touch, 762.0, 326.0), 0.45, &scene()),
+            [Verdict::Nothing]
+        );
         assert_eq!(at(&mut arbiter, up(762.0, 326.0), 0.6, &scene()), [Verdict::Nothing]);
         assert!(!arbiter.holding());
         assert_eq!(arbiter.step(Input::Tick { t: 1.0 }, &scene()), Verdict::Nothing);
@@ -1336,7 +1346,10 @@ mod tests {
         // A finger 41 pt away, and one in the same place lifting just after the window.
         for (x, lift) in [(749.0, 0.3), (790.0, 0.61)] {
             let (_, mut arbiter) = first_tap(Pointer::Touch, 790.0, 0.1);
-            assert_eq!(at(&mut arbiter, down(Pointer::Touch, x, 300.0), 0.2, &scene()), [Verdict::Nothing]);
+            assert_eq!(
+                at(&mut arbiter, down(Pointer::Touch, x, 300.0), 0.2, &scene()),
+                [Verdict::Nothing]
+            );
             let got = at(&mut arbiter, up(x, 300.0), lift, &scene());
             assert_eq!(got, [fire, Verdict::WakeAt(lift + 0.5)], "{x} at {lift}");
         }
@@ -1351,7 +1364,10 @@ mod tests {
         // A tap in the centre fires it too, and is nothing itself; one at the other edge turns back.
         let (_, mut arbiter) = first_tap(Pointer::Touch, 790.0, 0.1);
         arbiter.step(down(Pointer::Touch, 400.0, 300.0), &scene());
-        assert_eq!(at(&mut arbiter, up(400.0, 300.0), 0.2, &scene()), [fire, Verdict::Nothing]);
+        assert_eq!(
+            at(&mut arbiter, up(400.0, 300.0), 0.2, &scene()),
+            [fire, Verdict::Nothing]
+        );
     }
 
     /// Rule 4 (b): a link tap follows at once, never waiting, and holds nothing.
@@ -1414,7 +1430,10 @@ mod tests {
         arbiter.step(down(Pointer::Touch, 600.0, 300.0), &scene());
         assert!(arbiter.holding(), "a finger's press decides nothing yet");
         let got = at(&mut arbiter, drag(590.0, 300.0, 0.2), 0.2, &scene());
-        assert_eq!(got, [Verdict::Fire { turn: 1, land: true }, Verdict::Strip { offset: 0.0 }]);
+        assert_eq!(
+            got,
+            [Verdict::Fire { turn: 1, land: true }, Verdict::Strip { offset: 0.0 }]
+        );
     }
 
     /// A surface opening over the page (the ToC, the panel) drops a held turn: the next input or

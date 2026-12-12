@@ -478,6 +478,11 @@ pub fn strip_offset(rt: &mut Runtime<State>) -> f32 {
     rt.state.strip.offset(now)
 }
 
+/// Whether an edge tap's turn is waiting for Rune's double-press window (#217).
+pub fn tap_waiting(rt: &Runtime<State>) -> bool {
+    rt.state.gesture.holding()
+}
+
 /// Whether the page strip is sliding (#135): springing, or about to.
 pub fn sliding(rt: &Runtime<State>) -> bool {
     rt.state.strip.sliding()

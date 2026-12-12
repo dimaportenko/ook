@@ -630,7 +630,7 @@ fn poll(s: &mut State, clock: f64, tx: &mut rune::Tx) -> bool {
         }
     }
     // Before the strip follows: a held turn that fires here slides in this frame.
-    follow_held(s, tx);
+    let changed = follow_held(s, tx) || changed;
     let changed = follow_strip(s, tx) || changed;
     // After the book's poll, which took in the raster that swaps the theme, if it came.
     let changed = follow_theme(s, tx) || changed;
@@ -745,25 +745,37 @@ const DOUBLE_PRESS: f64 = 0.5;
 /// The wake for an edge tap's held turn (#217): the end of Rune's double-press window.
 const HELD_TAP: WakeKey = WakeKey::new(4);
 
-/// Hands the gesture arbiter one input, does what it says, and returns what it said.
+/// Hands the gesture arbiter one input, does what it says, and returns what it said: for an input
+/// that fired a held turn first ([`Verdict::Fire`]), that, so no caller takes the handler for one
+/// that changed nothing (`live_only`), which would keep the turn's view from running.
 fn step(s: &mut State, input: Input, tx: &mut Tx) -> Verdict {
-    // Rune clears the selection on a mouse press (it starts a new one there) before the page's
-    // press observer runs, so for a mouse's `Down` the selection is the one the page last heard
-    // of (`selection_heard`). A finger's press clears nothing until it lifts.
-    let heard = matches!(
+    arbitrate(s, input, false, tx)
+}
+
+/// [`step`], after a held turn fired for this input (`fired`) or not.
+fn arbitrate(s: &mut State, input: Input, fired: bool, tx: &mut Tx) -> Verdict {
+    // Rune clears the selection on a mouse press and starts a new one there (a word, on a double
+    // click; whatever a move batched into the frame drags out) before the page's press observer
+    // runs, so for a mouse's `Down` the selection is the one the page last heard of
+    // (`selection_heard`), never Rune's. A finger's press clears nothing until it lifts.
+    let mouse_down = matches!(
         input,
         Input::Down {
             pointer: Pointer::Mouse,
             ..
         }
-    ) && s.selection_heard;
+    );
     let scene = gesture::Scene {
         // Read at `Down` for rule 4 (a), every tap's (#217) and the link row's (#181), and rule
         // 5's veto (#137). After a long press Rune's menu and handles take the next press
         // themselves, but with no menu up (a selection made by caret browsing, #23, or one left
         // after the menu went) Rune hands the finger to the strip and this is the only veto:
         // `selection_without_menu_vetoes_swipe`.
-        selection: tx.text_selection().is_some() || heard,
+        selection: if mouse_down {
+            s.selection_heard
+        } else {
+            tx.text_selection().is_some()
+        },
         strip_offset: s.strip.offset(tx.clock()),
         now: tx.clock(),
         ..scene(s)
@@ -785,14 +797,17 @@ fn step(s: &mut State, input: Input, tx: &mut Tx) -> Verdict {
                 s.strip.land_next();
             }
             turn(s, pages, tx);
-            return step(s, input, tx);
+            arbitrate(s, input, true, tx);
         }
         Verdict::FollowLink(at) => follow_link(s, at, tx),
         Verdict::Declined => {}
-        // A finger drags the strip: only its live offset moves, so the view doesn't run again.
+        // A finger drags the strip: only its live offset moves, so the view doesn't run again,
+        // unless the drag fired a held turn, whose pages move.
         Verdict::Strip { offset } => {
             s.strip.drag_to(offset);
-            tx.live_only();
+            if !fired {
+                tx.live_only();
+            }
         }
         Verdict::Settle { turn: pages, velocity } => {
             let moved = s.strip.release(velocity, s.reduced_motion.get(), tx);
@@ -821,12 +836,11 @@ fn unwake_held(s: &mut State, tx: &mut Tx) {
 
 /// Once a poll while a turn is held (#217): the wake at its deadline fires it, and a surface
 /// opened over the page since drops it. Nothing draws meanwhile: the view polls only for input
-/// and for the wake.
-fn follow_held(s: &mut State, tx: &mut Tx) {
-    if s.gesture.holding() {
-        step(s, Input::Tick { t: tx.clock() }, tx);
-    }
+/// and for the wake. True when it turned: the view runs again, for the page on screen.
+fn follow_held(s: &mut State, tx: &mut Tx) -> bool {
+    let turned = s.gesture.holding() && matches!(step(s, Input::Tick { t: tx.clock() }, tx), Verdict::Turn(_));
     unwake_held(s, tx);
+    turned
 }
 
 /// The page strip's drag (#137): Rune gives it a finger that leaves the touch slop mostly

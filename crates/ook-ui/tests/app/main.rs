@@ -11,6 +11,7 @@ mod library;
 mod links;
 mod notices;
 mod opening;
+mod selection;
 mod settings;
 mod settings_screen;
 mod theme;
