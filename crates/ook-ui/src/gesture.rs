@@ -1328,6 +1328,16 @@ mod tests {
         assert_eq!(at(&mut arbiter, up(762.0, 326.0), 0.6, &scene()), [Verdict::Nothing]);
         assert!(!arbiter.holding());
         assert_eq!(arbiter.step(Input::Tick { t: 1.0 }, &scene()), Verdict::Nothing);
+        // Rune measures from where the first finger lifted, not where it went down: a first tap
+        // that drifted 8 pt left pairs with a second 37 pt from its lift (45 from its press).
+        let mut arbiter = Arbiter::default();
+        arbiter.step(down(Pointer::Touch, 790.0, 300.0), &scene());
+        assert_eq!(
+            at(&mut arbiter, up(782.0, 300.0), 0.1, &scene()),
+            [Verdict::WakeAt(0.6)]
+        );
+        arbiter.step(down(Pointer::Touch, 745.0, 300.0), &scene());
+        assert_eq!(at(&mut arbiter, up(745.0, 300.0), 0.3, &scene()), [Verdict::Nothing]);
         // A mouse: the second press 0.5 s after the first, 4 pt off along each axis, pairs.
         let (_, mut arbiter) = first_tap(Pointer::Mouse, 790.0, 0.1);
         let second = at(&mut arbiter, down(Pointer::Mouse, 786.0, 304.0), 0.5, &scene());

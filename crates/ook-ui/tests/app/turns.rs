@@ -64,9 +64,13 @@ fn key(rt: &mut Rt, key: Key) {
 fn touch_tap(rt: &mut Rt, x: f32, y: f32) {
     quick_tap(rt, x, y);
     rt.frame(FRAME);
-    while testing::tap_waiting(rt) {
+    for _ in 0..120 {
+        if !testing::tap_waiting(rt) {
+            return;
+        }
         rt.frame(FRAME);
     }
+    panic!("the tap's turn waited a virtual second");
 }
 
 /// A finger down and up at (`x`, `y`), a frame apart. The release is heard on the next frame.
