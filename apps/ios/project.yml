@@ -61,6 +61,9 @@ targets:
       # name PhotosUI, which nothing linked here uses, so it isn't listed.
       - sdk: AVFoundation.framework
       - sdk: AudioToolbox.framework
+      # Since Rune `4007e61` (#202): its network reachability watch (`rune::platform::network`,
+      # rune#6335) uses `nw_path_monitor_*`. It needs no entitlement or Info.plist string.
+      - sdk: Network.framework
 schemes:
   Ook:
     build:
