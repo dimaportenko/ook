@@ -9,7 +9,7 @@
 //! An image has no text (#182): a page that starts with a **replaced block** anchors to
 //! `path:0` of its element, and `page_of` an image's path is the page it's on.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::ops::Range;
 
 use ook_core::TextAnchor;
@@ -106,6 +106,16 @@ impl Chapter {
     /// The pages, in reading order. There's always at least one.
     pub fn pages(&self) -> &[Page] {
         &self.pages
+    }
+
+    /// The chapter's **missing glyphs** (#185): each char no face has, with how many times its
+    /// pages draw the placeholder for it, in code point order.
+    pub fn missing_glyphs(&self) -> BTreeMap<char, usize> {
+        let mut counts = BTreeMap::new();
+        for &c in self.pages.iter().flat_map(|p| &p.missing) {
+            *counts.entry(c).or_default() += 1;
+        }
+        counts
     }
 
     /// The text anchor of page `page`'s first char, or `path:0` of the replaced block it starts

@@ -11,13 +11,17 @@
 //! live until the book closes.
 //!
 //! Under the Publisher font choice an element's `font-family` list becomes a font stack in its
-//! own order ([`FontLibrary::stack`]), which parley falls back through per character.
+//! own order ([`FontLibrary::stack`]), which parley falls back through per character; Literata
+//! and Plex Mono end every stack. A char none of them has is a **missing glyph** (#185): it draws
+//! the [`Placeholder`], never the face's blank `.notdef` box.
 
 use std::collections::HashMap;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use icu_properties::CodePointSetData;
+use icu_properties::props::DefaultIgnorableCodePoint;
 use parley::FontContext;
 use parley::fontique::{Blob, Collection, CollectionOptions, FontInfoOverride, FontStyle, FontWeight, SourceCache};
 use swash::FontRef;
@@ -61,6 +65,47 @@ pub struct FontLoad {
     pub error: Option<String>,
 }
 
+/// What a **missing glyph** draws instead of the face's blank `.notdef` box (#185): U+FFFD
+/// REPLACEMENT CHARACTER (`�`) from IBM Plex Mono, so a reader sees that a character is missing
+/// and can ask for a font. Literata has no U+FFFD; Plex Mono has it in every face, so the
+/// placeholder is set in the Plex face that matches its run's weight and style (regular, bold,
+/// italic, bold italic) and sits beside its neighbours.
+pub(crate) struct Placeholder {
+    /// Plex Mono's faces, indexed by `bold as usize + 2 * italic as usize`.
+    faces: [parley::FontData; 4],
+    pub(crate) glyph: u32,
+    /// Its advance in ems.
+    pub(crate) advance: f32,
+}
+
+impl Placeholder {
+    fn new() -> Placeholder {
+        // `PLEX_MONO` is regular, italic, bold, bold italic.
+        let font = FontRef::from_index(PLEX_MONO[0], 0).expect("Plex Mono Regular parses");
+        let glyph = font.charmap().map('\u{fffd}');
+        assert_ne!(glyph, 0, "Plex Mono has U+FFFD");
+        let advance = font.glyph_metrics(&[]).advance_width(glyph) / f32::from(font.metrics(&[]).units_per_em);
+        let face = |i: usize| parley::FontData::new(Blob::new(Arc::new(PLEX_MONO[i])), 0);
+        Placeholder {
+            faces: [face(0), face(2), face(1), face(3)],
+            glyph: glyph.into(),
+            advance,
+        }
+    }
+
+    /// The Plex Mono face for bold and/or italic text.
+    pub(crate) fn face(&self, bold: bool, italic: bool) -> parley::FontData {
+        self.faces[usize::from(bold) + 2 * usize::from(italic)].clone()
+    }
+}
+
+/// Whether `c` is one of Unicode's `Default_Ignorable_Code_Point`s: variation selectors,
+/// joiners, the BOM, bidi controls and the like. They draw nothing (the shaper hides them), so
+/// one is never a **missing glyph**, even in a cluster with one.
+pub(crate) fn is_default_ignorable(c: char) -> bool {
+    CodePointSetData::new::<DefaultIgnorableCodePoint>().contains(c)
+}
+
 /// The next engine's prefix for its book's faces: two books' families never meet.
 static NEXT_BOOK_PREFIX: AtomicU64 = AtomicU64::new(0);
 
@@ -69,6 +114,7 @@ pub struct FontLibrary {
     pub(crate) cx: FontContext,
     reading: Family,
     mono: Family,
+    pub(crate) placeholder: Placeholder,
     /// The prefix of this book's registered names.
     prefix: String,
     /// What the book's fonts need from the publication (the obfuscation key).
@@ -104,6 +150,7 @@ impl FontLibrary {
             cx,
             reading,
             mono,
+            placeholder: Placeholder::new(),
             prefix: format!("ook-book-{}", NEXT_BOOK_PREFIX.fetch_add(1, Ordering::Relaxed)),
             book: BookFonts::default(),
             book_faces: HashMap::new(),
