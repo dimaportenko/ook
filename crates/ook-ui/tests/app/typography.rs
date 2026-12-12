@@ -311,6 +311,39 @@ fn typography_change_never_draws_a_blank_page() {
     assert_ne!(new, old, "still the old pixels");
 }
 
+/// The old pixels kept over the landed page never stand for its own raster (#204): the book
+/// still owes it, so the view waits for it (and a book whose worker dies then fails). A cover,
+/// one page with no neighbour laid out, so nothing else is owed.
+#[test]
+fn kept_pixels_still_owe_the_pages_raster() {
+    let services = testing::hold_rasters(testing::gate_neighbours(testing::fixture_services("images.epub")));
+    let mut rt = testing::headless(
+        Services {
+            spine: Some(0),
+            ..services
+        },
+        (800.0, 600.0),
+        2.0,
+    );
+    settle(&mut rt);
+    testing::release_rasters(&mut rt);
+    settle(&mut rt);
+    testing::hold_rasters_again(&mut rt);
+    assert_eq!(book(&rt).mounted().len(), 1, "the cover alone");
+    let old = page_pixels(&rt).expect("the cover is drawn");
+    testing::choose_typography(
+        &mut rt,
+        Typography {
+            font_size: 150,
+            ..Typography::default()
+        },
+    );
+    assert_eq!(page_pixels(&rt).as_ref(), Some(&old), "the old pixels stay");
+    testing::release_rasters(&mut rt);
+    // Panics if the book owes nothing.
+    testing::take_one_update(&mut rt);
+}
+
 /// A resize still lands as it did (#204 changes only its cost): a page's old pixels aren't kept
 /// over a page of another size, where they'd be stretched.
 #[test]

@@ -33,8 +33,8 @@ fn typography_change_reuses_cascade() {
 /// (`.px`): the heading's size, the indent, the margins, the padding, the borders, the letter
 /// and word spacing of a run, and an image's size inline and as a block.
 const DOCUMENT: &str = r#"<?xml version="1.0" encoding="utf-8"?><html xmlns="http://www.w3.org/1999/xhtml"><head><title>t</title><style>
-.em { text-indent: 2em; margin: 1em 0 0 50%; padding: 0.5em; border: 0.25em solid; word-spacing: 0.2em }
-.px { text-indent: 10px; margin: 12px 0 0 6px; padding: 4px; border: 2px solid; word-spacing: 3px }
+.em { text-indent: 2em; margin: 1em 0 0 50%; padding: 0.5em; border: 0.25em solid; word-spacing: 0.2em; letter-spacing: 0.05em }
+.px { text-indent: 10px; margin: 12px 0 0 6px; padding: 4px; border: 2px solid; word-spacing: 3px; letter-spacing: 2px }
 .em span { letter-spacing: 0.1em }
 .px span { letter-spacing: 1px }
 .em svg { width: 2em }
@@ -72,6 +72,7 @@ fn lengths(tree: &BlockTree) -> Vec<(String, f32)> {
             out.push((format!("{class} border {side}"), b));
         }
         out.push((format!("{class} indent"), s.text_indent));
+        out.push((format!("{class} letter spacing"), s.letter_spacing));
         out.push((format!("{class} word spacing"), s.word_spacing));
         let spaced = block
             .spans
@@ -96,6 +97,8 @@ fn lengths(tree: &BlockTree) -> Vec<(String, f32)> {
     let figure = figure.unwrap_or_else(|| panic!("no replaced block: {tree}"));
     out.push(("block image width".into(), size(figure.image.size.width)));
     out.push(("block image max height".into(), size(figure.image.size.max_height)));
+    // The element's own style says it too, as `blocks` hands it out.
+    out.push(("block image's style width".into(), size(figure.style.size.width)));
     out.push(("block image margin top".into(), figure.style.margin[0]));
     out
 }

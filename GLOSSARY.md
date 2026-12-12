@@ -31,7 +31,7 @@ A **page** in the **page strip**: a spine item and the page's index in that **co
 _Avoid_: Page number, location
 
 **Landing**:
-Where a **page turn** or a jump ends up. When its chapter isn't laid out yet the landing is *awaited*: the old page stays on screen (a page newly mounted while a resize's re-layout is in flight may be blank for that moment, #76), turns made meanwhile add to it, and it lands once the chapter is laid out.
+Where a **page turn** or a jump ends up. When its chapter isn't laid out yet the landing is *awaited*: the old page stays on screen (a page newly mounted while a resize's re-layout is in flight may be blank for that moment, #76), turns made meanwhile add to it, and it lands once the chapter is laid out. A re-pagination (a resize, a typography change) lands on the reading position's page; after a typography change the old page's pixels stay over it until it's drawn (#204).
 _Avoid_: Pending navigation, seek
 
 **Page turn**:
