@@ -19,7 +19,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use ook_core::{Publication, ReadingSettings, Theme};
+use ook_core::{Publication, Theme, Typography};
 use ook_layout::{
     BookEngine, BookFonts, Chapter, ContentDocument, FontLoad, LayoutError, ParseError, RasterContext, ReaderEngine,
     ResourceResolver, StylesheetCache, Viewport, decode_image_filling, raster,
@@ -457,7 +457,7 @@ fn sweep_document(
     resources: &dyn ResourceResolver,
     engine: &mut ReaderEngine,
 ) -> Result<(Vec<(Duration, String)>, Missing), Outcome> {
-    let settings = ReadingSettings::default();
+    let settings = Typography::default();
     let blocks = engine.blocks(document, resources, &settings).map_err(layout_error)?;
     let chapters: Vec<Chapter> = VIEWPORTS
         .iter()

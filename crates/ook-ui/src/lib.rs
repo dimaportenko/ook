@@ -20,18 +20,25 @@
 //! A tap or click in the centre of the page does nothing. What a press, a drag or a key on the
 //! page means is decided in one place, the gesture arbiter ([`gesture`], ADR-0005); the page's
 //! handlers only translate.
+//!
+//! The theme paints every screen (#203, [`theme`]): the reading settings are read from the
+//! library's database as it opens and saved on each change. The header's "Aa" button opens the
+//! reading settings panel ([`panel`]) below it. A theme change repaints the pages on the worker,
+//! with no layout, and the view swaps the page, the paper and the chrome to the new theme in one
+//! frame, once the page on screen's new raster is in.
 
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use ook_core::page_label;
-use ook_core::{Spot, TocEntry};
+use ook_core::{ReadingSettings, Spot, Theme, TocEntry};
 use ook_layout::Viewport;
 use rune::{
-    Align, App, AppSpec, Current, Cursor, Cx, El, GesturePhase, Icon, Key, KeyEvent, Link, LinkPaint, LiveRegion,
-    PointerButton, TextStyle, Tx, WakeKey, Waker, WheelEvent, col, el, oklch, positioned_text, row, text,
+    Align, App, AppSpec, ColorScheme, Current, Cursor, Cx, El, GesturePhase, Icon, Key, KeyEvent, Link, LinkPaint,
+    LiveRegion, PointerButton, StatusBarStyle, SystemChrome, TextStyle, Tx, WakeKey, Waker, WheelEvent, col, el,
+    positioned_text, row, text,
 };
-use rune_kit::{ControlSize, IconButton, IconButtonVariant, Kit, PaletteSeed, Placement, Popover, popover};
+use rune_kit::{ControlSize, IconButton, IconButtonVariant, Kit, Placement, Popover, SelectState, popover};
 
 mod book;
 mod covers;
@@ -39,14 +46,18 @@ mod gate;
 mod gesture;
 mod import;
 mod library;
+mod panel;
 mod slide;
 mod strip;
 #[cfg(feature = "testing")]
 pub mod testing;
+mod theme;
 
-#[cfg(feature = "testing")]
-pub use book::FirstOpen;
+#[doc(hidden)]
+pub use book::Holds;
 pub use book::{Book, Followed, Opening, Status};
+#[cfg(feature = "testing")]
+pub use book::{FirstOpen, ThemeChange};
 use book::{ImageLayer, OpeningWatch};
 #[doc(hidden)]
 pub use gate::Gate;
@@ -81,6 +92,10 @@ pub struct Services {
     /// book at all. Always `None` in the apps.
     #[doc(hidden)]
     pub opening_hold: Option<Gate>,
+    /// Tests only (`testing::hold_rasters`): holds the layout worker back from drawing rasters.
+    /// Always `None` in the apps.
+    #[doc(hidden)]
+    pub raster_hold: Option<Gate>,
     /// Tests only (`testing::hold_imports`): holds the library worker back from staging the
     /// picked files. Always `None` in the apps.
     #[doc(hidden)]
@@ -113,6 +128,7 @@ impl Services {
             names: ook_core::library::uuid_names(),
             neighbour_gate: None,
             opening_hold: None,
+            raster_hold: None,
             import_gate: None,
             cover_gate: None,
             cover_budget: None,
@@ -147,6 +163,7 @@ impl std::fmt::Debug for Services {
             .field("data", &self.data)
             .field("neighbour_gate", &self.neighbour_gate)
             .field("opening_hold", &self.opening_hold)
+            .field("raster_hold", &self.raster_hold)
             .field("import_gate", &self.import_gate)
             .field("cover_gate", &self.cover_gate)
             .field("cover_budget", &self.cover_budget)
@@ -227,6 +244,23 @@ pub struct State {
     wake: Option<Waker>,
     /// Whether the ToC popover is open (below the chrome).
     toc_open: bool,
+    /// Whether the reading settings panel is open (below the chrome, #203). Never with the ToC.
+    panel_open: bool,
+    /// The panel's Theme picker: whether its listbox is open.
+    theme_select: SelectState,
+    /// The reading settings (#203): read from the library's database as it opens, else the
+    /// defaults (a loose book's, kept in memory); saved on each change.
+    settings: ReadingSettings,
+    /// The theme the screens are drawn in: the reader's, but for the book view's swap, which
+    /// keeps the old one until the page on screen is drawn in the new one ([`Book::shown_theme`]).
+    drawn: Theme,
+    /// rune-kit's components in the `drawn` theme ([`theme::kit`]): built when it changes.
+    kit: Kit,
+    /// The kit for the reader's theme, built at the change and taken at the swap.
+    next_kit: Option<(Theme, Kit)>,
+    /// The theme the window's own chrome (the macOS titlebar, the iOS status bar) was last set
+    /// for.
+    window_theme: Option<Theme>,
     /// What page input means (ADR-0005).
     gesture: Arbiter,
     /// The page's rect in window points (the safe area's), as last laid out.
@@ -259,6 +293,13 @@ impl State {
             reading: None,
             wake: None,
             toc_open: false,
+            panel_open: false,
+            theme_select: SelectState::new(),
+            settings: ReadingSettings::default(),
+            drawn: Theme::default(),
+            kit: theme::kit(Theme::default()),
+            next_kit: None,
+            window_theme: None,
             gesture: Arbiter::default(),
             page_rect: [0.0; 4],
             selection_heard: false,
@@ -282,6 +323,90 @@ impl State {
     pub fn library_books(&self) -> &[ook_core::library::Book] {
         self.shelf.books()
     }
+
+    /// The reading settings: the reader's latest choices.
+    pub fn settings(&self) -> &ReadingSettings {
+        &self.settings
+    }
+
+    /// The theme the screens are drawn in now (see `drawn`).
+    pub fn theme(&self) -> Theme {
+        self.drawn
+    }
+
+    /// rune-kit's components in [`State::theme`].
+    pub(crate) fn kit(&self) -> &Kit {
+        &self.kit
+    }
+}
+
+/// The reading settings read as the library opens (#203), drawn at once: no book is open then,
+/// so there's no page to wait for.
+pub(crate) fn adopt_settings(s: &mut State, settings: ReadingSettings) {
+    s.settings = settings;
+    if s.drawn != settings.theme {
+        s.drawn = settings.theme;
+        s.kit = theme::kit(settings.theme);
+    }
+    s.next_kit = None;
+}
+
+/// The reader picked `theme` (#203): it's saved, the new kit is built, and the book (if one is
+/// open) asks its worker for every mounted page again in it, with no layout. Until the page on
+/// screen's new raster is in, the view keeps drawing the old theme (`follow_theme` swaps).
+pub(crate) fn choose_theme(s: &mut State, theme: Theme, tx: &mut Tx) {
+    if theme == s.settings.theme {
+        return;
+    }
+    #[cfg(feature = "testing")]
+    let release = std::time::Instant::now();
+    s.settings.theme = theme;
+    library::save_settings(s);
+    #[cfg(feature = "testing")]
+    let saved = std::time::Instant::now();
+    s.next_kit = Some((theme, theme::kit(theme)));
+    #[cfg(feature = "testing")]
+    let kit = std::time::Instant::now();
+    if let Some(book) = &mut s.book {
+        book.set_theme(theme);
+        #[cfg(feature = "testing")]
+        book.mark_app_steps(theme, [release, saved, kit]);
+    }
+    tx.instant();
+}
+
+/// Draws the screens in the theme they should show now, once a frame from `poll`: the reader's,
+/// or the book's while it waits for the swap. The kit follows (built at the change, or here),
+/// and so does the window's own chrome: the macOS window's appearance (the titlebar and its
+/// traffic lights, `NSWindow.appearance`) and the iOS status bar's content, light under Night.
+/// True when the view has to run again.
+///
+/// **The window's chrome has no headless reach on macOS:** Rune ignores `set_color_scheme`
+/// headless and keeps it crate-private; a real window under Night (`screencapture -l`) is the
+/// check. The iOS status bar's style is readable headless (`Runtime::system_chrome`,
+/// `status_bar_follows_theme`); what UIKit does with it is the host's (`ReaderViewController`),
+/// a check in the simulator and on the device.
+fn follow_theme(s: &mut State, tx: &mut Tx) -> bool {
+    let drawn = s.book.as_ref().map_or(s.settings.theme, Book::shown_theme);
+    let changed = drawn != s.drawn;
+    if changed {
+        s.drawn = drawn;
+        s.kit = match s.next_kit.take() {
+            Some((theme, kit)) if theme == drawn => kit,
+            _ => theme::kit(drawn),
+        };
+    }
+    if s.window_theme != Some(drawn) {
+        s.window_theme = Some(drawn);
+        let (scheme, status_bar) = if drawn.is_dark() {
+            (ColorScheme::Dark, StatusBarStyle::Light)
+        } else {
+            (ColorScheme::Light, StatusBarStyle::Dark)
+        };
+        tx.set_color_scheme(scheme);
+        tx.set_system_chrome(SystemChrome::new().status_bar_style(status_bar));
+    }
+    changed
 }
 
 /// Opens a book as the screen: a new `Book`, the ToC closed and a fresh
@@ -298,13 +423,16 @@ fn open(s: &mut State, opening: Result<Opening, String>, tx: &mut Tx) {
     s.book = Some(match opening {
         Ok(opening) => Book::open_held(
             opening,
+            s.settings.theme,
             s.services.neighbour_gate.clone(),
-            s.services.opening_hold.clone(),
+            holds(&s.services),
             wake,
         ),
-        Err(message) => Book::failed(message),
+        Err(message) => Book::failed(message, s.settings.theme),
     });
     s.toc_open = false;
+    s.panel_open = false;
+    s.theme_select = SelectState::new();
     // The old book's page took its selection with it.
     s.selection_heard = false;
     // A press held across Close and the reopen would otherwise end on the new book's page as
@@ -313,16 +441,29 @@ fn open(s: &mut State, opening: Result<Opening, String>, tx: &mut Tx) {
     tx.instant();
 }
 
+/// The tests' holds on a book's worker, from the services (none in the apps).
+fn holds(services: &Services) -> book::Holds {
+    book::Holds {
+        opening: services.opening_hold.clone(),
+        rasters: services.raster_hold.clone(),
+    }
+}
+
 /// A named state `--snap --scene <name>` renders: a change to the initial state.
 type Scene = (&'static str, fn(&mut State));
 
 /// The scenes `--snap --scene <name>` renders (#21: every screen registers one). The book
 /// scene is the app as it opens, its chrome always shown (#198), and book-toc is it with the ToC
-/// open. The library scenes show the library in `--data-dir` (a loose book given
-/// too isn't opened): library as it is, library-empty with its list emptied (on screen only).
+/// open; book-panel with the reading settings panel open (#203), and book-sepia and book-night
+/// under those themes (in memory: nothing is saved). The library scenes show the library in
+/// `--data-dir` (a loose book given too isn't opened): library as it is, library-empty with its
+/// list emptied (on screen only).
 const SCENES: &[Scene] = &[
     ("book", |_| {}),
     ("book-toc", |s| s.toc_open = true),
+    ("book-panel", |s| s.panel_open = true),
+    ("book-sepia", |s| adopt_settings(s, theme_only(Theme::Sepia))),
+    ("book-night", |s| adopt_settings(s, theme_only(Theme::Night))),
     ("library", library::show),
     ("library-edit", |s| {
         library::show(s);
@@ -332,6 +473,10 @@ const SCENES: &[Scene] = &[
         library::show(s);
         library::edit_scene(s, true);
     }),
+    ("library-night", |s| {
+        library::show(s);
+        adopt_settings(s, theme_only(Theme::Night));
+    }),
     ("library-empty", |s| {
         library::show(s);
         if let library::Shelf::Open { books, .. } = &mut s.shelf {
@@ -339,6 +484,14 @@ const SCENES: &[Scene] = &[
         }
     }),
 ];
+
+/// The default reading settings under `theme`: a scene's.
+fn theme_only(theme: Theme) -> ReadingSettings {
+    ReadingSettings {
+        theme,
+        ..ReadingSettings::default()
+    }
+}
 
 /// The whole app over `services`, ready to `run()`, embed, or run headless. It opens on the
 /// library, or on the loose book the services name.
@@ -365,8 +518,9 @@ fn setup(s: &mut State, wake: Waker) {
     if let Some(opening) = s.launch.take() {
         s.book = Some(Book::open_held(
             opening,
+            s.settings.theme,
             s.services.neighbour_gate.clone(),
-            s.services.opening_hold.clone(),
+            holds(&s.services),
             wake.clone(),
         ));
     }
@@ -424,6 +578,8 @@ fn poll(s: &mut State, clock: f64, tx: &mut rune::Tx) -> bool {
         }
     }
     let changed = follow_strip(s, tx) || changed;
+    // After the book's poll, which took in the raster that swaps the theme, if it came.
+    let changed = follow_theme(s, tx) || changed;
     // Rune polls once a frame, after the frame's whole action queue and before the view commits,
     // so these see the frame's turns and ToC jumps as well as a landing that waited for its
     // chapter. A handler that drops the book in the same frame (Close) saves for itself.
@@ -453,36 +609,6 @@ fn follow_strip(s: &mut State, tx: &mut Tx) -> bool {
         tx.instant();
     }
     moved
-}
-
-/// The Day theme's page colours (ook-reader's `#ffffff` paper, `#121212` ink).
-fn paper() -> rune::Color {
-    oklch(1.0, 0.0, 0.0)
-}
-fn ink() -> rune::Color {
-    oklch(0.18, 0.0, 0.0)
-}
-/// The selection highlight: the theme's (Day until the settings slice).
-fn selection() -> rune::Color {
-    let ([r, g, b], alpha) = ook_core::Theme::Day.selection();
-    let c = |v: u8| rune::color::srgb_decode(v as f32 / 255.0);
-    rune::Color {
-        r: c(r),
-        g: c(g),
-        b: c(b),
-        a: alpha,
-    }
-}
-/// A link's look while it's pressed (#181): the theme's ink at a low alpha behind each of its
-/// lines (fog: tuned by eye in the walk, #187). Links keep the book's own look at rest, in ink,
-/// until slice 8's accent (#180, decision 3).
-fn link_pressed() -> rune::Color {
-    rune::Color { a: 0.12, ..ink() }
-}
-
-/// The "N of M" label's colour: quieter than the text.
-fn folio() -> rune::Color {
-    oklch(0.55, 0.0, 0.0)
 }
 
 /// How far the top of the "N of M" label sits above the page's bottom edge (the safe area's),
@@ -535,10 +661,11 @@ fn scene(s: &State) -> gesture::Scene {
         // Rune takes the second of two quick taps at one point as a double tap and selects a
         // word, so rule 4 (a) would turn the third of three quick edge taps into a clear.
         selection: false,
-        // A backstop no headless test reaches: while the ToC is open its list's key layer hears
-        // the turn keys before the page and the window do (`toc_key`), even in the frame it opens.
-        // The arbiter's `turn_key_ignored_while_surface_holds_keys` pins the rule.
-        surface_holds_keys: s.toc_open,
+        // A backstop no headless test reaches: while the ToC or the reading settings panel is
+        // open its key layer hears the turn keys before the page and the window do (`toc_key`,
+        // `panel::panel_key`), even in the frame it opens. The arbiter's
+        // `turn_key_ignored_while_surface_holds_keys` pins the rule.
+        surface_holds_keys: s.toc_open || s.panel_open,
         text_selected: false,
         strip_offset: 0.0,
         at_start,
@@ -791,6 +918,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     // the turn of that frame slides (or lands) as the old setting said. Rune's own reader is
     // `Cx`'s; `Tx` has none (gap 3 in #135).
     s.reduced_motion.set(cx.is_reduced_motion());
+    let theme = s.theme();
     let [top, right, bottom, left] = cx.safe_area();
     let band = top_band(cx);
     // The page's viewport, the safe area below the chrome: its size is what the chapter is laid
@@ -813,7 +941,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         .key("book")
         .w_full()
         .h_full()
-        .fill(paper())
+        .fill(theme::paper(theme))
         .clip_soft(0.0)
         // The stage fills the window, so its screen rect's top-left is the window's (#78). It's
         // reported again whenever the window moves. `click_that_moved_the_window_does_nothing`
@@ -837,14 +965,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         .spot()
         .and_then(|at| book.page(at))
         .map_or(s.page_rect[3], |page| page.height);
-    let chrome = chrome_el(
-        book,
-        [left, top + band, right],
-        s.services.build_stamp,
-        s.toc_open,
-        page_height,
-        &mut layer,
-    );
+    let chrome = chrome_el(s, book, [left, top + band, right], page_height, &mut layer);
     // The chrome first: a screen reader reads it before the page.
     let stage = stage.child(chrome);
     let safe = match book.status() {
@@ -854,7 +975,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
                 text("Opening…")
                     .key("opening")
                     .font(TextStyle::new(15.0, 400.0))
-                    .color(folio()),
+                    .color(theme::folio(theme)),
             ),
         ),
         Status::Loading => safe,
@@ -867,8 +988,8 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
                 .center()
                 .px(24.0)
                 .gap(16.0)
-                .child(text(e.clone()).color(ink()).wrap().shrink())
-                .child(library::back_button()),
+                .child(text(e.clone()).color(theme::ink(theme)).wrap().shrink())
+                .child(library::back_button(s.kit())),
         ),
         Status::Ready => {
             let (Some(current), Some(page)) = (book.spot(), book.spot().and_then(|s| book.page(s))) else {
@@ -895,7 +1016,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
                 .on_wheel(on_wheel);
             for (k, &spot) in mounted.iter().enumerate() {
                 let dx = base + (k as f32 - here as f32) * page.width;
-                strip = strip.child(page_el(book, current, spot, dx));
+                strip = strip.child(page_el(book, current, spot, dx, theme));
             }
             safe.child(strip).child(
                 text(page_label(current.page, book.pages().len()))
@@ -903,7 +1024,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
                     // The page's document label says it already.
                     .a11y_hidden()
                     .font(TextStyle::new(12.0, 400.0))
-                    .color(folio())
+                    .color(theme::folio(theme))
                     .absolute(0.0, page.height - LABEL_RISE)
                     .w(page.width)
                     .align(Align::Center),
@@ -940,33 +1061,18 @@ static TOC_ICON: Icon = Icon {
     body: r#"<path d="M5.5 4.5H13.5M5.5 8H13.5M5.5 11.5H13.5M2.5 4.5H3M2.5 8H3M2.5 11.5H3" stroke="currentColor"/>"#,
 };
 
-/// The chrome's components' colours: the Day theme's paper and ink until the settings slice
-/// builds the kit from the theme (#18).
-fn kit() -> Kit {
-    Kit::from_palette(PaletteSeed {
-        bg: paper(),
-        fg: ink(),
-        accent: ink(),
-    })
-}
-
 /// The chrome (#65), always shown (#198): a row above the page, its top-left `left`, `top` from
 /// the view's (the safe area's top below [`top_band`]: clear of the macOS traffic lights) and
 /// `right` short of the view's right edge, on the paper: close (leading), the chapter label (one
 /// line, cut short to fit) and the ToC button (trailing; none when the book has no ToC). A dev
-/// build's `stamp` (#89) sits small and muted between the label and the ToC button. The bar takes
-/// presses between its controls, so a near miss of a button never turns the page. The ToC button
-/// opens the ToC popover (#66) into `layer`, below it, its list fitting the page's `page_height`
-/// (the page sits right below the chrome and reaches the safe area's bottom).
-fn chrome_el(
-    book: &Book,
-    [left, top, right]: [f32; 3],
-    stamp: Option<&str>,
-    toc_open: bool,
-    page_height: f32,
-    layer: &mut Vec<El>,
-) -> El {
-    let kit = kit();
+/// build's `stamp` (#89) sits small and muted between the label and the "Aa" button. The bar
+/// takes presses between its controls, so a near miss of a button never turns the page. The "Aa"
+/// button opens the reading settings panel (#203) and the ToC button the ToC popover (#66), each
+/// into `layer`, below it, its list fitting the page's `page_height` (the page sits right below
+/// the chrome and reaches the safe area's bottom). Opening either closes the other.
+fn chrome_el(s: &State, book: &Book, [left, top, right]: [f32; 3], page_height: f32, layer: &mut Vec<El>) -> El {
+    let (theme, kit) = (s.theme(), s.kit());
+    let (stamp, toc_open) = (s.services.build_stamp, s.toc_open);
     let button = |icon: &'static Icon, label: &str| {
         IconButton::new(icon)
             .variant(IconButtonVariant::Ghost)
@@ -979,12 +1085,12 @@ fn chrome_el(
             library::show(s);
             tx.instant();
         })
-        .build(&kit)
+        .build(kit)
         .key("chrome-close");
     let label = text(book.chapter_label().unwrap_or_default())
         .key("chapter-label")
         .font(TextStyle::new(15.0, 600.0))
-        .color(ink())
+        .color(theme::ink(theme))
         .truncate()
         .grow(1.0)
         .align(Align::Center);
@@ -997,7 +1103,7 @@ fn chrome_el(
         .px(4.0)
         .gap(4.0)
         .items_center()
-        .fill(paper())
+        .fill(theme::paper(theme))
         // Rune passes a press through an element without a handler to the page under it.
         .on_background_press(|_: &mut State| {})
         .child(close)
@@ -1007,14 +1113,20 @@ fn chrome_el(
             text(stamp)
                 .key("build-stamp")
                 .font(TextStyle::new(10.0, 400.0))
-                .color(folio()),
+                .color(theme::folio(theme)),
         );
     }
+    // Trailing, just before the ToC button (decision 2 on #201).
+    bar = bar.child(panel::settings_el(s, page_height - 2.0 * TOC_GAP, layer));
     if !book.toc().is_empty() {
         let current = book.toc_entry();
         let trigger = button(&TOC_ICON, "Table of contents")
             .on_press(move |s: &mut State, tx: &mut Tx| {
                 s.toc_open = !s.toc_open;
+                // Never both: one surface is in charge of the keys and the taps.
+                if s.toc_open {
+                    panel::close(s);
+                }
                 tx.instant();
                 if s.toc_open
                     && let Some(i) = current
@@ -1024,7 +1136,7 @@ fn chrome_el(
                     tx.focus(entry_key(i), false);
                 }
             })
-            .build(&kit)
+            .build(kit)
             .key("chrome-toc");
         let mut popover = Popover::new("toc")
             .trigger(trigger)
@@ -1035,7 +1147,7 @@ fn chrome_el(
             .padding(4.0)
             .width(TOC_WIDTH)
             // On the paper, as the chrome is; its border and shadow lift it off the page.
-            .surface_fill(paper())
+            .surface_fill(theme::paper(theme))
             // A press outside (the scrim) closes it. Escape doesn't reach this: see `toc_key`.
             .on_close_tx(|s: &mut State, tx: &mut Tx| {
                 s.toc_open = false;
@@ -1045,9 +1157,9 @@ fn chrome_el(
             // The list's height is capped to the page's, which starts at the bar's bottom: a gap
             // below the bar and one above the page's bottom.
             let max_height = page_height - 2.0 * TOC_GAP;
-            popover = popover.child(toc_list(book.toc(), current, max_height));
+            popover = popover.child(toc_list(book.toc(), current, max_height, theme));
         }
-        let popover = popover.build(&kit, layer);
+        let popover = popover.build(kit, layer);
         bar = bar.child(popover);
     }
     bar
@@ -1070,7 +1182,7 @@ fn entry_key(i: usize) -> String {
 /// The ToC's entries as a list scrolling inside `max_height`, indented by depth, the current one
 /// marked. Picking one closes the ToC and jumps to it. Up and Down move between the entries,
 /// Return picks one, and the other page-turn keys stay in the list.
-fn toc_list(entries: &[TocEntry], current: Option<usize>, max_height: f32) -> El {
+fn toc_list(entries: &[TocEntry], current: Option<usize>, max_height: f32, theme: Theme) -> El {
     let rows = entries.iter().enumerate().map(|(i, entry)| {
         let target = entry.target.clone();
         let mut row = row()
@@ -1085,7 +1197,7 @@ fn toc_list(entries: &[TocEntry], current: Option<usize>, max_height: f32) -> El
             .pr(12.0)
             .py(6.0)
             .radius(6.0)
-            .hover(toc_hover())
+            .hover(theme::toc_hover(theme))
             .on_press(move |s: &mut State, tx: &mut Tx| {
                 s.toc_open = false;
                 tx.instant();
@@ -1097,12 +1209,12 @@ fn toc_list(entries: &[TocEntry], current: Option<usize>, max_height: f32) -> El
                 text(entry.label.clone())
                     .a11y_hidden()
                     .font(TextStyle::new(15.0, if Some(i) == current { 600.0 } else { 400.0 }))
-                    .color(ink())
+                    .color(theme::ink(theme))
                     .wrap()
                     .shrink(),
             );
         if Some(i) == current {
-            row = row.current(Current::Location).fill(toc_current());
+            row = row.current(Current::Location).fill(theme::toc_current(theme));
         }
         row
     });
@@ -1133,15 +1245,6 @@ fn toc_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         return true;
     }
     turn_delta(ev).is_some()
-}
-
-/// The current ToC entry's fill: a quiet grey on the Day paper.
-fn toc_current() -> rune::Color {
-    oklch(0.93, 0.0, 0.0)
-}
-/// A ToC row's fill under the pointer.
-fn toc_hover() -> rune::Color {
-    oklch(0.96, 0.0, 0.0)
 }
 
 /// What names the page at `spot` in its keys while `current` is on screen: its index in the
@@ -1175,7 +1278,7 @@ fn is_page_key(key: &str) -> bool {
 ///
 /// The current chapter's pages keep slice 1's keys (`page-{i}`, `text-{i}-{k}`); a neighbour's
 /// carry its spine index too (`page-{spine}-{i}`).
-fn page_el(book: &Book, current: Spot, spot: Spot, dx: f32) -> El {
+fn page_el(book: &Book, current: Spot, spot: Spot, dx: f32, theme: Theme) -> El {
     let Some(page) = book.page(spot) else { return el() };
     let id = page_id(current, spot);
     let mut raster = el().absolute(0.0, 0.0).size(page.width, page.height).a11y_hidden();
@@ -1184,6 +1287,7 @@ fn page_el(book: &Book, current: Spot, spot: Spot, dx: f32) -> El {
         #[cfg(feature = "testing")]
         if spot == current {
             book.drew_page();
+            book.drew_page_in(theme);
         }
     }
     let mut el = el()
@@ -1223,7 +1327,7 @@ fn page_el(book: &Book, current: Spot, spot: Spot, dx: f32) -> El {
             .absolute(x, y)
             .size(w, h)
             // Rune's default, white at 20%, only fades the ink on light paper.
-            .selection_color(selection());
+            .selection_color(theme::selection(theme));
         for wrap in &block.soft_breaks {
             layer = layer.uncopied(wrap.clone());
         }
@@ -1241,8 +1345,10 @@ fn page_el(book: &Book, current: Spot, spot: Spot, dx: f32) -> El {
             // (anomalyco/rune#6463, `pressed_link_shows_tint` and its touch half).
             layer = layer.focusable(false).link_menu(false);
             for (range, region) in &block.links {
-                layer = layer
-                    .link(Link::new(range.clone(), region.to_string()).pressed(LinkPaint::new().bg(link_pressed())));
+                layer = layer.link(
+                    Link::new(range.clone(), region.to_string())
+                        .pressed(LinkPaint::new().bg(theme::link_pressed(theme))),
+                );
             }
             layer = layer.on_link(move |s: &mut State, id: &str, tx: &mut Tx| on_link(s, spot, id, tx));
         }

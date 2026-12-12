@@ -3,7 +3,7 @@
 //! Linux CI. [`decode_image`] decodes a cover or a book image to the size it's drawn.
 //!
 //! ```text
-//! bytes ─ entity pre-pass ─ roxmltree ─ cascade (RS defaults < author) + ReadingSettings ─ blocks
+//! bytes ─ entity pre-pass ─ roxmltree ─ cascade (RS defaults < author) + Typography ─ blocks
 //!       ─ parley lines ─ greedy pages ─ raster (swash)
 //! ```
 
@@ -27,7 +27,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use ook_core::{Publication, ReadingSettings};
+use ook_core::{Publication, Typography};
 use parley::LayoutContext;
 
 pub use blocks::{
@@ -116,7 +116,7 @@ pub trait BookEngine {
         &mut self,
         document: ContentDocument<'_>,
         resources: &dyn ResourceResolver,
-        settings: &ReadingSettings,
+        settings: &Typography,
         viewport: Viewport,
     ) -> Result<Chapter, LayoutError>;
 }
@@ -205,7 +205,7 @@ impl ReaderEngine {
         &self,
         document: ContentDocument<'_>,
         resources: &dyn ResourceResolver,
-        settings: &ReadingSettings,
+        settings: &Typography,
     ) -> Result<BlockTree, LayoutError> {
         let text = parse::prepare(document.bytes);
         let doc = self.parse(&text)?;
@@ -217,7 +217,7 @@ impl ReaderEngine {
         doc: &roxmltree::Document<'_>,
         href: &str,
         resources: &dyn ResourceResolver,
-        settings: &ReadingSettings,
+        settings: &Typography,
     ) -> Result<BlockTree, ParseError> {
         let body = parse::body(doc)?;
         let sheets = sheets::author_sheets(doc, href, resources);
@@ -238,7 +238,7 @@ impl BookEngine for ReaderEngine {
         &mut self,
         document: ContentDocument<'_>,
         resources: &dyn ResourceResolver,
-        settings: &ReadingSettings,
+        settings: &Typography,
         viewport: Viewport,
     ) -> Result<Chapter, LayoutError> {
         let text = parse::prepare(document.bytes);

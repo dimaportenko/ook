@@ -4,7 +4,7 @@
    dropping head/script/style).
 
    Reader-owned properties (font family, line height, colours, page margins, body font size)
-   are set by ReadingSettings after the cascade, so they don't appear here. Font sizes are kept
+   are set by Typography after the cascade, so they don't appear here. Font sizes are kept
    only on h1-h6, sub, sup and small. */
 
 html, body, div, p, section, article, header, footer, nav, aside, main, hgroup, address,

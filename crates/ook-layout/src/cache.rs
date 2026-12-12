@@ -5,16 +5,19 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use ook_core::ReadingSettings;
+use ook_core::Typography;
 
 use crate::chapter::Chapter;
 use crate::typeset::Viewport;
 
 /// Everything a layout depends on besides the content document: a chapter laid out under one
-/// key is never served under another.
+/// key is never served under another. The theme isn't in it (#203): a page's colours are the
+/// raster's business ([`crate::raster`] takes the theme), so a theme change never lays a chapter
+/// out again.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LayoutKey {
-    pub settings: ReadingSettings,
+    /// The reading settings that move text: the theme's left out.
+    pub typography: Typography,
     pub viewport: Viewport,
     /// Device pixels per point.
     pub scale: f32,

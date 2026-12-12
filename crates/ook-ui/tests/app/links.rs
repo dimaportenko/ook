@@ -642,6 +642,22 @@ fn pressed_link_shows_tint_under_a_finger() {
     assert!(darker > 8.0, "a held finger darkens the link by {darker:.1}");
 }
 
+/// Under Night the pressed tint is Night's ink, light on the dark paper (#203): a held click
+/// lightens the link, where Day's ink would leave it as it was.
+#[test]
+fn pressed_link_tint_follows_theme() {
+    let mut rt = book_at(CHAPTER_1);
+    testing::choose_theme(&mut rt, ook_core::Theme::Night);
+    let rect = piece(&rt, "#second-part", 0);
+    let rest = mean(&mut rt, rect);
+    let (x, y) = centre(rect);
+    rt.pointer_move(x, y);
+    rt.pointer_down(x, y);
+    rt.frame(0.05);
+    let lighter = mean(&mut rt, rect) - rest;
+    assert!(lighter > 8.0, "a held click lightens the link on Night by {lighter:.1}");
+}
+
 /// The link around chapter 1's ornament (#184): an image link, in the page's centre zone.
 const ORNAMENT: &str = "https://www.gutenberg.org/";
 

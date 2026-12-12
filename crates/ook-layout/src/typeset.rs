@@ -27,7 +27,7 @@ use std::cmp::Reverse;
 use std::collections::HashMap;
 use std::ops::Range;
 
-use ook_core::ReadingSettings;
+use ook_core::Typography;
 use parley::{
     Alignment, AlignmentOptions, BaseDirection, FontFamily, FontFamilyName, FontFeature, FontFeatures, FontStyle,
     FontWeight, IndentOptions, InlineBox, InlineBoxKind, Layout, LayoutContext, LineHeight, PositionedLayoutItem,
@@ -65,7 +65,7 @@ struct Geometry {
 impl Geometry {
     /// ook-reader's column: as wide as the page less two gutters scaled by the margin setting,
     /// but no wider than the line-length setting, centred.
-    fn new(viewport: Viewport, settings: &ReadingSettings, fonts: &FontLibrary) -> Geometry {
+    fn new(viewport: Viewport, settings: &Typography, fonts: &FontLibrary) -> Geometry {
         let body = BASE_FONT_SIZE * settings.font_size as f32 / 100.0;
         let gutter = (PAGE_GUTTER * settings.page_margins as f32 / 100.0).max(hanging_room(fonts, body));
         let max = settings.max_line_length as f32 * fonts.ch(body);
@@ -84,7 +84,7 @@ pub(crate) fn paginate(
     tree: &BlockTree,
     fonts: &mut FontLibrary,
     lcx: &mut LayoutContext<()>,
-    settings: &ReadingSettings,
+    settings: &Typography,
     viewport: Viewport,
     document: &str,
 ) -> Vec<Page> {

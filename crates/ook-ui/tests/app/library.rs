@@ -79,7 +79,7 @@ fn grid_titles(rt: &Rt) -> Vec<String> {
 }
 
 /// An EPUB of two short chapters titled `title`, by `author`, with no cover.
-fn epub(title: &str, author: &str) -> Vec<u8> {
+pub(crate) fn epub(title: &str, author: &str) -> Vec<u8> {
     epub_with_cover(title, author, None)
 }
 
@@ -1648,7 +1648,7 @@ fn chapter_at(spine: usize, (width, height): (f32, f32)) -> ook_layout::Chapter 
         .paginate(
             document,
             &book,
-            &ook_core::ReadingSettings::default(),
+            &ook_core::Typography::default(),
             ook_layout::Viewport { width, height },
         )
         .expect("the chapter lays out")

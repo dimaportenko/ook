@@ -26,7 +26,7 @@ use std::sync::mpsc::RecvTimeoutError;
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 
 use ook_core::{
-    Move, Navigator, Position, Publication, ReadingSettings, Spot, Target, TextAnchor, TocEntry, chapter_label,
+    Move, Navigator, Position, Publication, Spot, Target, TextAnchor, Theme, TocEntry, Typography, chapter_label,
     toc::entry_index_for_spine,
 };
 use ook_layout::{
@@ -136,6 +136,48 @@ pub struct FirstOpen {
     pub frame: Option<std::time::Instant>,
 }
 
+/// When each step of a theme change happened (#203), on the wall clock: the reader waits from the
+/// Theme option's release to the first frame that draws the page on screen in the new theme
+/// (with the chrome, by the atomic swap). The app records the release, the save and the kit;
+/// the book and its worker the rest. Test builds only (the `testing` feature), for #207's
+/// device reading; each step keeps its first instant, and a new change starts it again.
+#[cfg(feature = "testing")]
+#[derive(Clone, Debug, Default)]
+pub struct ThemeChange {
+    /// The theme changed to.
+    pub theme: Theme,
+    /// The option's release: the change's handler ran (UI thread).
+    pub release: Option<std::time::Instant>,
+    /// The settings saved.
+    pub saved: Option<std::time::Instant>,
+    /// The new theme's kit built.
+    pub kit: Option<std::time::Instant>,
+    /// The worker got the first `Job::Raster` in the new theme (the page on screen's: it's asked
+    /// first).
+    pub raster_received: Option<std::time::Instant>,
+    /// That raster done.
+    pub rastered: Option<std::time::Instant>,
+    /// The view took the page on screen's `Drawn` in the new theme: the swap.
+    pub drawn_taken: Option<std::time::Instant>,
+    /// The first view run that put the page's new pixels on it: the frame that draws the swap.
+    pub frame: Option<std::time::Instant>,
+}
+
+/// Records the instant of a theme change's step for `theme`, once (test builds): a step of an
+/// older change (a raster the worker was already making) records nothing.
+#[cfg(feature = "testing")]
+fn mark_theme(
+    timings: &std::sync::Mutex<ThemeChange>,
+    theme: Theme,
+    step: impl FnOnce(&mut ThemeChange) -> &mut Option<std::time::Instant>,
+) {
+    let now = std::time::Instant::now();
+    let mut t = timings.lock().unwrap_or_else(|e| e.into_inner());
+    if t.theme == theme {
+        step(&mut t).get_or_insert(now);
+    }
+}
+
 /// Records the instant of a first-open step, once (test builds).
 #[cfg(feature = "testing")]
 fn mark(timings: &std::sync::Mutex<FirstOpen>, step: impl FnOnce(&mut FirstOpen) -> &mut Option<std::time::Instant>) {
@@ -151,6 +193,15 @@ pub struct Book {
     status: Status,
     /// The tests' hold on neighbour layouts (never set in production).
     gate: Option<Gate>,
+    /// The tests' hold on rasters (never set in production): while closed the worker draws
+    /// nothing, and none is owed.
+    raster_hold: Option<Gate>,
+    /// The theme the pages are asked for in: the reader's, set at once on a change (#203).
+    theme: Theme,
+    /// The theme the book view draws in: the old one after a change, until the page on screen's
+    /// raster in the new one arrives, then the new one for the page, the paper and the chrome in
+    /// one frame (the atomic swap). A page whose raster isn't in it counts as not drawn yet.
+    shown: Theme,
     /// Where turns land, once the publication is open.
     nav: Option<Navigator>,
     /// The spine index the book opened at.
@@ -195,6 +246,9 @@ pub struct Book {
     /// The first open's steps (#182), shared with the worker.
     #[cfg(feature = "testing")]
     first_open: Arc<std::sync::Mutex<FirstOpen>>,
+    /// The latest theme change's steps (#203), shared with the worker.
+    #[cfg(feature = "testing")]
+    theme_change: Arc<std::sync::Mutex<ThemeChange>>,
 }
 
 /// A laid-out chapter the book view holds.
@@ -250,6 +304,30 @@ pub struct ImageLayer {
 struct Slot {
     pixels: Pixels,
     drawn: bool,
+    /// The theme `pixels` are in, once drawn.
+    theme: Theme,
+    /// A raster in the book's new theme that came while the view still shows the old one (a
+    /// neighbour's, before the page on screen's): it takes `pixels`' place at the swap.
+    next: Option<Pixels>,
+    /// The theme it was last asked for in, so it's asked once per theme.
+    asked: Option<Theme>,
+}
+
+impl Slot {
+    fn asked() -> Slot {
+        Slot {
+            pixels: Pixels::new(),
+            drawn: false,
+            theme: Theme::default(),
+            next: None,
+            asked: None,
+        }
+    }
+
+    /// Whether this page has its raster in `theme`, on screen or waiting for the swap.
+    fn has(&self, theme: Theme) -> bool {
+        (self.drawn && self.theme == theme) || self.next.is_some()
+    }
 }
 
 enum Job {
@@ -266,6 +344,8 @@ enum Job {
     Raster {
         spot: Spot,
         generation: u64,
+        /// The theme to draw it in (#203): the raster's own, never the layout's.
+        theme: Theme,
         /// The pages mounted when this was asked: the worker skips asks for pages that have
         /// gone by the time it gets to them.
         mounted: Vec<Spot>,
@@ -297,6 +377,7 @@ enum Update {
     Drawn {
         generation: u64,
         spot: Spot,
+        theme: Theme,
         raster: ook_layout::Raster,
     },
     Failed(String),
@@ -306,14 +387,16 @@ impl Book {
     /// Opens `opening`'s publication on a new worker thread, which calls `wake` whenever it has
     /// something for the UI. `gate` is the tests' hold on neighbour layouts (`None` in the apps).
     pub fn open(opening: Opening, gate: Option<Gate>, wake: Waker) -> Book {
-        Book::open_held(opening, gate, None, wake)
+        Book::open_held(opening, Theme::default(), gate, Holds::default(), wake)
     }
 
-    /// As [`Book::open`], with the tests' hold on the opening itself (`None` in the apps): while
-    /// it is closed the worker opens nothing and sends nothing, so a test can keep a book
-    /// loading for as long as it likes without racing the worker (#130).
+    /// As [`Book::open`], its pages in `theme`, with the tests' holds (none in the apps): on the
+    /// opening itself, while closed the worker opens nothing and sends nothing, so a test can
+    /// keep a book loading for as long as it likes without racing the worker (#130); and on the
+    /// rasters (#203).
     #[doc(hidden)]
-    pub fn open_held(opening: Opening, gate: Option<Gate>, hold: Option<Gate>, wake: Waker) -> Book {
+    pub fn open_held(opening: Opening, theme: Theme, gate: Option<Gate>, holds: Holds, wake: Waker) -> Book {
+        let Holds { opening: hold, rasters } = holds;
         #[cfg(feature = "testing")]
         let first_open = Arc::new(std::sync::Mutex::new(FirstOpen {
             open: Some(std::time::Instant::now()),
@@ -322,32 +405,43 @@ impl Book {
         let (jobs, job_rx) = channel();
         let (update_tx, updates) = channel();
         let worker_gate = gate.clone();
+        #[cfg(feature = "testing")]
+        let theme_change = Arc::new(std::sync::Mutex::new(ThemeChange {
+            theme,
+            ..ThemeChange::default()
+        }));
         let worker_opening = WorkerOpening {
             opening,
             gate: worker_gate,
             hold,
+            raster_hold: rasters.clone(),
             #[cfg(feature = "testing")]
             first_open: first_open.clone(),
+            #[cfg(feature = "testing")]
+            theme_change: theme_change.clone(),
         };
         std::thread::Builder::new()
             .name("ook-layout".into())
             .spawn(move || worker(worker_opening, job_rx, update_tx, wake))
             .expect("spawn the layout worker");
-        #[allow(unused_mut, reason = "set in test builds only")]
         let mut book = Book::with(jobs, updates, Status::Loading, gate);
+        (book.theme, book.shown, book.raster_hold) = (theme, theme, rasters);
         #[cfg(feature = "testing")]
         {
             book.first_open = first_open;
+            book.theme_change = theme_change;
         }
         book
     }
 
     /// A book that failed before anything could be opened (a library row naming a file that
     /// can't be reached): no worker, just the message.
-    pub(crate) fn failed(message: String) -> Book {
+    pub(crate) fn failed(message: String, theme: Theme) -> Book {
         let (jobs, _) = channel();
         let (_, updates) = channel();
-        Book::with(jobs, updates, Status::Failed(message), None)
+        let mut book = Book::with(jobs, updates, Status::Failed(message), None);
+        (book.theme, book.shown) = (theme, theme);
+        book
     }
 
     fn with(jobs: Sender<Job>, updates: Receiver<Update>, status: Status, gate: Option<Gate>) -> Book {
@@ -356,6 +450,9 @@ impl Book {
             updates,
             status,
             gate,
+            raster_hold: None,
+            theme: Theme::default(),
+            shown: Theme::default(),
             nav: None,
             opened_at: 0,
             spine: Vec::new(),
@@ -375,6 +472,8 @@ impl Book {
             parses: Vec::new(),
             #[cfg(feature = "testing")]
             first_open: Arc::default(),
+            #[cfg(feature = "testing")]
+            theme_change: Arc::default(),
         }
     }
 
@@ -523,9 +622,87 @@ impl Book {
         })
     }
 
-    /// The raster of the page at `spot`, once the worker has drawn it.
+    /// The raster of the page at `spot`, once the worker has drawn it in the theme the view
+    /// shows ([`Book::shown_theme`]): after the swap, a page still in the old theme isn't drawn
+    /// yet.
     pub fn pixels(&self, spot: Spot) -> Option<&Pixels> {
-        self.rasters.get(&spot).filter(|r| r.drawn).map(|r| &r.pixels)
+        (self.rasters.get(&spot))
+            .filter(|r| r.drawn && r.theme == self.shown)
+            .map(|r| &r.pixels)
+    }
+
+    /// The theme the book view draws in now (#203): the page, the paper and the chrome. After a
+    /// change it's the old theme until the page on screen's raster in the new one arrives.
+    pub fn shown_theme(&self) -> Theme {
+        self.shown
+    }
+
+    /// The reader picked `theme` (#203): every mounted page is asked again in it, the page on
+    /// screen first, and nothing is laid out. The view keeps the old theme (the pages' old
+    /// rasters, the paper, the chrome) until the page on screen's new raster arrives, then swaps
+    /// it all in one frame ([`Book::shown_theme`]). With no page on screen to wait for (loading,
+    /// failed, or its raster not drawn yet), the swap is at once.
+    pub fn set_theme(&mut self, theme: Theme) {
+        if theme == self.theme {
+            return;
+        }
+        self.theme = theme;
+        #[cfg(feature = "testing")]
+        {
+            *self.theme_change.lock().unwrap_or_else(|e| e.into_inner()) = ThemeChange {
+                theme,
+                ..ThemeChange::default()
+            };
+        }
+        let waits = self
+            .spot()
+            .and_then(|at| self.rasters.get(&at))
+            .is_some_and(|r| r.drawn && !r.has(theme));
+        if !waits {
+            self.swap();
+        }
+        // Asks made in another theme are owed nothing more: their rasters are dropped as they
+        // come, so every page without a raster in this one is asked again. Back to the theme on
+        // screen before the swap, the rasters waiting for it go.
+        for slot in self.rasters.values_mut() {
+            if theme == self.shown {
+                slot.next = None;
+            }
+            slot.asked = None;
+        }
+        self.ask_rasters();
+    }
+
+    /// The view draws in the book's theme from now on: the rasters that came in it while it
+    /// waited go on screen, and the pages without one count as not drawn yet.
+    fn swap(&mut self) {
+        self.shown = self.theme;
+        for slot in self.rasters.values_mut() {
+            if let Some(next) = slot.next.take() {
+                (slot.pixels, slot.drawn, slot.theme) = (next, true, self.theme);
+            }
+        }
+    }
+
+    /// The app's steps of the change to `theme` (#203): the release, the save and the kit.
+    #[cfg(feature = "testing")]
+    pub(crate) fn mark_app_steps(&self, theme: Theme, [release, saved, kit]: [std::time::Instant; 3]) {
+        let mut t = self.theme_change.lock().unwrap_or_else(|e| e.into_inner());
+        if t.theme == theme {
+            (t.release, t.saved, t.kit) = (Some(release), Some(saved), Some(kit));
+        }
+    }
+
+    /// The view put the page on screen's pixels on it in `theme`: a theme change's last step.
+    #[cfg(feature = "testing")]
+    pub(crate) fn drew_page_in(&self, theme: Theme) {
+        mark_theme(&self.theme_change, theme, |t| &mut t.frame);
+    }
+
+    /// When each step of the latest theme change happened so far (#203).
+    #[cfg(feature = "testing")]
+    pub fn theme_change_timings(&self) -> ThemeChange {
+        self.theme_change.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
     /// Whether the book view is still waiting for anything: the first chapter, a chapter of
@@ -557,14 +734,14 @@ impl Book {
         let mut held: Vec<(usize, u64)> = self.chapters.iter().map(|(i, h)| (*i, h.generation)).collect();
         held.sort_unstable();
         let mut undrawn: Vec<Spot> = (self.rasters.iter())
-            .filter(|(_, r)| !r.drawn)
+            .filter(|(_, r)| !r.has(self.theme))
             .map(|(s, _)| *s)
             .collect();
         undrawn.sort_unstable_by_key(|s| (s.spine_index, s.page));
         let nav = self.nav.as_ref();
         format!(
             "status {:?}, focus {} window {:?}, layout {}, held (spine, layout) {held:?}, undrawn {undrawn:?}, \
-             spot {:?}, awaited {:?}, gate {:?} (opened at {})",
+             spot {:?}, awaited {:?}, gate {:?} (opened at {}), theme {:?} shown {:?}, raster hold {:?}",
             self.status,
             self.focus,
             self.window(),
@@ -573,6 +750,9 @@ impl Book {
             nav.and_then(Navigator::awaited),
             self.gate,
             self.opened_at,
+            self.theme,
+            self.shown,
+            self.raster_hold,
         )
     }
 
@@ -583,8 +763,10 @@ impl Book {
                 .any(|i| self.gate_lets(i) && self.chapters.get(&i).is_none_or(|h| h.generation != self.generation))
     }
 
+    /// Whether a mounted page's raster in the book's theme is asked for and not here yet (none
+    /// while the tests hold the rasters back).
     fn rasters_owed(&self) -> bool {
-        self.rasters.values().any(|r| !r.drawn)
+        self.raster_hold.as_ref().is_none_or(Gate::is_open) && self.rasters.values().any(|r| !r.has(self.theme))
     }
 
     /// Whether the tests' gate lets chapter `spine_index` be laid out: it holds back every
@@ -799,6 +981,12 @@ impl Book {
         }
     }
 
+    /// Wakes the worker to look at the tests' holds again: one opened.
+    #[cfg(feature = "testing")]
+    pub(crate) fn nudge(&self) {
+        let _ = self.jobs.send(Job::Nudge);
+    }
+
     /// Each layout the worker has sent so far: its chapter and how many content documents the
     /// engine parsed for it.
     #[cfg(feature = "testing")]
@@ -914,22 +1102,41 @@ impl Book {
             Update::Drawn {
                 generation,
                 spot,
+                theme,
                 raster,
             } => {
-                if self
-                    .chapters
-                    .get(&spot.spine_index)
-                    .is_none_or(|h| h.generation != generation)
+                // A raster in a theme the reader has left (asked before the change, drawn after
+                // it) is dropped, as one under an old layout is (#203).
+                if theme != self.theme
+                    || self
+                        .chapters
+                        .get(&spot.spine_index)
+                        .is_none_or(|h| h.generation != generation)
                 {
                     return false;
                 }
                 let Some(slot) = self.rasters.get_mut(&spot) else {
                     return false;
                 };
-                slot.pixels.set(raster.width, raster.height, raster.rgba);
-                slot.drawn = true;
+                if slot.drawn && slot.theme != theme && self.shown != theme {
+                    // On screen in the old theme, which the view still shows: kept there until
+                    // the swap.
+                    let next = Pixels::new();
+                    next.set(raster.width, raster.height, raster.rgba);
+                    slot.next = Some(next);
+                } else {
+                    slot.pixels.set(raster.width, raster.height, raster.rgba);
+                    (slot.drawn, slot.theme) = (true, theme);
+                }
+                let here = self.spot() == Some(spot);
+                // The page on screen in the new theme: the view swaps everything in this frame.
+                if here && self.shown != theme {
+                    self.swap();
+                    #[cfg(feature = "testing")]
+                    mark_theme(&self.theme_change, theme, |t| &mut t.drawn_taken);
+                }
                 #[cfg(feature = "testing")]
-                if self.spot() == Some(spot) {
+                if here {
                     mark(&self.first_open, |t| &mut t.drawn_taken);
                 }
             }
@@ -988,29 +1195,35 @@ impl Book {
     fn mount(&mut self) {
         let mounted = self.mounted();
         self.rasters.retain(|s, _| mounted.contains(s));
+        self.ask_rasters();
+    }
+
+    /// Asks the worker for every mounted page's raster in the book's theme that isn't here or
+    /// asked for already, nearest the current page first. Only pages of the focus window under
+    /// the latest layout are asked for: the worker has those, or is laying them out.
+    fn ask_rasters(&mut self) {
+        let mounted = self.mounted();
         let Some(here) = mounted.iter().position(|&s| Some(s) == self.spot()) else {
             return;
         };
         let window = self.window();
+        let theme = self.theme;
         let mut wanted: Vec<(usize, Spot)> = (mounted.iter().copied().enumerate())
             .filter(|(_, s)| {
-                !self.rasters.contains_key(s)
+                self.rasters
+                    .get(s)
+                    .is_none_or(|r| r.asked != Some(theme) && !r.has(theme))
                     && window.contains(&s.spine_index)
                     && self.chapters[&s.spine_index].generation == self.generation
             })
             .collect();
         wanted.sort_by_key(|&(k, _)| k.abs_diff(here));
         for (_, spot) in wanted {
-            self.rasters.insert(
-                spot,
-                Slot {
-                    pixels: Pixels::new(),
-                    drawn: false,
-                },
-            );
+            self.rasters.entry(spot).or_insert_with(Slot::asked).asked = Some(theme);
             let _ = self.jobs.send(Job::Raster {
                 spot,
                 generation: self.generation,
+                theme,
                 mounted: mounted.clone(),
             });
         }
@@ -1033,14 +1246,28 @@ fn resolve(chapter: &Chapter, target: &Target) -> usize {
     }
 }
 
+/// The tests' holds on a book's worker (none in the apps).
+#[doc(hidden)]
+#[derive(Clone, Debug, Default)]
+pub struct Holds {
+    /// On opening the publication at all (#130).
+    pub opening: Option<Gate>,
+    /// On drawing rasters (#203).
+    pub rasters: Option<Gate>,
+}
+
 /// What the worker is started with.
 struct WorkerOpening {
     opening: Opening,
     gate: Option<Gate>,
     /// The tests' hold on the opening itself.
     hold: Option<Gate>,
+    /// The tests' hold on rasters.
+    raster_hold: Option<Gate>,
     #[cfg(feature = "testing")]
     first_open: Arc<std::sync::Mutex<FirstOpen>>,
+    #[cfg(feature = "testing")]
+    theme_change: Arc<std::sync::Mutex<ThemeChange>>,
 }
 
 /// The worker's state: the publication, the engine, the chapter cache and the work it owes.
@@ -1049,6 +1276,7 @@ struct Worker {
     book: StylesheetCache<Publication>,
     engine: ReaderEngine,
     gate: Option<Gate>,
+    raster_hold: Option<Gate>,
     /// What the book was opened from, for the tests' faults.
     #[cfg(feature = "testing")]
     source: Source,
@@ -1060,13 +1288,16 @@ struct Worker {
     /// The focus window's chapters still to lay out: the focus first, then the next, then the
     /// previous.
     todo: Vec<usize>,
-    /// Rasters asked for, in the order asked (nearest the current page first).
-    rasters: VecDeque<(Spot, u64)>,
+    /// Rasters asked for, in the order asked (nearest the current page first), each with its
+    /// layout and its theme.
+    rasters: VecDeque<(Spot, u64, Theme)>,
     /// The pages mounted at the latest ask.
     mounted: Vec<Spot>,
     cx: RasterContext,
     #[cfg(feature = "testing")]
     first_open: Arc<std::sync::Mutex<FirstOpen>>,
+    #[cfg(feature = "testing")]
+    theme_change: Arc<std::sync::Mutex<ThemeChange>>,
 }
 
 /// What the worker does next.
@@ -1108,8 +1339,11 @@ fn run_worker(start: WorkerOpening, jobs: Receiver<Job>, updates: &Sender<Update
         opening,
         gate,
         hold,
+        raster_hold,
         #[cfg(feature = "testing")]
         first_open,
+        #[cfg(feature = "testing")]
+        theme_change,
     } = start;
     let send = |update: Update| {
         let _ = updates.send(update);
@@ -1148,6 +1382,7 @@ fn run_worker(start: WorkerOpening, jobs: Receiver<Job>, updates: &Sender<Update
         book,
         engine,
         gate,
+        raster_hold,
         #[cfg(feature = "testing")]
         source,
         opened_at: start_spine,
@@ -1160,6 +1395,8 @@ fn run_worker(start: WorkerOpening, jobs: Receiver<Job>, updates: &Sender<Update
         cx: RasterContext::new(),
         #[cfg(feature = "testing")]
         first_open,
+        #[cfg(feature = "testing")]
+        theme_change,
     };
     // One unit of work at a time (a chapter's layout, a page's raster), taking in every job
     // that came in meanwhile before picking the next: latest wins, so a resize or a turn to
@@ -1208,7 +1445,9 @@ impl Worker {
                 #[cfg(feature = "testing")]
                 mark(&self.first_open, |t| &mut t.layout_received);
                 let key = LayoutKey {
-                    settings: ReadingSettings::default(),
+                    // Slice 8's typography is #204's: until then every book is laid out under
+                    // the defaults.
+                    typography: Typography::default(),
                     viewport,
                     scale,
                     // A book's fonts are fixed when it opens (#183): one font set per book.
@@ -1221,11 +1460,15 @@ impl Worker {
             Job::Raster {
                 spot,
                 generation,
+                theme,
                 mounted,
             } => {
                 #[cfg(feature = "testing")]
-                mark(&self.first_open, |t| &mut t.raster_received);
-                self.rasters.push_back((spot, generation));
+                {
+                    mark(&self.first_open, |t| &mut t.raster_received);
+                    mark_theme(&self.theme_change, theme, |t| &mut t.raster_received);
+                }
+                self.rasters.push_back((spot, generation, theme));
                 self.mounted = mounted;
             }
             // A memory warning frees the glyph cache; the next raster builds it again.
@@ -1250,7 +1493,7 @@ impl Worker {
             return;
         };
         let (cache, todo, mounted) = (&self.cache, &self.todo, &self.mounted);
-        self.rasters.retain(|(spot, g)| {
+        self.rasters.retain(|(spot, g, _)| {
             *g == generation
                 && mounted.contains(spot)
                 && (todo.contains(&spot.spine_index) || cache.get(spot.spine_index, &key).is_some())
@@ -1272,7 +1515,10 @@ impl Worker {
         {
             return Some(Unit::Layout(first));
         }
-        if let Some(k) = (self.rasters.iter()).position(|(s, _)| self.cache.get(s.spine_index, &key).is_some()) {
+        let drawing = self.raster_hold.as_ref().is_none_or(Gate::is_open);
+        if drawing
+            && let Some(k) = (self.rasters.iter()).position(|(s, ..)| self.cache.get(s.spine_index, &key).is_some())
+        {
             return Some(Unit::Raster(k));
         }
         self.todo.iter().copied().find(|&i| self.lets(i)).map(Unit::Layout)
@@ -1309,7 +1555,7 @@ impl Worker {
                 });
             }
             Unit::Raster(k) => {
-                let Some((spot, generation)) = self.rasters.remove(k) else {
+                let Some((spot, generation, theme)) = self.rasters.remove(k) else {
                     return;
                 };
                 let Some(chapter) = self.cache.get(spot.spine_index, &key) else {
@@ -1318,18 +1564,16 @@ impl Worker {
                 let Some(page) = chapter.pages().get(spot.page) else {
                     return;
                 };
-                let raster = raster(
-                    page,
-                    key.scale,
-                    ReadingSettings::default().theme,
-                    &mut self.cx,
-                    &self.book,
-                );
+                let raster = raster(page, key.scale, theme, &mut self.cx, &self.book);
                 #[cfg(feature = "testing")]
-                mark(&self.first_open, |t| &mut t.rastered);
+                {
+                    mark(&self.first_open, |t| &mut t.rastered);
+                    mark_theme(&self.theme_change, theme, |t| &mut t.rastered);
+                }
                 send(Update::Drawn {
                     generation,
                     spot,
+                    theme,
                     raster,
                 });
             }
@@ -1342,7 +1586,7 @@ impl Worker {
     fn lay_out(&mut self, spine_index: usize, viewport: Viewport) -> Chapter {
         #[cfg(feature = "testing")]
         crate::testing::fault::lay_out_panics(&self.source, spine_index, self.opened_at);
-        let settings = ReadingSettings::default();
+        let settings = Typography::default();
         let href = self.book.spine()[spine_index].clone();
         let bytes = self.book.content_document(spine_index).unwrap_or_default();
         let document = ContentDocument {

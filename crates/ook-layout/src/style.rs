@@ -1,5 +1,5 @@
 //! Styling a content document (ADR-0002, #9): stylesheets parsed behind our own [`CssParser`]
-//! trait (simplecss today, #14), cascaded per element, then [`ReadingSettings`] applied to the
+//! trait (simplecss today, #14), cascaded per element, then [`Typography`] applied to the
 //! computed style on the reader-owned properties.
 //!
 //! Two origins (ADR-0002): the bundled RS defaults, then the book's author styles (its sheets,
@@ -9,7 +9,7 @@
 use std::fmt;
 use std::sync::Arc;
 
-use ook_core::ReadingSettings;
+use ook_core::Typography;
 
 use crate::hyphenate::Dictionary;
 
@@ -978,7 +978,7 @@ pub const BASE_FONT_SIZE: f32 = 16.0;
 
 impl ComputedStyle {
     /// The style the root element inherits from: the reading settings' body font and line height.
-    pub fn root(settings: &ReadingSettings) -> ComputedStyle {
+    pub fn root(settings: &Typography) -> ComputedStyle {
         ComputedStyle {
             display: Display::Block,
             font_size: BASE_FONT_SIZE * settings.font_size as f32 / 100.0,

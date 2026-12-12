@@ -1,5 +1,6 @@
-//! Golden page PNGs at scale 2 in Day colours (#21 Q3): the raster, the bundled face and its
-//! colours, which the text snapshots can't see. `OOK_BLESS=1` rewrites them.
+//! Golden page PNGs at scale 2, in Day colours but for the themes' own (#21 Q3, #203): the
+//! raster, the bundled face and its colours, which the text snapshots can't see. `OOK_BLESS=1`
+//! rewrites them.
 
 use crate::support;
 
@@ -9,11 +10,15 @@ use ook_testkit::{Image, Tolerance, assert_png_golden};
 use support::{VIEWPORT, chapter, fixture};
 
 fn check(fixture_name: &str, page: usize, golden: &str) {
+    check_in(fixture_name, page, Theme::Day, golden);
+}
+
+fn check_in(fixture_name: &str, page: usize, theme: Theme, golden: &str) {
     let chapter = chapter(&fixture(fixture_name), VIEWPORT);
     let r = raster(
         &chapter.pages()[page - 1],
         2.0,
-        Theme::Day,
+        theme,
         &mut RasterContext::new(),
         &NoResources,
     );
@@ -24,6 +29,14 @@ fn check(fixture_name: &str, page: usize, golden: &str) {
 #[test]
 fn red_headed_league_p1_day() {
     check("red-headed-league.xhtml", 1, "red_headed_league_p1_day.png");
+}
+
+/// The Red-Headed League's first page under Night (#203): Night's ink on Night's paper, laid
+/// out exactly as under Day (the theme is the raster's alone), in Literata (the Publisher font of
+/// a book that embeds none).
+#[test]
+fn p1_night_literata() {
+    check_in("red-headed-league.xhtml", 1, Theme::Night, "p1_night_literata.png");
 }
 
 #[test]

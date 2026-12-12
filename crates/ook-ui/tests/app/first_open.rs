@@ -15,7 +15,7 @@
 
 use std::time::{Duration, Instant};
 
-use ook_core::{Position, Publication, ReadingSettings, TextAnchor};
+use ook_core::{Position, Publication, TextAnchor, Typography};
 use ook_layout::{BookEngine, ContentDocument, ReaderEngine, StylesheetCache, Viewport};
 use ook_ui::FirstOpen;
 use ook_ui::testing::{self, TestLibrary, settle};
@@ -204,7 +204,7 @@ fn illustration(bytes: &[u8]) -> Position {
     for (i, href) in book.spine().iter().enumerate().skip(5) {
         let bytes = book.content_document(i).unwrap_or_default();
         let document = ContentDocument { href, bytes: &bytes };
-        let Ok(chapter) = engine.paginate(document, &book, &ReadingSettings::default(), viewport) else {
+        let Ok(chapter) = engine.paginate(document, &book, &Typography::default(), viewport) else {
             continue;
         };
         let found = chapter.pages().iter().flat_map(|p| &p.images).find(|im| im.block);

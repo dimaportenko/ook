@@ -189,6 +189,57 @@ pub fn close_gate(rt: &mut Runtime<State>) {
     });
 }
 
+/// Holds the layout worker back from drawing rasters (#203): while held it lays out as asked but
+/// draws nothing, and [`settle`] doesn't wait for the rasters it owes. For "before the page's
+/// new raster arrives", without racing the worker.
+pub fn hold_rasters(services: Services) -> Services {
+    Services {
+        raster_hold: Some(Gate::closed()),
+        ..services
+    }
+}
+
+/// Lets the layout worker draw again (see [`hold_rasters`]), and wakes it to see that.
+pub fn release_rasters(rt: &mut Runtime<State>) {
+    if let Some(gate) = &rt.state.services.raster_hold {
+        gate.open();
+    }
+    rt.update(|s, _| {
+        if let Some(book) = &s.book {
+            book.nudge();
+        }
+    });
+}
+
+/// Holds the rasters back again (see [`hold_rasters`]). Call it while the worker is idle
+/// (after [`settle`]).
+pub fn hold_rasters_again(rt: &mut Runtime<State>) {
+    if let Some(gate) = &rt.state.services.raster_hold {
+        gate.close();
+    }
+}
+
+/// Picks `theme` as the panel's Theme picker does (#203), without the panel: for tests of what a
+/// theme looks like, not how it's picked.
+pub fn choose_theme(rt: &mut Runtime<State>, theme: ook_core::Theme) {
+    rt.update(|s, tx| crate::choose_theme(s, theme, tx));
+    settle(rt);
+}
+
+/// Waits for the layout worker's next update (a chapter or a raster) and takes it into the book,
+/// without running a frame: the frame's poll would take in whatever else has come meanwhile. For
+/// what one update does on its own (#203's stale raster). Panics if the book owes nothing, or the
+/// worker sends nothing for 30 s.
+pub fn take_one_update(rt: &mut Runtime<State>) {
+    let book = rt.state.book.as_mut().expect("a book");
+    assert!(book.owed(), "the book owes nothing: {}", book.debug_owed());
+    assert!(
+        book.wait(Duration::from_secs(30)),
+        "the layout worker sent nothing for 30 s; the book was waiting on {}",
+        book.debug_owed()
+    );
+}
+
 /// Holds the library worker back from staging what's picked (#107): a batch handed to it waits,
 /// with its progress in the status line, until [`release_imports`]. For "while an import runs",
 /// without racing the worker. [`settle`] doesn't wait for a held worker: it owes nothing.

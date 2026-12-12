@@ -10,6 +10,10 @@ use rusqlite::{Connection, OptionalExtension, Row, params};
 use super::Error;
 use super::files::ManagedFiles;
 use crate::anchor::{Position, TextAnchor};
+use crate::settings::{
+    Choice, FONT_SIZE_MAX, FONT_SIZE_MIN, FontFamily, LINE_HEIGHT_MAX, LINE_HEIGHT_MIN, MAX_LINE_LENGTH_MAX,
+    MAX_LINE_LENGTH_MIN, PAGE_MARGINS_MAX, PAGE_MARGINS_MIN, ReadingSettings, Theme, Typography, in_range,
+};
 
 pub(crate) const DB_FILENAME: &str = "library.sqlite3";
 
@@ -39,6 +43,19 @@ const MIGRATIONS: &[&str] = &[
         updated_at INTEGER NOT NULL
     ) STRICT;
     CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;",
+    // 2: the reading settings (#203), one row for the whole app, as ook-reader's `settings`
+    // table holds them (slugs and integers), so slice 12's import maps them one to one. No CHECKs
+    // or NOT NULLs: each field is read on its own, and one this build can't use (an unknown slug,
+    // a number out of range, a NULL) reads as that field's default (`Db::settings`).
+    "CREATE TABLE settings (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        theme TEXT,
+        font_family TEXT,
+        font_size INTEGER,
+        line_height INTEGER,
+        page_margins INTEGER,
+        max_line_length INTEGER
+    ) STRICT;",
 ];
 
 /// A book in the library, as its row holds it.
@@ -208,6 +225,73 @@ impl Db {
     }
 }
 
+impl Db {
+    /// Stores the reading settings, replacing the last ones: one upsert, as a position save is.
+    pub(crate) fn save_settings(&self, settings: &ReadingSettings) -> Result<(), Error> {
+        let t = &settings.typography;
+        self.conn.execute(
+            "INSERT INTO settings
+                (id, theme, font_family, font_size, line_height, page_margins, max_line_length)
+            VALUES (1, ?1, ?2, ?3, ?4, ?5, ?6)
+            ON CONFLICT(id) DO UPDATE SET
+                theme = excluded.theme,
+                font_family = excluded.font_family,
+                font_size = excluded.font_size,
+                line_height = excluded.line_height,
+                page_margins = excluded.page_margins,
+                max_line_length = excluded.max_line_length",
+            params![
+                settings.theme.slug(),
+                t.font_family.slug(),
+                t.font_size,
+                t.line_height,
+                t.page_margins,
+                t.max_line_length,
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// The stored reading settings, or `None` before the first save. Each field is read on its
+    /// own: an unknown slug, a number outside its setting's limits or a missing value reads as
+    /// that field's default, never the whole row's.
+    pub(crate) fn settings(&self) -> Result<Option<ReadingSettings>, Error> {
+        let row = self
+            .conn
+            .query_row(
+                "SELECT theme, font_family, font_size, line_height, page_margins, max_line_length
+                FROM settings WHERE id = 1",
+                [],
+                |row| {
+                    let slug = |i: usize| row.get::<_, Option<String>>(i);
+                    let number = |i: usize| row.get::<_, Option<i64>>(i);
+                    Ok((slug(0)?, slug(1)?, [number(2)?, number(3)?, number(4)?, number(5)?]))
+                },
+            )
+            .optional()?;
+        Ok(row.map(|(theme, font, [size, height, margins, length])| {
+            let default = Typography::default();
+            let number =
+                |value: Option<i64>, min, max, fallback| value.and_then(|v| in_range(v, min, max)).unwrap_or(fallback);
+            ReadingSettings {
+                theme: theme.map_or_else(Theme::default, |s| Theme::from_slug(&s)),
+                typography: Typography {
+                    font_family: font.map_or_else(FontFamily::default, |s| FontFamily::from_slug(&s)),
+                    font_size: number(size, FONT_SIZE_MIN, FONT_SIZE_MAX, default.font_size),
+                    line_height: number(height, LINE_HEIGHT_MIN, LINE_HEIGHT_MAX, default.line_height),
+                    page_margins: number(margins, PAGE_MARGINS_MIN, PAGE_MARGINS_MAX, default.page_margins),
+                    max_line_length: number(
+                        length,
+                        MAX_LINE_LENGTH_MIN,
+                        MAX_LINE_LENGTH_MAX,
+                        default.max_line_length,
+                    ),
+                },
+            }
+        }))
+    }
+}
+
 /// Applies the migrations past the database's `user_version`, each in its own transaction.
 fn migrate(conn: &mut Connection, migrations: &[&str]) -> rusqlite::Result<()> {
     let version: i64 = conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
@@ -295,6 +379,21 @@ mod tests {
             ["book_id", "spine_index", "anchor", "updated_at"]
         );
         assert_eq!(columns(&db.conn, "meta"), ["key", "value"]);
+        assert_eq!(
+            columns(&db.conn, "settings"),
+            [
+                "id",
+                "theme",
+                "font_family",
+                "font_size",
+                "line_height",
+                "page_margins",
+                "max_line_length"
+            ]
+        );
+        // One row for the whole app.
+        db.conn.execute("INSERT INTO settings (id) VALUES (1)", []).unwrap();
+        assert!(db.conn.execute("INSERT INTO settings (id) VALUES (2)", []).is_err());
         let journal: String = db
             .conn
             .pragma_query_value(None, "journal_mode", |row| row.get(0))

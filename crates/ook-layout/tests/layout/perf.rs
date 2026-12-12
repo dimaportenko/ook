@@ -4,7 +4,7 @@ use crate::support;
 
 use std::time::Instant;
 
-use ook_core::{Publication, ReadingSettings, Theme};
+use ook_core::{Publication, Theme, Typography};
 use ook_layout::{
     BookEngine, ContentDocument, NoResources, RasterContext, ReaderEngine, StylesheetCache, decode_image_filling,
     raster,
@@ -26,7 +26,7 @@ fn layout_red_headed_league_under_200ms() {
         let t = Instant::now();
         chapter = Some(
             engine
-                .paginate(doc(&bytes), &NoResources, &ReadingSettings::default(), VIEWPORT)
+                .paginate(doc(&bytes), &NoResources, &Typography::default(), VIEWPORT)
                 .unwrap(),
         );
         times.push(t.elapsed());
@@ -75,7 +75,7 @@ fn layout_time_machine_longest_chapter() {
     for _ in 0..5 {
         let t = Instant::now();
         let chapter = engine
-            .paginate(document, &book, &ReadingSettings::default(), VIEWPORT)
+            .paginate(document, &book, &Typography::default(), VIEWPORT)
             .unwrap();
         times.push(t.elapsed());
         pages = chapter.pages().len();
