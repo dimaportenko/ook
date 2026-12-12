@@ -385,9 +385,6 @@ pub(crate) fn choose_theme(s: &mut State, theme: Theme, tx: &mut Tx) {
 /// is laid out, then landing on the reading position (`Book::set_typography`). A selection on
 /// the page goes: its text moves (#201's overlap table).
 pub(crate) fn choose_typography(s: &mut State, typography: Typography, tx: &mut Tx) {
-    if typography == s.settings.typography {
-        return;
-    }
     #[cfg(feature = "testing")]
     let release = std::time::Instant::now();
     s.settings.typography = typography;

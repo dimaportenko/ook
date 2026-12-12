@@ -13,4 +13,5 @@ mod opening;
 mod settings;
 mod theme;
 mod turns;
+mod typography;
 mod wheel;

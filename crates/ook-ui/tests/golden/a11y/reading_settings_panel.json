@@ -147,7 +147,7 @@
                 0.0,
                 72.0,
                 800.0,
-                127.2
+                101.4
               ],
               "key": "text-0-0",
               "level": 2,
@@ -157,9 +157,9 @@
             {
               "bounds": [
                 0.0,
-                199.2,
+                173.4,
                 800.0,
-                126.0
+                94.5
               ],
               "key": "text-0-1",
               "name": "I had called upon my friend, Mr. Sherlock Holmes, one day in the autumn of last year and found him in deep conversation with a very stout, florid-faced, elderly gentleman with fiery red hair. With an apology for my intrusion, I was about to withdraw when Holmes pulled me abruptly into the room and closed the door behind me.",
@@ -168,9 +168,9 @@
             {
               "bounds": [
                 0.0,
-                325.2,
+                267.9,
                 800.0,
-                48.8
+                36.6
               ],
               "key": "text-0-2",
               "name": "“You could not possibly have come at a better time, my dear Watson,” he said cordially.",
@@ -179,9 +179,9 @@
             {
               "bounds": [
                 0.0,
-                374.0,
+                304.5,
                 800.0,
-                26.4
+                19.8
               ],
               "key": "text-0-3",
               "name": "“I was afraid that you were engaged.”",
@@ -190,9 +190,9 @@
             {
               "bounds": [
                 0.0,
-                400.4,
+                324.3,
                 800.0,
-                26.4
+                19.8
               ],
               "key": "text-0-4",
               "name": "“So I am. Very much so.”",
@@ -201,9 +201,9 @@
             {
               "bounds": [
                 0.0,
-                426.8,
+                344.1,
                 800.0,
-                26.4
+                19.8
               ],
               "key": "text-0-5",
               "name": "“Then I can wait in the next room.”",
@@ -212,9 +212,9 @@
             {
               "bounds": [
                 0.0,
-                453.2,
+                363.9,
                 800.0,
-                71.2
+                53.4
               ],
               "key": "text-0-6",
               "name": "“Not at all. This gentleman, Mr. Wilson, has been my partner and helper in many of my most successful cases, and I have no doubt that he will be of the utmost use to me in yours also.”",
@@ -223,17 +223,39 @@
             {
               "bounds": [
                 0.0,
-                524.4,
+                417.3,
                 800.0,
-                75.6
+                36.6
               ],
               "key": "text-0-7",
               "name": "The stout gentleman half rose from his chair and gave a bob of greeting, with a quick little questioning glance from his small fat-encircled eyes.",
               "role": "paragraph"
+            },
+            {
+              "bounds": [
+                0.0,
+                453.9,
+                800.0,
+                103.8
+              ],
+              "key": "text-0-8",
+              "name": "“Try the settee,” said Holmes, relapsing into his armchair and putting his fingertips together, as was his custom when in judicial moods. “I know, my dear Watson, that you share my love of all that is bizarre and outside the conventions and humdrum routine of everyday life. You have shown your relish for it by the enthusiasm which has prompted you to chronicle, and, if you will excuse my saying so, somewhat to embellish so many of my own little adventures.”",
+              "role": "paragraph"
+            },
+            {
+              "bounds": [
+                0.0,
+                557.7,
+                800.0,
+                42.3
+              ],
+              "key": "text-0-9",
+              "name": "“Your cases have indeed been of the greatest interest to me,” I observed.",
+              "role": "paragraph"
             }
           ],
           "key": "page-0",
-          "name": "Page 1 of 37",
+          "name": "Page 1 of 27",
           "role": "document",
           "states": [
             "read-only"
@@ -244,7 +266,7 @@
             456.0,
             76.0,
             300.0,
-            52.0
+            228.0
           ],
           "children": [
             {
@@ -252,7 +274,7 @@
                 456.0,
                 76.0,
                 300.0,
-                52.0
+                228.0
               ],
               "children": [
                 {
@@ -265,7 +287,7 @@
                     468.0,
                     88.0,
                     276.0,
-                    28.0
+                    204.0
                   ],
                   "children": [
                     {
@@ -276,7 +298,7 @@
                         468.0,
                         88.0,
                         276.0,
-                        28.0
+                        204.0
                       ],
                       "children": [
                         {
@@ -314,6 +336,255 @@
                             }
                           ],
                           "key": "panel-theme",
+                          "role": "group"
+                        },
+                        {
+                          "actions": [
+                            "scroll-into-view"
+                          ],
+                          "bounds": [
+                            468.0,
+                            124.0,
+                            276.0,
+                            36.0
+                          ],
+                          "children": [
+                            {
+                              "actions": [
+                                "scroll-into-view"
+                              ],
+                              "bounds": [
+                                568.0,
+                                124.0,
+                                36.0,
+                                36.0
+                              ],
+                              "key": "font-size-down",
+                              "name": "Decrease font size",
+                              "role": "button",
+                              "states": [
+                                "disabled"
+                              ]
+                            },
+                            {
+                              "actions": [
+                                "scroll-into-view"
+                              ],
+                              "bounds": [
+                                608.0,
+                                132.6,
+                                96.0,
+                                18.8
+                              ],
+                              "key": "font-size-value",
+                              "name": "75%",
+                              "role": "label"
+                            },
+                            {
+                              "actions": [
+                                "click",
+                                "focus",
+                                "scroll-into-view"
+                              ],
+                              "bounds": [
+                                708.0,
+                                124.0,
+                                36.0,
+                                36.0
+                              ],
+                              "key": "font-size-up",
+                              "name": "Increase font size",
+                              "role": "button"
+                            }
+                          ],
+                          "key": "stepper-font-size",
+                          "name": "Font size",
+                          "role": "group"
+                        },
+                        {
+                          "actions": [
+                            "scroll-into-view"
+                          ],
+                          "bounds": [
+                            468.0,
+                            168.0,
+                            276.0,
+                            36.0
+                          ],
+                          "children": [
+                            {
+                              "actions": [
+                                "click",
+                                "focus",
+                                "scroll-into-view"
+                              ],
+                              "bounds": [
+                                568.0,
+                                168.0,
+                                36.0,
+                                36.0
+                              ],
+                              "key": "line-height-down",
+                              "name": "Decrease line height",
+                              "role": "button"
+                            },
+                            {
+                              "actions": [
+                                "scroll-into-view"
+                              ],
+                              "bounds": [
+                                608.0,
+                                176.6,
+                                96.0,
+                                18.8
+                              ],
+                              "key": "line-height-value",
+                              "name": "1.40",
+                              "role": "label"
+                            },
+                            {
+                              "actions": [
+                                "click",
+                                "focus",
+                                "scroll-into-view"
+                              ],
+                              "bounds": [
+                                708.0,
+                                168.0,
+                                36.0,
+                                36.0
+                              ],
+                              "key": "line-height-up",
+                              "name": "Increase line height",
+                              "role": "button"
+                            }
+                          ],
+                          "key": "stepper-line-height",
+                          "name": "Line height",
+                          "role": "group"
+                        },
+                        {
+                          "actions": [
+                            "scroll-into-view"
+                          ],
+                          "bounds": [
+                            468.0,
+                            212.0,
+                            276.0,
+                            36.0
+                          ],
+                          "children": [
+                            {
+                              "actions": [
+                                "click",
+                                "focus",
+                                "scroll-into-view"
+                              ],
+                              "bounds": [
+                                568.0,
+                                212.0,
+                                36.0,
+                                36.0
+                              ],
+                              "key": "margins-down",
+                              "name": "Decrease margins",
+                              "role": "button"
+                            },
+                            {
+                              "actions": [
+                                "scroll-into-view"
+                              ],
+                              "bounds": [
+                                608.0,
+                                220.6,
+                                96.0,
+                                18.8
+                              ],
+                              "key": "margins-value",
+                              "name": "1.00",
+                              "role": "label"
+                            },
+                            {
+                              "actions": [
+                                "click",
+                                "focus",
+                                "scroll-into-view"
+                              ],
+                              "bounds": [
+                                708.0,
+                                212.0,
+                                36.0,
+                                36.0
+                              ],
+                              "key": "margins-up",
+                              "name": "Increase margins",
+                              "role": "button"
+                            }
+                          ],
+                          "key": "stepper-margins",
+                          "name": "Margins",
+                          "role": "group"
+                        },
+                        {
+                          "actions": [
+                            "scroll-into-view"
+                          ],
+                          "bounds": [
+                            468.0,
+                            256.0,
+                            276.0,
+                            36.0
+                          ],
+                          "children": [
+                            {
+                              "actions": [
+                                "click",
+                                "focus",
+                                "scroll-into-view"
+                              ],
+                              "bounds": [
+                                568.0,
+                                256.0,
+                                36.0,
+                                36.0
+                              ],
+                              "key": "line-length-down",
+                              "name": "Decrease line length",
+                              "role": "button"
+                            },
+                            {
+                              "actions": [
+                                "scroll-into-view"
+                              ],
+                              "bounds": [
+                                608.0,
+                                264.6,
+                                96.0,
+                                18.8
+                              ],
+                              "key": "line-length-value",
+                              "name": "70",
+                              "role": "label"
+                            },
+                            {
+                              "actions": [
+                                "click",
+                                "focus",
+                                "scroll-into-view"
+                              ],
+                              "bounds": [
+                                708.0,
+                                256.0,
+                                36.0,
+                                36.0
+                              ],
+                              "key": "line-length-up",
+                              "name": "Increase line length",
+                              "role": "button"
+                            }
+                          ],
+                          "key": "stepper-line-length",
+                          "name": "Line length",
                           "role": "group"
                         }
                       ],

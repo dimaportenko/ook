@@ -792,9 +792,6 @@ impl Book {
     /// the view lands on the reading position's page in it, with no slide; its old pixels stay
     /// over it until it's drawn. Before the first layout (loading), it's what that layout uses.
     pub fn set_typography(&mut self, typography: Typography) {
-        if typography == self.typography {
-            return;
-        }
         self.typography = typography;
         if let Some((viewport, scale)) = self.viewport {
             self.lay_out(viewport, scale);

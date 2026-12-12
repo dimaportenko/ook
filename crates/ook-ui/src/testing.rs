@@ -226,6 +226,25 @@ pub fn choose_theme(rt: &mut Runtime<State>, theme: ook_core::Theme) {
     settle(rt);
 }
 
+/// Steps to `typography` as the panel's steppers do (#204), without the panel, and settles: for
+/// tests of what a typography change does, not how it's made.
+pub fn choose_typography(rt: &mut Runtime<State>, typography: ook_core::Typography) {
+    step_typography(rt, typography);
+    settle(rt);
+}
+
+/// [`choose_typography`] without settling: the worker gets the new key and the frames are the
+/// test's to run.
+pub fn step_typography(rt: &mut Runtime<State>, typography: ook_core::Typography) {
+    rt.update(|s, tx| crate::choose_typography(s, typography, tx));
+}
+
+/// Whether the book's worker owes it anything now (a chapter of the window, a mounted page's
+/// raster): [`take_one_update`] waits for one only then.
+pub fn owed(rt: &Runtime<State>) -> bool {
+    rt.state.book().is_some_and(Book::owed)
+}
+
 /// Waits for the layout worker's next update (a chapter or a raster) and takes it into the book,
 /// without running a frame: the frame's poll would take in whatever else has come meanwhile. For
 /// what one update does on its own (#203's stale raster). Panics if the book owes nothing, or the
