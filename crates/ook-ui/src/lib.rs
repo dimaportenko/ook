@@ -248,8 +248,8 @@ pub struct State {
     panel_open: bool,
     /// The panel's Theme picker: whether its listbox is open.
     theme_select: SelectState,
-    /// The reading settings (#203): read from the library's database as it opens, else the
-    /// defaults (a loose book's, kept in memory); saved on each change.
+    /// The reading settings (#203): read from the library's database as it opens (at launch,
+    /// whenever there's a data folder), else the defaults, kept in memory; saved on each change.
     settings: ReadingSettings,
     /// The theme the screens are drawn in: the reader's, but for the book view's swap, which
     /// keeps the old one until the page on screen is drawn in the new one ([`Book::shown_theme`]).
@@ -310,6 +310,9 @@ impl State {
         };
         if s.launch.is_none() {
             library::show(&mut s);
+        } else {
+            // The loose book opens in the saved reading settings (#211's review).
+            library::open_store(&mut s);
         }
         s
     }
@@ -364,7 +367,8 @@ pub(crate) fn choose_theme(s: &mut State, theme: Theme, tx: &mut Tx) {
     library::save_settings(s);
     #[cfg(feature = "testing")]
     let saved = std::time::Instant::now();
-    s.next_kit = Some((theme, theme::kit(theme)));
+    // Back to the theme on screen before the swap: its kit is the one in use.
+    s.next_kit = (theme != s.drawn).then(|| (theme, theme::kit(theme)));
     #[cfg(feature = "testing")]
     let kit = std::time::Instant::now();
     if let Some(book) = &mut s.book {
@@ -384,7 +388,7 @@ pub(crate) fn choose_theme(s: &mut State, theme: Theme, tx: &mut Tx) {
 /// **The window's chrome has no headless reach on macOS:** Rune ignores `set_color_scheme`
 /// headless and keeps it crate-private; a real window under Night (`screencapture -l`) is the
 /// check. The iOS status bar's style is readable headless (`Runtime::system_chrome`,
-/// `status_bar_follows_theme`); what UIKit does with it is the host's (`ReaderViewController`),
+/// `chrome_follows_theme`, `library_follows_theme`); what UIKit does with it is the host's (`ReaderViewController`),
 /// a check in the simulator and on the device.
 fn follow_theme(s: &mut State, tx: &mut Tx) -> bool {
     let drawn = s.book.as_ref().map_or(s.settings.theme, Book::shown_theme);
@@ -661,10 +665,12 @@ fn scene(s: &State) -> gesture::Scene {
         // Rune takes the second of two quick taps at one point as a double tap and selects a
         // word, so rule 4 (a) would turn the third of three quick edge taps into a clear.
         selection: false,
-        // A backstop no headless test reaches: while the ToC or the reading settings panel is
-        // open its key layer hears the turn keys before the page and the window do (`toc_key`,
-        // `panel::panel_key`), even in the frame it opens. The arbiter's
-        // `turn_key_ignored_while_surface_holds_keys` pins the rule.
+        // While the ToC is open its list's key layer hears the turn keys before the page and the
+        // window do (`toc_key`), so for the ToC this is a backstop no headless test reaches; the
+        // reading settings panel's key layer does the same (`panel::panel_key`). But with the
+        // panel's Theme listbox open, the listbox (a modal of its own, outside the panel's layer)
+        // passes →, ←, PageDown and PageUp on to the window: this is what keeps them from turning
+        // then (`turn_keys_do_nothing_while_the_panel_is_open`, #211's review).
         surface_holds_keys: s.toc_open || s.panel_open,
         text_selected: false,
         strip_offset: 0.0,

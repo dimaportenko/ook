@@ -306,8 +306,10 @@ struct Slot {
     drawn: bool,
     /// The theme `pixels` are in, once drawn.
     theme: Theme,
-    /// A raster in the book's new theme that came while the view still shows the old one (a
-    /// neighbour's, before the page on screen's): it takes `pixels`' place at the swap.
+    /// A raster in the book's theme that came while the view still shows the old one (a
+    /// neighbour's, before the page on screen's): it takes `pixels`' place at the swap. It's
+    /// always in the book's theme: rasters in any other are dropped as they come, and a change of
+    /// theme drops the ones waiting (#211's review), so it needs no theme of its own.
     next: Option<Pixels>,
     /// The theme it was last asked for in, so it's asked once per theme.
     asked: Option<Theme>,
@@ -324,7 +326,8 @@ impl Slot {
         }
     }
 
-    /// Whether this page has its raster in `theme`, on screen or waiting for the swap.
+    /// Whether this page has its raster in `theme` (the book's), on screen or waiting for the
+    /// swap.
     fn has(&self, theme: Theme) -> bool {
         (self.drawn && self.theme == theme) || self.next.is_some()
     }
@@ -654,23 +657,37 @@ impl Book {
                 ..ThemeChange::default()
             };
         }
+        // Asks made in another theme are owed nothing more: their rasters are dropped as they
+        // come, so every page without a raster in this one is asked again. A raster waiting for
+        // the swap is in the theme just left: it goes too, or it would swap in under this one.
+        for slot in self.rasters.values_mut() {
+            slot.next = None;
+            slot.asked = None;
+        }
         let waits = self
             .spot()
             .and_then(|at| self.rasters.get(&at))
             .is_some_and(|r| r.drawn && !r.has(theme));
-        if !waits {
+        if !waits || self.is_failed() {
             self.swap();
         }
-        // Asks made in another theme are owed nothing more: their rasters are dropped as they
-        // come, so every page without a raster in this one is asked again. Back to the theme on
-        // screen before the swap, the rasters waiting for it go.
-        for slot in self.rasters.values_mut() {
-            if theme == self.shown {
-                slot.next = None;
-            }
-            slot.asked = None;
-        }
         self.ask_rasters();
+    }
+
+    /// Swaps to the book's theme if the view still shows another and the page on screen has its
+    /// raster in the book's theme: it just arrived, or the reader turned onto a page whose raster
+    /// was waiting for the swap (#211's review).
+    fn swap_if_ready(&mut self) {
+        let ready = self.shown != self.theme
+            && self
+                .spot()
+                .and_then(|at| self.rasters.get(&at))
+                .is_some_and(|r| r.has(self.theme));
+        if ready {
+            self.swap();
+            #[cfg(feature = "testing")]
+            mark_theme(&self.theme_change, self.theme, |t| &mut t.drawn_taken);
+        }
     }
 
     /// The view draws in the book's theme from now on: the rasters that came in it while it
@@ -885,6 +902,8 @@ impl Book {
         self.release_stale();
         self.refocus();
         self.mount();
+        // A turn onto a page whose raster in the new theme was waiting for the swap.
+        self.swap_if_ready();
     }
 
     /// Once the page on screen is at the latest layout, lets go of every other chapter still at
@@ -1059,6 +1078,8 @@ impl Book {
             return false;
         }
         self.status = Status::Failed("This book's pages couldn't be laid out: the layout worker stopped.".into());
+        // No raster will come: the failed screen is drawn in the reader's theme.
+        self.swap();
         true
     }
 
@@ -1130,17 +1151,19 @@ impl Book {
                 }
                 let here = self.spot() == Some(spot);
                 // The page on screen in the new theme: the view swaps everything in this frame.
-                if here && self.shown != theme {
-                    self.swap();
-                    #[cfg(feature = "testing")]
-                    mark_theme(&self.theme_change, theme, |t| &mut t.drawn_taken);
+                if here {
+                    self.swap_if_ready();
                 }
                 #[cfg(feature = "testing")]
                 if here {
                     mark(&self.first_open, |t| &mut t.drawn_taken);
                 }
             }
-            Update::Failed(e) => self.status = Status::Failed(e),
+            Update::Failed(e) => {
+                self.status = Status::Failed(e);
+                // No raster will come: the failed screen is drawn in the reader's theme.
+                self.swap();
+            }
         }
         true
     }

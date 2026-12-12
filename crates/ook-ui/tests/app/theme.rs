@@ -182,6 +182,156 @@ fn stale_theme_raster_is_dropped() {
     assert_eq!(papers(&mut rt), (Some(Theme::Sepia), Some(Theme::Sepia)));
 }
 
+/// The paper of the page `delta` pages from the one on screen, in the raster the view would draw
+/// for it now (`None`: it counts as not drawn).
+fn raster_paper(rt: &Rt, delta: isize) -> Option<Theme> {
+    let book = rt.state.book().unwrap();
+    let mut spot = book.spot().unwrap();
+    spot.page = spot.page.checked_add_signed(delta).expect("a page");
+    let (w, _, rgba) = book.pixels(spot)?.to_rgba().unwrap();
+    let i = ((8 * w + 8) * 4) as usize;
+    paper_of([rgba[i], rgba[i + 1], rgba[i + 2]])
+}
+
+/// A neighbour's raster in the new theme that lands before the page on screen's waits for the
+/// swap (#211's review): until then the neighbour keeps its old raster, so a slide onto it shows
+/// the theme the rest of the view is in.
+#[test]
+fn neighbour_raster_waits_for_the_swap() {
+    let mut rt = held_league();
+    testing::choose_theme(&mut rt, Theme::Night);
+    // Onto page 2 before any raster: page 1's Night raster, asked first, now comes as a
+    // neighbour's.
+    press(&mut rt, Key::Right);
+    testing::release_rasters(&mut rt);
+    testing::take_one_update(&mut rt);
+    assert_eq!(rt.state.book().unwrap().shown_theme(), Theme::Day);
+    assert_eq!(
+        raster_paper(&rt, -1),
+        Some(Theme::Day),
+        "the neighbour went Night early"
+    );
+    settle(&mut rt);
+    assert_eq!(
+        raster_paper(&rt, -1),
+        Some(Theme::Night),
+        "the neighbour after the swap"
+    );
+}
+
+/// A second change while a neighbour's raster waits for the first one's swap drops it (#211's
+/// review): Day → Night with page 1's Night raster waiting, then Sepia, draws page 1 in Sepia.
+#[test]
+fn second_change_drops_a_waiting_neighbour_raster() {
+    let mut rt = held_league();
+    testing::choose_theme(&mut rt, Theme::Night);
+    press(&mut rt, Key::Right);
+    testing::release_rasters(&mut rt);
+    // Page 1's Night raster, waiting for the swap.
+    testing::take_one_update(&mut rt);
+    testing::choose_theme(&mut rt, Theme::Sepia);
+    assert_eq!(rt.state.book().unwrap().shown_theme(), Theme::Sepia);
+    assert_eq!(raster_paper(&rt, -1), Some(Theme::Sepia), "page 1 under Sepia");
+    press(&mut rt, Key::Left);
+    assert_eq!(
+        papers(&mut rt),
+        (Some(Theme::Sepia), Some(Theme::Sepia)),
+        "page 1 drawn"
+    );
+}
+
+/// A turn onto a page whose raster in the new theme is already waiting swaps at once (#211's
+/// review): nothing else would, as that raster has come.
+#[test]
+fn turn_onto_a_waiting_page_swaps() {
+    let mut rt = held_league();
+    testing::choose_theme(&mut rt, Theme::Night);
+    press(&mut rt, Key::Right);
+    testing::release_rasters(&mut rt);
+    // Page 1's Night raster, waiting for the swap; the rest held back again.
+    testing::take_one_update(&mut rt);
+    testing::hold_rasters_again(&mut rt);
+    press(&mut rt, Key::Left);
+    assert_eq!(rt.state.book().unwrap().shown_theme(), Theme::Night, "stuck in Day");
+    assert_eq!(papers(&mut rt), (Some(Theme::Night), Some(Theme::Night)));
+}
+
+/// A book whose worker fails while the swap waits draws its failed screen in the new theme
+/// (#211's review): no raster will come to swap it. Both ways a worker fails: a panic it reports
+/// (`Update::Failed`, laying out a neighbour), and an end it doesn't (`lost_worker`).
+#[test]
+fn worker_failing_mid_swap_draws_the_new_theme() {
+    let failed_in = |rt: &mut Rt, theme: Theme| {
+        let status = rt.state.book().unwrap().status().clone();
+        assert!(matches!(status, ook_ui::Status::Failed(_)), "{status:?}");
+        assert_eq!(rt.state.theme(), theme);
+        let shot = capture(rt, "book");
+        let ([x, y, w, h], _) = rt.presented("chrome").expect("the chrome");
+        assert_eq!(
+            paper_of(pixel(&shot, 2.0, (x + w * 0.5, y + h - 1.5))),
+            Some(theme),
+            "the chrome"
+        );
+        assert_eq!(paper_of(pixel(&shot, 2.0, (10.0, 560.0))), Some(theme), "the paper");
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let loose = |name: &str, services: Services| {
+        let copy = dir.path().join(name);
+        std::fs::copy(ook_testkit::fixture("pg1661.epub"), &copy).expect("the fixture copies");
+        Services {
+            publication: Some(ook_ui::Source::Path(copy)),
+            ..services
+        }
+    };
+
+    // A reported failure: the neighbour's layout panics once the gate opens.
+    let services = testing::hold_rasters(testing::gated_services());
+    let mut rt = league(loose(testing::fault::LAYOUT_PANICS_ON_A_NEIGHBOUR, services));
+    testing::release_rasters(&mut rt);
+    settle(&mut rt);
+    testing::hold_rasters_again(&mut rt);
+    testing::choose_theme(&mut rt, Theme::Night);
+    assert_eq!(rt.state.theme(), Theme::Day, "the swap waits");
+    testing::open_gate(&mut rt);
+    settle(&mut rt);
+    failed_in(&mut rt, Theme::Night);
+
+    // An unreported end: the worker exits on a memory warning, owing the Sepia rasters.
+    let services = testing::hold_rasters(testing::services());
+    let mut rt = league(loose(testing::fault::LAYOUT_EXITS_ON_A_MEMORY_WARNING, services));
+    testing::release_rasters(&mut rt);
+    settle(&mut rt);
+    testing::hold_rasters_again(&mut rt);
+    testing::choose_theme(&mut rt, Theme::Sepia);
+    rt.update(|s, tx| {
+        ook_ui::on_memory_warning(s, tx);
+    });
+    testing::release_rasters(&mut rt);
+    settle(&mut rt);
+    failed_in(&mut rt, Theme::Sepia);
+}
+
+/// A loose book with a data folder (`ook-macos <path>` always has one) opens in the saved
+/// settings, and a change there is saved (#211's review).
+#[test]
+fn loose_book_reads_and_saves_the_settings_in_its_data_folder() {
+    let library = TestLibrary::new();
+    library
+        .library()
+        .save_settings(&ook_core::ReadingSettings {
+            theme: Theme::Night,
+            ..ook_core::ReadingSettings::default()
+        })
+        .unwrap();
+    let mut rt = league(Services {
+        data: Some(library.config()),
+        ..testing::services()
+    });
+    assert_eq!(papers(&mut rt), (Some(Theme::Night), Some(Theme::Night)));
+    pick(&mut rt, Theme::Sepia);
+    assert_eq!(library.library().settings().unwrap().theme, Theme::Sepia, "saved");
+}
+
 /// The book view's chrome follows the theme (#18): the header's paper and its label's ink, the
 /// page's paper and ink, and the "N of M" label, under each theme; and so does the iOS status
 /// bar's content, light under Night (`Runtime::system_chrome`; what UIKit makes of it is the
@@ -474,7 +624,7 @@ fn wheel_over_panel_does_not_turn() {
 }
 
 /// While the panel is open the turn keys turn nothing (ADR-0005 rule 1, as the ToC's), with or
-/// without focus in it; closed, they turn again.
+/// without focus in it and with its Theme listbox open; closed, they turn again.
 #[test]
 fn turn_keys_do_nothing_while_the_panel_is_open() {
     let mut rt = league(testing::services());
@@ -490,7 +640,21 @@ fn turn_keys_do_nothing_while_the_panel_is_open() {
         press(&mut rt, key.clone());
         assert_eq!(at(&rt), before, "{key:?} turned with focus on the picker");
     }
+    // With the Theme listbox open: a modal of its own, outside the panel's key layer, which
+    // passes the arrows and Page keys on to the window (#211's review). Space last: it picks.
+    let trigger = centre_of(&rt, "theme-trigger");
+    tap(&mut rt, trigger);
+    run_out(&mut rt);
+    assert!(rt.presented("theme-option-night").is_some(), "the listbox opened");
+    for key in [Key::Right, Key::PageDown, Key::Left, Key::PageUp, Key::Text(" ".into())] {
+        press(&mut rt, key.clone());
+        assert_eq!(at(&rt), before, "{key:?} turned with the listbox open");
+    }
     press(&mut rt, Key::Escape);
+    run_out(&mut rt);
+    if panel_open(&rt) {
+        press(&mut rt, Key::Escape);
+    }
     assert!(!panel_open(&rt));
     press(&mut rt, Key::Right);
     assert_ne!(at(&rt), before, "closed, → turns");

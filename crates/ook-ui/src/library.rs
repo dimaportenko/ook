@@ -3,8 +3,9 @@
 //! here. One **screen** shows at a time: this one while no book is open.
 //!
 //! The database is one connection, owned here on the UI thread (ADR-0006): it's opened the first
-//! time the library shows (a loose book from the command line never touches it) and the list is
-//! read again each time it shows, so a book just closed is first.
+//! time the library shows, or at launch for a loose book from the command line, which reads and
+//! saves the reading settings there and nothing else (#211's review). The list is read again each
+//! time the library shows, so a book just closed is first.
 //!
 //! Add opens the system file picker, and the picked files are imported on the library worker
 //! (`import`, #107), with their progress and then a summary in the header's status line. Add
@@ -198,23 +199,31 @@ pub(crate) fn show(s: &mut State) {
     s.book = None;
     s.reading = None;
     s.launch = None;
-    if !matches!(s.shelf, Shelf::Open { .. }) {
-        s.shelf = open(&s.services);
-        // The reading settings live in the library's database (#203), read once as it opens: a
-        // loose book from the command line never opens it, and keeps its settings in memory.
-        if let Shelf::Open { library, .. } = &s.shelf {
-            match library.settings() {
-                Ok(settings) => crate::adopt_settings(s, settings),
-                Err(e) => log::warn!("couldn't read the reading settings: {e}; using the defaults"),
-            }
-        }
-    }
+    open_store(s);
     reload(s);
 }
 
+/// Opens the library's database if it isn't open, and reads the reading settings from it as it
+/// opens (#203). The library shows it; a loose book opens it at launch too, whenever there's a
+/// data folder (`ook-macos <path>` always has one), so it opens in the saved theme and a change
+/// there is saved (#211's review). With no data folder, or a database that won't open, the
+/// settings are the defaults, kept in memory.
+pub(crate) fn open_store(s: &mut State) {
+    if matches!(s.shelf, Shelf::Open { .. }) {
+        return;
+    }
+    s.shelf = open(&s.services);
+    if let Shelf::Open { library, .. } = &s.shelf {
+        match library.settings() {
+            Ok(settings) => crate::adopt_settings(s, settings),
+            Err(e) => log::warn!("couldn't read the reading settings: {e}; using the defaults"),
+        }
+    }
+}
+
 /// Stores the reading settings (#203): one upsert on this thread's connection, as a position
-/// save is, on each change. With no library open (a loose book) they're kept in memory only. A
-/// write that fails is logged; the next change writes them all again.
+/// save is, on each change. With no database open (no data folder) they're kept in memory only.
+/// A write that fails is logged; the next change writes them all again.
 pub(crate) fn save_settings(s: &State) {
     let Shelf::Open { library, .. } = &s.shelf else {
         return;
