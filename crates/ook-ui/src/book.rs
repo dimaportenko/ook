@@ -374,8 +374,8 @@ struct Slot {
     next: Option<Pixels>,
     /// The theme it was last asked for in, so it's asked once per theme.
     asked: Option<Theme>,
-    /// `pixels` are the page that was on screen before a re-pagination at the same page size
-    /// (a typography change, #204), kept over the page it landed on until that page is drawn: the
+    /// `pixels` are the page that was on screen before a re-pagination at the same page size in
+    /// points (a typography change, or a change of scale alone, #204), kept over the page it landed on until that page is drawn: the
     /// reader never sees a blank page. It still owes its own raster.
     standin: bool,
 }
@@ -1327,7 +1327,8 @@ impl Book {
             .get(&spine_index)
             .is_some_and(|h| h.generation != generation);
         // The page on screen's pixels stay over the page it lands on until that one is drawn
-        // (#204): only at the same page size (a typography change), as a resize's would be
+        // (#204): only at the same page size in points (a typography change, or a change of scale
+        // alone, whose old pixels are drawn at the old scale for that moment); a resize's would be
         // stretched.
         let same_size = |old: &Held| {
             let (old, new) = (&old.chapter.pages()[0], &chapter.pages()[0]);
@@ -1678,8 +1679,12 @@ impl Worker {
                 self.rasters.push_back((spot, generation, theme));
                 self.mounted = mounted;
             }
-            // A memory warning frees the glyph cache; the next raster builds it again.
-            Job::Trim => self.cx = RasterContext::new(),
+            // A memory warning frees the glyph cache, and the kept styled blocks (#204): the next
+            // raster builds the one again, the next layout of each chapter parses it again.
+            Job::Trim => {
+                self.cx = RasterContext::new();
+                self.styled.clear();
+            }
             #[cfg(feature = "testing")]
             Job::Nudge => {}
         }

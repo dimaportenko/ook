@@ -221,6 +221,28 @@ fn restyled(document: &Document, before: &Layout, after: &Layout) -> (Chapter, u
     })
 }
 
+/// Everything a page's glyph runs draw, in full (`GlyphRun`'s `Debug` leaves out the font and the
+/// glyphs, #212's review): each run's font (its data and face index), size, variation
+/// coordinates, faux bold and slant, every glyph id and pen position, and its source.
+fn runs(page: &ook_layout::Page) -> Vec<String> {
+    (page.runs.iter())
+        .map(|r| {
+            format!(
+                "font {} #{} size {:?} coords {:?} embolden {} skew {:?} glyphs {:?} at {:?} {:?}",
+                r.font.data.id(),
+                r.font.index,
+                r.size,
+                r.coords,
+                r.embolden,
+                r.skew,
+                r.glyphs,
+                r.path,
+                r.source
+            )
+        })
+        .collect()
+}
+
 /// An invariant's verdict, as a property-test result.
 fn verdict(check: Result<(), String>) -> Result<(), TestCaseError> {
     check.map_err(TestCaseError::fail)
@@ -267,6 +289,7 @@ mod properties {
                 prop_assert_eq!(&r.segments, &f.segments, "page {} segments", i);
                 prop_assert_eq!(&r.rects, &f.rects, "page {} char rects", i);
                 prop_assert_eq!(format!("{:?}", r), format!("{:?}", f), "page {} drawn", i);
+                prop_assert_eq!(runs(r), runs(f), "page {} glyph runs", i);
             }
         }
 

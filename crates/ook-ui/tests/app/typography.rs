@@ -192,11 +192,16 @@ fn stepper_disables_at_its_limit() {
 fn rapid_changes_latest_wins() {
     let mut rt = league(testing::services());
     open_panel(&mut rt);
-    let up = centre_of(&rt, "font-size-up");
     let (before, start) = (book(&rt).layouts(), anchor(&rt));
+    let laid = testing::parses_per_layout(&rt).len();
+    // Five screen-reader presses with no frame between, which Rune runs in the next frame: the
+    // five keys reach the worker before it can lay out more than the first (a frame between taps
+    // would let the timing decide).
     for _ in 0..5 {
-        quick_tap(&mut rt, up);
+        let pressed = rt.accessibility_action_by_role("button", "Increase font size", Action::Click, None);
+        assert_eq!(pressed, Ok(true));
     }
+    rt.frame(0.0);
     let (at_last_press, last) = book(&rt).layouts();
     assert_eq!(last, before.1 + 5, "one layout asked per step");
     // Until the window is laid out: every chapter taken in after the last press is its key's.
@@ -232,6 +237,70 @@ fn rapid_changes_latest_wins() {
         "the page count of a fresh layout at 225 %"
     );
     assert_eq!(anchor(&rt), start);
+    // Latest wins on the worker too: the chapter on screen is laid out at most twice (the first
+    // key's, already under way, and the last's), not once per key (#212's review).
+    let focus = (testing::parses_per_layout(&rt)[laid..].iter())
+        .filter(|(i, _)| *i == 3)
+        .count();
+    assert!(focus <= 2, "the chapter on screen was laid out {focus} times");
+}
+
+/// Two presses on + at 225 % in one frame, with the mouse or a screen reader, step once: both
+/// run against the panel drawn at 225 %, and the second asks for 250 % again, which lays nothing
+/// out, saves nothing and leaves a selection alone (#212's review).
+#[test]
+fn two_presses_in_one_frame_at_a_limit_step_once() {
+    let mut rt = league(testing::services());
+    let at = Typography {
+        font_size: 225,
+        ..Typography::default()
+    };
+    testing::choose_typography(&mut rt, at);
+    open_panel(&mut rt);
+    let up = centre_of(&rt, "font-size-up");
+    let before = book(&rt).layouts().1;
+    rt.pointer_move(up.0, up.1);
+    for _ in 0..2 {
+        rt.pointer_down(up.0, up.1);
+        rt.pointer_up(up.0, up.1);
+    }
+    settle(&mut rt);
+    assert_eq!(rt.state.settings().typography.font_size, 250);
+    assert_eq!(book(&rt).layouts().1, before + 1, "two clicks: layouts asked");
+
+    testing::choose_typography(&mut rt, at);
+    let before = book(&rt).layouts().1;
+    for _ in 0..2 {
+        let pressed = rt.accessibility_action_by_role("button", "Increase font size", Action::Click, None);
+        assert_eq!(pressed, Ok(true));
+    }
+    settle(&mut rt);
+    assert_eq!(rt.state.settings().typography.font_size, 250);
+    assert_eq!(
+        book(&rt).layouts().1,
+        before + 1,
+        "two screen-reader presses: layouts asked"
+    );
+}
+
+/// A memory warning drops the worker's kept blocks with its glyph cache (#212's review): the
+/// next typography change parses the window's chapters again.
+#[test]
+fn memory_warning_drops_kept_blocks() {
+    let mut rt = league(testing::services());
+    rt.update(|s, tx| {
+        ook_ui::on_memory_warning(s, tx);
+    });
+    let laid = testing::parses_per_layout(&rt).len();
+    testing::choose_typography(
+        &mut rt,
+        Typography {
+            font_size: 150,
+            ..Typography::default()
+        },
+    );
+    let relaid = &testing::parses_per_layout(&rt)[laid..];
+    assert_eq!(relaid, [(3, 1), (4, 1), (2, 1)], "(spine, parses) of each layout");
 }
 
 /// The page on screen stays, its pixels and all, while its chapter is laid out under the new key

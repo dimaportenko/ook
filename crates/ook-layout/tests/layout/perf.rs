@@ -88,17 +88,18 @@ fn layout_time_machine_longest_chapter() {
     );
 }
 
-/// One font-size step (100 → 125 %, then back, five times) restyling `fixture`'s spine document
-/// `href` from its kept blocks (#204, ADR-0002), against a fresh layout (parse, cascade, typeset,
-/// paginate) under the same settings: the restyle's whole time and its sub-spans (apply,
-/// typeset, paginate), the one-off `style` (parse and cascade) it saves, and the fresh times.
-fn restyle_row(name: &str, fixture: &str, href: &str) {
-    let d = support::BookDocument::open(fixture, href);
-    let book = StylesheetCache::new(d.book);
-    let document = ContentDocument {
-        href: &d.href,
-        bytes: &d.bytes,
-    };
+/// One font-size step (100 → 125 %, then back) restyling the spine document `href` of the EPUB
+/// at `path` from its kept blocks (#204, ADR-0002), against a fresh layout (parse, cascade,
+/// typeset, paginate) under the same settings and against `style` alone (parse and cascade):
+/// medians of 21 interleaved runs, the restyle's sub-spans (apply, typeset, paginate), and what
+/// it saves. (#212's review measured it this way.)
+fn restyle_row(name: &str, path: std::path::PathBuf, href: &str) {
+    let book = StylesheetCache::new(Publication::open(&path).unwrap());
+    let index = (book.spine().iter())
+        .position(|h| h == href)
+        .expect("the href is in the spine");
+    let bytes = book.content_document(index).unwrap();
+    let document = ContentDocument { href, bytes: &bytes };
     let mut engine = ReaderEngine::new();
     engine.register_book_fonts(&BookFonts::of(&book), &book);
     // Warm parley's caches as the book view's first open does.
@@ -106,38 +107,57 @@ fn restyle_row(name: &str, fixture: &str, href: &str) {
         .paginate(document, &book, &Typography::default(), VIEWPORT)
         .unwrap();
     let ms = |d: Duration| d.as_secs_f64() * 1e3;
-    let t = Instant::now();
+    let median = |mut v: Vec<f64>| {
+        v.sort_by(f64::total_cmp);
+        v[v.len() / 2]
+    };
     let mut styled = engine.style(document, &book).unwrap();
-    let style = t.elapsed();
-    engine.restyle(&mut styled, &Typography::default(), VIEWPORT);
-    let parsed = engine.parses();
-    let (mut restyles, mut fresh) = (Vec::new(), Vec::new());
-    for run in 0..10 {
+    let (mut style, mut restyle, mut fresh) = (Vec::new(), Vec::new(), Vec::new());
+    let (mut apply, mut typeset, mut paginate) = (Vec::new(), Vec::new(), Vec::new());
+    for run in 0..21 {
         let settings = Typography {
             font_size: if run % 2 == 0 { 125 } else { 100 },
             ..Typography::default()
         };
         let t = Instant::now();
-        let pages = engine.restyle(&mut styled, &settings, VIEWPORT).pages().len();
-        let (whole, spans) = (t.elapsed(), engine.spans());
-        restyles.push(format!(
-            "{:.1} (apply {:.2} · typeset {:.1} · paginate {:.1}; {pages} pages)",
-            ms(whole),
-            ms(spans.apply),
-            ms(spans.typeset),
-            ms(spans.paginate)
-        ));
+        drop(engine.style(document, &book).unwrap());
+        style.push(ms(t.elapsed()));
+        let parsed = engine.parses();
+        let t = Instant::now();
+        engine.restyle(&mut styled, &settings, VIEWPORT);
+        restyle.push(ms(t.elapsed()));
+        assert_eq!(engine.parses(), parsed, "a restyle parsed");
+        let spans = engine.spans();
+        apply.push(ms(spans.apply));
+        typeset.push(ms(spans.typeset));
+        paginate.push(ms(spans.paginate));
         let t = Instant::now();
         engine.paginate(document, &book, &settings, VIEWPORT).unwrap();
-        fresh.push(format!("{:.1}", ms(t.elapsed())));
+        fresh.push(ms(t.elapsed()));
     }
-    assert_eq!(engine.parses(), parsed + 10, "only the fresh layouts parse");
+    let (r, f) = (median(restyle), median(fresh));
     eprintln!(
-        "restyle_{name}: style (parse + cascade, once) {:.1} ms\n  restyle 100 → 125 % and back (ms): {}\n  fresh paginate, same settings (ms): {}",
-        ms(style),
-        restyles.join(", "),
-        fresh.join(" ")
+        "restyle_{name} (medians of 21, ms): style {:.2} · restyle {r:.2} (apply {:.3} · typeset {:.2} · paginate {:.2}) · fresh {f:.2} · saved {:.2} = {:.0} %",
+        median(style),
+        median(apply),
+        median(typeset),
+        median(paginate),
+        f - r,
+        100.0 * (f - r) / f
     );
+}
+
+/// The corpus's `name`.epub (`./corpus` or `OOK_CORPUS`), or `None` with a message.
+fn corpus_book(name: &str) -> Option<std::path::PathBuf> {
+    let dir = std::env::var_os("OOK_CORPUS")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| ook_testkit::workspace_root().join("corpus"));
+    let path = dir.join(format!("{name}.epub"));
+    if !path.exists() {
+        eprintln!("restyle: skipped, no {} (run `just corpus`)", path.display());
+        return None;
+    }
+    Some(path)
 }
 
 #[test]
@@ -145,7 +165,7 @@ fn restyle_row(name: &str, fixture: &str, href: &str) {
 fn restyle_pg1661_spine_3() {
     let book = Publication::open(ook_testkit::fixture("pg1661.epub")).unwrap();
     let href = book.spine()[3].clone();
-    restyle_row("pg1661_spine_3", "pg1661.epub", &href);
+    restyle_row("pg1661_spine_3", ook_testkit::fixture("pg1661.epub"), &href);
 }
 
 #[test]
@@ -153,9 +173,23 @@ fn restyle_pg1661_spine_3() {
 fn restyle_time_machine_longest_chapter() {
     restyle_row(
         "time_machine_longest_chapter",
-        "se-the-time-machine.epub",
+        ook_testkit::fixture("se-the-time-machine.epub"),
         "epub/text/chapter-5.xhtml",
     );
+}
+
+/// The corpus's long documents: Eliot's `poetry.xhtml` (its longest) and the EPUB 3 spec's
+/// spine 5, when the corpus is downloaded.
+#[test]
+#[ignore = "timing: run with `just perf`"]
+fn restyle_corpus_long_documents() {
+    if let Some(path) = corpus_book("se-t-s-eliot-poetry") {
+        restyle_row("eliot_poetry", path, "epub/text/poetry.xhtml");
+    }
+    if let Some(path) = corpus_book("idpf-epub30-spec") {
+        let href = Publication::open(&path).unwrap().spine()[5].clone();
+        restyle_row("epub30_spec_spine_5", path, &href);
+    }
 }
 
 /// pg1661's cover (a 668×1000 JPEG) decoded to fill the library's cover cell (#110) at the Mac's

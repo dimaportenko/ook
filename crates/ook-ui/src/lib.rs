@@ -385,8 +385,13 @@ pub(crate) fn choose_theme(s: &mut State, theme: Theme, tx: &mut Tx) {
 /// The reader stepped a typography setting to `typography` (#204): it's saved, and the book (if
 /// one is open) lays its window out again under it, the page on screen staying until its chapter
 /// is laid out, then landing on the reading position (`Book::set_typography`). A selection on
-/// the page goes: its text moves (#201's overlap table).
+/// the page goes: its text moves (#201's overlap table). A step to what the reader already has
+/// does nothing: two presses on + at 225 % in one frame (two clicks, two screen-reader presses)
+/// both run against the panel drawn at 225 %, and the second asks for 250 % again (#212's review).
 pub(crate) fn choose_typography(s: &mut State, typography: Typography, tx: &mut Tx) {
+    if typography == s.settings.typography {
+        return;
+    }
     #[cfg(feature = "testing")]
     let release = std::time::Instant::now();
     s.settings.typography = typography;
