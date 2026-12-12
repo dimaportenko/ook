@@ -6,9 +6,10 @@
 //! beside it (closing it, and nothing else), and while it's open the turn keys turn nothing. It
 //! and the ToC are never open together.
 //!
-//! In this slice's first ticket it holds the Theme picker, a rune-kit `Select` (Day, Sepia,
-//! Night). Its listbox is a modal of its own over the panel: Escape or a press outside closes
-//! the listbox first, then the panel (`escape_closes_listbox_then_panel`).
+//! It holds the Theme picker, a rune-kit `Select` (Day, Sepia, Night), and the four typography
+//! steppers (#204, [`stepper`](crate::stepper)): Font size, Line height, Margins and Line length.
+//! The listbox is a modal of its own over the panel: Escape or a press outside closes the
+//! listbox first, then the panel (`escape_closes_listbox_then_panel`).
 
 use ook_core::{Choice, Theme};
 use rune::{El, Icon, Key, KeyEvent, TextStyle, Tx, col, row, text};
@@ -17,6 +18,7 @@ use rune_kit::{
     SelectState, popover,
 };
 
+use crate::stepper::{SETTINGS, stepper};
 use crate::theme::{ink, paper};
 use crate::{State, choose_theme, turn_delta};
 
@@ -86,7 +88,7 @@ pub(crate) fn settings_el(s: &State, max_height: f32, layer: &mut Vec<El>) -> El
     panel
 }
 
-/// The panel's rows, scrolling inside `max_height`: in this ticket, Theme alone.
+/// The panel's rows, scrolling inside `max_height`: Theme, then the four steppers.
 fn rows(s: &State, max_height: f32, layer: &mut Vec<El>) -> El {
     let theme = s.theme();
     let options = Theme::ALL.iter().map(|t| SelectOption::new(t.slug(), t.label()));
@@ -118,6 +120,7 @@ fn rows(s: &State, max_height: f32, layer: &mut Vec<El>) -> El {
         .w_full()
         .gap(8.0)
         .child(theme_row)
+        .children(SETTINGS.map(|setting| stepper(s, setting, LABEL_WIDTH)))
         // With focus elsewhere (nothing in the panel has it as it opens), the key layer hears
         // keys before anything else; with focus on a control, the control has them first (Space
         // and Return open the picker) and the rest come here.

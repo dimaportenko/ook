@@ -6,12 +6,17 @@
 //! committed baseline, `missing-glyphs.txt`, as a ratchet: `corpus_missing_glyphs_within_baseline`.
 //! Each layout's first and last page are drawn, and every page with an image (#182), its images
 //! decoded from the book: the slowest such page is printed.
+//! Each document is parsed and cascaded once and laid out at both viewports from its kept,
+//! settings-free blocks (#204), and a restyle at 125 % is checked against a fresh layout. The
+//! kept blocks' memory is measured per document (the bytes dropping them frees), and each book's
+//! largest window of three (what the book view's worker keeps) is printed.
 //! Ignored: `just corpus` downloads the books into `./corpus` (gitignored) and runs it in
 //! release. `OOK_CORPUS` points it at another directory.
 
 use crate::support;
 
-use std::cell::RefCell;
+use std::alloc::{GlobalAlloc, Layout, System};
+use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
@@ -57,6 +62,73 @@ struct BookReport {
     /// Its missing glyphs at the first viewport (the second lays out the same chars): how many
     /// placeholders each code point draws.
     missing: Missing,
+    /// Each spine document's kept, settings-free blocks, in bytes (0 for one that didn't lay out).
+    kept: Vec<usize>,
+}
+
+impl BookReport {
+    /// The most the book view's worker keeps at once (#204): three neighbouring documents' blocks,
+    /// in bytes, and the spine index of the window's middle.
+    fn largest_window(&self) -> (usize, usize) {
+        (0..self.kept.len())
+            .map(|i| {
+                (
+                    self.kept[i.saturating_sub(1)..(i + 2).min(self.kept.len())]
+                        .iter()
+                        .sum(),
+                    i,
+                )
+            })
+            .max()
+            .unwrap_or_default()
+    }
+}
+
+/// Counts the bytes each thread has live, so a document's kept blocks can be weighed: what
+/// dropping them frees (#204). Only this test binary's allocator; the apps use the system's.
+struct Counting;
+
+thread_local! {
+    static LIVE: Cell<isize> = const { Cell::new(0) };
+}
+
+fn count(bytes: isize) {
+    // Not during the thread's teardown.
+    let _ = LIVE.try_with(|live| live.set(live.get() + bytes));
+}
+
+// SAFETY: every call is the system allocator's, with the same arguments.
+unsafe impl GlobalAlloc for Counting {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        let p = unsafe { System.alloc(layout) };
+        if !p.is_null() {
+            count(layout.size() as isize);
+        }
+        p
+    }
+
+    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+        unsafe { System.dealloc(ptr, layout) };
+        count(-(layout.size() as isize));
+    }
+
+    unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
+        let p = unsafe { System.realloc(ptr, layout, new_size) };
+        if !p.is_null() {
+            count(new_size as isize - layout.size() as isize);
+        }
+        p
+    }
+}
+
+#[global_allocator]
+static COUNTING: Counting = Counting;
+
+/// The bytes dropping `value` frees on this thread.
+fn weigh<T>(value: T) -> usize {
+    let before = LIVE.with(Cell::get);
+    drop(value);
+    (before - LIVE.with(Cell::get)).max(0) as usize
 }
 
 /// The sweep, once for the tests that read it, which `just corpus` runs side by side: each book's
@@ -98,7 +170,15 @@ fn corpus_every_document_lays_out_and_keeps_its_anchors() {
     let (mut documents, mut skipped, mut failures) = (0, 0, 0);
     let (mut image_pages, mut slowest): (usize, Option<(Duration, String)>) = (0, None);
     let (mut with_fonts, mut fonts_loaded, mut fonts_failed) = (0, 0, 0);
+    let mut largest: Option<(usize, String)> = None;
     for r in reports {
+        let (window, middle) = r.largest_window();
+        if largest.as_ref().is_none_or(|(w, _)| window > *w) {
+            largest = Some((
+                window,
+                format!("{} spine {}–{}", r.name, middle.saturating_sub(1), middle + 1),
+            ));
+        }
         eprintln!(
             "{:<62} {:>4} docs {:>3} skipped {:>3} failed  {:>6.2} s  {:>5} missing glyphs",
             r.name,
@@ -107,6 +187,13 @@ fn corpus_every_document_lays_out_and_keeps_its_anchors() {
             r.failures.len(),
             r.time.as_secs_f64(),
             r.missing.values().sum::<usize>(),
+        );
+        eprintln!(
+            "    kept     {:.2} MB at most (spine {}–{}), {:.2} MB the largest document",
+            window as f64 / 1e6,
+            middle.saturating_sub(1),
+            middle + 1,
+            r.kept.iter().max().copied().unwrap_or_default() as f64 / 1e6,
         );
         if !r.fonts.is_empty() {
             with_fonts += 1;
@@ -148,6 +235,12 @@ fn corpus_every_document_lays_out_and_keeps_its_anchors() {
         eprintln!(
             "pages with images drawn at 2×: {image_pages}, the slowest {:.1} ms: {at}",
             time.as_secs_f64() * 1e3
+        );
+    }
+    if let Some((bytes, at)) = &largest {
+        eprintln!(
+            "corpus kept blocks (#204): the largest window of three is {:.2} MB: {at}",
+            *bytes as f64 / 1e6
         );
     }
     eprintln!(
@@ -391,6 +484,7 @@ fn sweep_book(path: &Path) -> BookReport {
         slowest_image_page: None,
         fonts: Vec::new(),
         missing: BTreeMap::new(),
+        kept: Vec::new(),
     };
     match Publication::open(path) {
         Err(e) => report.failures.push(format!("open: {e}")),
@@ -410,13 +504,15 @@ fn sweep_book(path: &Path) -> BookReport {
             };
             for (i, href) in publication.spine().iter().enumerate() {
                 report.documents += 1;
+                report.kept.push(0);
                 let Some(bytes) = publication.content_document(i) else {
                     report.failures.push(format!("spine {i} {href}: unreadable"));
                     continue;
                 };
                 let document = ContentDocument { href, bytes: &bytes };
                 match catch(|| sweep_document(document, &publication, &mut engine)) {
-                    Ok(Ok((drawn, missing))) => {
+                    Ok(Ok((drawn, missing, kept))) => {
+                        report.kept[i] = kept;
                         for (c, n) in missing {
                             *report.missing.entry(c).or_default() += n;
                         }
@@ -450,20 +546,36 @@ enum Outcome {
 /// Lays `document` out at every viewport and checks the invariants on each layout and across
 /// each pair, then rasterizes each layout's first and last page and every page with an image:
 /// returns how long each of those took, and which page it was; and the first layout's missing
-/// glyphs. A `.notdef` (glyph 0) drawn at either is a failure: a missing glyph draws the
-/// placeholder.
+/// glyphs; and the bytes of its kept blocks. A `.notdef` (glyph 0) drawn at either is a failure:
+/// a missing glyph draws the placeholder. Both layouts are restyles of one parse and cascade
+/// (#204), and a third, at 125 %, must equal a fresh layout.
 fn sweep_document(
     document: ContentDocument<'_>,
     resources: &dyn ResourceResolver,
     engine: &mut ReaderEngine,
-) -> Result<(Vec<(Duration, String)>, Missing), Outcome> {
+) -> Result<(Vec<(Duration, String)>, Missing, usize), Outcome> {
     let settings = Typography::default();
     let blocks = engine.blocks(document, resources, &settings).map_err(layout_error)?;
+    let mut styled = engine.style(document, resources).map_err(layout_error)?;
     let chapters: Vec<Chapter> = VIEWPORTS
         .iter()
-        .map(|&viewport| engine.paginate(document, resources, &settings, viewport))
-        .collect::<Result<_, _>>()
+        .map(|&viewport| engine.restyle(&mut styled, &settings, viewport))
+        .collect();
+    let larger = Typography {
+        font_size: 125,
+        ..settings
+    };
+    let restyled = engine.restyle(&mut styled, &larger, VIEWPORTS[0]);
+    let fresh = engine
+        .paginate(document, resources, &larger, VIEWPORTS[0])
         .map_err(layout_error)?;
+    if format!("{:?}", restyled.pages()) != format!("{:?}", fresh.pages()) {
+        return Err(Outcome::Failed(format!(
+            "restyled_layout_equals_fresh_layout at 125 %: {} pages restyled, {} fresh, or a page differs",
+            restyled.pages().len(),
+            fresh.pages().len()
+        )));
+    }
 
     let failed = |viewport: &Viewport, invariant: &str, why: String| {
         Outcome::Failed(format!("{invariant} at {}×{}: {why}", viewport.width, viewport.height))
@@ -509,7 +621,10 @@ fn sweep_document(
             }
         }
     }
-    Ok((drawn, chapters[0].missing_glyphs()))
+    let missing = chapters[0].missing_glyphs();
+    // The chapters share the kept index: weighed once they're gone.
+    drop((chapters, restyled));
+    Ok((drawn, missing, weigh(styled)))
 }
 
 fn layout_error(e: LayoutError) -> Outcome {
