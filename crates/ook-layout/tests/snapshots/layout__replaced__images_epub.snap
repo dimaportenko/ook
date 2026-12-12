@@ -1,6 +1,5 @@
 ---
 source: crates/ook-layout/tests/layout/replaced.rs
-assertion_line: 294
 expression: out
 ---
 === cover
@@ -21,25 +20,25 @@ image block at 0/0 [24 24 552 812] epub/images/cover.jpg
 4:326..365       make his wife understand his character.
 9:0..68          “My dear Mr. Bennet,” said his lady to him one day, “have you heard
 9:68..142        that Netherfield Park is let at last?” Mr. Bennet replied that he had not.
-image block at 2/0 [150 138 300 100] epub/images/figure.png
+image block at 2/0 [150 138 300 100] epub/images/figure.png alt "A green figure"
 image inline at 3/0 [135 252 12 12] epub/images/ornament.png
-image block at 4/0 [200 389 200 100] epub/images/float.png
-image block at 5/0 [24 541 276 92] epub/images/figure.png
-image block at 6/0 [426 633 150 50] epub/images/figure.png
-image block at 7/0 [24 683 120 60] epub/images/drawing.svg
+image block at 4/0 [200 389 200 100] epub/images/float.png alt "A floated plate"
+image block at 5/0 [24 541 276 92] epub/images/figure.png alt "Half the column"
+image block at 6/0 [426 633 150 50] epub/images/figure.png alt "Sized by its attributes"
+image block at 7/0 [24 683 120 60] epub/images/drawing.svg alt "A drawing"
 image block at 8/0 [24 743 80 40] inline svg (195 bytes)
 --- page 2
 14:0..70         “But it is,” returned she; “for Mrs. Long has just been here, and she
 14:70..140       told me all about it.” Mr. Bennet made no answer. “Do not you want to
 14:140..214      know who has taken it?” cried his wife impatiently. “You want to tell me,
 14:214..281      and I have no objection to hearing it.” This was invitation enough.
-image block at 10/0 [24 24 120 80] epub/images/broken.png
+image block at 10/0 [24 24 120 80] epub/images/broken.png alt "A broken image"
 === tall
 --- page 1
 0:0..72          It is a truth universally acknowledged, that a single man in possession
 0:72..117        of a good fortune, must be in want of a wife.
 --- page 2
-image block at 1/0 [24 24 41 812] epub/images/tall.png
+image block at 1/0 [24 24 41 812] epub/images/tall.png alt "A plate taller than the page"
 --- page 3
 2:0..68          “My dear Mr. Bennet,” said his lady to him one day, “have you heard
 2:68..142        that Netherfield Park is let at last?” Mr. Bennet replied that he had not.
@@ -78,7 +77,7 @@ image block at 1/0 [24 24 41 812] epub/images/tall.png
 --- page 2
 9:0..72          It is a truth universally acknowledged, that a single man in possession
 9:72..117        of a good fortune, must be in want of a wife.
-image block at 8/0 [24 24 300 100] epub/images/figure.png
+image block at 8/0 [24 24 300 100] epub/images/figure.png alt "A figure at the foot of the page"
 === plate
 --- page 1
-image block at 0/0 [24 24 400 300] epub/images/plate.jpg
+image block at 0/0 [24 24 400 300] epub/images/plate.jpg alt "A plate"

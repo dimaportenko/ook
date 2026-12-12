@@ -628,3 +628,171 @@ fn rune_gap_pressed_link_shows_tint_under_a_finger() {
     });
     assert!(darker > 8.0, "a held finger darkens the link by {darker:.1}");
 }
+
+/// The link around chapter 1's ornament (#184): an image link, in the page's centre zone.
+const ORNAMENT: &str = "https://www.gutenberg.org/";
+
+/// The ornament's box on the page on screen, and its centre.
+fn ornament(rt: &Rt) -> ([f32; 4], (f32, f32)) {
+    let rect = piece(rt, ORNAMENT, 0);
+    (rect, centre(rect))
+}
+
+/// An image in a link is a link (#184): a click or a tap anywhere on it follows the link, its
+/// lower half too (where the text band below would otherwise be over it), and neither toggles
+/// the chrome (it's in the centre zone) nor turns.
+#[test]
+fn image_link_tap_follows() {
+    for follow in [click, tap] {
+        let mut rt = book_at(CHAPTER_1);
+        let ([x, y, w, h], _) = ornament(&rt);
+        assert!(
+            x > 160.0 && x + w < 640.0,
+            "the ornament is in the centre zone: {x} + {w}"
+        );
+        for at in [
+            (x + w * 0.5, y + 2.0),
+            (x + w * 0.5, y + h * 0.5),
+            (x + w * 0.5, y + h - 2.0),
+        ] {
+            follow(&mut rt, at);
+            assert_eq!(opened(&mut rt), [ORNAMENT], "{at:?}");
+            assert_eq!((shown(&rt), chrome(&rt)), (spot(CHAPTER_1, 0), false), "{at:?}");
+        }
+    }
+}
+
+/// Rule 5 for an image link: a finger swipe that starts on it turns the page and follows nothing.
+#[test]
+fn swipe_from_image_link_turns() {
+    let mut rt = book_at(CHAPTER_1);
+    let (_, (x, y)) = ornament(&rt);
+    rt.touch(1, TouchPhase::Started, x, y, 0.0);
+    rt.frame(FRAME);
+    for k in 1..=10 {
+        rt.touch(1, TouchPhase::Moved, x - 15.0 * k as f32, y, k as f64 * FRAME);
+        rt.frame(FRAME);
+    }
+    rt.touch(1, TouchPhase::Ended, x - 150.0, y, 11.0 * FRAME);
+    settle(&mut rt);
+    assert_eq!(shown(&rt), spot(CHAPTER_1, 1));
+    assert_eq!(opened(&mut rt), Vec::<String>::new());
+}
+
+/// Rule 3 for an image link: Rune runs its press on any release over it, so a mouse drag that
+/// starts on it, goes 40 pt away and comes back to let go on it is still no tap: it follows
+/// nothing, and doesn't turn or toggle the chrome.
+#[test]
+fn mouse_drag_across_image_link_does_not_follow() {
+    let mut rt = book_at(CHAPTER_1);
+    let (_, (x, y)) = ornament(&rt);
+    rt.pointer_move(x, y);
+    rt.pointer_down(x, y);
+    rt.frame(0.05);
+    for dx in [10.0, 20.0, 30.0, 40.0, 30.0, 20.0, 10.0, 0.0] {
+        rt.pointer_move(x + dx, y);
+        rt.frame(FRAME);
+    }
+    rt.pointer_up(x, y);
+    settle(&mut rt);
+    assert_eq!(opened(&mut rt), Vec::<String>::new());
+    assert_eq!((shown(&rt), chrome(&rt)), (spot(CHAPTER_1, 0), false));
+}
+
+/// An image link isn't a Tab stop (links aren't until slice 9), and a click on it doesn't focus
+/// it: Tab goes past it, and Space still turns rather than pressing it.
+#[test]
+fn image_link_is_not_a_tab_stop() {
+    let mut rt = book_at(CHAPTER_1);
+    let (_, at) = ornament(&rt);
+    click(&mut rt, at);
+    assert_eq!(opened(&mut rt), [ORNAMENT]);
+    assert_eq!(rt.presented_focus_key(), None, "the click focused something");
+    key(&mut rt, Key::Tab);
+    assert_eq!(rt.presented_focus_key(), Some("page-0"));
+    key(&mut rt, Key::Tab);
+    assert!(
+        !rt.presented_focus_key().is_some_and(|k| k.starts_with("image-")),
+        "Tab reached the image link"
+    );
+    key(&mut rt, Key::Text(" ".into()));
+    assert_eq!(shown(&rt), spot(CHAPTER_1, 1));
+    assert_eq!(opened(&mut rt), Vec::<String>::new());
+}
+
+/// Rule 4 (a) for an image link, as for a text link: a click or a tap on it with text selected
+/// clears the selection and doesn't follow, by mouse (a drag's selection) and by finger (a long
+/// press's).
+#[test]
+fn tap_on_image_link_with_selection_clears_selection() {
+    let mut rt = book_at(CHAPTER_1);
+    let text = rt.state.book().unwrap().pages()[0].text.clone();
+    let rects = rt.state.book().unwrap().pages()[0].rects.clone();
+    let at = |word: &str, last: bool| {
+        let i = text.find(word).unwrap() + if last { word.len() - 1 } else { 0 };
+        let [x, y, w, h] = rects[text[..i].chars().count()];
+        (x + w * 0.5, y + h * 0.5)
+    };
+    let ((x0, y0), (x1, _), word) = (at("afraid", false), at("engaged", true), at("afraid", false));
+    drag(&mut rt, (x0 - 3.0, y0), (x1 + 3.0, y0));
+    assert!(rt.selected_text().is_some(), "the drag selected nothing");
+    let (_, image) = ornament(&rt);
+    click(&mut rt, image);
+    assert_eq!(rt.selected_text(), None, "the click left the selection");
+    assert_eq!(opened(&mut rt), Vec::<String>::new(), "the click followed the link");
+
+    let mut rt = book_at(CHAPTER_1);
+    long_press(&mut rt, word);
+    rt.touch(1, TouchPhase::Ended, word.0, word.1, 72.0 * FRAME);
+    settle(&mut rt);
+    assert!(rt.selected_text().is_some(), "the long press selected nothing");
+    tap(&mut rt, image);
+    assert_eq!(rt.selected_text(), None, "the tap left the selection");
+    assert_eq!(opened(&mut rt), Vec::<String>::new(), "the tap followed the link");
+}
+
+/// On the Mac the pointer is a hand over an image link, as over a text link (#184). The real
+/// window's cursor is the walk's (#187); this is the shape Rune hands the shell.
+#[test]
+fn image_link_shows_the_hand() {
+    let mut rt = book_at(CHAPTER_1);
+    let (_, (x, y)) = ornament(&rt);
+    rt.pointer_move(x, y);
+    rt.frame(FRAME);
+    assert_eq!(rt.cursor(), rune::Cursor::Pointer);
+}
+
+/// Rule 3 for an image link: a finger held on it for the long press is no tap, so lifting it
+/// follows nothing. There's no text under it to select, so Rune's long press runs the image's
+/// own `on_long_press`, so Rune skips the press on the lift (#184).
+#[test]
+fn long_press_on_image_link_follows_nothing() {
+    let mut rt = book_at(CHAPTER_1);
+    let (_, (x, y)) = ornament(&rt);
+    long_press(&mut rt, (x, y));
+    rt.touch(1, TouchPhase::Ended, x, y, 72.0 * FRAME);
+    settle(&mut rt);
+    assert_eq!(opened(&mut rt), Vec::<String>::new());
+    assert_eq!((shown(&rt), chrome(&rt)), (spot(CHAPTER_1, 0), false));
+}
+
+/// **Ignored: a Rune gap.** A mouse click held for the long press (0.5 s) on a text link still
+/// follows it, and should on an image link too. At `f178aae` Rune arms the long press for a held
+/// mouse or pen press as well as a finger (`arm_mouse_long_press`), so the empty `on_long_press`
+/// that keeps a finger's long press from following the image link also eats a held click (the
+/// Rune issue drafted on PR #193, not posted until the user's OK). Run it after a touch-only long
+/// press, then drop the ignore and the handler's workaround.
+#[test]
+#[ignore = "Rune gap: no touch-only long press at f178aae (the issue drafted on PR #193)"]
+fn rune_gap_held_click_on_image_link_follows() {
+    let mut rt = book_at(CHAPTER_1);
+    let (_, (x, y)) = ornament(&rt);
+    rt.pointer_move(x, y);
+    rt.pointer_down(x, y);
+    for _ in 0..72 {
+        rt.frame(FRAME);
+    }
+    rt.pointer_up(x, y);
+    settle(&mut rt);
+    assert_eq!(opened(&mut rt), [ORNAMENT]);
+}

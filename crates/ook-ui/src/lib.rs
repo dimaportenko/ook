@@ -27,7 +27,7 @@ use ook_core::page_label;
 use ook_core::{Spot, TocEntry};
 use ook_layout::Viewport;
 use rune::{
-    Align, App, AppSpec, Current, Cx, El, GesturePhase, Icon, Key, KeyEvent, Link, LinkPaint, LiveRegion,
+    Align, App, AppSpec, Current, Cursor, Cx, El, GesturePhase, Icon, Key, KeyEvent, Link, LinkPaint, LiveRegion,
     PointerButton, TextStyle, Tx, WakeKey, Waker, WheelEvent, col, el, oklch, positioned_text, row, text,
 };
 use rune_kit::{ControlSize, IconButton, IconButtonVariant, Kit, PaletteSeed, Placement, Popover, popover};
@@ -45,8 +45,8 @@ pub mod testing;
 
 #[cfg(feature = "testing")]
 pub use book::FirstOpen;
-use book::OpeningWatch;
 pub use book::{Book, Followed, Opening, Status};
+use book::{ImageLayer, OpeningWatch};
 #[doc(hidden)]
 pub use gate::Gate;
 use gesture::{Arbiter, Input, LinkAt, Phase, Pointer, Verdict};
@@ -644,6 +644,12 @@ fn on_link(s: &mut State, spot: Spot, id: &str, tx: &mut Tx) {
         return;
     }
     let Ok(region) = id.parse::<usize>() else { return };
+    link_tapped(s, spot, region, tx);
+}
+
+/// A press counted on link region `region` of the page at `spot`, a text link's or an image
+/// link's (#184): the sequence's release, as the link row hears it.
+fn link_tapped(s: &mut State, spot: Spot, region: usize, tx: &mut Tx) {
     step(
         s,
         Input::Link {
@@ -1194,7 +1200,13 @@ fn page_el(book: &Book, current: Spot, spot: Spot, dx: f32) -> El {
     } else {
         el.a11y_hidden()
     };
-    for (k, block) in book.texts(spot).iter().enumerate() {
+    let Some(layers) = book.layers(spot) else { return el };
+    let mut images = layers.images.iter().enumerate().peekable();
+    for (k, block) in layers.texts.iter().enumerate() {
+        // The images before this layer in document order (#184).
+        while let Some((n, image)) = images.next_if(|(_, i)| i.before <= k) {
+            el = el.child(image_el(image, &format!("image-{id}-{n}"), spot));
+        }
         let [x, y, w, h] = block.rect;
         let mut layer = positioned_text(&block.text)
             .key(format!("text-{id}-{k}"))
@@ -1228,7 +1240,43 @@ fn page_el(book: &Book, current: Spot, spot: Spot, dx: f32) -> El {
         }
         el = el.child(layer);
     }
+    for (n, image) in images {
+        el = el.child(image_el(image, &format!("image-{id}-{n}"), spot));
+    }
     el
+}
+
+/// An image a screen reader reads, `role("image")` labelled with its `alt`, or an image link
+/// (#184): `role("link")`, labelled with the `alt`, with the hand over it, whose press is the
+/// link row's as a text link's is. It takes the press through `on_background_press`, which is
+/// `focusable(false)`: never a Tab stop, so Space stays a turn key and a press never focuses it
+/// (#84); links aren't Tab stops until slice 9. (At Rune `f178aae` a plain `on_press` would be no
+/// Tab stop either, since Ook doesn't turn on `Cx::web_focus`; `on_background_press` keeps it so
+/// if that changes. `image_link_is_not_a_tab_stop` catches a focusable one.) Rune runs the press
+/// on any release over it, so a mouse drag across it releases there too: the arbiter's link row
+/// hears that sequence as no longer a tap. A press held for the long press follows nothing (the
+/// empty `on_long_press`, below). No pressed tint: Rune has no pressed look for a bare element,
+/// and the arbiter's sequence state isn't in the view.
+fn image_el(image: &ImageLayer, key: &str, spot: Spot) -> El {
+    let [x, y, w, h] = image.rect;
+    let mut el = el().key(key).absolute(x, y).size(w, h);
+    if let Some(alt) = &image.alt {
+        el = el.label(alt.clone());
+    }
+    match image.link {
+        Some(region) => el
+            .role("link")
+            .cursor(Cursor::Pointer)
+            .on_background_press(move |s: &mut State, tx: &mut Tx| link_tapped(s, spot, region, tx))
+            // Rule 3: a press held for the long press is no tap. There's no text here for Rune's
+            // long press to select, so it's this element's: having a handler is what makes Rune
+            // skip the press on the release. WORKAROUND for a Rune gap (Rune issue pending, draft
+            // in PR #193): Rune arms the long press for a held mouse click too (`arm_mouse_long_press`),
+            // so a click held 0.5 s follows nothing. Remove with a touch-only long press (or a
+            // pointer kind on the handler); `rune_gap_held_click_on_image_link_follows`.
+            .on_long_press(|_: &mut State, _, _: &mut Tx| {}),
+        None => el.role("image"),
+    }
 }
 
 #[cfg(test)]
