@@ -617,13 +617,10 @@ fn press_darkens(hold: impl Fn(&mut Rt, (f32, f32))) -> f32 {
 /// A link shows it's pressed (#17): the theme's ink at a low alpha behind it while it's held, on
 /// paper that's otherwise white.
 ///
-/// **Ignored: a Rune gap.** At `f178aae` Rune paints no `LinkPaint` on a `positioned_text` (its
-/// `paint_positioned_text` draws highlights, the selection and the caret, never `link_fx`), so
-/// the page's links show no pressed look under the mouse either: the Rune issue drafted on #181
-/// (not posted until the user's OK). Run it after the bump that fixes it, then drop the ignore.
+/// Rune paints the `LinkPaint` on a `positioned_text` since anomalyco/rune#6463 (rune PR #6470,
+/// in Rune `4007e61`). Before that the page's links showed no pressed look under the mouse.
 #[test]
-#[ignore = "Rune gap: no LinkPaint on positioned_text at f178aae (the issue drafted on #181)"]
-fn rune_gap_pressed_link_shows_tint() {
+fn pressed_link_shows_tint() {
     let darker = press_darkens(|rt, (x, y)| {
         rt.pointer_move(x, y);
         rt.pointer_down(x, y);
@@ -632,14 +629,11 @@ fn rune_gap_pressed_link_shows_tint() {
     assert!(darker > 8.0, "a held click darkens the link by {darker:.1}");
 }
 
-/// The touch half of [`rune_gap_pressed_link_shows_tint`]: a finger held on a link shows it pressed too.
-///
-/// **Ignored: a Rune gap.** Besides the one above, Rune paints `pressed` only on a hovered link
-/// (`runtime/selection/links.rs:489`) and touch never hovers (`runtime/input/hover.rs:164`):
-/// even a plain `text` link shows no pressed look under a finger. The issue drafted on #181.
+/// The touch half of [`pressed_link_shows_tint`]: a finger held on a link shows it pressed too
+/// (also anomalyco/rune#6463: Rune used to paint `pressed` only on a hovered link, and touch
+/// never hovers).
 #[test]
-#[ignore = "Rune gap: no pressed LinkPaint under touch at f178aae (the issue drafted on #181)"]
-fn rune_gap_pressed_link_shows_tint_under_a_finger() {
+fn pressed_link_shows_tint_under_a_finger() {
     let darker = press_darkens(|rt, (x, y)| {
         rt.touch(1, TouchPhase::Started, x, y, 0.0);
         rt.frame(0.05);
@@ -807,13 +801,13 @@ fn long_press_on_image_link_follows_nothing() {
 }
 
 /// **Ignored: a Rune gap.** A mouse click held for the long press (0.5 s) on a text link still
-/// follows it, and should on an image link too. At `f178aae` Rune arms the long press for a held
-/// mouse or pen press as well as a finger (`arm_mouse_long_press`), so the empty `on_long_press`
-/// that keeps a finger's long press from following the image link also eats a held click (the
-/// Rune issue drafted on PR #193, not posted until the user's OK). Run it after a touch-only long
-/// press, then drop the ignore and the handler's workaround.
+/// follows it, and should on an image link too. At `4007e61` (as at `f178aae`) Rune arms the long
+/// press for a held mouse or pen press as well as a finger (`arm_mouse_long_press`), so the empty
+/// `on_long_press` that keeps a finger's long press from following the image link also eats a
+/// held click (anomalyco/rune#6618). Run it after a touch-only long press, then drop the ignore
+/// and the handler's workaround.
 #[test]
-#[ignore = "Rune gap: no touch-only long press at f178aae (the issue drafted on PR #193)"]
+#[ignore = "Rune gap: no touch-only long press at 4007e61 (anomalyco/rune#6618)"]
 fn rune_gap_held_click_on_image_link_follows() {
     let mut rt = book_at(CHAPTER_1);
     let (_, (x, y)) = ornament(&rt);

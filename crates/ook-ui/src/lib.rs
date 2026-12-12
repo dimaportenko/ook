@@ -1237,10 +1237,8 @@ fn page_el(book: &Book, current: Spot, spot: Spot, dx: f32) -> El {
             // press never focuses the layer (#84). No link menu on a long press or right click
             // (#17): a long press selects, as anywhere on the page.
             //
-            // The pressed tint is set but Rune at `f178aae` paints no `LinkPaint` on a
-            // `positioned_text`, and none under a finger anywhere (a touch never hovers): the
-            // anomalyco/rune#6463, `rune_gap_pressed_link_shows_tint`'s ignored halves. Nothing to
-            // remove when the bump fixes it: the tint shows.
+            // The pressed tint shows under a mouse and under a finger since Rune `4007e61`
+            // (anomalyco/rune#6463, `pressed_link_shows_tint` and its touch half).
             layer = layer.focusable(false).link_menu(false);
             for (range, region) in &block.links {
                 layer = layer
