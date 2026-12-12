@@ -356,29 +356,33 @@ parley follows the version the pinned Rune uses (0.12 with the spike's pin). `oo
 
 **Platforms:** macOS, iOS. **Depends on:** 5.
 
-**Scope**
+**Scope**: Spec: [#216](https://github.com/dimaportenko/ook/issues/216), which starts on Rune `4007e61` with **no bump first** (slice 8's #207 and #208 judge that pin, and the phone is theirs until both close; a bump comes once, before the measurements, and only if the selection-menu feature or rune#6618 landed). Folds in #167, #179, and the slice-7 and slice-8 leftovers #180, #184 and #186. The tickets are #217–#224.
 - **Selection**, per [Decide the selection → chat flow](https://github.com/dimaportenko/ook/issues/19) as amended by #24:
   - macOS: drag to select, double-click for a word, Cmd-C to copy with soft breaks left out.
   - iOS: long-press selects a word, and Rune's native handles and edit menu work on our `selection_group`.
-  - On both: double-tap selects a word. A single tap in a turn zone waits ~300 ms in case it becomes a double-tap; this replaces slice 5's immediate tap. A selection stays on one page. A tap clears a selection.
-  - The selection maps to a `TextAnchor` range through `ook-layout`.
-  - Long press, double tap and the selection veto are rows in the gesture arbiter (ADR-0005). A selection gesture never becomes a tap or a swipe.
-  - Feed the arbiter's `Scene::selection` together with the ~300 ms edge-tap deferral (ADR-0005 rule 4 (a), #79). The row and its unit test exist, but the scene says "no selection" until then: Rune selects a word on the second of two quick taps at one point, so without the deferral the third quick edge tap would clear that selection instead of turning.
+  - On both: double-tap selects a word. A single tap in an edge zone waits for the double-tap window before it turns; this replaces slice 5's immediate tap. **The window is Rune's, not ~300 ms:** Rune counts a double press with the system double-click interval (0.5 s by default, on iOS too) and selects a word on the second press, so a shorter wait would turn the page and select a word. Mouse clicks wait too. A tap on a link still follows at once, and a centre tap does nothing at once. The wait sits behind one switch, so the fallback (double tap selects only in the page's centre, edge taps turn at once) is a small change if the walk finds the wait too slow (#217).
+  - A selection stays on one page. A tap anywhere on the page clears it and does nothing else; a turn by key, wheel or VoiceOver clears it too.
+  - The selection maps to a `TextAnchor` range through `ook-layout` (`Book::selection_range`, end exclusive; ADR-0003 addendum), read on demand (#219). Also #167: the justified line's trailing-space box.
+  - Long press, double tap and the selection veto are rows in the gesture arbiter (ADR-0005). A selection gesture never becomes a tap or a swipe. No `Input::LongPress`: Rune's long press owns its sequence. The double tap reaches the arbiter as a second `Down` within the window and slop of the waiting tap.
+  - Feed the arbiter's `Scene::selection` together with the edge-tap deferral (ADR-0005 rule 4 (a), #79), which it now can (#217).
+  - **The selection menu (#179):** Copy, Look Up and Search Web. At the pin Rune's iOS edit menu drops UIKit's suggested actions, and nothing adds items to selectable text's menu or looks a selection up. It needs one Rune feature (an `El::selection_menu` and `Tx::look_up`), **drafted in #222 for the user's OK, not posted**. With it, the items land after the bump; without it the menu stays Copy and #179 moves to slice 10's bump. Search Web is `tx.open_url` with a search URL, Google provisionally (#222).
 - **Accessibility**, per #23:
-  - VoiceOver/AX activation of a link, text or image, follows it. Today Rune accepts the action but the arbiter never sees a tap (#180, #184).
-  - An image inside a line of text (a drop cap, say) gets its node after its paragraph's, so VoiceOver reads the paragraph, then the image; order it where it sits (`ImageLayer::before`, `book.rs`'s `page_layers`, #186).
-  - An image link with no `alt` gets a fallback label: the web host for `http(s)`, the address for `mailto`, the target chapter's title for an internal link (#184).
-  - "Next page" and "Previous page" custom actions on the document, and on each paragraph for iOS
-  - labelled turn-zone buttons
-  - `tx.announce("Page n of m")` on a turn, with focus moving to the new page
+  - VoiceOver/AX activation of a link, text or image, follows it, as `Input::Activate`, not a fake pointer tap (#180, #184; #218).
+  - An image on its paragraph's first line (a drop cap) is read before that paragraph; any other inline image after it (#186; #218).
+  - An image link with no `alt` gets a fallback label: the web host for `http(s)`, the address for `mailto`, the target chapter's title for an internal link (#184; #218).
+  - "Next page" and "Previous page" custom actions on the document, and on each paragraph for iOS as the simulator walk of the tree decides (#220).
+  - Two accessibility-only "Previous page" and "Next page" buttons (**turn buttons**), "Previous page" before the page's text and "Next page" after it, taking no presses, so a tap or click still reaches the arbiter (#220).
+  - `tx.announce("Page n of m")` on a turn (with the chapter's label first when the turn crosses a chapter), with focus moving to the new page after an assistive turn (#220).
   - only the current page in the tree
   - every chrome icon button labelled, including close-book
+- **Rune gaps** (follow `delegating.md`): the selection menu's feature is known; possible: no public double-click interval reader (#217), the iOS document's actions or press-transparent buttons (#220).
 
 **Tests:**
-- Headless: `double_click_selects_word`, `double_tap_defers_single_tap`, `selection_maps_to_anchor_range`, `copy_omits_soft_breaks`, `selection_does_not_cross_page`, `next_page_action_turns_and_announces`.
-- a11y goldens: `a11y/book_page.json` (updated), `a11y/book_page_after_turn.json`.
+- Headless: `double_click_selects_word`, `double_tap_defers_single_tap`, `selection_maps_to_anchor_range`, `copy_omits_soft_breaks`, `selection_does_not_cross_page`, `next_page_action_turns_and_announces`, plus the spec's per-ticket sets (the arbiter's wait and drops, `turn_clears_selection`, `turn_buttons_do_not_take_taps`, `voiceover_activates_link`, `image_link_without_alt_is_labelled_by_target`, `drop_cap_reads_before_its_paragraph`, `selection_menu_offers_copy`).
+- `ook-layout`: `offset_maps_to_anchor_through_segments`, `range_skips_soft_breaks_and_drawn_hyphens`, property `selection_range_round_trips`, `justified_line_trailing_space_stays_in_column`.
+- a11y goldens: `a11y/book_page.json` (updated), `a11y/book_page_after_turn.json`, `a11y/image_page.json` (updated).
 
-**By hand.** These are the VoiceOver and selection checks deferred by #23 and #24.
+**By hand.** An agent measures on the iPhone (#223, after #207 and #208 close), against the spec's budgets: an edge tap turns no later than the double-tap window plus a frame, with 0 frames drawn during the wait; the double tap and a VoiceOver turn (within 2 frames); hitches with VoiceOver on against off; 0 frames at rest with a selection shown, after a double tap, after a VoiceOver turn and after an edge tap's turn; the accessibility tree after a turn on the Mac. The user's walk (#224) is the VoiceOver and selection checks deferred by #23 and #24, plus the wait's feel:
 - macOS VoiceOver, by ear:
   - the page reads
   - the Headings rotor works
@@ -386,12 +390,15 @@ parley follows the version the pinned Rune uses (0.12 with the spike's pin). `oo
   - Next page works from the Actions rotor
   - Open question 1: is the page read twice (the value and then its children)? If so, drop the document's value.
   - Open question 2: what does VO+A do inside the caret-browsing document? Write down the behaviour.
-- iOS VoiceOver, by ear: the word, character and line rotors work, the Next page button turns, and the announcement is heard.
+- iOS VoiceOver, by ear: the word, character and line rotors work, the turn buttons and a paragraph's actions turn, the announcement is heard, a link activates, a drop cap reads first, and slice 8's panel and Settings screen read by ear.
 - iOS selection on a device:
-  - native handles appear on page text
-  - the edit menu on read-only text shows Copy (and maybe Select All); write down what it shows
+  - native handles appear on page text, and a double tap selects a word
+  - the edit menu on read-only text shows Copy (and Look Up and Search Web if Rune's feature landed); write down what it shows
   - dragging a handle to the edge never turns the page
   - frames at rest hold with a selection shown
+- The feel of the edge tap's wait on both platforms (the user judges it; #217's switch is the fallback).
+
+The provisional decisions on #216's comment (the wait, mouse clicks, a turn clearing the selection, Google as the engine, the turn buttons' order, the announcement, links not Tab stops, the drop cap's order) were taken while the user was away; the walk's sign-off asks for each.
 
 ---
 
@@ -531,6 +538,7 @@ Consolidated from the map's Out of scope section and this ticket. Each is a cand
 **Platforms and accessibility**
 - Linux and Android apps. The platform-free crates are tested on Linux in CI; that's all.
 - Dynamic Type in the chrome, iPad multi-window, Mac Catalyst.
+- Tab-focusing links and keyboard-only link following (Tab to a link, Return). VoiceOver follows links (slice 9); links stay out of the Tab order so Space stays a turn key and no caret blinks (#84).
 - Continuous VoiceOver "read all" across page turns (needs a Rune iOS-bridge change or a host wrapper, plus a macOS sentinel).
 - Our own iOS selection handles and a Copy · Ask AI callout (replaced by Rune's).
 - A thermal 60 Hz cap, an 80 Hz ProMotion floor, and host signposts (dropped by #24).
