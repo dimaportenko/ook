@@ -356,7 +356,7 @@ parley follows the version the pinned Rune uses (0.12 with the spike's pin). `oo
 
 **Platforms:** macOS, iOS. **Depends on:** 5.
 
-**Scope**: Spec: [#216](https://github.com/dimaportenko/ook/issues/216), which starts on Rune `4007e61` with **no bump first** (slice 8's #207 and #208 judge that pin, and the phone is theirs until both close; a bump comes once, before the measurements, and only if the selection-menu feature or rune#6618 landed). Folds in #167, #179, and the slice-7 and slice-8 leftovers #180, #184 and #186. The tickets are #217–#224.
+**Scope**: Spec: [#216](https://github.com/dimaportenko/ook/issues/216), which starts on Rune `4007e61` with **no bump first** (slice 8's #207 and #208 judge that pin, and the phone is theirs until both close; a bump comes once, before the measurements, and only if the selection-menu feature or rune#6618 landed). Folds in #167, #179, and the slice-7 and slice-8 leftovers #180, #184 and #186. The tickets are #217–#224, in order #217 → #219 ∥ #220 → #218 → #221 → #222 → #223 → #224; #221 (the bump) closes unbuilt if nothing landed.
 - **Selection**, per [Decide the selection → chat flow](https://github.com/dimaportenko/ook/issues/19) as amended by #24:
   - macOS: drag to select, double-click for a word, Cmd-C to copy with soft breaks left out.
   - iOS: long-press selects a word, and Rune's native handles and edit menu work on our `selection_group`.
@@ -375,14 +375,15 @@ parley follows the version the pinned Rune uses (0.12 with the spike's pin). `oo
   - `tx.announce("Page n of m")` on a turn (with the chapter's label first when the turn crosses a chapter), with focus moving to the new page after an assistive turn (#220).
   - only the current page in the tree
   - every chrome icon button labelled, including close-book
-- **Rune gaps** (follow `delegating.md`): the selection menu's feature is known; possible: no public double-click interval reader (#217), the iOS document's actions or press-transparent buttons (#220).
+- **Rune gaps** (follow `delegating.md`): the selection menu's feature is needed; possible: no public double-click interval reader (#217), the iOS document's actions or press-transparent buttons (#220).
 
 **Tests:**
 - Headless: `double_click_selects_word`, `double_tap_defers_single_tap`, `selection_maps_to_anchor_range`, `copy_omits_soft_breaks`, `selection_does_not_cross_page`, `next_page_action_turns_and_announces`, plus the spec's per-ticket sets (the arbiter's wait and drops, `turn_clears_selection`, `turn_buttons_do_not_take_taps`, `voiceover_activates_link`, `image_link_without_alt_is_labelled_by_target`, `drop_cap_reads_before_its_paragraph`, `selection_menu_offers_copy`).
 - `ook-layout`: `offset_maps_to_anchor_through_segments`, `range_skips_soft_breaks_and_drawn_hyphens`, property `selection_range_round_trips`, `justified_line_trailing_space_stays_in_column`.
 - a11y goldens: `a11y/book_page.json` (updated), `a11y/book_page_after_turn.json`, `a11y/image_page.json` (updated).
 
-**By hand.** An agent measures on the iPhone (#223, after #207 and #208 close), against the spec's budgets: an edge tap turns no later than the double-tap window plus a frame, with 0 frames drawn during the wait; the double tap and a VoiceOver turn (within 2 frames); hitches with VoiceOver on against off; 0 frames at rest with a selection shown, after a double tap, after a VoiceOver turn and after an edge tap's turn; the accessibility tree after a turn on the Mac. The user's walk (#224) is the VoiceOver and selection checks deferred by #23 and #24, plus the wait's feel:
+**By hand.** An agent measures on the iPhone (#223, after #207 and #208 close), against the spec's budgets: an edge tap turns no later than the double-tap window plus a frame, with 0 frames drawn during the wait; the double tap (recorded, flagged over 100 ms) and a VoiceOver turn (within 2 frames); frames stopping within ~800 ms of a turn's accept; hitches with VoiceOver on against off (flagged over 2× the VoiceOver-off ratio, or over #147's reading); 0 frames at rest with a selection shown, after a double tap, after a VoiceOver turn and after an edge tap's turn; the accessibility tree after a turn on the Mac (flagged over 4 ms). The user's walk (#224) is the VoiceOver and selection checks deferred by #23 and #24, plus the wait's feel:
+- macOS selection: a right-click on the selection offers Copy (and Look Up and Search Web if Rune's feature landed); Look Up by Force Click and ⌃⌘D works on a word.
 - macOS VoiceOver, by ear:
   - the page reads
   - the Headings rotor works
@@ -394,11 +395,13 @@ parley follows the version the pinned Rune uses (0.12 with the spike's pin). `oo
 - iOS selection on a device:
   - native handles appear on page text, and a double tap selects a word
   - the edit menu on read-only text shows Copy (and Look Up and Search Web if Rune's feature landed); write down what it shows
+  - three quick taps in an edge zone leave one word selected and then cleared, with no turn
   - dragging a handle to the edge never turns the page
   - frames at rest hold with a selection shown
 - The feel of the edge tap's wait on both platforms (the user judges it; #217's switch is the fallback).
+- Rule 13's rerun (selection, link tint, VoiceOver through a page) if #221 bumped Rune.
 
-The provisional decisions on #216's comment (the wait, mouse clicks, a turn clearing the selection, Google as the engine, the turn buttons' order, the announcement, links not Tab stops, the drop cap's order) were taken while the user was away; the walk's sign-off asks for each.
+The provisional decisions on #216's comment (the wait, mouse clicks, a turn clearing the selection, Google as the engine, the turn buttons' order, the announcement, links not Tab stops, the drop cap's order, and comparing against ook-reader in the walk) were taken while the user was away; the walk's sign-off asks for each.
 
 ---
 
