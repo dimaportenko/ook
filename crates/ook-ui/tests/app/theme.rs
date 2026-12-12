@@ -522,12 +522,18 @@ fn settings_persist_across_restart() {
         let at = centre_of(&rt, key);
         tap(&mut rt, at);
     }
+    // And the font, from its listbox (#205).
+    let trigger = centre_of(&rt, "font-trigger");
+    tap(&mut rt, trigger);
+    run_out(&mut rt);
+    let sans = centre_of(&rt, "font-option-sans");
+    tap(&mut rt, sans);
     let stepped = ook_core::Typography {
+        font_family: ook_core::FontFamily::Sans,
         font_size: 125,
         line_height: 130,
         page_margins: 125,
         max_line_length: 65,
-        ..ook_core::Typography::default()
     };
     assert_eq!(
         library.library().settings().unwrap().typography,

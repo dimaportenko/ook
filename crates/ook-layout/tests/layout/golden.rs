@@ -4,8 +4,8 @@
 
 use crate::support;
 
-use ook_core::Theme;
-use ook_layout::{NoResources, RasterContext, raster};
+use ook_core::{FontFamily, Theme, Typography};
+use ook_layout::{BookEngine, NoResources, RasterContext, ReaderEngine, raster};
 use ook_testkit::{Image, Tolerance, assert_png_golden};
 use support::{VIEWPORT, chapter, fixture};
 
@@ -14,7 +14,14 @@ fn check(fixture_name: &str, page: usize, golden: &str) {
 }
 
 fn check_in(fixture_name: &str, page: usize, theme: Theme, golden: &str) {
-    let chapter = chapter(&fixture(fixture_name), VIEWPORT);
+    check_under(fixture_name, page, theme, &Typography::default(), golden);
+}
+
+fn check_under(fixture_name: &str, page: usize, theme: Theme, typography: &Typography, golden: &str) {
+    let bytes = fixture(fixture_name);
+    let chapter = ReaderEngine::new()
+        .paginate(support::doc(&bytes), &NoResources, typography, VIEWPORT)
+        .expect("the fixture parses");
     let r = raster(
         &chapter.pages()[page - 1],
         2.0,
@@ -37,6 +44,42 @@ fn red_headed_league_p1_day() {
 #[test]
 fn p1_night_literata() {
     check_in("red-headed-league.xhtml", 1, Theme::Night, "p1_night_literata.png");
+}
+
+/// The Red-Headed League's first page in Humanist under Sepia (#205): Fira Sans, upright and its
+/// bold heading, Sepia's ink on Sepia's paper; the page is narrower than 70 of Fira's `0`s, so
+/// the margins set the column.
+#[test]
+fn p1_sepia_fira() {
+    let typography = Typography {
+        font_family: FontFamily::Humanist,
+        ..Typography::default()
+    };
+    check_under(
+        "red-headed-league.xhtml",
+        1,
+        Theme::Sepia,
+        &typography,
+        "p1_sepia_fira.png",
+    );
+}
+
+/// The Red-Headed League's first page in Modern at 200 % (#205): Charter, its regular and its
+/// bold heading, large and justified under Day.
+#[test]
+fn p1_day_charter_large() {
+    let typography = Typography {
+        font_family: FontFamily::Modern,
+        font_size: 200,
+        ..Typography::default()
+    };
+    check_under(
+        "red-headed-league.xhtml",
+        1,
+        Theme::Day,
+        &typography,
+        "p1_day_charter_large.png",
+    );
 }
 
 #[test]

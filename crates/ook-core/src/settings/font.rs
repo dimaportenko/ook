@@ -4,8 +4,8 @@ use super::choice::Choice;
 
 /// The book font. Publisher uses the book's embedded fonts as its `font-family` lists name them,
 /// falling back to Literata where it embeds none or one fails to load (#183). The others are
-/// bundled faces (#18); only Literata (Old style) is bundled so far, and nothing but Publisher
-/// is laid out until #205.
+/// bundled faces (#18, #205) that lead every non-monospace run: Old style is Literata, Modern
+/// Charter, Sans Source Sans 3 and Humanist Fira Sans.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
 pub enum FontFamily {
     #[default]

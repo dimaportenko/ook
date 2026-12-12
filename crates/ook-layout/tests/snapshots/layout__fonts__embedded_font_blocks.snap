@@ -21,7 +21,7 @@ container <body> body · 16.0pt/1.40
     "But it is, returned she; for Mrs. Long has just been here, and she told me all a"… (88 chars)
   text <p> 8 · 16.0pt/1.40 justify indent 24.0 margin 0.0 0.0 9.6 0.0 family serif, "Fixture WOFF"
     "Mr. Bennet made no answer Ӄ."
-  text <p> 9 · 16.0pt/1.40 justify indent 24.0 margin 0.0 0.0 9.6 0.0 family "Fixture Nowhere", serif, "Fixture WOFF"
+  text <p> 9 · 16.0pt/1.40 justify indent 24.0 margin 0.0 0.0 9.6 0.0 family "Fixture Nowhere", sans-serif, "Fixture WOFF"
     "Do not you want to know who has taken it Ӄ?"
   text <p> 10 · 16.0pt/1.40 justify indent 24.0 margin 0.0 0.0 9.6 0.0 monospace family monospace, "Fixture WOFF"
     "You want to tell me, and I have no objection to hearing it Ӄ."

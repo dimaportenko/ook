@@ -6,12 +6,13 @@
 //! beside it (closing it, and nothing else), and while it's open the turn keys turn nothing. It
 //! and the ToC are never open together.
 //!
-//! It holds the Theme picker, a rune-kit `Select` (Day, Sepia, Night), and the four typography
-//! steppers (#204, [`stepper`](crate::stepper)): Font size, Line height, Margins and Line length.
-//! The listbox is a modal of its own over the panel: Escape or a press outside closes the
-//! listbox first, then the panel (`escape_closes_listbox_then_panel`).
+//! It holds the Theme picker, a rune-kit `Select` (Day, Sepia, Night), the Font picker, another
+//! (Publisher, Old style, Modern, Sans, Humanist: #205, ook-reader's labels in the UI font), and
+//! the four typography steppers (#204, [`stepper`](crate::stepper)): Font size, Line height,
+//! Margins and Line length. A listbox is a modal of its own over the panel: Escape or a press
+//! outside closes the listbox first, then the panel (`escape_closes_listbox_then_panel`).
 
-use ook_core::{Choice, Theme};
+use ook_core::{Choice, FontFamily, Theme, Typography};
 use rune::{El, Icon, Key, KeyEvent, TextStyle, Tx, col, row, text};
 use rune_kit::{
     ControlSize, IconButton, IconButtonVariant, Placement, Popover, Select, SelectAppearance, SelectOption,
@@ -20,7 +21,7 @@ use rune_kit::{
 
 use crate::stepper::{SETTINGS, stepper};
 use crate::theme::{ink, paper};
-use crate::{State, choose_theme, turn_delta};
+use crate::{State, choose_theme, choose_typography, turn_delta};
 
 /// The "Aa" button's glyph (fog: decision 2 on #201): a capital A and a small a, drawn as
 /// strokes (an SVG `<text>` would need a font the icon renderer doesn't have).
@@ -37,15 +38,19 @@ const PANEL_GAP: f32 = 8.0;
 /// The width of a row's label column, so the controls line up.
 const LABEL_WIDTH: f32 = 96.0;
 
-/// Closes the panel, and its listbox with it.
+/// Closes the panel, and its listboxes with it. No headless test reaches the two listbox
+/// resets: while a listbox is open Rune's modal takes every press, key and screen-reader action
+/// outside it and closes the listbox itself first (#213's review). They're kept so a panel never
+/// reopens on a listbox left open.
 pub(crate) fn close(s: &mut State) {
     s.panel_open = false;
     s.theme_select = SelectState::new();
+    s.font_select = SelectState::new();
 }
 
 /// The "Aa" button, and the panel below it into `layer` while it's open, its list capped to
-/// `max_height` (the page's height less a gap above and below). The Theme listbox goes into
-/// `layer` after the panel, so it's over it.
+/// `max_height` (the page's height less a gap above and below). The pickers' listboxes go into
+/// `layer` after the panel, so they're over it.
 pub(crate) fn settings_el(s: &State, max_height: f32, layer: &mut Vec<El>) -> El {
     let (theme, kit) = (s.theme(), s.kit());
     let trigger = IconButton::new(&TEXT_STYLE)
@@ -88,11 +93,10 @@ pub(crate) fn settings_el(s: &State, max_height: f32, layer: &mut Vec<El>) -> El
     panel
 }
 
-/// The panel's rows, scrolling inside `max_height`: Theme, then the four steppers.
+/// The panel's rows, scrolling inside `max_height`: Theme, Font, then the four steppers.
 fn rows(s: &State, max_height: f32, layer: &mut Vec<El>) -> El {
-    let theme = s.theme();
     let options = Theme::ALL.iter().map(|t| SelectOption::new(t.slug(), t.label()));
-    let picker = Select::options("theme", options)
+    let theme_picker = Select::options("theme", options)
         .current(Some(s.settings.theme.slug()))
         // The control's name; a screen reader reads the chosen theme as its value.
         .label("Theme")
@@ -101,25 +105,29 @@ fn rows(s: &State, max_height: f32, layer: &mut Vec<El>) -> El {
         .open_state(&s.theme_select, |s: &mut State| &mut s.theme_select)
         .on_choose(|s: &mut State, slug: &str, tx: &mut Tx| choose_theme(s, Theme::from_slug(slug), tx))
         .build(s.kit(), layer);
-    let theme_row = row()
-        .key("panel-theme")
-        .w_full()
-        .gap(12.0)
-        .items_center()
-        .child(
-            text("Theme")
-                // The picker carries the name.
-                .a11y_hidden()
-                .font(TextStyle::new(15.0, 400.0))
-                .color(ink(theme))
-                .w(LABEL_WIDTH),
-        )
-        .child(picker);
+    // A font change steps through the typography's path (#204): saved, a new layout key, a
+    // restyle, the landing.
+    let options = FontFamily::ALL.iter().map(|f| SelectOption::new(f.slug(), f.label()));
+    let font_picker = Select::options("font", options)
+        .current(Some(s.settings.typography.font_family.slug()))
+        .label("Font")
+        .appearance(SelectAppearance::Field)
+        .fill()
+        .open_state(&s.font_select, |s: &mut State| &mut s.font_select)
+        .on_choose(|s: &mut State, slug: &str, tx: &mut Tx| {
+            let typography = Typography {
+                font_family: FontFamily::from_slug(slug),
+                ..s.settings.typography
+            };
+            choose_typography(s, typography, tx);
+        })
+        .build(s.kit(), layer);
     let list = col()
         .key("panel-list")
         .w_full()
         .gap(8.0)
-        .child(theme_row)
+        .child(picker_row(s, "panel-theme", "Theme", theme_picker))
+        .child(picker_row(s, "panel-font", "Font", font_picker))
         .children(SETTINGS.map(|setting| stepper(s, setting, LABEL_WIDTH)))
         // With focus elsewhere (nothing in the panel has it as it opens), the key layer hears
         // keys before anything else; with focus on a control, the control has them first (Space
@@ -127,6 +135,24 @@ fn rows(s: &State, max_height: f32, layer: &mut Vec<El>) -> El {
         .key_layer(panel_key)
         .on_key(panel_key);
     popover::fit_scroll(list).max_h(max_height)
+}
+
+/// A picker's row: its label, hidden from a screen reader (the picker carries the name), and the
+/// picker.
+fn picker_row(s: &State, key: &'static str, label: &'static str, picker: El) -> El {
+    row()
+        .key(key)
+        .w_full()
+        .gap(12.0)
+        .items_center()
+        .child(
+            text(label)
+                .a11y_hidden()
+                .font(TextStyle::new(15.0, 400.0))
+                .color(ink(s.theme()))
+                .w(LABEL_WIDTH),
+        )
+        .child(picker)
 }
 
 /// A key while the panel is open: Escape closes it, and the page-turn keys stay here and turn

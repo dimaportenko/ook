@@ -129,11 +129,11 @@ The **reading setting** that picks the colours (Day, Sepia or Night): a paper, a
 _Avoid_: Appearance, colour scheme, dark mode
 
 **Reading font**:
-The face the font setting picks to set the book's text: Literata under Publisher (and Old style), or the chosen bundled face. It's what the generic families in a book's `font-family` lists become (`monospace` aside, which is IBM Plex Mono).
+The face the font setting picks to set the book's text: Literata under Publisher (and Old style), or the chosen bundled face (Charter for Modern, Source Sans 3 for Sans, Fira Sans for Humanist). Under Publisher it's what the generic families in a book's `font-family` lists become, but `sans-serif` (Source Sans 3) and `monospace` (IBM Plex Mono); a chosen face sets every run but monospace ones (ADR-0002's slice-8 addendum).
 _Avoid_: Body font, default font, book font
 
 **Embedded font**:
-A font the **publication** ships and its stylesheets name. It sets the book's text only under the Publisher font choice; where a book embeds none, or one fails to load, the reading font takes its place.
+A font the **publication** ships and its stylesheets name. It sets the book's text under the Publisher font choice; where a book embeds none, or one fails to load, the reading font takes its place. Under a chosen face it only fills in the characters that face lacks, from the run's own `font-family` list.
 _Avoid_: Web font, custom font, publisher font
 
 **Missing glyph**:
@@ -141,7 +141,7 @@ A character that neither the font it's set in nor any bundled face can draw. It'
 _Avoid_: Tofu, box, notdef
 
 **Reader-owned property**:
-A style property only **reading settings** control. Line height, text and background colour, page margins and body font size are reader-owned, and **author styles** for them are ignored. Font family is reader-owned outside the Publisher font choice; under it, the book's `font-family` list is a font stack of its **embedded fonts**, the generics standing for the reading font (`monospace` for Plex Mono) and any other name skipped (ADR-0002's slice-7 addendum).
+A style property only **reading settings** control. Line height, text and background colour, page margins and body font size are reader-owned, and **author styles** for them are ignored. Font family is reader-owned outside the Publisher font choice; under it, the book's `font-family` list is a font stack of its **embedded fonts**, the generics standing for the reading font (`sans-serif` for Source Sans 3, `monospace` for Plex Mono) and any other name skipped (ADR-0002's slice-7 and slice-8 addenda).
 _Avoid_: Locked property
 
 ## The block model

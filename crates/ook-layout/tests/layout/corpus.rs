@@ -24,7 +24,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use ook_core::{Publication, Theme, Typography};
+use ook_core::{FontFamily, Publication, Theme, Typography};
 use ook_layout::{
     BookEngine, BookFonts, Chapter, ContentDocument, FontLoad, LayoutError, ParseError, RasterContext, ReaderEngine,
     ResourceResolver, StylesheetCache, Viewport, decode_image_filling, raster,
@@ -46,6 +46,14 @@ const VIEWPORTS: [Viewport; 2] = [
 /// Missing glyphs: how many placeholders each code point draws.
 type Missing = BTreeMap<char, usize>;
 
+/// The font choices that set the book in one bundled face (#205).
+const CHOSEN_FACES: [FontFamily; 4] = [
+    FontFamily::OldStyle,
+    FontFamily::Modern,
+    FontFamily::Sans,
+    FontFamily::Humanist,
+];
+
 /// One book's sweep.
 struct BookReport {
     name: String,
@@ -62,6 +70,9 @@ struct BookReport {
     /// Its missing glyphs at the first viewport (the second lays out the same chars): how many
     /// placeholders each code point draws.
     missing: Missing,
+    /// Its missing glyphs at the first viewport under each chosen face (#205), in
+    /// [`CHOSEN_FACES`]' order: a report, not a baseline.
+    face_missing: [Missing; 4],
     /// Each spine document's kept, settings-free blocks, in bytes (0 for one that didn't lay out).
     kept: Vec<usize>,
 }
@@ -341,6 +352,45 @@ fn corpus_missing_glyphs_within_baseline() {
     );
 }
 
+/// The missing glyphs under each chosen face (#205), against Publisher's: one sweep, not a
+/// baseline. A chosen face leads every stack, so a char only it lacks still comes from the
+/// book's fonts, Literata or Plex Mono, but a cluster (a letter and its combining mark) can
+/// shape differently. Prints each book and code point whose count rises under a face, and each
+/// face's totals; fails only on a sweep failure.
+#[test]
+#[ignore = "corpus sweep: run with `just corpus`"]
+fn corpus_missing_glyphs_per_face() {
+    let (reports, _, _) = sweep();
+    let publisher: usize = reports.iter().flat_map(|r| r.missing.values()).sum();
+    eprintln!("missing glyphs per face (#205), against Publisher's {publisher} placeholders:");
+    for (k, choice) in CHOSEN_FACES.iter().enumerate() {
+        let total: usize = reports.iter().flat_map(|r| r.face_missing[k].values()).sum();
+        let mut rose = Vec::new();
+        for r in reports {
+            for (c, &n) in &r.face_missing[k] {
+                let was = r.missing.get(c).copied().unwrap_or(0);
+                if n > was {
+                    rose.push(format!("{} {} {was} → {n}", r.name, code_point(*c)));
+                }
+            }
+        }
+        let books: std::collections::BTreeSet<&str> = rose.iter().map(|r| r.split(' ').next().unwrap()).collect();
+        eprintln!(
+            "  {choice:?}: {total} placeholders; {} code points rose in {} books",
+            rose.len(),
+            books.len()
+        );
+        for r in &rose {
+            eprintln!("    MORE     {r}");
+        }
+    }
+    let failed: usize = reports.iter().map(|r| r.failures.len()).sum();
+    assert_eq!(
+        failed, 0,
+        "the sweep failed: see corpus_every_document_lays_out_and_keeps_its_anchors"
+    );
+}
+
 /// `U+21A9`.
 fn code_point(c: char) -> String {
     format!("U+{:04X}", u32::from(c))
@@ -484,6 +534,7 @@ fn sweep_book(path: &Path) -> BookReport {
         slowest_image_page: None,
         fonts: Vec::new(),
         missing: BTreeMap::new(),
+        face_missing: Default::default(),
         kept: Vec::new(),
     };
     match Publication::open(path) {
@@ -511,10 +562,15 @@ fn sweep_book(path: &Path) -> BookReport {
                 };
                 let document = ContentDocument { href, bytes: &bytes };
                 match catch(|| sweep_document(document, &publication, &mut engine)) {
-                    Ok(Ok((drawn, missing, kept))) => {
+                    Ok(Ok((drawn, missing, face_missing, kept))) => {
                         report.kept[i] = kept;
                         for (c, n) in missing {
                             *report.missing.entry(c).or_default() += n;
+                        }
+                        for (into, missing) in report.face_missing.iter_mut().zip(face_missing) {
+                            for (c, n) in missing {
+                                *into.entry(c).or_default() += n;
+                            }
                         }
                         report.image_pages += drawn.len();
                         for (time, page) in drawn {
@@ -539,8 +595,9 @@ fn sweep_book(path: &Path) -> BookReport {
 }
 
 /// What a document's sweep gives: how long each page drawn with images took and which it was,
-/// its missing glyphs, and the bytes of its kept blocks.
-type Swept = (Vec<(Duration, String)>, Missing, usize);
+/// its missing glyphs, under Publisher and under each chosen face, and the bytes of its kept
+/// blocks.
+type Swept = (Vec<(Duration, String)>, Missing, [Missing; 4], usize);
 
 enum Outcome {
     Skipped(String),
@@ -552,7 +609,9 @@ enum Outcome {
 /// returns how long each of those took, and which page it was; and the first layout's missing
 /// glyphs; and the bytes of its kept blocks. A `.notdef` (glyph 0) drawn at either is a failure:
 /// a missing glyph draws the placeholder. Both layouts are restyles of one parse and cascade
-/// (#204), and a third, at 125 %, must equal a fresh layout.
+/// (#204). Then it's restyled at the first viewport under each chosen face (#205), for their
+/// missing glyphs (a `.notdef` there fails too), and last at 125 % under Publisher, which must
+/// equal a fresh layout: a restyle across a font change and a size change.
 fn sweep_document(
     document: ContentDocument<'_>,
     resources: &dyn ResourceResolver,
@@ -565,6 +624,22 @@ fn sweep_document(
         .iter()
         .map(|&viewport| engine.restyle(&mut styled, &settings, viewport))
         .collect();
+    let mut face_missing: [Missing; 4] = Default::default();
+    for (choice, missing) in CHOSEN_FACES.iter().zip(&mut face_missing) {
+        let under = Typography {
+            font_family: *choice,
+            ..settings
+        };
+        let chapter = engine.restyle(&mut styled, &under, VIEWPORTS[0]);
+        if let Some(i) = (chapter.pages().iter()).position(|p| p.runs.iter().flat_map(|r| &r.glyphs).any(|g| g.id == 0))
+        {
+            return Err(Outcome::Failed(format!(
+                "draws no `.notdef` under {choice:?}: page {} does",
+                i + 1
+            )));
+        }
+        *missing = chapter.missing_glyphs();
+    }
     let larger = Typography {
         font_size: 125,
         ..settings
@@ -628,7 +703,7 @@ fn sweep_document(
     let missing = chapters[0].missing_glyphs();
     // The chapters share the kept index: weighed once they're gone.
     drop((chapters, restyled));
-    Ok((drawn, missing, weigh(styled)))
+    Ok((drawn, missing, face_missing, weigh(styled)))
 }
 
 fn layout_error(e: LayoutError) -> Outcome {

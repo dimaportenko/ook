@@ -28,7 +28,7 @@ use std::collections::HashMap;
 use std::ops::Range;
 use std::time::Instant;
 
-use ook_core::Typography;
+use ook_core::{FontFamily as FontChoice, Typography};
 use parley::{
     Alignment, AlignmentOptions, BaseDirection, FontFamily, FontFamilyName, FontFeature, FontFeatures, FontStyle,
     FontWeight, IndentOptions, InlineBox, InlineBoxKind, Layout, LayoutContext, LineHeight, PositionedLayoutItem,
@@ -66,11 +66,24 @@ struct Geometry {
 
 impl Geometry {
     /// ook-reader's column: as wide as the page less two gutters scaled by the margin setting,
-    /// but no wider than the line-length setting, centred.
-    fn new(viewport: Viewport, settings: &Typography, fonts: &FontLibrary) -> Geometry {
+    /// but no wider than the line-length setting, in `ch` of the body's face (#205), centred.
+    fn new(
+        viewport: Viewport,
+        settings: &Typography,
+        fonts: &FontLibrary,
+        tree: &BlockTree,
+        document: &str,
+    ) -> Geometry {
         let body = body_size(settings);
-        let gutter = (PAGE_GUTTER * settings.page_margins as f32 / 100.0).max(hanging_room(fonts, body));
-        let max = settings.max_line_length as f32 * fonts.ch(body);
+        let (families, choice) = (&tree.body.style.font_family, settings.font_family);
+        // The room each side of the column keeps, at least, for a hyphen hanging into the
+        // margin (#155's decision 2, with [`Paginator::draw_hyphen`]): a body-size hyphen of the
+        // body's face (#205) and a point, so it never runs off the page at the largest font size
+        // and the smallest margins. (A hyphen in larger text, a heading's, can hang further.)
+        let room = fonts.hyphen(body, families, document, choice) + 1.0;
+        let gutter = (PAGE_GUTTER * settings.page_margins as f32 / 100.0).max(room);
+        let ch = fonts.ch(body, families, document, choice);
+        let max = settings.max_line_length as f32 * ch;
         let column = (viewport.width - 2.0 * gutter).min(max).max(1.0);
         Geometry {
             viewport,
@@ -92,14 +105,16 @@ pub(crate) fn paginate(
     spans: &mut Spans,
 ) -> Vec<Page> {
     let start = Instant::now();
-    let geometry = Geometry::new(viewport, settings, fonts);
-    let plan = Planner::plan(tree, fonts, lcx, geometry, document);
+    let geometry = Geometry::new(viewport, settings, fonts, tree, document);
+    let choice = settings.font_family;
+    let plan = Planner::plan(tree, fonts, lcx, geometry, document, choice);
     let planned = Instant::now();
     spans.typeset = planned - start;
     let mut p = Paginator {
         fonts,
         lcx,
         document,
+        choice,
         geometry,
         plan: &plan,
         pages: Vec::new(),
@@ -301,6 +316,8 @@ struct Planner<'t, 'f> {
     lcx: &'f mut LayoutContext<()>,
     /// The content document's href: whose own `<style>` fonts its stacks see (#183).
     document: &'f str,
+    /// The font setting: what the stacks lead with (#205).
+    choice: FontChoice,
     geometry: Geometry,
     plan: Plan<'t>,
     /// The edge boxes open around what's being planned, outermost first.
@@ -316,11 +333,13 @@ impl<'t> Planner<'t, '_> {
         lcx: &mut LayoutContext<()>,
         geometry: Geometry,
         document: &str,
+        choice: FontChoice,
     ) -> Plan<'t> {
         let mut planner = Planner {
             fonts,
             lcx,
             document,
+            choice,
             geometry,
             plan: Plan {
                 events: Vec::new(),
@@ -488,19 +507,25 @@ impl<'t> Planner<'t, '_> {
         let style = &block.style;
         // The font stacks of the block and of each span whose family differs (#183), their names
         // shared (no copy per span), borrowed by the builder below.
-        let block_stack = self.fonts.stack(&style.font_family, self.document);
+        let block_stack = self.fonts.stack(&style.font_family, self.document, self.choice);
         let span_stacks: Vec<Option<Vec<Family>>> = (block.spans.iter())
             .map(|s| &s.style)
-            .map(|s| (s.font_family != style.font_family).then(|| self.fonts.stack(&s.font_family, self.document)))
+            .map(|s| {
+                (s.font_family != style.font_family)
+                    .then(|| self.fonts.stack(&s.font_family, self.document, self.choice))
+            })
             .collect();
         // The small-caps switch (#159): small caps are real in a face with `smcp` and
         // synthesized in one without (IBM Plex Mono, most embedded faces), so parley shapes the
         // text with those spans' lowercase as capitals. Read per face: the span's stack's first
-        // (#183).
+        // family (#183), in the span's weight and slant (#205).
         let synthesized: Vec<&Span> = (block.spans.iter().zip(&span_stacks))
             .filter(|(s, stack)| {
                 let first = stack.as_deref().unwrap_or(&block_stack).first();
-                s.style.features.caps != Caps::Normal && !first.is_some_and(|f| f.smcp)
+                // Bold is weight 600 and up: CSS's matching for a family with 400 and 700 faces,
+                // as every bundled one has; an embedded family with other weights can differ.
+                let bold = s.style.font_weight >= 600;
+                s.style.features.caps != Caps::Normal && !first.is_some_and(|f| f.smcp(bold, s.style.italic))
             })
             .map(|(s, _)| s)
             .collect();
@@ -780,6 +805,8 @@ struct Paginator<'a, 't> {
     lcx: &'a mut LayoutContext<()>,
     /// The content document's href (#183).
     document: &'a str,
+    /// The font setting (#205).
+    choice: FontChoice,
     geometry: Geometry,
     plan: &'a Plan<'t>,
     pages: Vec<Page>,
@@ -1254,7 +1281,7 @@ impl Paginator<'_, '_> {
             Marker::Text(text) => {
                 // In the item's own family (a `::marker` inherits from its `li`), not its first
                 // run's: an item that opens with `<code>` keeps a reading-font number (#159).
-                let stack = self.fonts.stack(&block.style.font_family, self.document);
+                let stack = self.fonts.stack(&block.style.font_family, self.document, self.choice);
                 let names = names(&stack);
                 let mut b = self.lcx.ranged_builder(&mut self.fonts.cx, text, 1.0, false);
                 b.push_default(StyleProperty::FontFamily(FontFamily::List(Cow::Owned(names))));
@@ -1303,12 +1330,12 @@ impl Paginator<'_, '_> {
     /// capital is shrunk, a hyphen isn't): U+2010 HYPHEN, or U+002D where the font has none.
     /// Returns its left edge on the page and its width.
     ///
-    /// #155's decision 2, decided here and in [`hanging_room`]: the hyphen goes right after
+    /// #155's decision 2, decided here and in [`Geometry::new`]'s hanging room: the hyphen goes right after
     /// the line's last char (before it, in a right-to-left run) and **hangs into the margin**,
     /// because parley 0.12 breaks at a soft hyphen but neither draws a hyphen there nor counts
     /// one's width when it fits the line: linebender/parley#704 ("Handle soft hyphens"; our case
     /// in its comment https://github.com/linebender/parley/issues/704#issuecomment-7599793063).
-    /// Remove this drawing and [`hanging_room`] when a Rune bump brings a parley that counts and
+    /// Remove this drawing and [`Geometry::new`]'s hanging room when a Rune bump brings a parley that counts and
     /// marks the hyphen at a soft-hyphen break. Like a list marker, the hyphen is drawn only: no
     /// page text, no char rect, no segment.
     fn draw_hyphen(
@@ -1609,14 +1636,6 @@ struct HyphenatedEnd {
     /// The next line's first char, by index: the hyphen takes its source offset, as the soft
     /// hyphen does.
     next: usize,
-}
-
-/// The room each side of the column keeps, at least, for a hyphen hanging into the margin
-/// (#155's decision 2, with [`Paginator::draw_hyphen`]): a body-size hyphen and a point, so it
-/// never runs off the page at the largest font size and the smallest margins. (A hyphen in
-/// larger text, a heading's, can hang further.)
-fn hanging_room(fonts: &FontLibrary, body: f32) -> f32 {
-    fonts.hyphen(body) + 1.0
 }
 
 /// A disc or circle bullet's diameter, in the item's ems (fog).

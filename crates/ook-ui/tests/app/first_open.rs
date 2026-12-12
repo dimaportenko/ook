@@ -9,13 +9,14 @@
 //! pg1661 at spine 3 (a stored position at its start), an illustrated page of `pgimg-1342` (a
 //! stored position at the illustration's own `path:0`), `pgimg-1342` freshly imported (no
 //! stored position: it opens on its cover), and `idpf-wasteland-otf-obf` freshly imported (its
-//! three IDPF-obfuscated OpenType faces register at open, #183). `pgimg-1342` and the wasteland
-//! are the corpus's (`just corpus` downloads them); without them those rows print that they're
-//! skipped.
+//! three IDPF-obfuscated OpenType faces register at open, #183). Two more open under non-default
+//! settings (#205, #201's budget): pg1661 at spine 3 and Eliot's `poetry.xhtml`, under Night,
+//! Humanist (Fira Sans) and 150 %. `pgimg-1342`, the wasteland and Eliot are the corpus's
+//! (`just corpus` downloads them); without them those rows print that they're skipped.
 
 use std::time::{Duration, Instant};
 
-use ook_core::{Position, Publication, TextAnchor, Typography};
+use ook_core::{FontFamily, Position, Publication, ReadingSettings, TextAnchor, Theme, Typography};
 use ook_layout::{BookEngine, ContentDocument, ReaderEngine, StylesheetCache, Viewport};
 use ook_ui::FirstOpen;
 use ook_ui::testing::{self, TestLibrary, settle};
@@ -25,10 +26,11 @@ const PHONE: (f32, f32) = (390.0, 844.0);
 const PORTRAIT_INSETS: [f32; 4] = [59.0, 0.0, 34.0, 0.0];
 const RUNS: usize = 3;
 
-/// Opens `bytes` from a fresh library, at `stored` if any, by a tap on its cover, and returns
-/// the first open's steps once the landed page is on screen.
-fn first_open(bytes: &[u8], stored: Option<&Position>) -> FirstOpen {
+/// Opens `bytes` from a fresh library saved with `settings`, at `stored` if any, by a tap on its
+/// cover, and returns the first open's steps once the landed page is on screen.
+fn first_open_under(bytes: &[u8], stored: Option<&Position>, settings: &ReadingSettings) -> FirstOpen {
     let library = TestLibrary::new();
+    library.library().save_settings(settings).expect("the settings save");
     let id = library.seed("book", bytes);
     if let Some(position) = stored {
         library
@@ -107,8 +109,24 @@ fn report(row: &str, run: usize, t: &FirstOpen) {
 }
 
 fn row(name: &str, bytes: &[u8], stored: Option<&Position>) {
+    row_under(name, bytes, stored, &ReadingSettings::default());
+}
+
+fn row_under(name: &str, bytes: &[u8], stored: Option<&Position>, settings: &ReadingSettings) {
     for run in 1..=RUNS {
-        report(name, run, &first_open(bytes, stored));
+        report(name, run, &first_open_under(bytes, stored, settings));
+    }
+}
+
+/// Night, Humanist (Fira Sans) at 150 %: #201's "first open under non-default settings".
+fn night_humanist_150() -> ReadingSettings {
+    ReadingSettings {
+        theme: Theme::Night,
+        typography: Typography {
+            font_family: FontFamily::Humanist,
+            font_size: 150,
+            ..Typography::default()
+        },
     }
 }
 
@@ -250,4 +268,47 @@ fn first_open_wasteland_otf_obf() {
         return;
     };
     row("wasteland_otf_obf", &bytes, None);
+}
+
+/// pg1661 at spine 3 under Night, Humanist, 150 % (#205): the first layout sets Fira Sans.
+#[test]
+#[ignore = "timing: run with `just perf`"]
+fn first_open_pg1661_spine_3_humanist_150() {
+    let bytes = std::fs::read(ook_testkit::fixture("pg1661.epub")).expect("the fixture");
+    let stored = Position {
+        spine_index: 3,
+        anchor: TextAnchor::default(),
+    };
+    row_under(
+        "pg1661_spine_3_humanist_150",
+        &bytes,
+        Some(&stored),
+        &night_humanist_150(),
+    );
+}
+
+/// Eliot's `poetry.xhtml`, the corpus's longest document, under Night, Humanist, 150 % (#205).
+#[test]
+#[ignore = "timing: run with `just perf`"]
+fn first_open_eliot_poetry_humanist_150() {
+    let Some(bytes) = corpus_book("se-t-s-eliot-poetry") else {
+        return;
+    };
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let path = dir.path().join("eliot.epub");
+    std::fs::write(&path, &bytes).expect("the copy");
+    let book = Publication::open(&path).expect("Eliot opens");
+    let spine_index = (book.spine().iter())
+        .position(|href| href.ends_with("poetry.xhtml"))
+        .expect("Eliot has poetry.xhtml");
+    let stored = Position {
+        spine_index,
+        anchor: TextAnchor::default(),
+    };
+    row_under(
+        "eliot_poetry_humanist_150",
+        &bytes,
+        Some(&stored),
+        &night_humanist_150(),
+    );
 }

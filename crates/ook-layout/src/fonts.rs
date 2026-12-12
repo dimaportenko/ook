@@ -1,7 +1,10 @@
 //! Book fonts (ADR-0001): bundled faces and the book's own, never system fonts, so layout is the
 //! same on every OS. Literata sets book text (OFL, `fonts/OFL.txt`); IBM Plex Mono (OFL,
 //! `fonts/IBMPlexMono-OFL.txt`) sets what the book marks `monospace`: `pre`, `code` and the like
-//! (#159, ADR-0002's addendum).
+//! (#159, ADR-0002's addendum). The font setting's other faces (#205): Charter (Modern,
+//! Bitstream's licence, `fonts/Charter-License.txt`), Source Sans 3 (Sans, OFL,
+//! `fonts/SourceSans3-OFL.txt`; also the generic `sans-serif` under Publisher) and Fira Sans
+//! (Humanist, OFL, `fonts/FiraSans-OFL.txt`).
 //!
 //! A book's **embedded fonts** (#183) register into the same collection when the book opens:
 //! every `@font-face` of every stylesheet in its manifest ([`FontLibrary::register_book`]), under
@@ -11,8 +14,9 @@
 //! live until the book closes.
 //!
 //! Under the Publisher font choice an element's `font-family` list becomes a font stack in its
-//! own order ([`FontLibrary::stack`]), which parley falls back through per character; Literata
-//! and Plex Mono end every stack. A char none of them has is a **missing glyph** (#185): it draws
+//! own order ([`FontLibrary::stack`]), which parley falls back through per character; under a
+//! chosen face that face leads it, the book's embedded families after it. Literata and Plex Mono
+//! end every stack. A char none of them has is a **missing glyph** (#185): it draws
 //! the [`Placeholder`], never the face's blank `.notdef` box.
 
 use std::collections::HashMap;
@@ -22,6 +26,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use icu_properties::CodePointSetData;
 use icu_properties::props::DefaultIgnorableCodePoint;
+use ook_core::FontFamily;
 use parley::FontContext;
 use parley::fontique::{Blob, Collection, CollectionOptions, FontInfoOverride, FontStyle, FontWeight, SourceCache};
 use swash::FontRef;
@@ -45,13 +50,78 @@ const PLEX_MONO: [&[u8]; 4] = [
     include_bytes!("../fonts/IBMPlexMono-BoldItalic.ttf"),
 ];
 
-/// One family as parley knows it: its name, and whether its faces have real small caps (the
-/// OpenType `smcp` feature, read from the first face registered), else layout synthesizes them
-/// (#159).
+/// Modern: Charter, Matthew Butterick's TTFs of the faces Bitstream gave the X Consortium
+/// ("Charter 210112", practicaltypography.com/charter.html), under Bitstream's licence.
+const CHARTER: [&[u8]; 4] = [
+    include_bytes!("../fonts/Charter-Regular.ttf"),
+    include_bytes!("../fonts/Charter-Italic.ttf"),
+    include_bytes!("../fonts/Charter-Bold.ttf"),
+    include_bytes!("../fonts/Charter-BoldItalic.ttf"),
+];
+
+/// Sans: Source Sans 3, Adobe's release 3.052R (github.com/adobe-fonts/source-sans).
+const SOURCE_SANS: [&[u8]; 4] = [
+    include_bytes!("../fonts/SourceSans3-Regular.ttf"),
+    include_bytes!("../fonts/SourceSans3-Italic.ttf"),
+    include_bytes!("../fonts/SourceSans3-Bold.ttf"),
+    include_bytes!("../fonts/SourceSans3-BoldItalic.ttf"),
+];
+
+/// Humanist: Fira Sans 4.301 (github.com/bBoxType/FiraSans, the Mozilla family's continuation).
+const FIRA_SANS: [&[u8]; 4] = [
+    include_bytes!("../fonts/FiraSans-Regular.ttf"),
+    include_bytes!("../fonts/FiraSans-Italic.ttf"),
+    include_bytes!("../fonts/FiraSans-Bold.ttf"),
+    include_bytes!("../fonts/FiraSans-BoldItalic.ttf"),
+];
+
+/// One family as parley knows it: its name; whether each of its faces has real small caps (the
+/// OpenType `smcp` feature), else layout synthesizes them (#159), read per face (#205: Source
+/// Sans 3's uprights have `smcp`, its italics don't); and, from its regular face, the advances of
+/// its `0` (CSS's `ch`) and its hyphen in ems, when it has them.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Family {
     pub(crate) name: Arc<str>,
-    pub(crate) smcp: bool,
+    /// Per face, indexed by `bold as usize + 2 * italic as usize`.
+    smcp: [bool; 4],
+    zero: Option<f32>,
+    hyphen: Option<f32>,
+}
+
+impl Family {
+    /// Whether the family's face for bold and/or italic text has real small caps.
+    pub(crate) fn smcp(&self, bold: bool, italic: bool) -> bool {
+        self.smcp[slot(bold, italic)]
+    }
+}
+
+/// A face's index in [`Family::smcp`].
+fn slot(bold: bool, italic: bool) -> usize {
+    usize::from(bold) + 2 * usize::from(italic)
+}
+
+/// What [`Family`] reads from one face.
+#[derive(Clone, Copy, Debug)]
+struct FaceInfo {
+    smcp: bool,
+    zero: Option<f32>,
+    hyphen: Option<f32>,
+}
+
+/// A face's `smcp`, and the advances of its `0` and its hyphen (U+2010, else `-`, as a drawn
+/// hyphen takes it) in ems.
+fn read_face(font: &FontRef<'_>) -> FaceInfo {
+    let em = f32::from(font.metrics(&[]).units_per_em);
+    let charmap = font.charmap();
+    let advance = |chars: &[char]| {
+        let glyph = chars.iter().map(|&c| charmap.map(c)).find(|&g| g != 0)?;
+        (em > 0.0).then(|| font.glyph_metrics(&[]).advance_width(glyph) / em)
+    };
+    FaceInfo {
+        smcp: font.features().any(|f| f.tag() == swash::tag_from_bytes(b"smcp")),
+        zero: advance(&['0']),
+        hyphen: advance(&['\u{2010}', '-']),
+    }
 }
 
 /// How one `@font-face` source of a book went (#183): what `just corpus` reports per book.
@@ -114,6 +184,10 @@ pub struct FontLibrary {
     pub(crate) cx: FontContext,
     reading: Family,
     mono: Family,
+    /// The font setting's other faces: Charter, Source Sans 3 and Fira Sans (#205).
+    modern: Family,
+    sans: Family,
+    humanist: Family,
     pub(crate) placeholder: Placeholder,
     /// The prefix of this book's registered names.
     prefix: String,
@@ -133,7 +207,8 @@ impl Default for FontLibrary {
 }
 
 impl FontLibrary {
-    /// Literata's and Plex Mono's four faces each, with system fonts off.
+    /// Literata's, Plex Mono's, Charter's, Source Sans 3's and Fira Sans's four faces each, with
+    /// system fonts off.
     pub fn new() -> FontLibrary {
         // Not `FontContext::new()`: Rune turns on parley's system-font feature in this
         // workspace, and that would scan the system's fonts.
@@ -146,10 +221,16 @@ impl FontLibrary {
         };
         let reading = register(&mut cx, &LITERATA);
         let mono = register(&mut cx, &PLEX_MONO);
+        let modern = register(&mut cx, &CHARTER);
+        let sans = register(&mut cx, &SOURCE_SANS);
+        let humanist = register(&mut cx, &FIRA_SANS);
         FontLibrary {
             cx,
             reading,
             mono,
+            modern,
+            sans,
+            humanist,
             placeholder: Placeholder::new(),
             prefix: format!("ook-book-{}", NEXT_BOOK_PREFIX.fetch_add(1, Ordering::Relaxed)),
             book: BookFonts::default(),
@@ -168,6 +249,18 @@ impl FontLibrary {
         &self.mono.name
     }
 
+    /// The bundled face a font choice sets the book in (#205); `None` under Publisher, which
+    /// keeps the book's own stacks.
+    fn chosen(&self, choice: FontFamily) -> Option<&Family> {
+        match choice {
+            FontFamily::Publisher => None,
+            FontFamily::OldStyle => Some(&self.reading),
+            FontFamily::Modern => Some(&self.modern),
+            FontFamily::Sans => Some(&self.sans),
+            FontFamily::Humanist => Some(&self.humanist),
+        }
+    }
+
     /// Registers the `@font-face` faces of every stylesheet in the book's manifest (#183), read
     /// through `resources`: what any of its documents can name. Each source that can't be
     /// read, de-obfuscated, decoded or parsed is skipped with a warning, and the next is tried;
@@ -181,9 +274,7 @@ impl FontLibrary {
             .collect();
         let prefix = self.prefix.clone();
         let (registered, loads) = self.register_faces(&prefix, &faces, resources);
-        for (family, face) in registered {
-            self.book_faces.entry(family).or_insert(face);
-        }
+        merge(&mut self.book_faces, registered);
         loads
     }
 
@@ -201,23 +292,20 @@ impl FontLibrary {
         let prefix = format!("{}/{href}", self.prefix);
         let (registered, _) = self.register_faces(&prefix, faces, resources);
         let mut families = HashMap::new();
-        for (family, face) in registered {
-            families.entry(family).or_insert(face);
-        }
+        merge(&mut families, registered);
         self.document_faces.insert(href.to_owned(), families);
     }
 
     /// Registers each face's first source that loads, under `prefix` and its family name, with
-    /// the rule's weight and style. Returns each family's first registered face (by its
-    /// lowercased CSS name) and how every source went.
+    /// the rule's weight and style. Returns each registered face and how every source went.
     fn register_faces(
         &mut self,
         prefix: &str,
         faces: &[FontFaceRule],
         resources: &dyn ResourceResolver,
-    ) -> (Vec<(String, Family)>, Vec<FontLoad>) {
+    ) -> (Vec<Registered>, Vec<FontLoad>) {
         // One read and decode per file, however many rules name it.
-        let mut loaded: HashMap<&str, Result<(Blob<u8>, bool), String>> = HashMap::new();
+        let mut loaded: HashMap<&str, Result<Loaded, String>> = HashMap::new();
         let (mut registered, mut loads) = (Vec::new(), Vec::new());
         for face in faces {
             let name = format!("{prefix}:{}", face.family);
@@ -229,11 +317,10 @@ impl FontLibrary {
                     let font = loaded.entry(source).or_insert_with(|| {
                         let bytes = embedded::load(source, resources, &self.book)?;
                         // Whether it parses is fontique's to say, below.
-                        let smcp = FontRef::from_index(&bytes, 0)
-                            .is_some_and(|font| font.features().any(|f| f.tag() == swash::tag_from_bytes(b"smcp")));
-                        Ok((Blob::new(Arc::new(bytes)), smcp))
+                        let info = FontRef::from_index(&bytes, 0).map(|f| read_face(&f));
+                        Ok((Blob::new(Arc::new(bytes)), info))
                     });
-                    let (blob, smcp) = font.as_ref().map_err(Clone::clone)?;
+                    let (blob, info) = font.as_ref().map_err(Clone::clone)?;
                     let fonts = self.cx.collection.register_fonts(
                         blob.clone(),
                         Some(FontInfoOverride {
@@ -250,14 +337,21 @@ impl FontLibrary {
                     if fonts.is_empty() {
                         return Err("doesn't parse as a font".to_owned());
                     }
-                    Ok(Family {
-                        name: Arc::from(name.as_str()),
-                        smcp: *smcp,
-                    })
+                    Ok((Arc::<str>::from(name.as_str()), *info))
                 }));
                 let error = match attempt {
-                    Ok(Ok(family)) => {
-                        registered.push((face.family.to_lowercase(), family));
+                    Ok(Ok((name, info))) => {
+                        registered.push(Registered {
+                            family: face.family.to_lowercase(),
+                            name,
+                            info: info.unwrap_or(FaceInfo {
+                                smcp: false,
+                                zero: None,
+                                hyphen: None,
+                            }),
+                            weight: face.weight,
+                            italic: face.italic,
+                        });
                         None
                     }
                     Ok(Err(e)) => Some(e),
@@ -291,29 +385,41 @@ impl FontLibrary {
         (registered, loads)
     }
 
-    /// The font stack text with `families` (its `font-family`) in content
-    /// document `document` is set in, under the Publisher font choice (#183, ADR-0002): the
-    /// list in its order, each family the book embeds (the document's own first) at its place,
-    /// each generic as the reading font (`monospace` as Plex Mono) at its place, any other name
-    /// skipped; then Literata and Plex Mono end it, each family once (so monospace text, whose
-    /// list names `monospace`, has Plex Mono first). Parley sets each character in the first
-    /// family that has it.
-    pub(crate) fn stack(&self, families: &FontFamilies, document: &str) -> Vec<Family> {
+    /// The font stack text with `families` (its `font-family`) in content document `document`
+    /// is set in under the font choice `choice` (ADR-0002's slice-7 and slice-8 addenda).
+    /// Parley sets each character in the first family of it that has the character.
+    ///
+    /// - **Publisher**, and **monospace text** (a list naming `monospace`) under every choice: the
+    ///   list in its order, each family the book embeds (the document's own first) at its place,
+    ///   `sans-serif` as Source Sans 3, `monospace` as Plex Mono and every other generic as
+    ///   Literata at its place, any other name skipped (#183, #205).
+    /// - **A chosen face**: that face first, then the families the book embeds in the list's
+    ///   order, as per-character fallback only (#205).
+    ///
+    /// Literata and Plex Mono end every stack, each family once (so monospace text has Plex
+    /// Mono before Literata).
+    pub(crate) fn stack(&self, families: &FontFamilies, document: &str, choice: FontFamily) -> Vec<Family> {
         let mut stack: Vec<Family> = Vec::new();
         let mut push = |family: &Family| {
             if !stack.iter().any(|f| f.name == family.name) {
                 stack.push(family.clone());
             }
         };
+        let chosen = self.chosen(choice).filter(|_| !families.names_monospace());
+        if let Some(face) = chosen {
+            push(face);
+        }
         for family in families.iter() {
-            match family {
-                FamilyName::Named(name) => {
+            match (family, chosen) {
+                (FamilyName::Named(name), _) => {
                     if let Some(face) = self.embedded(document, name) {
                         push(face);
                     }
                 }
-                FamilyName::Reading => push(&self.reading),
-                FamilyName::Monospace => push(&self.mono),
+                (_, Some(_)) => {}
+                (FamilyName::Reading, None) => push(&self.reading),
+                (FamilyName::Sans, None) => push(&self.sans),
+                (FamilyName::Monospace, None) => push(&self.mono),
             }
         }
         push(&self.reading);
@@ -329,24 +435,90 @@ impl FontLibrary {
             .or_else(|| self.book_faces.get(&key))
     }
 
-    /// The width of the body face's hyphen (U+2010) at `size`: what a hyphen at a line's end
-    /// hangs into the margin by (#160).
-    pub(crate) fn hyphen(&self, size: f32) -> f32 {
-        let font = FontRef::from_index(LITERATA[0], 0).expect("Literata Regular parses");
-        let glyph = font.charmap().map('\u{2010}');
-        font.glyph_metrics(&[]).scale(size).advance_width(glyph)
+    /// The width of a hyphen at `size` in the body's face (as [`FontLibrary::ch`] finds it),
+    /// and never narrower than Literata's: what a hyphen at a line's end hangs into the margin
+    /// by (#160). Fira Sans's is wider than Literata's (#205).
+    pub(crate) fn hyphen(&self, size: f32, body: &FontFamilies, document: &str, choice: FontFamily) -> f32 {
+        let stack = self.stack(body, document, choice);
+        let hyphen = stack
+            .iter()
+            .find_map(|f| f.hyphen)
+            .expect("Literata, in every stack, has a hyphen");
+        hyphen.max(self.reading.hyphen.expect("Literata has a hyphen")) * size
     }
 
-    /// The width of `0` in the body face at `size`: CSS's `ch`, which line length is set in.
-    pub fn ch(&self, size: f32) -> f32 {
-        let font = FontRef::from_index(LITERATA[0], 0).expect("Literata Regular parses");
-        let glyph = font.charmap().map('0');
-        font.glyph_metrics(&[]).scale(size).advance_width(glyph)
+    /// The width of `0` at `size` in the body's face: the first family of the body's stack (its
+    /// `font-family` list `body` in `document`, under `choice`) that has a `0` (#205). That's
+    /// CSS's `ch`, which line length is set in: the chosen face, else under Publisher the
+    /// book's body font when it embeds one, else Literata.
+    pub(crate) fn ch(&self, size: f32, body: &FontFamilies, document: &str, choice: FontFamily) -> f32 {
+        let stack = self.stack(body, document, choice);
+        let zero = stack.iter().find_map(|f| f.zero);
+        zero.expect("Literata, in every stack, has a 0") * size
     }
 }
 
-/// Registers a family's faces; its name and whether its regular face (the first) has `smcp`.
-fn register(cx: &mut FontContext, faces: &[&'static [u8]]) -> Family {
+/// A source's font, read once however many rules name it, and what [`Family`] reads from it
+/// (`None` when swash can't parse it; whether fontique can is checked as it registers).
+type Loaded = (Blob<u8>, Option<FaceInfo>);
+
+/// One `@font-face` face of a book, registered.
+struct Registered {
+    /// Its family's CSS name, lowercased.
+    family: String,
+    /// The name it's registered under.
+    name: Arc<str>,
+    info: FaceInfo,
+    weight: u16,
+    italic: bool,
+}
+
+/// Adds each registered face's family to `families` (by lowercased CSS name): its `smcp` per
+/// face, for each of regular, bold, italic and bold italic the face CSS's matching picks (as
+/// parley does: the slant first, upright standing in for italic, then the nearest weight), and
+/// the `0` and hyphen of its regular face (weight 400, upright), else of its first.
+fn merge(families: &mut HashMap<String, Family>, registered: Vec<Registered>) {
+    let mut by_family: Vec<(String, Vec<Registered>)> = Vec::new();
+    for face in registered {
+        match by_family.iter_mut().find(|(f, _)| *f == face.family) {
+            Some((_, faces)) => faces.push(face),
+            None => by_family.push((face.family.clone(), vec![face])),
+        }
+    }
+    for (family, faces) in by_family {
+        if families.contains_key(&family) {
+            continue;
+        }
+        let first = &faces[0];
+        let regular = faces.iter().find(|f| f.weight == 400 && !f.italic).unwrap_or(first);
+        let smcp = [(false, false), (true, false), (false, true), (true, true)].map(|(bold, italic)| {
+            let slanted = faces.iter().any(|f| f.italic == italic);
+            let want: i32 = if bold { 700 } else { 400 };
+            let face = (faces.iter())
+                .filter(|f| !slanted || f.italic == italic)
+                // The nearest weight; a tie goes heavier for bold, lighter for regular.
+                .min_by_key(|f| {
+                    let w = i32::from(f.weight);
+                    ((w - want).abs(), if bold { -w } else { w })
+                })
+                .unwrap_or(first);
+            face.info.smcp
+        });
+        families.insert(
+            family,
+            Family {
+                name: first.name.clone(),
+                smcp,
+                zero: regular.info.zero,
+                hyphen: regular.info.hyphen,
+            },
+        );
+    }
+}
+
+/// Registers a family's faces (regular, italic, bold, bold italic, in that order); its name,
+/// whether each face has `smcp`, and its regular face's `0` and hyphen widths.
+fn register(cx: &mut FontContext, faces: &[&'static [u8]; 4]) -> Family {
     let mut name = None;
     for bytes in faces {
         let registered = cx
@@ -358,10 +530,12 @@ fn register(cx: &mut FontContext, faces: &[&'static [u8]]) -> Family {
             name = cx.collection.family_name(*id).map(str::to_owned);
         }
     }
-    let regular = FontRef::from_index(faces[0], 0).expect("a bundled face parses");
-    let smcp = swash::tag_from_bytes(b"smcp");
+    // Regular, italic, bold, bold italic, as every bundled family's faces are listed.
+    let info = faces.map(|bytes| read_face(&FontRef::from_index(bytes, 0).expect("a bundled face parses")));
     Family {
         name: Arc::from(name.expect("a bundled family registers")),
-        smcp: regular.features().any(|f| f.tag() == smcp),
+        smcp: [info[0].smcp, info[2].smcp, info[1].smcp, info[3].smcp],
+        zero: info[0].zero,
+        hyphen: info[0].hyphen,
     }
 }

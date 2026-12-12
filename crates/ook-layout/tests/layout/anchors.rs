@@ -277,9 +277,19 @@ mod properties {
 
         /// ADR-0002's restyle without re-parse (#204): a chapter restyled from its kept blocks,
         /// after a layout under other settings, is page for page the chapter a fresh parse and
-        /// cascade lay out under the same key, and the restyles parse nothing.
+        /// cascade lay out under the same key, and the restyles parse nothing. The font always
+        /// changes between the two (#205), so a stack or a `ch` kept from the first restyle
+        /// would show.
         #[test]
-        fn restyled_layout_equals_fresh_layout(document in document(), before in layout(), after in layout()) {
+        fn restyled_layout_equals_fresh_layout(
+            document in document(),
+            before in layout(),
+            after in layout(),
+            shift in 1..FontFamily::ALL.len(),
+        ) {
+            let mut after = after;
+            let at = FontFamily::ALL.iter().position(|f| *f == before.settings.font_family).unwrap();
+            after.settings.font_family = FontFamily::ALL[(at + shift) % FontFamily::ALL.len()];
             let (restyled, parsed) = restyled(document, &before, &after);
             prop_assert_eq!(parsed, 0, "a restyle parsed");
             let fresh = lay_out(document, &after);
