@@ -45,6 +45,8 @@ A budget times what the reader waits for, end to end, not one call inside it. Sl
 
 When a ticket needs a workaround for a Rune gap, post the Rune issue (after the user's OK) while the ticket is in review, not at the end of the slice; the workaround's comment names it. In slice 5 all five issues were fixed upstream within a day. Don't bump Rune mid-slice to pick the fixes up: file one bump ticket for the start of the next slice (#146) that drops every workaround, so the slice's measurements and walk judge one Rune pin.
 
+Before drafting any upstream issue (Rune, parley, fontique), search that tracker, open and closed, for the same ask and for nearby ones, and cite them in the draft. In slice 7 both memory drafts (#186) asked for things Rune already half had (`frame_latency`, `with_gpu_only`); the reviewer found the issues and the asks became narrower ones (rune#6664, #6665).
+
 ## Handing a check to the user
 
 The user does only what needs a person: a finger on the phone, rotating it, a real title-bar drag, judging by eye. Everything else is a subagent's first: the check recipes, the window script (`running-the-app.md`), and every device number (`measuring-on-device.md`). In slices 2 and 3 the user skipped the Instruments half of the walks, and an agent measured it all afterwards.
