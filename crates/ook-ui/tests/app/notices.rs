@@ -84,6 +84,19 @@ fn notices_cover_every_locked_crate() {
         missing.is_empty(),
         "locked crates with no notice (run `just notices`): {missing:?}"
     );
+    // No entry prints a licence template's placeholder in a holder's place (an Apache text's own
+    // "[yyyy]" appendix is fine): a crate whose file is the template, or has none, gets its Cargo
+    // authors and repository (`scripts/notices.py`), and one with a real file is `clarify`d in
+    // `notices/about.toml`.
+    let crates_part = &NOTICES[NOTICES.find("\nRust crates\n").expect("the Rust crates part")..];
+    for placeholder in ["<year>", "<owner>", "<copyright holders>"] {
+        let at = crates_part.find(placeholder);
+        assert!(
+            at.is_none(),
+            "a crate's notice prints the template's {placeholder}: {:?}",
+            at.map(|i| &crates_part[i.saturating_sub(80)..i + 40])
+        );
+    }
     // The exemptions stay honest: still locked, and still unlisted (a built crate has a notice).
     for p in &exempt {
         assert!(
@@ -251,6 +264,14 @@ fn notices_carry_every_hyphenation_pattern() {
         );
         assert!(entry.contains("Copyright"), "{language}: no copyright line");
         assert!(entry.contains("Licence"), "{language}: no licence");
+        // Russian and Ukrainian: LPPL, and the line that these are the unmodified patterns (#170).
+        if language == "russian" || language == "ukrainian" {
+            assert!(entry.contains("(LPPL)"), "{language}: no LPPL line");
+            assert!(
+                entry.contains("unmodified hyph-utf8 patterns, compiled by hypher"),
+                "{language}: no line saying they're the unmodified patterns"
+            );
+        }
     }
     assert!(
         NOTICES.contains("hypher (the crate): MIT licence"),

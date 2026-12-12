@@ -174,6 +174,8 @@ pub(crate) fn view(s: &State, cx: &mut Cx<State>) -> El {
         .child(
             IconButton::new(&glyphs::CHEVRON_LEFT)
                 .variant(IconButtonVariant::Ghost)
+                // A touch target, as the chrome's Close and the gear are.
+                .control_size(ControlSize::ExtraLarge)
                 .label(if to_list { "Back to settings" } else { "Back to library" })
                 .on_press(back)
                 .build(kit)
@@ -322,22 +324,25 @@ fn entry(section: Section, theme: ook_core::Theme, chevron: bool) -> El {
 /// The open section's content, in its own scroll.
 fn content(s: &State, section: Section, layer: &mut Vec<El>) -> El {
     let theme = s.theme();
-    let heading = text(section.label())
-        .key("section-heading")
-        .role("heading")
-        .level(2)
-        .font(TextStyle::new(20.0, 600.0))
-        .color(ink(theme))
-        .py(8.0);
     let body = match section {
         Section::ReaderTheme => col()
             .key("section-content")
             .w_full()
             .max_w(CONTROLS_WIDTH)
             .gap(8.0)
-            .child(heading)
+            .child(
+                text(section.label())
+                    .key("section-heading")
+                    .role("heading")
+                    .level(2)
+                    .font(TextStyle::new(20.0, 600.0))
+                    .color(ink(theme))
+                    .py(8.0),
+            )
             .child(panel::controls(s, "reader", layer)),
-        Section::Acknowledgements => col().key("section-content").w_full().child(heading).child(notices()),
+        // No heading of its own: the notices' first row, their title, is this section's (a second
+        // heading right under it read as two).
+        Section::Acknowledgements => col().key("section-content").w_full().child(notices()),
     };
     col()
         .key("settings-section")
@@ -419,10 +424,10 @@ fn reflow(paragraph: &str) -> String {
     out
 }
 
-/// A line that starts a list item: "- …", "1) …" or "2. …".
+/// A line that starts a list item ("- …", "1) …", "2. …") or a copyright line, which keeps its own.
 fn starts_item(line: &str) -> bool {
     let digits = line.chars().take_while(char::is_ascii_digit).count();
-    line.starts_with("- ") || (digits > 0 && line[digits..].starts_with([')', '.']))
+    line.starts_with("- ") || line.starts_with("Copyright") || (digits > 0 && line[digits..].starts_with([')', '.']))
 }
 
 /// A short line in capitals, such as the OFL's section headings.
@@ -457,11 +462,12 @@ fn notice_row(s: &State, i: usize) -> El {
             .fill(toc_hover(theme))
             .my(16.0)
             .a11y_hidden(),
+        // The first row is the file's title, the section's heading; the rest are its parts'.
         Kind::Heading => text(row.shown.clone())
             .key(format!("notice-{i}"))
             .role("heading")
-            .level(3)
-            .font(TextStyle::new(17.0, 600.0))
+            .level(if i == 0 { 2 } else { 3 })
+            .font(TextStyle::new(if i == 0 { 20.0 } else { 17.0 }, 600.0))
             .color(ink(theme))
             .selectable(true)
             .wrap()
@@ -504,6 +510,11 @@ mod tests {
         assert_eq!(
             reflow("PREAMBLE\nThe goals of the\nOpen Font License"),
             "PREAMBLE\nThe goals of the Open Font License"
+        );
+        // Consecutive copyright lines stay apart.
+        assert_eq!(
+            reflow("Copyright 1\nCopyright 2\nall rights"),
+            "Copyright 1\nCopyright 2 all rights"
         );
         // The OFL's numbered conditions: each item is a line, its hard wraps join.
         assert_eq!(

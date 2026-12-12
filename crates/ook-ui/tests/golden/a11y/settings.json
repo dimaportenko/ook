@@ -37,9 +37,9 @@
                   ],
                   "bounds": [
                     8.0,
-                    38.0,
-                    24.0,
-                    24.0
+                    32.0,
+                    36.0,
+                    36.0
                   ],
                   "key": "settings-back",
                   "name": "Back to library",
@@ -47,9 +47,9 @@
                 },
                 {
                   "bounds": [
-                    40.0,
+                    52.0,
                     39.4,
-                    696.1,
+                    684.1,
                     21.3
                   ],
                   "key": "settings-title",

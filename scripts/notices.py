@@ -32,6 +32,10 @@ FAMILIES = [
 ]
 
 RULE = "=" * 72
+# (A crate's own file can be the template too, as wayland-protocols-plasma's is.)
+# Marks a licence text that is cargo-about's SPDX template (no file of the crate's own).
+TEMPLATED = "\0templated\0"
+PLACEHOLDERS = ("<year>", "<owner>", "<copyright holders>")
 
 
 def read(path):
@@ -107,9 +111,20 @@ def rune_root():
     return os.path.dirname(os.path.dirname(os.path.dirname(manifest)))
 
 
+# Rune's `THIRD_PARTY_NOTICES.md` (read from its checkout, at the pinned rev) names the assets it
+# bundles; notices/rune-assets.txt carries the ones Ook's builds have. RE-READ IT AT EACH RUNE BUMP
+# and update rune-assets.txt (a new bundled font or bitmap set needs its notice).
 def rune_part(rune):
     inter = read(os.path.join(rune, "crates/rune/assets/Inter-LICENSE.txt"))
     return read(os.path.join(ROOT, "notices/rune-assets.txt")).replace("{inter}", inter)
+
+
+def holder(crate):
+    """The holder line for a crate with no licence file of its own: its Cargo authors and
+    repository (a crate with neither says so)."""
+    authors = "; ".join(a.split(" <")[0] for a in crate.get("authors") or []) or "no authors in Cargo.toml"
+    where = crate.get("repository") or crate.get("homepage") or "no repository in Cargo.toml"
+    return f"Copyright holder (Cargo.toml authors): {authors}. Source: {where}"
 
 
 def crates_part(about, rune):
@@ -123,10 +138,16 @@ def crates_part(about, rune):
             if crate["source"] is None:
                 continue  # our own crates
             key = text
-            if lic["source_path"] is None and crate["source"].startswith("git+https://github.com/anomalyco/rune"):
-                # cargo-about found no file and used the SPDX text, which names no holder: Rune's
-                # own LICENSE does.
-                key = rune_licence if lic["id"] == "MIT" else text
+            if lic["source_path"] is None or any(p in text for p in PLACEHOLDERS):
+                if crate["source"].startswith("git+https://github.com/anomalyco/rune") and lic["id"] == "MIT":
+                    # cargo-about found no file and used the SPDX text, which names no holder: Rune's
+                    # own LICENSE does.
+                    key = rune_licence
+                else:
+                    # The same, for any other crate: the SPDX template's placeholder line is dropped
+                    # and the crate's own holder (its Cargo authors and repository) is printed under
+                    # its entry. A crate with a file of its own belongs in about.toml's `clarify`.
+                    key = TEMPLATED + text
             buckets.setdefault(key, []).append(crate)
         for body, crates in buckets.items():
             groups.append((lic["name"], lic["id"], body, crates))
@@ -139,8 +160,18 @@ def crates_part(about, rune):
         merged.items(), key=lambda kv: (kv[0][0], sorted((c["name"], c["version"]) for c in kv[1][1])[0])
     ):
         crates = sorted({(c["name"], c["version"]): c for c in crates}.values(), key=lambda c: (c["name"], c["version"]))
+        templated = body.startswith(TEMPLATED)
+        body = body.removeprefix(TEMPLATED)
         lines = [f"Licence: {name} ({ident})", "", "Used by:"]
-        lines += [f"* {c['name']} {c['version']}" for c in crates]
+        for c in crates:
+            lines.append(f"* {c['name']} {c['version']}")
+            if templated:
+                lines.append("  " + holder(c))
+        if templated:
+            # The template's "Copyright (c) <year> <owner>" line names nobody; the holders are
+            # printed under each crate above.
+            kept = [l for l in body.split("\n") if not any(p in l for p in PLACEHOLDERS)]
+            body = "\n".join(kept).replace("MIT License Copyright (c)", "MIT License").lstrip("\n")
         lines += ["", body]
         out.append("\n".join(lines))
     head = (

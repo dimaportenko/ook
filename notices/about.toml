@@ -23,3 +23,29 @@ accepted = [
 private = { ignore = false }
 ignore-build-dependencies = false
 ignore-dev-dependencies = false
+
+# Crates whose licence file cargo-about can't match to their Cargo.toml expression, so it would print
+# the SPDX template (no holder). The file's checksum pins the version read; a new version of the
+# crate fails `just notices` until its file is read again.
+[libm.clarify]
+license = "MIT"
+[[libm.clarify.files]]
+path = "LICENSE.txt"
+license = "MIT"
+checksum = "3823dda7cf046602f4b4e77ec8e227863dc4736037cc85bb33d9f19febe16bb7"
+
+[sha1_smol.clarify]
+license = "BSD-3-Clause"
+[[sha1_smol.clarify.files]]
+path = "LICENSE"
+license = "BSD-3-Clause"
+checksum = "282a21b0710441c364025461a447362daf18f5798a7b72ae2f801a2aa536da51"
+
+# "BSD-3-Clause/MIT": its repository's file is the BSD one (Dropbox); MIT-first would pick an MIT
+# text with no file.
+[brotli-decompressor.clarify]
+license = "BSD-3-Clause"
+[[brotli-decompressor.clarify.files]]
+path = "LICENSE"
+license = "BSD-3-Clause"
+checksum = "c0c56f26d9c051cac4d200c34c84e7ae9aaa853e01a982a1df08b09931e518ae"
