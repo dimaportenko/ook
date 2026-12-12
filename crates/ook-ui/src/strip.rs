@@ -47,6 +47,8 @@ pub(crate) struct Strip {
     shown: Option<Spot>,
     /// The turns accepted since the last [`Strip::follow`], in pages.
     turned: isize,
+    /// They land at once rather than slide ([`Strip::land_next`]).
+    land: bool,
 }
 
 impl Default for Strip {
@@ -57,6 +59,7 @@ impl Default for Strip {
             base: 0.0,
             shown: None,
             turned: 0,
+            land: false,
         }
     }
 }
@@ -93,6 +96,13 @@ impl Strip {
         self.turned += pages;
     }
 
+    /// The next [`Strip::follow`] lands this frame's turns at once (#217): a held tap's turn
+    /// fired by a swipe starting, which then drags the new page from its rest. Sliding, the
+    /// swipe would catch the slide and only finish it (`release`'s one-page rule).
+    pub(crate) fn land_next(&mut self) {
+        self.land = true;
+    }
+
     /// Once a frame, after its input and the book's updates (`poll`): follows the page on screen,
     /// `spot`, whose pages are `size`: their width in points, and the scale. A turn accepted this
     /// frame slides by its pages, and a turn that waited for its chapter (`landed_turn`) slides in
@@ -109,6 +119,7 @@ impl Strip {
         tx: &mut Tx,
     ) -> bool {
         let turned = std::mem::take(&mut self.turned);
+        let land = std::mem::take(&mut self.land);
         // A book still loading (or none) keeps the size it had.
         let size = size.unwrap_or(self.slide.size());
         let now = tx.clock();
@@ -120,7 +131,7 @@ impl Strip {
                 // test can time. A re-pagination in any other frame lands in the first poll and is
                 // `resize_mid_slide_lands_at_once`.
                 _ if size != self.slide.size() => 0,
-                _ if reduced => 0,
+                _ if reduced || land => 0,
                 _ if turned != 0 => turned,
                 (Some(from), Some(to)) if landed_turn => along(from, to),
                 _ => 0,

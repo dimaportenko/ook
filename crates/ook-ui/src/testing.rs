@@ -437,15 +437,24 @@ impl WakeProbe {
 /// view's layout report, which asks for the first layout, lands a frame after the view is laid
 /// out. Then it runs another frame instead of waiting.
 ///
-/// Then it waits out a page strip's slide (#135) at 120 Hz on the virtual clock, so the page on
-/// screen is where it rests. That advances the virtual clock by up to a second (a slide is about
-/// 0.5 s): tests of timers (#138's 160 ms wheel pause) use [`settle_workers`], which never moves
+/// Then it waits out an edge tap's held turn (#217) and a page strip's slide (#135) at 120 Hz on
+/// the virtual clock, so the page on screen is where it rests. That advances the virtual clock by
+/// up to Rune's double-press window and a second (a slide is about 0.5 s): tests of timers
+/// (#138's 160 ms wheel pause, the double-press window) use [`settle_workers`], which never moves
 /// it.
 ///
 /// Panics if a worker sends nothing for 30 s, the app asks the layout worker for nothing for
 /// `APP_FRAMES` frames, or a slide is still going after a virtual second.
 pub fn settle(rt: &mut Runtime<State>) {
     settle_workers(rt);
+    // An edge tap's turn waiting for the double-press window (#217): its wake, at 120 Hz, so the
+    // slide it starts takes its first frame at 1/120 s, as `Strip`'s model expects.
+    let mut frames = 0;
+    while rt.state.gesture.holding() {
+        frames += 1;
+        assert!(frames <= 600, "a tap's turn waited five virtual seconds");
+        rt.frame(1.0 / 120.0);
+    }
     let mut frames = 0;
     while rt.state.strip.sliding() {
         frames += 1;
