@@ -1270,8 +1270,8 @@ fn image_el(image: &ImageLayer, key: &str, spot: Spot) -> El {
             .on_background_press(move |s: &mut State, tx: &mut Tx| link_tapped(s, spot, region, tx))
             // Rule 3: a press held for the long press is no tap. There's no text here for Rune's
             // long press to select, so it's this element's: having a handler is what makes Rune
-            // skip the press on the release. WORKAROUND for a Rune gap (Rune issue pending, draft
-            // in PR #193): Rune arms the long press for a held mouse click too (`arm_mouse_long_press`),
+            // skip the press on the release. WORKAROUND for a Rune gap (anomalyco/rune#6618):
+            // Rune arms the long press for a held mouse click too (`arm_mouse_long_press`),
             // so a click held 0.5 s follows nothing. Remove with a touch-only long press (or a
             // pointer kind on the handler); `rune_gap_held_click_on_image_link_follows`.
             .on_long_press(|_: &mut State, _, _: &mut Tx| {}),
