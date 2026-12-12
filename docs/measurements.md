@@ -752,3 +752,164 @@ Of the 15 books with placeholders, 12 are IDPF samples (`idpf-mahabharata` alone
 **The hand cursor: not run.** The user was at the Mac and real windows were off for this round, so the `--window-script` and `screencapture -l` check wasn't run. It's #187, step 2.
 
 **The walk's Mac library.** `pg-1661`, `pgimg-1342`, `idpf-wasteland-otf-obf`, `idpf-israelsailing`, `idpf-internallinks` and `fixtures/links.epub` were imported into `ook-walk-data` with the `ook-core` import example, as books 11–16. *Poetry* (book 5, slice 6) was there already. Its earlier books were left alone. Book 1 is the fixture's copy of *The Adventures of Sherlock Holmes* and book 11 is `pg-1661`; both have the contents page.
+
+## Slice 8. Themes and reading settings
+
+Measured by an agent on 2026-12-12 and 13 for [#207](https://github.com/dimaportenko/ook/issues/207), against the budgets in [#201](https://github.com/dimaportenko/ook/issues/201) ("Budgets, each with its reading"). It's also rule 13's device re-measure after the Rune bump ([#202](https://github.com/dimaportenko/ook/issues/202), `f178aae` → `4007e61`). All of it predates the user's walk ([#208](https://github.com/dimaportenko/ook/issues/208)). **Nothing is over a budget**, so no follow-up ticket was needed. The round stopped when the phone was unplugged, so the phone's walk setup (below, "The phone afterwards") is still to do.
+
+### iPhone
+
+- **Device:** iPhone 13 Pro (iPhone14,2), iOS 27.2.1 (24B156), on USB. `devicectl` doesn't report free space or charging, and the user wasn't there to ask. Free space was unknown, so traces were kept short and few: ≈ 560 MB in all (four sized on the Mac: 139, 138, 119 and 27 MB; the other five App Launch traces weren't sized and are assumed like the first), one on the Mac at a time, each deleted after export.
+- **Builds:** both Release, Xcode 27.2, built for `generic/platform=iOS`, both dev builds (`OOK_DEV_BUILD=1`) with the tap probe (`OOK_PROBE`). None of the probe is committed.
+  - **After:** `main` @ `db14359` (every slice-8 ticket merged, #202–#206; stamp `db14359-dirty`). It carries `probe-rust.patch`, the iOS half of `probe-slice7.patch` and the new `docs/agents/probe-slice8.patch`.
+  - **Before:** `main` @ `87264d6` (#202's parent: slice 7's code at Rune `f178aae`, the docs commits after `1e87be2` aside). It carries `probe-rust.patch` and `probe-slice7.patch`. It's used for the footprint and cold-launch rows only.
+- **Rune pins:** after `4007e6175eea2dcc305841996414ae876c43c5cf`; before `f178aaec3722c77d6d75fb6ad02a2e789c9ab7ff`.
+- **Viewport:** portrait 390 × 763 pt at 3×. The worker's layout viewport is 390 × 719 pt (the page less its folio).
+
+**Method.** Slice 7's (above), with one-book libraries seeded on the Mac with a stored position (and, for the first-open row, a `settings` row), a cover tap at 1.5 s after a cold launch, and one library per run. What's new or changed:
+
+- **The spans** are #203's `ThemeChange` and #204's `TypographyChange` hooks, un-gated by `probe-slice8.patch`. Each runs from the control's handler (the tap's release reaches it within one frame) to the view run that draws the result. The GPU presents that at the next vsync, ≤ 8.3 ms later, which the console runs don't time. The sub-spans are the hooks' own steps.
+- **The re-parse comparison.** #201 asked for the same steps at #204's parent commit, but that commit has no steppers to tap. So the after build has a switch, `OOK_PROBE_NORESTYLE=1`, that drops the kept styled blocks before every lay-out. Every step then parses and cascades again, on the same binary.
+- **Frames at rest are counted in-process, not traced.** The tap probe's new `q@ms,dur` step counts main-thread run-loop wakeups (`afterWaiting`) in a window and prints their times. Rune draws from a display link on the main run loop, so a frame needs a wakeup, and 0 wakeups means 0 frames and 0 passes. "Frames stop" here is the last wakeup after the input. One Animation Hitches trace cross-checked it ("Frames", below). This saved one trace per rest window: by estimate about 15 traces, at the 64–327 MB that earlier rounds' traces took (slice 7's section; `measuring-on-device.md`, Traps).
+- **Cold launch** comes from App Launch traces (`life-cycle-period`): process start to Foreground-Active, with the probe inert.
+- **The slide's tail with `frame_latency(1)`** uses #176's per-poll method (`OOK_PROBE_POLL`) on the app's clock. Each setting also got one Animation Hitches trace of presented frames, because the per-poll method turned out not to see the difference (below).
+
+**Tap points**, checked against `devicectl` screenshots. They're listed in `measuring-on-device.md`.
+
+#### Theme, typography, saving
+
+| Row (3 runs) | Reading | Budget |
+|---|---|---|
+| Theme change, pg1661 sp 3 page 1, Day → Night | **41.67 / 41.72 / 41.59 ms**: saved 0.72–0.80, kit 0.75–0.84, `Job::Raster` taken 0.94–0.98, rastered 36.2–37.2, `Drawn` taken 41.4–41.5 | < 100 ms: **pass** |
+| … Night → Sepia | **33.30 / 41.66 / 41.64 ms** (rastered 32.8–37.4) | **pass** |
+| … the last mounted neighbour's raster lands (5 mounted pages) | +91.3–91.5 ms after the release, both changes | record |
+| Theme change, `pgimg-1342` sp 2 page 5 (the plate), Day → Night | **75.01 / 74.90 / 66.87 ms** (rastered 64.7–69.7: the image decode) | **pass** |
+| … Night → Sepia | **74.98 / 74.87 / 75.00 ms** | **pass** |
+| … the last neighbour lands | +133.0–141.4 ms | record |
+| Typography, Eliot `poetry.xhtml` (sp 2) page 10, font size 100 → 125 % | **99.84 / 99.15 / 107.26 ms**: layout taken 0.8–1.5, applied 2.8–3.6, paginated 83.0–84.5, `Laid` sent 85.3–86.8, landed 91.0–92.3, rastered 98.7–99.8. Lands on page 14 of 195 | < 250 ms: **pass** |
+| … the same step re-parsing (`OOK_PROBE_NORESTYLE`) | 124.15 / 123.65 / 124.06 ms | — |
+| … back to 100 % | restyle 107.50 / 107.52 / 108.26; re-parse 124.87 / 124.89 / 132.28 ms. **Back on page 10 of 137**, as it started | **pass** |
+| … line length 70 → 45 (five steps, each timed) | restyle 106.6–108.3 ms a step; re-parse 123.3–132.3 ms. Still 137 pages: at 100 % the 390 pt column is already narrower than 45 ch, so line length changes nothing on the phone | **pass** |
+| … font Publisher → Humanist (the face's first use) | restyle **99.98 / 99.79 / 99.91 ms**; re-parse 116.48 / 124.94 / 116.45 ms. 128 pages | **pass** |
+| Typography, pg1661 sp 3, font size 100 → 125 % | restyle **91.53 / 90.00 / 91.55 ms**; re-parse 98.16 / 98.19 / 98.18 ms. 45 → 69 pages | **pass** |
+| Rapid changes: five + taps 150 ms apart on Eliot page 10 (100 → 225 %) | the 225 % page drawn **58.32 / 58.15 / 58.34 ms** after the last release. **4 intermediate layouts drawn** in each run (all five were): after the first, each restyle took 34–43 ms, so each finished before the next tap. Lands on page 40 of 523 | < 400 ms: **pass** |
+| No wait after a change: pg1661 sp 3, three pages from its end, + then (1 s later) 5 tap turns 1 s apart from 3:66 across the end to 4:1 | **0 of 5** turns without a raster, in each run (`[PROBE] turn … drawn true`) | 0 of 5: **pass** |
+| First open under Night, Humanist, 150 % (settings row seeded), pg1661 sp 3 | **100.9 / 105.5 / 93.3 ms** (paginate 47.7–51.7; landed at 71.9–89.0) | < 300 ms: **pass** |
+| … Eliot `poetry.xhtml` | **125.7 / 126.2 / 122.9 ms** (paginate 86.2–92.5; 248 pages) | **pass** |
+| Settings save on the UI thread: 100 steps 250 ms apart (font size + and −, Settings screen › Reader theme, no book open) | median 574 / 545 / 526 µs, p95 730 / 713 / 677, **p99 798 / 899 / 1303 µs**, max 1217 / 2575 / 1707 | p99 < 2 ms: **pass** (slice 4's position save: ≈ 0.7 ms) |
+| Panel open: from the "Aa" release to the frame drawing the panel | ≈ 1 frame. The view run that builds the panel is in the same main-thread pass as the press handler, 0.2–0.4 ms after it. The run-loop wakeups put that pass 3–10 ms after the release, and the GPU presents it ≤ 8.3 ms later | record; flag > 100 ms: **not flagged** |
+
+**Eliot, restyle against re-parse, device against Mac.** On the phone the restyle saves about 15 % of the step's layout. For the 100 → 125 % step the layout is 81.5–83.8 ms against 98.3–99.5 ms, and the whole step 99.2–107.3 ms against 123.7–124.2 ms, 16.8–24.5 ms saved. Pooled over all eight steps of the three runs (font size up and back, five line-length steps, Humanist), the layout is 77.7–84.3 ms against 94.5–104.3 ms. That's less than the Mac's 32 % (#212's review: 51.0 → 34.7 ms) and less than #201's estimated 40–50 %. The restyle skips the 47–63 ms parse and cascade as designed. But the first restyled step's typeset takes 68–71 ms on the phone, against 30–33 ms inside a re-parse or at the open, and its paginate 10.9–12.4 ms against 7.9–9.0 ms (pooled over the eight steps). In a quick run of steps, the restyles after the first typeset in 24–31 ms (the rapid-change row). So the likely cause is the CPU clock: a re-parse spends ~50 ms parsing first, which ramps the core up before typeset starts, while a restyle starts typesetting on a core that was idle. That's a hypothesis, not verified. pg1661's chapter shows the same thing: layout restyle 55.5–56.5 ms (typeset 44.9–45.3) against re-parse 57.5–58.7 ms (typeset 31.3–34.2). Every step is under half its budget either way, so decision 7 stands on the Mac's numbers, and the phone's saving is smaller. The equivalence held on the device: both paths gave the same page counts at every step.
+
+#### Frames
+
+| Row (3 runs) | Reading | Budget |
+|---|---|---|
+| Main-thread wakeups over ≥ 10 s at rest (`q@`; 11–12 s windows from the input) | **0 after the last wake** in every window, each run: on a still page (pg1661, opened from the library), after a tap turn, with the panel open, with the Font listbox open, with the panel open after a typography change landed, after the panel closed, after a same-chapter link jump (`links.epub` "the second part"), on the Settings screen, and in the library under Night (seeded `settings` row) | 0 / 0: **pass** |
+| Last wakeup after the panel opens | 567.7 / 564.5 / 580.4 ms | ≤ ~800 ms: **pass** |
+| … after it closes ("Aa" again) | 516.3 / 506.8 / 510.2 ms. Continuous ticks end at 151–170 ms, then one isolated wakeup at ≈ 510 ms. Presents (the trace below, one run) stop 74 ms after the press | ≤ ~800 ms: **pass** |
+| … after the Font listbox opens | 868.2 / 881.7 / 880.9 ms | record (just over the panel's ~800 ms; the listbox has no budget) |
+| … after a typography change (font size +, panel open) | 569.9 / 566.7 / 561.8 ms | record |
+| … after a tap turn | 649.4 / 663.1 / 645.5 ms | record (wakeups, not presents; slice 5's ≤ ~800 ms is read by presents) |
+| … after a link jump | 516.6 / 523.6 / 518.3 ms | record (as above) |
+| … after opening the Settings screen | 167.5 / 167.2 / 157.3 ms | record |
+| Rule 13 after the bump: at rest on a still page, after a tap turn, after a link jump | 0 / 0 (rows above) | 0 / 0: **pass** |
+| Cross-check, one Animation Hitches trace (33 s): open pg1661, "Aa", the Font listbox, close it, +, "Aa" | presented frames, one burst per input: the panel opening 55 frames over 481.5 ms; the listbox opening 85 over 788.1 ms; the listbox closing (a tap on the Font picker) 34 over 301.4 ms; the + step 55 over 471.6 ms; the panel closing 2 over 74.0 ms. **No presents between bursts**, and 0 hitches | — |
+
+The trace agrees with the counter at rest: nothing presents between bursts, and the counter reads 0 there too. After an input the counter can run longer than the presents. The panel opening, the listbox and the + step present for about as long as their wakeups run. But closing the panel presents 2 frames over 74 ms, while its wakeups tick on to 151–170 ms and come once more at ≈ 0.5 s. Those are display-link ticks and a timer that don't draw; the cause wasn't investigated. So a "last wakeup" row is an upper bound on when frames stop, not a frame count.
+
+#### Memory and the bump
+
+`phys_footprint` from the tap probe's `m@` (MiB, written "MB" as in slice 7). Same plan in both builds: pg1661 sp 3 opened at 1.5 s, `m@` at 8 s, a memory warning (`w@`) at 9 s, `m@` at 11 s.
+
+| State (3 runs) | Footprint | After a memory warning | Drawables (VM tag 88) |
+|---|---|---|---|
+| Before (`f178aae`), pg1661 open | 143.1 / 151.4 / 150.3 | 141.4 / 142.8 / 142.8 | 35.3 (three) |
+| After (`4007e61`), pg1661 open | 150.6 / 165.7 / 162.0 | 145.1 / 143.6 / 152.4 | 35.3 (three) |
+| After, the panel open (2.5 s later) | 155.0 / 152.9 / 153.2; 161.2 / 158.4 / 160.7 in the at-rest runs | — | 35.3 |
+| After, Eliot open (its window's kept styled blocks, spines 1–3) | 162.5 / 166.4 / 154.7 | 154.9 / 152.8 / 148.7 | 35.3 |
+| After, `OOK_PROBE_FL1` (`.frame_latency(1)`), pg1661 open | 145.1 / 133.4 / 134.3 | 135.5 / 131.6 / 130.7 | **23.5 (two)** |
+
+- **The bump changes the drawables only with `.frame_latency(1)`.** At the default (2, three drawables) tag 88 reads 35.3 MB in both builds. After the bump the open book reads 5–15 MB more than before. The difference is in small malloc (tag 2) and in large malloc that's been freed but not reclaimed (tag 3, the churn slice 7 described). Footprints after a warning differ by 2–10 MB. Slice 7's run-to-run swing was 30 MB, so this reading can't pin a cause.
+- **The kept styled blocks are small on the phone.** On Eliot a memory warning drops the Rust heap from 63.3 to 60.2 MB in all three runs (10.5 k fewer allocations; `OOK_PROBE_HEAP`). That 3.1 MB covers the kept blocks and the raster glyph cache together. The footprint falls by 7.6 / 13.6 / 6.0 MB. That includes Rune's Metal memory (VM tag 100), which fell 40.6 → 36.6 MB in each run, as in slice 7's warning (its glyph atlas). `just corpus` on the Mac puts Eliot's window at 5.13 MB and the corpus's largest at 8.77 MB (`idpf-epub30-spec` spines 4–6). **Not flagged** (> 10 MB).
+
+#### `frame_latency(1)`: not kept
+
+#207 asked for the footprint and frames at rest at the default first (above), then `.frame_latency(1)` on iOS only, kept only if the slide's tail stays within slice 5's budget at 120 Hz.
+
+| Reading | Default (2) | `frame_latency(1)` |
+|---|---|---|
+| Drawables (tag 88), pg1661 open | 35.3 MB | **23.5 MB** |
+| Footprint, pg1661 open | 150.6–165.7 MB | **133.4–145.1 MB** |
+| Main-thread wakeups at rest after a tap turn | 0 (last wake at 645–663 ms) | 0 (last wake at 651–659 ms) |
+| Tail, reading B on the app's clock (#176's per-poll method; 21 swipe slides and 21 tap slides each, `csd`/`ctd`, `csf`/`ctf`) | the landing poll 0.41–0.51 px from rest, the poll before it 0.50–0.61 px: **1 frame** in all 42 | the same: **1 frame** in all 42 |
+| Polls per slide; rest time from the slide's start | swipes 46–48, 423–433 ms; taps 51–56, 485–493 ms | swipes 46–49, 423–433 ms; taps 53–56, 483–493 ms |
+| **Presented frames per swipe** (one Animation Hitches trace each, 10 forward swipes 1.5 s apart, pg1661 sp 3) | **62–67 frames** over 565–574 ms, at 8.3 ms. 1 hitch, 33 ms, at launch | **32–35 frames** over 573–590 ms, at **16.7 ms** (60 Hz). 0 hitch rows |
+
+**Decision: the iOS host keeps the default. It applies #207's rule by its intent, not its method; the user can overrule it.** #207's rule named #176's method for the tail, and that method reads both settings as passing: 1 frame in all 42 slides each. It times Rune's polls, and Rune still polls at 120 Hz with `frame_latency(1)` (`measuring-on-device.md`, Traps). What changes is what reaches the screen. With `frame_latency(1)` the iPhone presents a slide every 16.7 ms, 32–35 frames a swipe, where the default presents 62–67. Slice 5's swipe at 120 Hz drew 63–68 frames from touch-down (its "Frames stop after a swipe's finger lifts" row, above), and slice 5's by-hand check asks for "no visible hitches at 120 Hz" (`slices-to-parity.md`, slice 5, written for the macOS trackpad). Half the presented frames fails that 120 Hz reading, so the saving of one drawable, 11.8 MB, isn't taken. If the user prefers the memory, adding `.frame_latency(1)` in `apps/ios/ook-ios` is a one-line change, already measured here. A Rune issue is drafted in the docs PR (#215), not posted.
+
+One thing both settings share: every slide has one 25–42 ms gap between polls, about 60 ms before rest (swipes at +356–373 ms, taps at +416–425 ms from the slide's start). Rune skips 2–4 polls there while the page is a few pixels from rest. The trace shows it as one 32–46 ms gap in presents. It's not investigated, and it doesn't touch the tail.
+
+#### Cold launch
+
+App Launch traces (the first was 27 MB on the Mac; the others weren't sized), each into a one-book probe library (pg1661, no stored position, so the library opens). Process start → Foreground-Active:
+
+| Build | Runs | `sceneWillConnectTo` | System interface init |
+|---|---|---|---|
+| Before (`87264d6`, Rune `f178aae`) | **110.9 / 111.1 / 110.0 ms** | 38.1 / 38.9 / 37.3 ms | 21.5–22.0 ms |
+| After (`db14359`, Rune `4007e61`) | **125.6 / 118.4 / 114.8 ms** | 41.9 / 46.2 / 41.9 ms | 38.1 / 22.1 / 21.5 ms |
+
+The after build launches 4–8 ms slower, in `sceneWillConnectTo`, where the app is built. The likely cause is the settings load (#203) and the theme's kit; it isn't isolated. The first run's 15 ms more is its system-interface init (38 against 22 ms), which isn't Ook's. "Initial Frame Rendering" is 4.1–4.2 ms in both. The ~4 s blank the simulator showed once (#210's review, listed in #208's walk items) doesn't happen on the device. The Night launch flash (decision 8) is in the walk.
+
+**The iPhone status bar under Night** is light (clock and battery white on the dark header), from a `devicectl` screenshot of a probe library's book.
+
+**Not measured:**
+- Absolute power and charging state: not read.
+- A real finger and VoiceOver by ear: in the walk (#208).
+- The theme rows' presents: timed to the view run, as #201's reading says.
+
+**The phone afterwards: not done yet.** The round stopped when the phone was unplugged. The phone has the after probe build (Release, `db14359-dirty`) installed over the old app, with nothing uninstalled. The probe libraries (`com.dimaportenko.ook.dev/probe`, ≈ 115 MB of seeds) are still on it. Still to do: remove them (an `OOK_PROBE_CLEAN` launch), check the dev library for the walk's books and its settings, install the clean Debug build of the walk's commit, and leave Ook not running.
+
+### macOS
+
+- **Machine:** Apple M1 Pro, macOS 26.6.2
+- **Build:** `main` @ `db14359` in a clean worktree: release for `just perf` and `just corpus`, debug for `--snap`. The load average was 24–34 throughout (Spotlight indexing fresh worktrees' `target/`s).
+- **Rune pin:** `4007e6175eea2dcc305841996414ae876c43c5cf`
+
+`just perf`, three runs:
+
+| Measurement | Value | Slice 7 | Budget |
+|---|---|---|---|
+| Red-Headed League, layout first run | 35.8 / 19.0 / 19.9 ms | 30.6 / 19.7 / 18.1 ms | 200 ms |
+| … next runs | 18.4–24.4 / 17.8–18.5 / 18.0–18.5 ms | 17.1–19.9 ms | 200 ms |
+| The Time Machine `chapter-5.xhtml`, layout first run | 30.7 / 16.1 / 16.3 ms | 26.1 / 16.4 / 15.3 ms | 200 ms |
+| … next runs | 15.6–22.1 / 14.9–15.3 / 14.9–15.4 ms | 14.6–18.3 ms | 200 ms |
+| Raster per page @2x, Red-Headed League | median 9.6 / 9.6 / 9.6 ms over 23 pages | median 9.3 ms | — |
+| `restyle_time_machine_longest_chapter` (new, medians of 21) | restyle 11.80 / 11.80 / 11.83 ms (apply 0.001, typeset 8.19–8.36, paginate 3.41–3.42) against fresh 14.19 / 14.31 / 14.42: **17 / 18 / 18 % saved** | — | — |
+| `restyle_pg1661_spine_3` (new) | restyle 15.48 / 15.52 / 15.46 ms against fresh 17.15 / 17.20 / 17.21: **10 %** | — | — |
+| `settings_save_timing` (new, 500 saves) | median 21 / 16 / 16 µs, p95 55 / 22 / 24, **p99 115 / 30 / 30 µs**, max 540 / 47 / 92 | position save: p99 68 / 27 / 35 µs | — |
+| `theme_change_timing` (new, pg1661, three changes a run) | → Night 5.6–6.7 ms, → Sepia 5.5–6.0 ms | — | — |
+| `typography_change_timing` (new, pg1661, + then −) | up 34.0–46.4 ms, down 34.7–40.0 ms | — | — |
+| `first_open_pg1661_spine_3` | 51.4, 48.5, 47.1 / 47.6, 45.8, 45.8 / 49.8, 46.6, 46.2 ms | 42.5–45.8 ms | 300 ms |
+| `first_open_pg1661_spine_3_humanist_150` (new) | 49.9, 45.5, 44.5 / 45.4, 44.4, 44.7 / 48.3, 44.1, 44.7 ms | — | 300 ms |
+| `first_open_eliot_poetry_humanist_150` (new) | 79.7, 86.2, 73.7 / 79.2, 79.9, 72.5 / 80.1, 80.9, 72.9 ms | — | 300 ms |
+| `first_open_pgimg_1342_illustration` | 70.0–78.5 ms | 68.5–71.4 ms | 300 ms |
+| `first_open_pgimg_1342_fresh` (the cover) | 88.8–96.8 ms | 85.5–94.4 ms | 300 ms |
+| `first_open_wasteland_otf_obf` | 25.2–28.2 ms | 22.9–28.4 ms | 300 ms |
+
+Everything is within a few ms of slice 7, or within the load's noise. The first runs are slower at the higher load.
+
+Frames at rest (`--snap OUT --scene X --settle`, one run each: the headless clock is virtual): `at-rest frames 0` for `book-panel` and `book-night` (pg1661 sp 3), `settings` at 900 × 700 and 390 × 844, `settings-reader-theme`, `settings-acknowledgements` and `library-night` (three books).
+
+`just corpus`: 0 failures, no panics, and the missing-glyph baseline holds. The same two Standard Ebooks titles are missing as in every run.
+
+```text
+corpus covers: 69 books, 6 without a cover, 126 decodes, 0 errors, 0 panics or oversize, the slowest 171.9 ms, in 5.5 s
+missing glyphs: 5508780 placeholders for 2368 code points in 15 of 69 books
+corpus kept blocks (#204): the largest window of three is 8.77 MB: idpf-epub30-spec spine 4–6
+corpus: 69 books, 4755 content documents (0 skipped) at 2 viewports in 95.2 s on 10 threads: 0 failures
+```
+
+**The title bar in a real window under Day and Night: not run.** Real windows were off for this round, so the `screencapture -l` check stays in the walk (#208, step 3).
+
+**The walk's Mac library.** `ook-walk-data` already holds the six walk books (books 11, 5, 12, 13, 14 and 16, from slices 6 and 7). Its `settings` row was Sepia at 150 % with line height 1.60 from earlier use. No `ook-macos` had it open, so it was reset to the defaults: Day, Publisher, 100 %, 1.40, 1.00, 70.

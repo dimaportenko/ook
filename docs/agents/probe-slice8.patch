@@ -1,0 +1,902 @@
+#207's throwaway probes for slice 8 (docs/agents/measuring-on-device.md, step 2), on top of
+probe-rust.patch and the iOS half of probe-slice7.patch. Apply in a measuring worktree only, never
+commit the result:
+    git apply docs/agents/probe-rust.patch
+    git apply --include='apps/ios/*' docs/agents/probe-slice7.patch   # TapProbe m@/a@/r@, heap probe
+    git apply docs/agents/probe-slice8.patch
+Made against main @ db14359; if it no longer applies, apply by hand and refresh this file.
+- ook-ui gets a `probe` feature (ook-ios turns it on) that un-gates #182's FirstOpen, #203's
+  ThemeChange and #204's TypographyChange hooks from `testing` (the fault-injection sites stay
+  test-only). Every line is on `ook_ui::probe_ms()`'s clock (from `app()`), not the tap probe's
+  (from the view's load): don't subtract one from the other.
+  - `[PROBE] first-open …` (as slice 7's), `[PROBE] theme-change t=… to <Theme> saved kit raster_rx
+    rastered drawn_taken frame at (S, P)` and `[PROBE] typography-change t=… gen G saved layout_rx
+    applied paginated laid_sent landed raster_rx rastered drawn_taken frame at S:P of N`, each in ms
+    from the control's release (the handler), printed once, at the view run that draws the result.
+  - `[PROBE] choose-theme` / `choose-typography` at each change; `[PROBE] page-drawn gen G` the first
+    time each layout's page is drawn (counts intermediate layouts); `[PROBE] drawn … theme gen here`
+    per Drawn taken in (when the last neighbour lands); `[PROBE] raster … theme gen images ms`.
+  - `[PROBE] layout t=… spine S parse|restyle style apply typeset paginate total pages`, per lay-out.
+  - `OOK_PROBE_NORESTYLE=1` drops the kept styled blocks before every lay-out: every layout parses
+    and cascades again (the re-parse comparison, #212's review).
+  - `[PROBE] trim … kept styled [..]` on a memory warning; `[PROBE] turn … drawn <bool>` per turn.
+  - `[PROBE] panel-press` (the "Aa" handler) and `[PROBE] panel-view` (the next view run).
+  - `[PROBE] t=… settings_save_us` per settings save (UI thread).
+  - `OOK_PROBE_POLL=1`: #176's per-poll lines in strip.rs (`poll clock … offset_px`, `release`,
+    `slide`, `land`).
+- ook-ios: `OOK_PROBE_FL1=1` builds the app with `.frame_latency(1)` (iOS host only).
+- TapProbe.swift: `q@ms,dur` counts main-thread run-loop wakeups (`afterWaiting`) for `dur` ms and
+  prints `runloop <ms> dur <dur> passes N last <ms> at [times…]` (the frames-at-rest stand-in; the
+  window's own closing timer is left out).
+
+diff --git a/apps/ios/Ook/TapProbe.swift b/apps/ios/Ook/TapProbe.swift
+index 8ea4d5a..0a3372e 100644
+--- a/apps/ios/Ook/TapProbe.swift
++++ b/apps/ios/Ook/TapProbe.swift
+@@ -96,6 +96,22 @@ import os
+                     let top = tags.sorted { $0.value.dirty > $1.value.dirty }.prefix(12)
+                     say("vmtags \(Int(at)) " + top.map { "tag\($0.key)=\(mb($0.value.dirty))d/\(mb($0.value.resident))r x\($0.value.n)" }.joined(separator: " "))
+                     say("vm \(Int(at)) footprint \(mb(Double(info.phys_footprint))) graphics \(mb(Double(info.ledger_tag_graphics_footprint))) graphics_compressed \(mb(Double(info.ledger_tag_graphics_footprint_compressed))) internal \(mb(Double(info.internal))) compressed \(mb(Double(info.compressed))) peak \(mb(Double(info.ledger_phys_footprint_peak))) limit_remaining \(mb(Double(info.limit_bytes_remaining)))")
++                case ("q", 1):
++                    // [PROBE] slice 8: main-thread run-loop wakeups (afterWaiting) in [at, at+dur].
++                    mark("runloop window \(Int(args[0])) ms", at)
++                    let t0 = CACurrentMediaTime()
++                    var wakes: [Double] = []
++                    let obs = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.afterWaiting.rawValue, true, 0) { _, _ in
++                        wakes.append((CACurrentMediaTime() - t0) * 1000)
++                    }
++                    CFRunLoopAddObserver(CFRunLoopGetMain(), obs, .commonModes)
++                    schedule(.now(), args[0]) {
++                        CFRunLoopRemoveObserver(CFRunLoopGetMain(), obs, .commonModes)
++                        // The last wake is this timer's own.
++                        let inside = wakes.filter { $0 < args[0] - 1 }
++                        let list = inside.prefix(80).map { String(format: "%.1f", $0) }.joined(separator: " ")
++                        say("runloop \(Int(at)) dur \(Int(args[0])) passes \(inside.count) last \(inside.last.map { String(format: "%.1f", $0) } ?? "-") at [\(list)]")
++                    }
+                 case ("r", 0):
+                     let freed = malloc_zone_pressure_relief(nil, 0)
+                     mark("pressure relief freed \(String(format: "%.1f", Double(freed) / 1_048_576)) MB", at)
+diff --git a/apps/ios/ook-ios/Cargo.toml b/apps/ios/ook-ios/Cargo.toml
+index aba3494..fa3604d 100644
+--- a/apps/ios/ook-ios/Cargo.toml
++++ b/apps/ios/ook-ios/Cargo.toml
+@@ -11,7 +11,7 @@ crate-type = ["staticlib"]
+ 
+ [dependencies]
+ ook-core.workspace = true
+-ook-ui.workspace = true
++ook-ui = { workspace = true, features = ["probe"] }
+ rune.workspace = true
+ 
+ [dev-dependencies]
+diff --git a/apps/ios/ook-ios/src/lib.rs b/apps/ios/ook-ios/src/lib.rs
+index b4f14c9..21f73bc 100644
+--- a/apps/ios/ook-ios/src/lib.rs
++++ b/apps/ios/ook-ios/src/lib.rs
+@@ -32,7 +32,12 @@ pub fn app() -> App<State> {
+ /// The app over `data`, drawn with Rune's native Metal backend (#24: wgpu's start-up is slow on
+ /// iOS).
+ fn build(data: Option<ook_core::Config>) -> App<State> {
+-    ook_ui::app(Services::library(data)).gpu_backend(GpuBackend::Metal)
++    let app = ook_ui::app(Services::library(data)).gpu_backend(GpuBackend::Metal);
++    if std::env::var_os("OOK_PROBE_FL1").is_some() {
++        eprintln!("[PROBE] frame_latency(1)");
++        return app.frame_latency(1);
++    }
++    app
+ }
+ 
+ #[cfg(target_os = "ios")]
+diff --git a/crates/ook-ui/Cargo.toml b/crates/ook-ui/Cargo.toml
+index f769a6e..44004bd 100644
+--- a/crates/ook-ui/Cargo.toml
++++ b/crates/ook-ui/Cargo.toml
+@@ -31,6 +31,7 @@ rune-mac.workspace = true
+ # `ook_ui::testing`: fake services and helpers for driving the app headless. Tests only; the apps
+ # never turn it on.
+ testing = ["dep:ook-testkit", "dep:tempfile", "ook-layout/testing"]
++probe = []
+ 
+ [dev-dependencies]
+ # This crate's own tests use `testing`.
+diff --git a/crates/ook-ui/src/book.rs b/crates/ook-ui/src/book.rs
+index 4825b8d..3f31bf4 100644
+--- a/crates/ook-ui/src/book.rs
++++ b/crates/ook-ui/src/book.rs
+@@ -26,7 +26,7 @@
+ use std::collections::{HashMap, VecDeque};
+ use std::ops::{Range, RangeInclusive};
+ use std::sync::Arc;
+-#[cfg(feature = "testing")]
++#[cfg(any(feature = "testing", feature = "probe"))]
+ use std::sync::mpsc::RecvTimeoutError;
+ use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
+ 
+@@ -111,7 +111,7 @@ pub enum Followed {
+ /// first-open budget), and each sub-span is either the worker's own work or a wait between its
+ /// steps. Recorded in test builds only (the `testing` feature); `just perf`'s `first_open_*` rows
+ /// read it. Each step keeps its first instant.
+-#[cfg(feature = "testing")]
++#[cfg(any(feature = "testing", feature = "probe"))]
+ #[derive(Clone, Debug, Default)]
+ pub struct FirstOpen {
+     /// `Book::open` (UI thread).
+@@ -146,7 +146,7 @@ pub struct FirstOpen {
+ /// (with the chrome, by the atomic swap). The app records the release, the save and the kit;
+ /// the book and its worker the rest. Test builds only (the `testing` feature), for #207's
+ /// device reading; each step keeps its first instant, and a new change starts it again.
+-#[cfg(feature = "testing")]
++#[cfg(any(feature = "testing", feature = "probe"))]
+ #[derive(Clone, Debug, Default)]
+ pub struct ThemeChange {
+     /// The theme changed to.
+@@ -174,7 +174,7 @@ pub struct ThemeChange {
+ /// save; the book and its worker the rest, for the change's layout (`generation`) and the chapter
+ /// on screen. Test builds only (the `testing` feature), for #207's device reading; each step
+ /// keeps its first instant, and a new change starts it again.
+-#[cfg(feature = "testing")]
++#[cfg(any(feature = "testing", feature = "probe"))]
+ #[derive(Clone, Debug, Default)]
+ pub struct TypographyChange {
+     /// The layout the change asked for.
+@@ -205,7 +205,7 @@ pub struct TypographyChange {
+ 
+ /// Records the instant of a typography change's step under layout `generation`, once (test
+ /// builds): a step of an older layout records nothing.
+-#[cfg(feature = "testing")]
++#[cfg(any(feature = "testing", feature = "probe"))]
+ fn mark_typography(
+     timings: &std::sync::Mutex<TypographyChange>,
+     generation: u64,
+@@ -220,7 +220,7 @@ fn mark_typography(
+ 
+ /// Records the instant of a theme change's step for `theme`, once (test builds): a step of an
+ /// older change (a raster the worker was already making) records nothing.
+-#[cfg(feature = "testing")]
++#[cfg(any(feature = "testing", feature = "probe"))]
+ fn mark_theme(
+     timings: &std::sync::Mutex<ThemeChange>,
+     theme: Theme,
+@@ -234,7 +234,7 @@ fn mark_theme(
+ }
+ 
+ /// Records the instant of a first-open step, once (test builds).
+-#[cfg(feature = "testing")]
++#[cfg(any(feature = "testing", feature = "probe"))]
+ fn mark(timings: &std::sync::Mutex<FirstOpen>, step: impl FnOnce(&mut FirstOpen) -> &mut Option<std::time::Instant>) {
+     let now = std::time::Instant::now();
+     let mut t = timings.lock().unwrap_or_else(|e| e.into_inner());
+@@ -299,16 +299,16 @@ pub struct Book {
+     opening_slow: bool,
+     /// Each layout the worker sent, in order: its chapter and how many content documents the
+     /// engine parsed for it (#174).
+-    #[cfg(feature = "testing")]
++    #[cfg(any(feature = "testing", feature = "probe"))]
+     parses: Vec<(usize, u64)>,
+     /// The first open's steps (#182), shared with the worker.
+-    #[cfg(feature = "testing")]
++    #[cfg(any(feature = "testing", feature = "probe"))]
+     first_open: Arc<std::sync::Mutex<FirstOpen>>,
+     /// The latest theme change's steps (#203), shared with the worker.
+-    #[cfg(feature = "testing")]
++    #[cfg(any(feature = "testing", feature = "probe"))]
+     theme_change: Arc<std::sync::Mutex<ThemeChange>>,
+     /// The latest typography change's steps (#204), shared with the worker.
+-    #[cfg(feature = "testing")]
++    #[cfg(any(feature = "testing", feature = "probe"))]
+     typography_change: Arc<std::sync::Mutex<TypographyChange>>,
+ }
+ 
+@@ -424,7 +424,7 @@ enum Job {
+     /// Drop the glyph cache (a memory warning).
+     Trim,
+     /// Look at the tests' gate again: it opened.
+-    #[cfg(feature = "testing")]
++    #[cfg(any(feature = "testing", feature = "probe"))]
+     Nudge,
+ }
+ 
+@@ -442,7 +442,7 @@ enum Update {
+         chapter: Arc<Chapter>,
+         layers: Vec<PageLayers>,
+         /// How many content documents the engine parsed for this layout (#174).
+-        #[cfg(feature = "testing")]
++        #[cfg(any(feature = "testing", feature = "probe"))]
+         parses: u64,
+     },
+     Drawn {
+@@ -476,7 +476,7 @@ impl Book {
+     ) -> Book {
+         let ReadingSettings { theme, typography } = settings;
+         let Holds { opening: hold, rasters } = holds;
+-        #[cfg(feature = "testing")]
++        #[cfg(any(feature = "testing", feature = "probe"))]
+         let first_open = Arc::new(std::sync::Mutex::new(FirstOpen {
+             open: Some(std::time::Instant::now()),
+             ..FirstOpen::default()
+@@ -484,23 +484,23 @@ impl Book {
+         let (jobs, job_rx) = channel();
+         let (update_tx, updates) = channel();
+         let worker_gate = gate.clone();
+-        #[cfg(feature = "testing")]
++        #[cfg(any(feature = "testing", feature = "probe"))]
+         let theme_change = Arc::new(std::sync::Mutex::new(ThemeChange {
+             theme,
+             ..ThemeChange::default()
+         }));
+-        #[cfg(feature = "testing")]
++        #[cfg(any(feature = "testing", feature = "probe"))]
+         let typography_change = Arc::new(std::sync::Mutex::new(TypographyChange::default()));
+         let worker_opening = WorkerOpening {
+             opening,
+             gate: worker_gate,
+             hold,
+             raster_hold: rasters.clone(),
+-            #[cfg(feature = "testing")]
++            #[cfg(any(feature = "testing", feature = "probe"))]
+             first_open: first_open.clone(),
+-            #[cfg(feature = "testing")]
++            #[cfg(any(feature = "testing", feature = "probe"))]
+             theme_change: theme_change.clone(),
+-            #[cfg(feature = "testing")]
++            #[cfg(any(feature = "testing", feature = "probe"))]
+             typography_change: typography_change.clone(),
+         };
+         std::thread::Builder::new()
+@@ -509,7 +509,7 @@ impl Book {
+             .expect("spawn the layout worker");
+         let mut book = Book::with(jobs, updates, Status::Loading, gate);
+         (book.theme, book.shown, book.raster_hold, book.typography) = (theme, theme, rasters, typography);
+-        #[cfg(feature = "testing")]
++        #[cfg(any(feature = "testing", feature = "probe"))]
+         {
+             book.first_open = first_open;
+             book.theme_change = theme_change;
+@@ -553,13 +553,13 @@ impl Book {
+             landed_turn: false,
+             opening_due: None,
+             opening_slow: false,
+-            #[cfg(feature = "testing")]
++            #[cfg(any(feature = "testing", feature = "probe"))]
+             parses: Vec::new(),
+-            #[cfg(feature = "testing")]
++            #[cfg(any(feature = "testing", feature = "probe"))]
+             first_open: Arc::default(),
+-            #[cfg(feature = "testing")]
++            #[cfg(any(feature = "testing", feature = "probe"))]
+             theme_change: Arc::default(),
+-            #[cfg(feature = "testing")]
++            #[cfg(any(feature = "testing", feature = "probe"))]
+             typography_change: Arc::default(),
+         }
+     }
+@@ -734,7 +734,7 @@ impl Book {
+             return;
+         }
+         self.theme = theme;
+-        #[cfg(feature = "testing")]
++        #[cfg(any(feature = "testing", feature = "probe"))]
+         {
+             *self.theme_change.lock().unwrap_or_else(|e| e.into_inner()) = ThemeChange {
+                 theme,
+@@ -769,7 +769,7 @@ impl Book {
+                 .is_some_and(|r| r.has(self.theme));
+         if ready {
+             self.swap();
+-            #[cfg(feature = "testing")]
++            #[cfg(any(feature = "testing", feature = "probe"))]
+             mark_theme(&self.theme_change, self.theme, |t| &mut t.drawn_taken);
+         }
+     }
+@@ -795,7 +795,7 @@ impl Book {
+         self.typography = typography;
+         if let Some((viewport, scale)) = self.viewport {
+             self.lay_out(viewport, scale);
+-            #[cfg(feature = "testing")]
++            #[cfg(any(feature = "testing", feature = "probe"))]
+             {
+                 *self.typography_change.lock().unwrap_or_else(|e| e.into_inner()) = TypographyChange {
+                     generation: self.generation,
+@@ -811,7 +811,7 @@ impl Book {
+     }
+ 
+     /// The app's steps of the latest typography change (#204): the release and the save.
+-    #[cfg(feature = "testing")]
++    #[cfg(any(feature = "testing", feature = "probe"))]
+     pub(crate) fn mark_typography_steps(&self, [release, saved]: [std::time::Instant; 2]) {
+         let mut t = self.typography_change.lock().unwrap_or_else(|e| e.into_inner());
+         if t.generation == self.generation {
+@@ -820,14 +820,14 @@ impl Book {
+     }
+ 
+     /// When each step of the latest typography change happened so far (#204).
+-    #[cfg(feature = "testing")]
++    #[cfg(any(feature = "testing", feature = "probe"))]
+     pub fn typography_change_timings(&self) -> TypographyChange {
+         self.typography_change.lock().unwrap_or_else(|e| e.into_inner()).clone()
+     }
+ 
+     /// The layout each chapter held was laid out under (for the tests: which key's chapter is
+     /// drawn), and the latest asked for.
+-    #[cfg(feature = "testing")]
++    #[cfg(any(feature = "testing", feature = "probe"))]
+     pub fn layouts(&self) -> (Vec<(usize, u64)>, u64) {
+         let mut held: Vec<(usize, u64)> = self.chapters.iter().map(|(i, h)| (*i, h.generation)).collect();
+         held.sort_unstable();
+@@ -835,7 +835,7 @@ impl Book {
+     }
+ 
+     /// The app's steps of the change to `theme` (#203): the release, the save and the kit.
+-    #[cfg(feature = "testing")]
++    #[cfg(any(feature = "testing", feature = "probe"))]
+     pub(crate) fn mark_app_steps(&self, theme: Theme, [release, saved, kit]: [std::time::Instant; 3]) {
+         let mut t = self.theme_change.lock().unwrap_or_else(|e| e.into_inner());
+         if t.theme == theme {
+@@ -845,20 +845,52 @@ impl Book {
+ 
+     /// The view put the page on screen's pixels on it in `theme`: a theme change's last step, and
+     /// a typography change's once they're the page's own under the change's layout.
+-    #[cfg(feature = "testing")]
++    #[cfg(any(feature = "testing", feature = "probe"))]
+     pub(crate) fn drew_page_in(&self, theme: Theme) {
++        let probe_theme_first = {
++            let t = self.theme_change.lock().unwrap_or_else(|e| e.into_inner());
++            t.theme == theme && t.frame.is_none() && t.release.is_some()
++        };
+         mark_theme(&self.theme_change, theme, |t| &mut t.frame);
++        if probe_theme_first {
++            let t = self.theme_change_timings();
++            let o = t.release.unwrap();
++            let ms = |x: Option<std::time::Instant>| x.map_or(-1.0, |x| x.duration_since(o).as_secs_f64() * 1e3);
++            eprintln!(
++                "[PROBE] theme-change t={:.1} to {:?} saved {:.2} kit {:.2} raster_rx {:.2} rastered {:.2} drawn_taken {:.2} frame {:.2} at {:?}",
++                crate::probe_ms(), t.theme, ms(t.saved), ms(t.kit), ms(t.raster_received), ms(t.rastered), ms(t.drawn_taken), ms(t.frame),
++                self.spot().map(|s| (s.spine_index, s.page)),
++            );
++        }
+         let Some(spot) = self.spot() else { return };
+         let own = self.rasters.get(&spot).is_some_and(|r| !r.standin);
+         if let Some(held) = self.chapters.get(&spot.spine_index)
+             && own
+         {
++            static PROBE_LAST_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(u64::MAX);
++            if PROBE_LAST_GEN.swap(held.generation, std::sync::atomic::Ordering::Relaxed) != held.generation {
++                eprintln!("[PROBE] page-drawn t={:.1} gen {} at {}:{} pages {}", crate::probe_ms(), held.generation, spot.spine_index, spot.page, held.chapter.pages().len());
++            }
++            let probe_typo_first = {
++                let t = self.typography_change.lock().unwrap_or_else(|e| e.into_inner());
++                t.generation == held.generation && t.frame.is_none() && t.release.is_some()
++            };
+             mark_typography(&self.typography_change, held.generation, |t| &mut t.frame);
++            if probe_typo_first {
++                let t = self.typography_change_timings();
++                let o = t.release.unwrap();
++                let ms = |x: Option<std::time::Instant>| x.map_or(-1.0, |x| x.duration_since(o).as_secs_f64() * 1e3);
++                eprintln!(
++                    "[PROBE] typography-change t={:.1} gen {} saved {:.2} layout_rx {:.2} applied {:.2} paginated {:.2} laid_sent {:.2} landed {:.2} raster_rx {:.2} rastered {:.2} drawn_taken {:.2} frame {:.2} at {}:{} of {}",
++                    crate::probe_ms(), t.generation, ms(t.saved), ms(t.layout_received), ms(t.applied), ms(t.paginated), ms(t.laid_sent), ms(t.landed),
++                    ms(t.raster_received), ms(t.rastered), ms(t.drawn_taken), ms(t.frame), spot.spine_index, spot.page, held.chapter.pages().len(),
++                );
++            }
+         }
+     }
+ 
+     /// When each step of the latest theme change happened so far (#203).
+-    #[cfg(feature = "testing")]
++    #[cfg(any(feature = "testing", feature = "probe"))]
+     pub fn theme_change_timings(&self) -> ThemeChange {
+         self.theme_change.lock().unwrap_or_else(|e| e.into_inner()).clone()
+     }
+@@ -887,7 +919,7 @@ impl Book {
+     /// What the book view is waiting for, for a test helper's timeout message: the status, the
+     /// focus and its window, the latest layout, each held chapter's layout, the undrawn rasters,
+     /// the page on screen, the awaited landing and the gate.
+-    #[cfg(feature = "testing")]
++    #[cfg(any(feature = "testing", feature = "probe"))]
+     pub(crate) fn debug_owed(&self) -> String {
+         let mut held: Vec<(usize, u64)> = self.chapters.iter().map(|(i, h)| (*i, h.generation)).collect();
+         held.sort_unstable();
+@@ -954,6 +986,9 @@ impl Book {
+         // onto the page on screen lands at once, and nothing is awaited.
+         self.turn_awaited = nav.awaited().is_some() && (self.turn_awaited || !awaiting);
+         self.go(next);
++        if let Some(s) = self.spot() {
++            eprintln!("[PROBE] turn t={:.1} delta {delta} to {}:{} drawn {} awaited {}", crate::probe_ms(), s.spine_index, s.page, self.pixels(s).is_some(), self.nav.as_ref().is_some_and(|n| n.awaited().is_some()));
++        }
+         self.spot() != before
+     }
+ 
+@@ -1036,7 +1071,7 @@ impl Book {
+                 spine_index: spot.spine_index,
+                 anchor,
+             });
+-            #[cfg(feature = "testing")]
++            #[cfg(any(feature = "testing", feature = "probe"))]
+             mark(&self.first_open, |t| &mut t.landed);
+             self.status = Status::Ready;
+         }
+@@ -1142,34 +1177,46 @@ impl Book {
+     }
+ 
+     /// Wakes the worker to look at the tests' holds again: one opened.
+-    #[cfg(feature = "testing")]
++    #[cfg(any(feature = "testing", feature = "probe"))]
+     pub(crate) fn nudge(&self) {
+         let _ = self.jobs.send(Job::Nudge);
+     }
+ 
+     /// Each layout the worker has sent so far: its chapter and how many content documents the
+     /// engine parsed for it.
+-    #[cfg(feature = "testing")]
++    #[cfg(any(feature = "testing", feature = "probe"))]
+     pub(crate) fn parses(&self) -> &[(usize, u64)] {
+         &self.parses
+     }
+ 
+     /// The tests' gate, if the book has one.
+-    #[cfg(feature = "testing")]
++    #[cfg(any(feature = "testing", feature = "probe"))]
+     pub(crate) fn gate(&self) -> Option<&Gate> {
+         self.gate.as_ref()
+     }
+ 
+     /// When each step of the book's first open happened so far (#182).
+-    #[cfg(feature = "testing")]
++    #[cfg(any(feature = "testing", feature = "probe"))]
+     pub fn first_open_timings(&self) -> FirstOpen {
+         self.first_open.lock().unwrap_or_else(|e| e.into_inner()).clone()
+     }
+ 
+     /// The view put the page on screen's pixels on it: the first time, the first open's last step.
+-    #[cfg(feature = "testing")]
++    #[cfg(any(feature = "testing", feature = "probe"))]
+     pub(crate) fn drew_page(&self) {
++        let first = self.first_open.lock().unwrap_or_else(|e| e.into_inner()).frame.is_none();
+         mark(&self.first_open, |t| &mut t.frame);
++        if first {
++            let t = self.first_open_timings();
++            let o = t.open.unwrap();
++            let ms = |x: Option<std::time::Instant>| x.map_or(-1.0, |x| x.duration_since(o).as_secs_f64() * 1e3);
++            eprintln!(
++                "[PROBE] first-open t={:.1} pub {:.1} fonts {:.1} opened_taken {:.1} layout_rx {:.1} paginated {:.1} laid_sent {:.1} landed {:.1} raster_rx {:.1} rastered {:.1} drawn_taken {:.1} frame {:.1} at {:?} theme {:?} typo {:?}",
++                crate::probe_ms(), ms(t.publication_opened), ms(t.fonts_registered), ms(t.opened_taken), ms(t.layout_received),
++                ms(t.paginated), ms(t.laid_sent), ms(t.landed), ms(t.raster_received), ms(t.rastered),
++                ms(t.drawn_taken), ms(t.frame), self.spot().map(|s| (s.spine_index, s.page)), self.theme, self.typography,
++            );
++        }
+     }
+ 
+     /// Lays the chapters out at the size a resize paused at, once its deadline has passed.
+@@ -1227,7 +1274,7 @@ impl Book {
+ 
+     /// Waits up to `timeout` for the worker's next update and applies it: for tests, which
+     /// can't let wall-clock time decide what they see.
+-    #[cfg(feature = "testing")]
++    #[cfg(any(feature = "testing", feature = "probe"))]
+     pub(crate) fn wait(&mut self, timeout: std::time::Duration) -> bool {
+         match self.updates.recv_timeout(timeout) {
+             Ok(update) => {
+@@ -1242,7 +1289,7 @@ impl Book {
+     fn apply(&mut self, update: Update) -> bool {
+         match update {
+             Update::Opened { spine, start, toc } => {
+-                #[cfg(feature = "testing")]
++                #[cfg(any(feature = "testing", feature = "probe"))]
+                 mark(&self.first_open, |t| &mut t.opened_taken);
+                 self.toc = toc;
+                 // Opening the book awaits its stored position, or the start of its first chapter.
+@@ -1255,10 +1302,10 @@ impl Book {
+                 generation,
+                 chapter,
+                 layers,
+-                #[cfg(feature = "testing")]
++                #[cfg(any(feature = "testing", feature = "probe"))]
+                 parses,
+             } => {
+-                #[cfg(feature = "testing")]
++                #[cfg(any(feature = "testing", feature = "probe"))]
+                 self.parses.push((spine_index, parses));
+                 return self.laid(spine_index, generation, chapter, layers);
+             }
+@@ -1292,7 +1339,8 @@ impl Book {
+                     (slot.drawn, slot.theme, slot.standin) = (true, theme, false);
+                 }
+                 let here = self.spot() == Some(spot);
+-                #[cfg(feature = "testing")]
++                eprintln!("[PROBE] drawn t={:.1} {}:{} theme {:?} gen {generation} here {here} shown {:?}", crate::probe_ms(), spot.spine_index, spot.page, theme, self.shown);
++                #[cfg(any(feature = "testing", feature = "probe"))]
+                 if here {
+                     mark_typography(&self.typography_change, generation, |t| &mut t.drawn_taken);
+                 }
+@@ -1300,7 +1348,7 @@ impl Book {
+                 if here {
+                     self.swap_if_ready();
+                 }
+-                #[cfg(feature = "testing")]
++                #[cfg(any(feature = "testing", feature = "probe"))]
+                 if here {
+                     mark(&self.first_open, |t| &mut t.drawn_taken);
+                 }
+@@ -1368,7 +1416,7 @@ impl Book {
+             self.landed_turn = true;
+         }
+         self.go(next);
+-        #[cfg(feature = "testing")]
++        #[cfg(any(feature = "testing", feature = "probe"))]
+         if landed && self.spine_index() == Some(spine_index) {
+             mark_typography(&self.typography_change, generation, |t| &mut t.landed);
+         }
+@@ -1457,11 +1505,11 @@ struct WorkerOpening {
+     hold: Option<Gate>,
+     /// The tests' hold on rasters.
+     raster_hold: Option<Gate>,
+-    #[cfg(feature = "testing")]
++    #[cfg(any(feature = "testing", feature = "probe"))]
+     first_open: Arc<std::sync::Mutex<FirstOpen>>,
+-    #[cfg(feature = "testing")]
++    #[cfg(any(feature = "testing", feature = "probe"))]
+     theme_change: Arc<std::sync::Mutex<ThemeChange>>,
+-    #[cfg(feature = "testing")]
++    #[cfg(any(feature = "testing", feature = "probe"))]
+     typography_change: Arc<std::sync::Mutex<TypographyChange>>,
+ }
+ 
+@@ -1493,11 +1541,11 @@ struct Worker {
+     /// The pages mounted at the latest ask.
+     mounted: Vec<Spot>,
+     cx: RasterContext,
+-    #[cfg(feature = "testing")]
++    #[cfg(any(feature = "testing", feature = "probe"))]
+     first_open: Arc<std::sync::Mutex<FirstOpen>>,
+-    #[cfg(feature = "testing")]
++    #[cfg(any(feature = "testing", feature = "probe"))]
+     theme_change: Arc<std::sync::Mutex<ThemeChange>>,
+-    #[cfg(feature = "testing")]
++    #[cfg(any(feature = "testing", feature = "probe"))]
+     typography_change: Arc<std::sync::Mutex<TypographyChange>>,
+ }
+ 
+@@ -1541,11 +1589,11 @@ fn run_worker(start: WorkerOpening, jobs: Receiver<Job>, updates: &Sender<Update
+         gate,
+         hold,
+         raster_hold,
+-        #[cfg(feature = "testing")]
++        #[cfg(any(feature = "testing", feature = "probe"))]
+         first_open,
+-        #[cfg(feature = "testing")]
++        #[cfg(any(feature = "testing", feature = "probe"))]
+         theme_change,
+-        #[cfg(feature = "testing")]
++        #[cfg(any(feature = "testing", feature = "probe"))]
+         typography_change,
+     } = start;
+     let send = |update: Update| {
+@@ -1566,7 +1614,7 @@ fn run_worker(start: WorkerOpening, jobs: Receiver<Job>, updates: &Sender<Update
+             return send(Update::Failed(e));
+         }
+     };
+-    #[cfg(feature = "testing")]
++    #[cfg(any(feature = "testing", feature = "probe"))]
+     mark(&first_open, |t| &mut t.publication_opened);
+     let spine_count = book.spine().len();
+     let start_spine = start.spine_index;
+@@ -1579,7 +1627,7 @@ fn run_worker(start: WorkerOpening, jobs: Receiver<Job>, updates: &Sender<Update
+     // the faces of every stylesheet in its manifest, so what a chapter can name doesn't depend on
+     // which chapter is laid out first. The engine is this book's, and ends with it.
+     engine.register_book_fonts(&BookFonts::of(&book), &book);
+-    #[cfg(feature = "testing")]
++    #[cfg(any(feature = "testing", feature = "probe"))]
+     mark(&first_open, |t| &mut t.fonts_registered);
+     let mut w = Worker {
+         book,
+@@ -1597,11 +1645,11 @@ fn run_worker(start: WorkerOpening, jobs: Receiver<Job>, updates: &Sender<Update
+         rasters: VecDeque::new(),
+         mounted: Vec::new(),
+         cx: RasterContext::new(),
+-        #[cfg(feature = "testing")]
++        #[cfg(any(feature = "testing", feature = "probe"))]
+         first_open,
+-        #[cfg(feature = "testing")]
++        #[cfg(any(feature = "testing", feature = "probe"))]
+         theme_change,
+-        #[cfg(feature = "testing")]
++        #[cfg(any(feature = "testing", feature = "probe"))]
+         typography_change,
+     };
+     // One unit of work at a time (a chapter's layout, a page's raster), taking in every job
+@@ -1649,7 +1697,7 @@ impl Worker {
+                 typography,
+                 generation,
+             } => {
+-                #[cfg(feature = "testing")]
++                #[cfg(any(feature = "testing", feature = "probe"))]
+                 {
+                     mark(&self.first_open, |t| &mut t.layout_received);
+                     mark_typography(&self.typography_change, generation, |t| &mut t.layout_received);
+@@ -1671,7 +1719,7 @@ impl Worker {
+                 theme,
+                 mounted,
+             } => {
+-                #[cfg(feature = "testing")]
++                #[cfg(any(feature = "testing", feature = "probe"))]
+                 {
+                     mark(&self.first_open, |t| &mut t.raster_received);
+                     mark_theme(&self.theme_change, theme, |t| &mut t.raster_received);
+@@ -1682,10 +1730,11 @@ impl Worker {
+             // A memory warning frees the glyph cache, and the kept styled blocks (#204): the next
+             // raster builds the one again, the next layout of each chapter parses it again.
+             Job::Trim => {
++                eprintln!("[PROBE] trim t={:.1} kept styled {:?}", crate::probe_ms(), self.styled.keys().collect::<Vec<_>>());
+                 self.cx = RasterContext::new();
+                 self.styled.clear();
+             }
+-            #[cfg(feature = "testing")]
++            #[cfg(any(feature = "testing", feature = "probe"))]
+             Job::Nudge => {}
+         }
+     }
+@@ -1745,10 +1794,10 @@ impl Worker {
+                 self.todo.retain(|&i| i != spine_index);
+                 // The difference counts this lay-out's parses only: it runs on the worker's one
+                 // thread, with nothing else using the engine meanwhile.
+-                #[cfg(feature = "testing")]
++                #[cfg(any(feature = "testing", feature = "probe"))]
+                 let parsed = self.engine.parses();
+                 let chapter = self.lay_out(spine_index, &key);
+-                #[cfg(feature = "testing")]
++                #[cfg(any(feature = "testing", feature = "probe"))]
+                 {
+                     if spine_index == self.opened_at {
+                         mark(&self.first_open, |t| &mut t.paginated);
+@@ -1766,7 +1815,7 @@ impl Worker {
+                 let layers = chapter.pages().iter().map(|p| page_layers(p, &chapter)).collect();
+                 let chapter = Arc::new(chapter);
+                 self.cache.insert(spine_index, key, chapter.clone());
+-                #[cfg(feature = "testing")]
++                #[cfg(any(feature = "testing", feature = "probe"))]
+                 {
+                     if spine_index == self.opened_at {
+                         mark(&self.first_open, |t| &mut t.laid_sent);
+@@ -1780,7 +1829,7 @@ impl Worker {
+                     generation,
+                     chapter,
+                     layers,
+-                    #[cfg(feature = "testing")]
++                    #[cfg(any(feature = "testing", feature = "probe"))]
+                     parses: self.engine.parses() - parsed,
+                 });
+             }
+@@ -1794,12 +1843,15 @@ impl Worker {
+                 let Some(page) = chapter.pages().get(spot.page) else {
+                     return;
+                 };
+-                #[cfg(feature = "testing")]
++                #[cfg(any(feature = "testing", feature = "probe"))]
+                 if spot.spine_index == self.focus {
+                     mark_typography(&self.typography_change, generation, |t| &mut t.raster_received);
+                 }
++                let probe_start = std::time::Instant::now();
++                let probe_images = page.images.len();
+                 let raster = raster(page, key.scale, theme, &mut self.cx, &self.book);
+-                #[cfg(feature = "testing")]
++                eprintln!("[PROBE] raster t={:.1} {}:{} theme {:?} gen {generation} images {} ms {:.2} px {}x{}", crate::probe_ms(), spot.spine_index, spot.page, theme, probe_images, probe_start.elapsed().as_secs_f64() * 1e3, raster.width, raster.height);
++                #[cfg(any(feature = "testing", feature = "probe"))]
+                 {
+                     mark(&self.first_open, |t| &mut t.rastered);
+                     mark_theme(&self.theme_change, theme, |t| &mut t.rastered);
+@@ -1824,6 +1876,13 @@ impl Worker {
+     fn lay_out(&mut self, spine_index: usize, key: &LayoutKey) -> Chapter {
+         #[cfg(feature = "testing")]
+         crate::testing::fault::lay_out_panics(&self.source, spine_index, self.opened_at);
++        // [PROBE] the restyle bypassed: every lay-out parses and cascades again (#212's review).
++        if std::env::var_os("OOK_PROBE_NORESTYLE").is_some() {
++            self.styled.remove(&spine_index);
++        }
++        let probe_kept = self.styled.contains_key(&spine_index);
++        let probe_start = std::time::Instant::now();
++        let probe_styled_ms = std::cell::Cell::new(0.0);
+         let styled = match self.styled.entry(spine_index) {
+             std::collections::hash_map::Entry::Occupied(kept) => kept.into_mut(),
+             std::collections::hash_map::Entry::Vacant(slot) => {
+@@ -1844,10 +1903,19 @@ impl Worker {
+                         .style(failed, &self.book)
+                         .expect("the failed-chapter page parses")
+                 });
++                probe_styled_ms.set(probe_start.elapsed().as_secs_f64() * 1e3);
+                 slot.insert(styled)
+             }
+         };
+-        self.engine.restyle(styled, &key.typography, key.viewport)
++        let chapter = self.engine.restyle(styled, &key.typography, key.viewport);
++        let sp = self.engine.spans();
++        let ms = |d: std::time::Duration| d.as_secs_f64() * 1e3;
++        eprintln!(
++            "[PROBE] layout t={:.1} spine {spine_index} {} style {:.2} apply {:.2} typeset {:.2} paginate {:.2} total {:.2} pages {} viewport {:?} typo {:?}",
++            crate::probe_ms(), if probe_kept { "restyle" } else { "parse" }, probe_styled_ms.get(), ms(sp.apply), ms(sp.typeset), ms(sp.paginate),
++            probe_start.elapsed().as_secs_f64() * 1e3, chapter.pages().len(), key.viewport, key.typography,
++        );
++        chapter
+     }
+ }
+ 
+diff --git a/crates/ook-ui/src/lib.rs b/crates/ook-ui/src/lib.rs
+index ba9e018..5c976ac 100644
+--- a/crates/ook-ui/src/lib.rs
++++ b/crates/ook-ui/src/lib.rs
+@@ -60,7 +60,7 @@ mod theme;
+ #[doc(hidden)]
+ pub use book::Holds;
+ pub use book::{Book, Followed, Opening, Status};
+-#[cfg(feature = "testing")]
++#[cfg(any(feature = "testing", feature = "probe"))]
+ pub use book::{FirstOpen, ThemeChange, TypographyChange};
+ use book::{ImageLayer, OpeningWatch};
+ #[doc(hidden)]
+@@ -377,19 +377,20 @@ pub(crate) fn choose_theme(s: &mut State, theme: Theme, tx: &mut Tx) {
+     if theme == s.settings.theme {
+         return;
+     }
+-    #[cfg(feature = "testing")]
++    #[cfg(any(feature = "testing", feature = "probe"))]
+     let release = std::time::Instant::now();
++    eprintln!("[PROBE] choose-theme t={:.1} {theme:?}", crate::probe_ms());
+     s.settings.theme = theme;
+     library::save_settings(s);
+-    #[cfg(feature = "testing")]
++    #[cfg(any(feature = "testing", feature = "probe"))]
+     let saved = std::time::Instant::now();
+     // Back to the theme on screen before the swap: its kit is the one in use.
+     s.next_kit = (theme != s.drawn).then(|| (theme, theme::kit(theme)));
+-    #[cfg(feature = "testing")]
++    #[cfg(any(feature = "testing", feature = "probe"))]
+     let kit = std::time::Instant::now();
+     if let Some(book) = &mut s.book {
+         book.set_theme(theme);
+-        #[cfg(feature = "testing")]
++        #[cfg(any(feature = "testing", feature = "probe"))]
+         book.mark_app_steps(theme, [release, saved, kit]);
+     }
+     tx.instant();
+@@ -405,15 +406,16 @@ pub(crate) fn choose_typography(s: &mut State, typography: Typography, tx: &mut
+     if typography == s.settings.typography {
+         return;
+     }
+-    #[cfg(feature = "testing")]
++    #[cfg(any(feature = "testing", feature = "probe"))]
+     let release = std::time::Instant::now();
++    eprintln!("[PROBE] choose-typography t={:.1} {typography:?}", crate::probe_ms());
+     s.settings.typography = typography;
+     library::save_settings(s);
+-    #[cfg(feature = "testing")]
++    #[cfg(any(feature = "testing", feature = "probe"))]
+     let saved = std::time::Instant::now();
+     if let Some(book) = &mut s.book {
+         book.set_typography(typography);
+-        #[cfg(feature = "testing")]
++        #[cfg(any(feature = "testing", feature = "probe"))]
+         book.mark_typography_steps([release, saved]);
+     }
+     tx.clear_text_selection();
+@@ -1347,7 +1349,7 @@ fn page_el(book: &Book, current: Spot, spot: Spot, dx: f32, theme: Theme) -> El
+     let mut raster = el().absolute(0.0, 0.0).size(page.width, page.height).a11y_hidden();
+     if let Some(pixels) = book.pixels(spot) {
+         raster = raster.pixels(pixels);
+-        #[cfg(feature = "testing")]
++        #[cfg(any(feature = "testing", feature = "probe"))]
+         if spot == current {
+             book.drew_page();
+             book.drew_page_in(theme);
+diff --git a/crates/ook-ui/src/library.rs b/crates/ook-ui/src/library.rs
+index 1d43d14..9584e23 100644
+--- a/crates/ook-ui/src/library.rs
++++ b/crates/ook-ui/src/library.rs
+@@ -232,7 +232,10 @@ pub(crate) fn save_settings(s: &State) {
+     let Shelf::Open { library, .. } = &s.shelf else {
+         return;
+     };
+-    if let Err(e) = library.save_settings(&s.settings) {
++    let probe_start = std::time::Instant::now();
++    let probe_r = library.save_settings(&s.settings);
++    eprintln!("[PROBE] t={:.1} settings_save_us {:.1}", crate::probe_ms(), probe_start.elapsed().as_secs_f64() * 1e6);
++    if let Err(e) = probe_r {
+         log::warn!("couldn't save the reading settings: {e}");
+     }
+ }
+diff --git a/crates/ook-ui/src/panel.rs b/crates/ook-ui/src/panel.rs
+index c8135f0..6a668d9 100644
+--- a/crates/ook-ui/src/panel.rs
++++ b/crates/ook-ui/src/panel.rs
+@@ -42,6 +42,8 @@ const LABEL_WIDTH: f32 = 96.0;
+ /// resets: while a listbox is open Rune's modal takes every press, key and screen-reader action
+ /// outside it and closes the listbox itself first (#213's review). They're kept so a panel never
+ /// reopens on a listbox left open.
++static PROBE_PANEL_PENDING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
++
+ pub(crate) fn close(s: &mut State) {
+     s.panel_open = false;
+     s.theme_select = SelectState::new();
+@@ -65,6 +67,8 @@ pub(crate) fn settings_el(s: &State, max_height: f32, layer: &mut Vec<El>) -> El
+             if open {
+                 s.toc_open = false;
+             }
++            eprintln!("[PROBE] panel-press t={:.1} open {open}", crate::probe_ms());
++            PROBE_PANEL_PENDING.store(true, std::sync::atomic::Ordering::Relaxed);
+             tx.instant();
+         })
+         .build(kit)
+@@ -85,6 +89,9 @@ pub(crate) fn settings_el(s: &State, max_height: f32, layer: &mut Vec<El>) -> El
+             tx.instant();
+         });
+     let mut listbox = Vec::new();
++    if PROBE_PANEL_PENDING.swap(false, std::sync::atomic::Ordering::Relaxed) {
++        eprintln!("[PROBE] panel-view t={:.1} open {}", crate::probe_ms(), s.panel_open);
++    }
+     if s.panel_open {
+         panel = panel.child(rows(s, max_height, &mut listbox));
+     }
+diff --git a/crates/ook-ui/src/slide.rs b/crates/ook-ui/src/slide.rs
+index b437151..f1eb062 100644
+--- a/crates/ook-ui/src/slide.rs
++++ b/crates/ook-ui/src/slide.rs
+@@ -143,7 +143,7 @@ impl Slide {
+     }
+ 
+     /// Whether it's at rest at 0.
+-    #[cfg(any(test, feature = "testing"))]
++    #[cfg(any(test, feature = "testing", feature = "probe"))]
+     pub(crate) fn at_rest(&self) -> bool {
+         self.motion == Motion::Held { offset: 0.0 }
+     }
+diff --git a/crates/ook-ui/src/strip.rs b/crates/ook-ui/src/strip.rs
+index 2ddf51f..679ed08 100644
+--- a/crates/ook-ui/src/strip.rs
++++ b/crates/ook-ui/src/strip.rs
+@@ -37,6 +37,8 @@ use crate::slide::{REST_PIXELS, SPRING, Slide};
+ /// (`testing::settle`'s) draws the start where the model says one step on. Change it with Rune's.
+ const RUNE_STEP: f64 = 1.0 / 120.0;
+ 
++static PROBE_POLL: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| std::env::var_os("OOK_PROBE_POLL").is_some());
++
+ pub(crate) struct Strip {
+     /// The strip element's offset, `[x, 0]`, which Rune springs with [`SPRING`].
+     live: Live<[f32; 2]>,
+@@ -112,6 +114,9 @@ impl Strip {
+         // A book still loading (or none) keeps the size it had.
+         let size = size.unwrap_or(self.slide.size());
+         let now = tx.clock();
++        if *PROBE_POLL && !self.slide.at_rest() {
++            eprintln!("[PROBE] poll clock {now:.5} offset_px {:.3}", self.slide.sample(now).0 * self.slide.size().1);
++        }
+         if spot != self.shown || size != self.slide.size() {
+             let pages = match (self.shown, spot) {
+                 // A turn accepted in the frame a re-layout lands snaps too: its pages were the old
+@@ -153,6 +158,9 @@ impl Strip {
+         if reduced {
+             return self.land();
+         }
++        if *PROBE_POLL {
++            eprintln!("[PROBE] release clock {:.5} from {:.2} velocity {velocity:.1}", tx.clock(), self.slide.sample(tx.clock()).0);
++        }
+         self.slide.release(velocity, tx.clock() - RUNE_STEP);
+         self.live.set_with_velocity([-self.base, 0.0], [velocity, 0.0]);
+         false
+@@ -161,6 +169,9 @@ impl Strip {
+     /// The page on screen moved `pages` along the strip, and the spring takes it from `start`.
+     fn slide_by(&mut self, pages: isize, start: f64) -> bool {
+         let rebased = self.slide.rebase(pages, start);
++        if *PROBE_POLL {
++            eprintln!("[PROBE] slide pages {pages} start {start:.5} from {:.2} velocity {:.1}", self.slide.sample(start).0, rebased.velocity);
++        }
+         // The page on screen is at `base + live`: the pages move in the element by the turn, less
+         // what the clamp took, and the `Live` carries on from where it's drawn.
+         let (width, _) = self.slide.size();
+@@ -174,6 +185,9 @@ impl Strip {
+     /// Lands the strip at rest, the page on screen at the element's origin. True when the pages
+     /// moved in the element.
+     fn land(&mut self) -> bool {
++        if *PROBE_POLL {
++            eprintln!("[PROBE] land base {:.2}", self.base);
++        }
+         self.slide.snap();
+         self.live.snap([0.0; 2]);
+         std::mem::replace(&mut self.base, 0.0) != 0.0
