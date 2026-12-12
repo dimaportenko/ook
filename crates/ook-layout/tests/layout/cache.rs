@@ -4,12 +4,12 @@ use crate::support;
 
 use std::sync::Arc;
 
-use ook_core::ReadingSettings;
+use ook_core::Typography;
 use ook_layout::{Chapter, ChapterCache, LayoutKey, Viewport};
 
 fn key(width: f32) -> LayoutKey {
     LayoutKey {
-        settings: ReadingSettings::default(),
+        typography: Typography::default(),
         viewport: Viewport { width, height: 860.0 },
         scale: 2.0,
         font_set: 0,

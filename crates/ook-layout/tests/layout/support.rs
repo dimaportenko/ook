@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 
-use ook_core::{Publication, ReadingSettings};
+use ook_core::{Publication, Typography};
 use ook_layout::{
     BlockTree, BookEngine, BookFonts, Chapter, ContentDocument, GlyphRun, ImageBox, NoResources, Page, ReaderEngine,
     ResourceResolver, Segment, Viewport,
@@ -64,14 +64,14 @@ pub fn chapter(bytes: &[u8], viewport: Viewport) -> Chapter {
 /// `document`'s blocks, styled by its stylesheets from `resources`, under default settings.
 pub fn blocks_with(document: ContentDocument<'_>, resources: &dyn ResourceResolver) -> BlockTree {
     ReaderEngine::new()
-        .blocks(document, resources, &ReadingSettings::default())
+        .blocks(document, resources, &Typography::default())
         .expect("the document parses")
 }
 
 /// `document` laid out at `viewport`, styled by its stylesheets from `resources`.
 pub fn chapter_with(document: ContentDocument<'_>, resources: &dyn ResourceResolver, viewport: Viewport) -> Chapter {
     ReaderEngine::new()
-        .paginate(document, resources, &ReadingSettings::default(), viewport)
+        .paginate(document, resources, &Typography::default(), viewport)
         .expect("the document parses")
 }
 

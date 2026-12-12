@@ -3,8 +3,9 @@
 //! here. One **screen** shows at a time: this one while no book is open.
 //!
 //! The database is one connection, owned here on the UI thread (ADR-0006): it's opened the first
-//! time the library shows (a loose book from the command line never touches it) and the list is
-//! read again each time it shows, so a book just closed is first.
+//! time the library shows, or at launch for a loose book from the command line, which reads and
+//! saves the reading settings there and nothing else (#211's review). The list is read again each
+//! time the library shows, so a book just closed is first.
 //!
 //! Add opens the system file picker, and the picked files are imported on the library worker
 //! (`import`, #107), with their progress and then a summary in the header's status line. Add
@@ -14,19 +15,20 @@
 
 use std::collections::HashSet;
 
-use ook_core::Position;
 use ook_core::library::{self, Library};
+use ook_core::{Position, Theme};
 use ook_layout::ImageBox;
 use rune::{
     Align, Cx, El, FileDialogFilesResult, FileDialogOptions, Icon, Key, KeyEvent, Pixels, ScrollSpec, SurfaceFit,
-    TextStyle, Tx, col, el, oklch, row, text,
+    TextStyle, Tx, col, el, row, text,
 };
-use rune_kit::{Button, ButtonVariant, ControlSize, Dialog, IconButton, IconButtonVariant};
+use rune_kit::{Button, ButtonVariant, ControlSize, Dialog, IconButton, IconButtonVariant, Kit};
 
 use crate::book::Opening;
 use crate::covers::Covers;
 use crate::import::{Holds, Imports};
-use crate::{Source, State, ink, kit, paper};
+use crate::theme::{cover_fill, folio, ink, paper, quiet};
+use crate::{Source, State};
 
 /// What the reader is doing on the library screen (#109).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -197,10 +199,38 @@ pub(crate) fn show(s: &mut State) {
     s.book = None;
     s.reading = None;
     s.launch = None;
-    if !matches!(s.shelf, Shelf::Open { .. }) {
-        s.shelf = open(&s.services);
-    }
+    open_store(s);
     reload(s);
+}
+
+/// Opens the library's database if it isn't open, and reads the reading settings from it as it
+/// opens (#203). The library shows it; a loose book opens it at launch too, whenever there's a
+/// data folder (`ook-macos <path>` always has one), so it opens in the saved theme and a change
+/// there is saved (#211's review). With no data folder, or a database that won't open, the
+/// settings are the defaults, kept in memory.
+pub(crate) fn open_store(s: &mut State) {
+    if matches!(s.shelf, Shelf::Open { .. }) {
+        return;
+    }
+    s.shelf = open(&s.services);
+    if let Shelf::Open { library, .. } = &s.shelf {
+        match library.settings() {
+            Ok(settings) => crate::adopt_settings(s, settings),
+            Err(e) => log::warn!("couldn't read the reading settings: {e}; using the defaults"),
+        }
+    }
+}
+
+/// Stores the reading settings (#203): one upsert on this thread's connection, as a position
+/// save is, on each change. With no database open (no data folder) they're kept in memory only.
+/// A write that fails is logged; the next change writes them all again.
+pub(crate) fn save_settings(s: &State) {
+    let Shelf::Open { library, .. } = &s.shelf else {
+        return;
+    };
+    if let Err(e) = library.save_settings(&s.settings) {
+        log::warn!("couldn't save the reading settings: {e}");
+    }
 }
 
 /// Reads the list again. A delete dialog whose book is no longer listed goes back to edit mode
@@ -456,14 +486,6 @@ const PAD: f32 = 16.0;
 const GAP: f32 = 16.0;
 /// A cover is at least this wide: two columns on an iPhone in portrait, more as the window widens.
 const MIN_COVER: f32 = 140.0;
-/// The placeholder cover's tint: a quiet blue-grey on the Day paper.
-fn tint() -> rune::Color {
-    oklch(0.94, 0.012, 250.0)
-}
-fn quiet() -> rune::Color {
-    oklch(0.45, 0.0, 0.0)
-}
-
 /// The library screen: the header, then the grid (or what's there instead), inside the safe
 /// area with the paper filling the whole view.
 pub(crate) fn view(s: &State, cx: &mut Cx<State>) -> El {
@@ -472,13 +494,15 @@ pub(crate) fn view(s: &State, cx: &mut Cx<State>) -> El {
     let band = crate::top_band(cx);
     let (window_width, _) = cx.window_size();
     let width = (window_width - left - right).max(0.0);
+    // Every colour here is the theme's (#203): the screen is drawn in the one `State` shows.
+    let (theme, kit) = (s.theme(), s.kit());
     // The status line takes the room between the heading and the stamp, cut short to fit.
     let status = match s.shelf.status() {
         Some(line) => text(line.to_owned())
             .key("library-status")
             .role("status")
             .font(TextStyle::new(13.0, 400.0))
-            .color(quiet())
+            .color(quiet(theme))
             .truncate()
             .grow(1.0)
             .min_w(0.0),
@@ -500,7 +524,7 @@ pub(crate) fn view(s: &State, cx: &mut Cx<State>) -> El {
                 .variant(ButtonVariant::Ghost)
                 .icon(&rune_kit::glyphs::PLUS)
                 .on_press(add)
-                .build(&kit())
+                .build(kit)
                 .key("library-add")
                 .label("Add books"),
         );
@@ -512,7 +536,7 @@ pub(crate) fn view(s: &State, cx: &mut Cx<State>) -> El {
                 .role("heading")
                 .level(1)
                 .font(TextStyle::new(17.0, 600.0))
-                .color(ink()),
+                .color(ink(theme)),
         )
         .child(status);
     if let Some(stamp) = s.services.build_stamp {
@@ -520,18 +544,25 @@ pub(crate) fn view(s: &State, cx: &mut Cx<State>) -> El {
             text(stamp)
                 .key("build-stamp")
                 .font(TextStyle::new(10.0, 400.0))
-                .color(crate::folio()),
+                .color(folio(theme)),
         );
     }
     let mode = s.shelf.mode();
     if matches!(s.shelf, Shelf::Open { .. }) {
-        header = header.child(edit_toggle(mode));
+        header = header.child(edit_toggle(mode, kit));
     }
     let body = match &s.shelf {
         Shelf::Closed => el().grow(1.0),
-        Shelf::Failed(message) => notice(message.clone()),
-        Shelf::Open { books, .. } if books.is_empty() => notice("No books yet".into()),
-        Shelf::Open { books, covers, .. } => grid(books, covers, width, cx.env().scale, mode != Mode::Browsing),
+        Shelf::Failed(message) => notice(message.clone(), theme),
+        Shelf::Open { books, .. } if books.is_empty() => notice("No books yet".into(), theme),
+        Shelf::Open { books, covers, .. } => grid(
+            books,
+            covers,
+            width,
+            cx.env().scale,
+            mode != Mode::Browsing,
+            (theme, kit),
+        ),
     };
     let screen = col()
         .pin(Some(left), Some(top + band), Some(right), Some(bottom))
@@ -542,18 +573,18 @@ pub(crate) fn view(s: &State, cx: &mut Cx<State>) -> El {
     if let Mode::Deleting(id) = mode
         && let Some(book) = s.shelf.books().iter().find(|b| b.id == id)
     {
-        confirm_dialog(book, &mut layer);
+        confirm_dialog(book, kit, &mut layer);
     }
     el().key("library")
         .w_full()
         .h_full()
-        .fill(paper())
+        .fill(paper(theme))
         .child(screen)
         .children(layer)
 }
 
 /// Edit, or Done while in edit mode: the header's trailing end.
-fn edit_toggle(mode: Mode) -> El {
+fn edit_toggle(mode: Mode, kit: &Kit) -> El {
     let editing = mode != Mode::Browsing;
     Button::new(if editing { "Done" } else { "Edit" })
         .variant(ButtonVariant::Ghost)
@@ -564,15 +595,14 @@ fn edit_toggle(mode: Mode) -> El {
                 s.shelf.clear_status();
             }
         })
-        .build(&kit())
+        .build(kit)
         .key("edit-toggle")
         .label(if editing { "Done" } else { "Edit library" })
 }
 
 /// "Delete book?": a modal over edit mode. It opens on Cancel (`autofocus`), so a slip of Return
 /// costs nothing; Escape or a press outside is Cancel too.
-fn confirm_dialog(book: &library::Book, layer: &mut Vec<El>) {
-    let kit = kit();
+fn confirm_dialog(book: &library::Book, kit: &Kit, layer: &mut Vec<El>) {
     let cancel = |s: &mut State| s.shelf.set_mode(Mode::Editing);
     let footer = row()
         .gap(8.0)
@@ -580,7 +610,7 @@ fn confirm_dialog(book: &library::Book, layer: &mut Vec<El>) {
             Button::new("Cancel")
                 .variant(ButtonVariant::Outline)
                 .on_press(cancel)
-                .build(&kit)
+                .build(kit)
                 .key("delete-cancel")
                 .autofocus(),
         )
@@ -588,7 +618,7 @@ fn confirm_dialog(book: &library::Book, layer: &mut Vec<El>) {
             Button::new("Delete")
                 .variant(ButtonVariant::Danger)
                 .on_press(delete_confirmed)
-                .build(&kit)
+                .build(kit)
                 .key("delete-confirm"),
         );
     Dialog::new("delete-dialog", "Delete book?")
@@ -599,15 +629,15 @@ fn confirm_dialog(book: &library::Book, layer: &mut Vec<El>) {
         .close_button(false)
         .on_close(cancel)
         .footer(footer)
-        .build(&kit, layer);
+        .build(kit, layer);
 }
 
 /// A message in place of the grid, centred.
-fn notice(message: String) -> El {
+fn notice(message: String, theme: Theme) -> El {
     col().key("library-notice").grow(1.0).center().px(24.0).child(
         text(message)
             .font(TextStyle::new(15.0, 400.0))
-            .color(quiet())
+            .color(quiet(theme))
             .wrap()
             .shrink()
             .align(Align::Center),
@@ -617,7 +647,7 @@ fn notice(message: String) -> El {
 /// The covers in rows, as many columns as fit `width` (at least two), scrolling vertically. A
 /// cover is a whole number of device pixels (at `scale`) wide and high, so its art, decoded to
 /// that size, is drawn a pixel to a pixel; what's left over goes to the right margin.
-fn grid(books: &[library::Book], covers: &Covers, width: f32, scale: f32, editing: bool) -> El {
+fn grid(books: &[library::Book], covers: &Covers, width: f32, scale: f32, editing: bool, look: (Theme, &Kit)) -> El {
     let columns = (((width - 2.0 * PAD + GAP) / (MIN_COVER + GAP)).floor() as usize).max(2);
     let cover_width = ((width - 2.0 * PAD - GAP * (columns - 1) as f32) / columns as f32).max(1.0);
     let scale = scale.max(1.0);
@@ -635,7 +665,7 @@ fn grid(books: &[library::Book], covers: &Covers, width: f32, scale: f32, editin
             .gap(GAP)
             .children(chunk.iter().map(|book| {
                 let art = book.cover_name.as_deref().and_then(|name| covers.pixels(name));
-                cover(book, art, size, editing)
+                cover(book, art, size, editing, look)
             }))
     });
     col()
@@ -677,7 +707,13 @@ static TRASH: Icon = Icon {
 /// then, or when it has none, the placeholder: its title and author on a quiet tint. The whole
 /// cover is one button, "Open <title>"; in edit mode it is none (a tap does nothing) and carries a
 /// delete button, "Delete <title>", instead.
-fn cover(book: &library::Book, art: Option<&Pixels>, (width, height): (f32, f32), editing: bool) -> El {
+fn cover(
+    book: &library::Book,
+    art: Option<&Pixels>,
+    (width, height): (f32, f32),
+    editing: bool,
+    (theme, kit): (Theme, &Kit),
+) -> El {
     let id = book.id;
     let mut cover = col()
         .key(cover_key(id))
@@ -687,8 +723,8 @@ fn cover(book: &library::Book, art: Option<&Pixels>, (width, height): (f32, f32)
         .clip_rounded(4.0);
     cover = match art {
         // A cover of another shape is fitted whole, on the tint (`ook_layout::MAX_CROP`).
-        Some(_) => cover.fill(tint()),
-        None => placeholder(cover, book, editing),
+        Some(_) => cover.fill(cover_fill(theme)),
+        None => placeholder(cover, book, editing, theme),
     };
     // The art fills the cover. It's keyed on the cover file's name, so a re-imported cover is a
     // new element, which reports where it's laid out and so asks for its art (`covers`).
@@ -719,7 +755,7 @@ fn cover(book: &library::Book, art: Option<&Pixels>, (width, height): (f32, f32)
         let look = IconButton::new(&TRASH)
             .variant(IconButtonVariant::Danger)
             .control_size(ControlSize::Large)
-            .build(&kit())
+            .build(kit)
             .a11y_hidden()
             .focusable(false);
         cover = cover.child(
@@ -739,19 +775,19 @@ fn cover(book: &library::Book, art: Option<&Pixels>, (width, height): (f32, f32)
 
 /// The placeholder in `cover`: the book's title and author on the tint, with room above the
 /// title for the delete button in edit mode.
-fn placeholder(cover: El, book: &library::Book, editing: bool) -> El {
+fn placeholder(cover: El, book: &library::Book, editing: bool, theme: Theme) -> El {
     let id = book.id;
     let mut cover = cover
         .padding(12.0)
         .gap(6.0)
-        .fill(tint())
+        .fill(cover_fill(theme))
         .pt(if editing { 40.0 } else { 12.0 });
     cover = cover.child(
         text(book.title.clone())
             .key(format!("cover-{id}-title"))
             .a11y_hidden()
             .font(TextStyle::new(15.0, 600.0))
-            .color(ink())
+            .color(ink(theme))
             .wrap()
             .shrink(),
     );
@@ -761,7 +797,7 @@ fn placeholder(cover: El, book: &library::Book, editing: bool) -> El {
                 .key(format!("cover-{id}-author"))
                 .a11y_hidden()
                 .font(TextStyle::new(13.0, 400.0))
-                .color(quiet())
+                .color(quiet(theme))
                 .wrap()
                 .shrink(),
         );
@@ -770,14 +806,14 @@ fn placeholder(cover: El, book: &library::Book, editing: bool) -> El {
 }
 
 /// The book view's way out when its book failed to open: "Back to library".
-pub(crate) fn back_button() -> El {
+pub(crate) fn back_button(kit: &Kit) -> El {
     Button::new("Back to library")
         .variant(ButtonVariant::Outline)
         .on_press(|s: &mut State, tx: &mut Tx| {
             show(s);
             tx.instant();
         })
-        .build(&kit())
+        .build(kit)
         .key("back-to-library")
 }
 

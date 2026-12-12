@@ -6,7 +6,7 @@
 
 use crate::support::{self, BookDocument, VIEWPORT, book_engine, face_of, faces_in_line, faces_of_line};
 
-use ook_core::{ReadingSettings, Theme};
+use ook_core::{Theme, Typography};
 use ook_layout::{BookEngine, BookFonts, Chapter, ContentDocument, RasterContext, ReaderEngine, raster};
 use ook_testkit::{Image, Tolerance, assert_png_golden};
 
@@ -26,7 +26,7 @@ fn open(href: &str) -> BookDocument {
 
 fn lay_out(engine: &mut ReaderEngine, d: &BookDocument) -> Chapter {
     engine
-        .paginate(d.document(), &d.book, &ReadingSettings::default(), VIEWPORT)
+        .paginate(d.document(), &d.book, &Typography::default(), VIEWPORT)
         .expect("the document parses")
 }
 
@@ -73,7 +73,7 @@ fn font_face_family_sets_text() {
         bytes: xhtml,
     };
     let chapter = book_engine(&d.book)
-        .paginate(document, &d.book, &ReadingSettings::default(), VIEWPORT)
+        .paginate(document, &d.book, &Typography::default(), VIEWPORT)
         .unwrap();
     assert_eq!(faces(&chapter, "another case"), [SCRIPT]);
     assert_eq!(faces(&chapter, "by the file"), [LITERATA]);
@@ -199,7 +199,7 @@ fn generic_families_give_reading_font_at_their_place() {
         bytes: xhtml,
     };
     let chapter = book_engine(&d.book)
-        .paginate(document, &d.book, &ReadingSettings::default(), VIEWPORT)
+        .paginate(document, &d.book, &Typography::default(), VIEWPORT)
         .unwrap();
     assert_eq!(faces(&chapter, "system mono"), [PLEX]);
 }
@@ -298,7 +298,7 @@ fn embedded_face_small_caps_real_or_synthesized() {
 fn embedded_font_blocks() {
     let d = open(CHAPTER_1);
     let tree = book_engine(&d.book)
-        .blocks(d.document(), &d.book, &ReadingSettings::default())
+        .blocks(d.document(), &d.book, &Typography::default())
         .unwrap();
     support::snapshot!("embedded_font_blocks", tree.to_string());
 }
@@ -346,7 +346,7 @@ fn synthetic_bold_and_italic_are_drawn() {
         bytes: xhtml,
     };
     let chapter = book_engine(&d.book)
-        .paginate(document, &d.book, &ReadingSettings::default(), VIEWPORT)
+        .paginate(document, &d.book, &Typography::default(), VIEWPORT)
         .unwrap();
     let page = &chapter.pages()[0];
     let r = raster(page, 2.0, Theme::Day, &mut RasterContext::new(), &d.book);
@@ -481,7 +481,7 @@ fn oversized_and_bomb_fonts_fall_back() {
         bytes: xhtml,
     };
     let chapter = engine
-        .paginate(document, &resources, &ReadingSettings::default(), VIEWPORT)
+        .paginate(document, &resources, &Typography::default(), VIEWPORT)
         .unwrap();
     assert_eq!(faces(&chapter, "A bomb"), [LITERATA]);
     assert_eq!(faces(&chapter, "A huge"), [LITERATA]);
@@ -505,7 +505,7 @@ fn faux_bold_carries_to_markers_and_hyphens() {
         height: 860.0,
     };
     let chapter = book_engine(&d.book)
-        .paginate(document, &d.book, &ReadingSettings::default(), narrow)
+        .paginate(document, &d.book, &Typography::default(), narrow)
         .unwrap();
     let page = &chapter.pages()[0];
     let item = &page.segments[0];

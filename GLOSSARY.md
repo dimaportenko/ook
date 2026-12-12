@@ -95,11 +95,11 @@ The macOS **gesture** that moves the window from its top band. It is never also 
 _Avoid_: Titlebar drag
 
 **Surface**:
-Anything drawn over or beside the **page** that takes every press on its own area: the **chrome**, the ToC popover, selection handles, and a panel or sheet. (The macOS window move band is not a surface: it stays the native titlebar drag, and a press during which the window moved is cancelled.) A press on a surface is never a page **gesture**.
+Anything drawn over or beside the **page** that takes every press on its own area: the **chrome**, the ToC popover, the **reading settings panel**, selection handles, and a sheet. (The macOS window move band is not a surface: it stays the native titlebar drag, and a press during which the window moved is cancelled.) A press on a surface is never a page **gesture**.
 _Avoid_: Overlay, layer, modal
 
 **Chrome**:
-The reader's controls in a row at the top of the book screen, above the **page**: close (back to the **library**), the chapter label and the ToC button. Always shown (#198): the page sits below it and is laid out at the height left, and nothing on the page hides it.
+The reader's controls in a row at the top of the book screen, above the **page**: close (back to the **library**), the chapter label, the "Aa" button (the **reading settings panel**) and the ToC button. Always shown (#198): the page sits below it and is laid out at the height left, and nothing on the page hides it.
 _Avoid_: Toolbar, controls, HUD
 
 ## Styling a content document
@@ -120,9 +120,17 @@ _Avoid_: Publisher CSS, book CSS
 The reader's choices (theme, font, size, line height, margins), which always win on every **reader-owned property**.
 _Avoid_: User CSS, preferences
 
+**Reading settings panel**:
+The popover the book header's "Aa" button opens below it, holding the **reading settings**' controls, with the page still in view beside and below it so each change shows as it's made. It's a **surface**, and it and the ToC are never open together.
+_Avoid_: Drawer, sheet, inspector
+
 **Theme**:
-The **reading setting** that picks the colours (Day, Sepia or Night). It paints the whole app, not just the book: library, settings and reader chrome all follow it, and the system's light or dark mode does not.
+The **reading setting** that picks the colours (Day, Sepia or Night): a paper, an ink and an accent. It paints the whole app, not just the book: library, settings and reader chrome all follow it, and the system's light or dark mode does not. The accent tints only the controls; links stay in the ink.
 _Avoid_: Appearance, colour scheme, dark mode
+
+**Reading font**:
+The face the font setting picks to set the book's text: Literata under Publisher (and Old style), or the chosen bundled face. It's what the generic families in a book's `font-family` lists become (`monospace` aside, which is IBM Plex Mono).
+_Avoid_: Body font, default font, book font
 
 **Embedded font**:
 A font the **publication** ships and its stylesheets name. It sets the book's text only under the Publisher font choice; where a book embeds none, or one fails to load, the reading font takes its place.

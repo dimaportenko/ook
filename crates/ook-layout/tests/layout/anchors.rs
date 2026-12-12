@@ -15,7 +15,7 @@ use crate::support;
 use std::cell::RefCell;
 use std::sync::{Arc, LazyLock};
 
-use ook_core::{Publication, ReadingSettings};
+use ook_core::{Publication, Typography};
 use ook_layout::{
     BlockTree, BookEngine, Chapter, ContentDocument, NoResources, ReaderEngine, ResourceResolver, Viewport,
 };
@@ -123,7 +123,7 @@ static DOCUMENTS: LazyLock<Vec<Document>> = LazyLock::new(|| {
                 resources: Resources::Book(book.clone()),
             };
             let has_text = engine
-                .blocks(document.content(), document.resources(), &ReadingSettings::default())
+                .blocks(document.content(), document.resources(), &Typography::default())
                 .is_ok_and(|tree| !tree.text_blocks().is_empty());
             if fixture == "images.epub" || has_text {
                 documents.push(document);
@@ -143,7 +143,7 @@ static DOCUMENTS: LazyLock<Vec<Document>> = LazyLock::new(|| {
 #[derive(Clone, Debug)]
 struct Layout {
     viewport: Viewport,
-    settings: ReadingSettings,
+    settings: Typography,
 }
 
 fn layout() -> impl Strategy<Value = Layout> {
@@ -164,11 +164,11 @@ fn layout() -> impl Strategy<Value = Layout> {
                     width: px(w, dw),
                     height: px(h, dh),
                 },
-                settings: ReadingSettings {
+                settings: Typography {
                     font_size: size * 25,
                     line_height: line * 10,
                     page_margins: margins * 25,
-                    ..ReadingSettings::default()
+                    ..Typography::default()
                 },
             }
         })

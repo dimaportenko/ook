@@ -5,7 +5,7 @@
 
 use crate::support::{self, BookDocument, VIEWPORT, chapter, face_of, faces_in_line};
 
-use ook_core::{ReadingSettings, Theme};
+use ook_core::{Theme, Typography};
 use ook_layout::{BookEngine, Chapter, Glyph, NoResources, Page, RasterContext, ReaderEngine, raster};
 use ook_testkit::{Image, Tolerance, assert_png_golden};
 
@@ -171,7 +171,7 @@ fn missing_char_draws_a_placeholder() {
 fn back_link_arrow_draws_a_glyph_not_a_box() {
     let d = BookDocument::open("links.epub", "epub/text/endnotes.xhtml");
     let chapter = ReaderEngine::new()
-        .paginate(d.document(), &d.book, &ReadingSettings::default(), VIEWPORT)
+        .paginate(d.document(), &d.book, &Typography::default(), VIEWPORT)
         .expect("the document parses");
     let page = (chapter.pages().iter())
         .find(|p| p.text.contains(ARROW))
@@ -276,7 +276,7 @@ fn missing_glyphs_are_listed_by_the_page_that_draws_them() {
 fn missing_glyphs_are_logged_once_per_chapter() {
     let doc = format!(r#"<html xmlns="http://www.w3.org/1999/xhtml"><body><p>{ALEF}{ALEF} x</p></body></html>"#);
     let mut engine = ReaderEngine::new();
-    let settings = ReadingSettings::default();
+    let settings = Typography::default();
     let logs = support::capture_logs(|| {
         for width in [600.0, 400.0] {
             let viewport = ook_layout::Viewport { width, ..VIEWPORT };
@@ -301,7 +301,7 @@ fn missing_glyph_log_is_capped() {
     let doc = format!(r#"<html xmlns="http://www.w3.org/1999/xhtml"><body><p>{chars}</p></body></html>"#);
     let logs = support::capture_logs(|| {
         let mut engine = ReaderEngine::new();
-        let settings = ReadingSettings::default();
+        let settings = Typography::default();
         engine
             .paginate(support::doc(doc.as_bytes()), &NoResources, &settings, VIEWPORT)
             .unwrap();

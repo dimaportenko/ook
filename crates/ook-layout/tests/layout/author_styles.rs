@@ -4,7 +4,7 @@
 
 use crate::support;
 
-use ook_core::{ReadingSettings, Theme};
+use ook_core::{Theme, Typography};
 use ook_layout::prepass::{FontFaceRule, font_faces, prepass};
 use ook_layout::style::{ComputedStyle, TextAlign};
 use ook_layout::{
@@ -20,7 +20,7 @@ fn xhtml(head: &str, body: &str) -> Vec<u8> {
     .into_bytes()
 }
 
-fn tree(bytes: &[u8], resources: &dyn ResourceResolver, settings: &ReadingSettings) -> BlockTree {
+fn tree(bytes: &[u8], resources: &dyn ResourceResolver, settings: &Typography) -> BlockTree {
     let document = ContentDocument {
         href: "text/chapter.xhtml",
         bytes,
@@ -32,14 +32,10 @@ fn tree(bytes: &[u8], resources: &dyn ResourceResolver, settings: &ReadingSettin
 
 /// The styles of the text blocks, by their text.
 fn styles(bytes: &[u8], resources: &dyn ResourceResolver) -> Vec<(String, ComputedStyle)> {
-    styles_under(bytes, resources, &ReadingSettings::default())
+    styles_under(bytes, resources, &Typography::default())
 }
 
-fn styles_under(
-    bytes: &[u8],
-    resources: &dyn ResourceResolver,
-    settings: &ReadingSettings,
-) -> Vec<(String, ComputedStyle)> {
+fn styles_under(bytes: &[u8], resources: &dyn ResourceResolver, settings: &Typography) -> Vec<(String, ComputedStyle)> {
     tree(bytes, resources, settings)
         .text_blocks()
         .iter()
@@ -75,10 +71,10 @@ fn author_important_loses_to_reading_settings() {
     let files = sheet(
         "p { font-size: 3em !important } h1 { font-size: 40px !important } html, body { font-size: 10px !important }",
     );
-    let settings = ReadingSettings {
+    let settings = Typography {
         font_size: 150,
         line_height: 180,
-        ..ReadingSettings::default()
+        ..Typography::default()
     };
     let styles = styles_under(&xhtml(LINK, "<h1>Title</h1><p>Text.</p>"), &files, &settings);
     let body = 16.0 * 1.5;
@@ -122,11 +118,7 @@ fn author_styles_cascade_in_origin_order() {
     let files = sheet("p.x { text-align: right }");
     let head = format!("{LINK}<style>p {{ text-align: center }}</style>");
     let x = style_of(
-        &styles_under(
-            &xhtml(&head, r#"<p class="x">X</p>"#),
-            &files,
-            &ReadingSettings::default(),
-        ),
+        &styles_under(&xhtml(&head, r#"<p class="x">X</p>"#), &files, &Typography::default()),
         "X",
     );
     assert_eq!(
@@ -354,7 +346,7 @@ fn author_body_margins_ignored() {
          p { margin-left: 2em }",
     );
     let bytes = xhtml(LINK, "<p>Text.</p>");
-    let styled = tree(&bytes, &files, &ReadingSettings::default());
+    let styled = tree(&bytes, &files, &Typography::default());
     assert_eq!(styled.body.style.margin, [0.0; 4]);
     assert_eq!(styled.body.style.padding, [0.0; 4]);
     assert_eq!(styled.body.style.border, [0.0; 4]);

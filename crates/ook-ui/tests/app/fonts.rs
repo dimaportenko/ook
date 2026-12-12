@@ -2,7 +2,7 @@
 //! opens, before its first layout, so the first page drawn is already in the book's faces.
 //! Outcomes are read where the platform gets them: the page's pixels as drawn.
 
-use ook_core::{Publication, ReadingSettings, Theme};
+use ook_core::{Publication, Theme, Typography};
 use ook_layout::{
     BookEngine, BookFonts, ContentDocument, RasterContext, ReaderEngine, StylesheetCache, Viewport, raster,
 };
@@ -42,7 +42,7 @@ fn book_fonts_set_the_first_page_drawn() {
             bytes: &bytes,
         };
         let chapter = engine
-            .paginate(document, &book, &ReadingSettings::default(), viewport)
+            .paginate(document, &book, &Typography::default(), viewport)
             .expect("chapter 1 lays out");
         raster(&chapter.pages()[0], 2.0, Theme::Day, &mut RasterContext::new(), &book).rgba
     };
@@ -156,12 +156,12 @@ fn panicking_font_falls_back_and_the_book_opens() {
         bytes: &bytes,
     };
     let chapter = engine
-        .paginate(document, &book, &ReadingSettings::default(), viewport)
+        .paginate(document, &book, &Typography::default(), viewport)
         .unwrap();
     let expected = raster(&chapter.pages()[0], 2.0, Theme::Day, &mut RasterContext::new(), &book).rgba;
     assert!(drawn == expected, "the page is drawn with the good family registered");
     let bare = ReaderEngine::new()
-        .paginate(document, &book, &ReadingSettings::default(), viewport)
+        .paginate(document, &book, &Typography::default(), viewport)
         .unwrap();
     let without = raster(&bare.pages()[0], 2.0, Theme::Day, &mut RasterContext::new(), &book).rgba;
     assert!(drawn != without, "and the good family sets its paragraph");
@@ -182,7 +182,7 @@ fn drawn_by(bytes: &'static [u8], viewport: Viewport, fonts: Option<&StylesheetC
         bytes: &chapter_bytes,
     };
     let chapter = engine
-        .paginate(document, &book, &ReadingSettings::default(), viewport)
+        .paginate(document, &book, &Typography::default(), viewport)
         .unwrap();
     raster(&chapter.pages()[0], 2.0, Theme::Day, &mut RasterContext::new(), &book).rgba
 }

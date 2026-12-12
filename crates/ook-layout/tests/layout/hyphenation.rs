@@ -527,10 +527,10 @@ fn every_break_in_a_marked_word_draws_a_hyphen() {
 #[test]
 fn hanging_hyphen_stays_on_the_page() {
     let d = support::time_machine_chapter_1();
-    let settings = ook_core::ReadingSettings {
+    let settings = ook_core::Typography {
         font_size: 250,
         page_margins: 50,
-        ..ook_core::ReadingSettings::default()
+        ..ook_core::Typography::default()
     };
     let chapter = ook_layout::ReaderEngine::new()
         .paginate(d.document(), &d.book, &settings, support::VIEWPORT)

@@ -571,3 +571,128 @@ fn save_position_timing() {
         at(1.0)
     );
 }
+
+/// Settings saved in a file-backed library read back after it reopens, and the latest save wins
+/// (ook-reader's test, through the library's own connection).
+#[test]
+fn settings_round_trip_and_the_latest_save_wins() {
+    use crate::{FontFamily, ReadingSettings, Theme, Typography};
+    let dir = tempfile::tempdir().expect("temp dir");
+    let library = open(dir.path(), "s");
+    assert_eq!(library.settings().expect("no row yet"), ReadingSettings::default());
+
+    let saved = ReadingSettings {
+        theme: Theme::Night,
+        typography: Typography {
+            font_family: FontFamily::Humanist,
+            font_size: 125,
+            line_height: 170,
+            page_margins: 150,
+            max_line_length: 55,
+        },
+    };
+    library.save_settings(&saved).expect("first save");
+    assert_eq!(library.settings().expect("first read"), saved);
+
+    let latest = ReadingSettings {
+        theme: Theme::Sepia,
+        ..saved
+    };
+    library.save_settings(&latest).expect("second save");
+    drop(library);
+    assert_eq!(open(dir.path(), "s").settings().expect("read after reopening"), latest);
+}
+
+/// ook-reader's test widened (#203): every field falls back to its own default when this build
+/// can't read it (an unknown slug, a number out of range or not stored at all), and the fields
+/// around it keep their stored values.
+#[test]
+fn an_unknown_stored_theme_slug_falls_back_to_the_default() {
+    use crate::{FontFamily, ReadingSettings, Theme, Typography};
+    let dir = tempfile::tempdir().expect("temp dir");
+    let library = open(dir.path(), "s");
+    let stored = ReadingSettings {
+        theme: Theme::Night,
+        typography: Typography {
+            font_family: FontFamily::Sans,
+            font_size: 150,
+            line_height: 180,
+            page_margins: 75,
+            max_line_length: 50,
+        },
+    };
+    let default = ReadingSettings::default();
+    let field = |read: &ReadingSettings, i: usize| match i {
+        0 => format!("{:?}", read.theme),
+        1 => format!("{:?}", read.typography.font_family),
+        2 => read.typography.font_size.to_string(),
+        3 => read.typography.line_height.to_string(),
+        4 => read.typography.page_margins.to_string(),
+        _ => read.typography.max_line_length.to_string(),
+    };
+    let columns = [
+        "theme",
+        "font_family",
+        "font_size",
+        "line_height",
+        "page_margins",
+        "max_line_length",
+    ];
+    let bad = [
+        ("theme", "'chartreuse'"),
+        ("theme", "NULL"),
+        ("font_family", "'comic-sans'"),
+        ("font_size", "500"),
+        ("font_size", "-25"),
+        ("font_size", "NULL"),
+        ("line_height", "99"),
+        ("line_height", "201"),
+        ("page_margins", "25"),
+        ("max_line_length", "1000"),
+    ];
+    let conn = rusqlite::Connection::open(dir.path().join(super::db::DB_FILENAME)).expect("a second connection");
+    for (column, value) in bad {
+        library.save_settings(&stored).expect("seed the row");
+        let sql = format!("UPDATE settings SET {column} = {value} WHERE id = 1");
+        conn.execute(&sql, []).expect("damage the field");
+        let read = library.settings().expect("a damaged field still reads");
+        for (i, name) in columns.iter().enumerate() {
+            let expected = if *name == column { &default } else { &stored };
+            assert_eq!(field(&read, i), field(expected, i), "{name} after {column} = {value}");
+        }
+    }
+}
+
+/// What one settings save costs the UI thread (#203: each change saves, on the UI thread, through
+/// the library's one connection), as `save_position_timing`: 500 saves of changing settings into
+/// a file-backed library, as `just perf` prints them. Gates nothing.
+#[test]
+#[ignore = "timing: `just perf`"]
+fn settings_save_timing() {
+    use crate::{ReadingSettings, Theme};
+    let dir = tempfile::tempdir().expect("temp dir");
+    let library = open(dir.path(), "s");
+    let mut settings = ReadingSettings::default();
+    let mut micros: Vec<u128> = (0..500)
+        .map(|i| {
+            settings.theme = Theme::ALL[i % 3];
+            if i % 2 == 0 {
+                settings.typography.zoom_in();
+            } else {
+                settings.typography.zoom_out();
+            }
+            let start = std::time::Instant::now();
+            library.save_settings(&settings).expect("save");
+            start.elapsed().as_micros()
+        })
+        .collect();
+    micros.sort_unstable();
+    let at = |q: f64| micros[((micros.len() - 1) as f64 * q) as usize];
+    println!(
+        "save_settings: median {} µs, p95 {} µs, p99 {} µs, max {} µs (500 saves)",
+        at(0.5),
+        at(0.95),
+        at(0.99),
+        at(1.0)
+    );
+}

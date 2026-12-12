@@ -492,7 +492,7 @@ fn league_blocks() -> Vec<String> {
         bytes: &bytes,
     };
     let tree = ook_layout::ReaderEngine::new()
-        .blocks(document, &book, &ook_core::ReadingSettings::default())
+        .blocks(document, &book, &ook_core::Typography::default())
         .expect("the chapter parses");
     tree.text_blocks().iter().map(|b| b.text.clone()).collect()
 }
@@ -721,7 +721,7 @@ fn focus(rt: &Runtime<ook_ui::State>) -> Option<&str> {
 
 /// Presses Tab until the page on screen has focus: the chrome's buttons come before it (#198).
 fn tab_to_page(rt: &mut Runtime<ook_ui::State>) {
-    for _ in 0..3 {
+    for _ in 0..4 {
         press(rt, Key::Tab, false);
         if focus(rt).is_some_and(|k| k.starts_with("page-")) {
             return;
@@ -737,11 +737,11 @@ fn tab_to_page(rt: &mut Runtime<ook_ui::State>) {
 fn tab_reaches_only_the_page_on_screen() {
     // The Red-Headed League's first page: the previous chapter's last pages are mounted before
     // it in the strip, and its next pages after it.
-    let cycle = ["chrome-close", "chrome-toc", "page-0"];
+    let cycle = ["chrome-close", "chrome-settings", "chrome-toc", "page-0"];
     for shift in [false, true] {
         let (mut rt, _) = league();
         let mut seen = Vec::new();
-        for _ in 0..6 {
+        for _ in 0..8 {
             press(&mut rt, Key::Tab, shift);
             seen.push(focus(&rt).unwrap_or("nothing").to_owned());
         }
@@ -1902,7 +1902,7 @@ fn chapter_at(spine: usize, (width, height): (f32, f32)) -> ook_layout::Chapter 
         .paginate(
             document,
             &book,
-            &ook_core::ReadingSettings::default(),
+            &ook_core::Typography::default(),
             ook_layout::Viewport { width, height },
         )
         .expect("the chapter lays out")

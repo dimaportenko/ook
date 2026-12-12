@@ -10,5 +10,7 @@ mod layout_worker;
 mod library;
 mod links;
 mod opening;
+mod settings;
+mod theme;
 mod turns;
 mod wheel;

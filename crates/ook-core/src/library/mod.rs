@@ -230,6 +230,18 @@ impl Library {
         self.db.save_position(book_id, position, now)
     }
 
+    /// Stores the reading settings, replacing the last ones (#203): one upsert on this connection,
+    /// on the UI thread, as a position save is.
+    pub fn save_settings(&self, settings: &crate::ReadingSettings) -> Result<(), Error> {
+        self.db.save_settings(settings)
+    }
+
+    /// The stored reading settings, or the defaults before the first save. A field this build
+    /// can't read (an unknown slug, a number out of range) is that field's default.
+    pub fn settings(&self) -> Result<crate::ReadingSettings, Error> {
+        Ok(self.db.settings()?.unwrap_or_default())
+    }
+
     /// The book's stored position, if it has one. An anchor that doesn't parse reads as its
     /// chapter's start.
     pub fn position(&self, book_id: i64) -> Result<Option<Position>, Error> {
