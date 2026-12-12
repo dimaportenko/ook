@@ -49,6 +49,7 @@ mod gesture;
 mod import;
 mod library;
 mod panel;
+mod settings_screen;
 mod slide;
 mod stepper;
 mod strip;
@@ -65,6 +66,7 @@ use book::{ImageLayer, OpeningWatch};
 #[doc(hidden)]
 pub use gate::Gate;
 use gesture::{Arbiter, Input, LinkAt, Phase, Pointer, Verdict};
+pub use settings_screen::NOTICES;
 
 /// Unix seconds now: the wall clock in the apps (`ook_core::clock::now_secs`), a settable one in
 /// tests (`testing::TestLibrary`), so no test reads the wall clock.
@@ -249,6 +251,9 @@ pub struct State {
     toc_open: bool,
     /// Whether the reading settings panel is open (below the chrome, #203). Never with the ToC.
     panel_open: bool,
+    /// The Settings screen (#206): `Some` while it's the screen, in place of the library. Never
+    /// with a book open.
+    settings_screen: Option<settings_screen::Screen>,
     /// The panel's Theme picker: whether its listbox is open.
     theme_select: SelectState,
     /// The panel's Font picker (#205): whether its listbox is open.
@@ -299,6 +304,7 @@ impl State {
             wake: None,
             toc_open: false,
             panel_open: false,
+            settings_screen: None,
             theme_select: SelectState::new(),
             font_select: SelectState::new(),
             settings: ReadingSettings::default(),
@@ -507,6 +513,15 @@ const SCENES: &[Scene] = &[
         library::show(s);
         library::edit_scene(s, true);
     }),
+    // The Settings screen (#206): as it opens (a narrow window shows the list of sections, a wide
+    // one the Reader theme), then each section open.
+    ("settings", |s| settings_screen::scene(s, None)),
+    ("settings-reader-theme", |s| {
+        settings_screen::scene(s, Some(settings_screen::Section::ReaderTheme))
+    }),
+    ("settings-acknowledgements", |s| {
+        settings_screen::scene(s, Some(settings_screen::Section::Acknowledgements))
+    }),
     ("library-night", |s| {
         library::show(s);
         adopt_settings(s, theme_only(Theme::Night));
@@ -658,7 +673,11 @@ const LABEL_RISE: f32 = 20.0;
 /// screen's): they go on to whatever has focus, and open, turn and swallow nothing.
 fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if s.book.is_none() {
-        return library::on_key(s, ev);
+        return if s.settings_screen.is_some() {
+            settings_screen::on_key(s, ev, tx)
+        } else {
+            library::on_key(s, ev)
+        };
     }
     let Some(delta) = turn_delta(ev) else { return false };
     step(s, Input::TurnKey(delta), tx);
@@ -948,7 +967,11 @@ fn focus_follows(s: &State, tx: &mut Tx) {
 /// comes before the page in the accessibility order. With no book open the screen is the library.
 fn view(s: &State, cx: &mut Cx<State>) -> El {
     let Some(book) = &s.book else {
-        return library::view(s, cx);
+        return if s.settings_screen.is_some() {
+            settings_screen::view(s, cx)
+        } else {
+            library::view(s, cx)
+        };
     };
     // `poll` runs before the view, so a change of the setting reaches the strip a frame late:
     // the turn of that frame slides (or lands) as the old setting said. Rune's own reader is

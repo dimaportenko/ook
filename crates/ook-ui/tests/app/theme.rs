@@ -11,20 +11,20 @@ use rune::{GesturePhase, Key, StatusBarStyle, WheelEvent};
 use crate::settings::{Rt, at, centre_of, click, league, open_panel, panel_open, press, tap, toc_open};
 
 /// The view as drawn at `scale`: its width and RGBA bytes.
-fn capture(rt: &mut Rt, root: &str) -> (usize, Vec<u8>) {
+pub(crate) fn capture(rt: &mut Rt, root: &str) -> (usize, Vec<u8>) {
     let pixels = rt.capture_subtree_pixels(root).expect("the view draws");
     let (w, _, rgba) = pixels.to_rgba().expect("CPU pixels");
     (w as usize, rgba)
 }
 
 /// The colour at window point `(x, y)` of a capture at `scale`.
-fn pixel((w, rgba): &(usize, Vec<u8>), scale: f32, (x, y): (f32, f32)) -> [u8; 3] {
+pub(crate) fn pixel((w, rgba): &(usize, Vec<u8>), scale: f32, (x, y): (f32, f32)) -> [u8; 3] {
     let i = (((y * scale) as usize) * w + (x * scale) as usize) * 4;
     [rgba[i], rgba[i + 1], rgba[i + 2]]
 }
 
 /// The theme whose paper `rgb` is (within rounding), or `None`.
-fn paper_of(rgb: [u8; 3]) -> Option<Theme> {
+pub(crate) fn paper_of(rgb: [u8; 3]) -> Option<Theme> {
     Theme::ALL.into_iter().find(|t| {
         let paper = t.colors().0;
         (0..3).all(|c| rgb[c].abs_diff(paper[c]) <= 2)
@@ -77,7 +77,7 @@ fn pick(rt: &mut Rt, theme: Theme) {
 }
 
 /// Runs `seconds` of virtual time at 60 Hz, asserting nothing asks for a frame.
-fn assert_still_for(rt: &mut Rt, seconds: f64, what: &str) {
+pub(crate) fn assert_still_for(rt: &mut Rt, seconds: f64, what: &str) {
     for frame in 0..(seconds * 60.0) as usize {
         rt.frame(1.0 / 60.0);
         assert!(
@@ -89,7 +89,7 @@ fn assert_still_for(rt: &mut Rt, seconds: f64, what: &str) {
 }
 
 /// Runs out rune-kit's press, fade and listbox springs (the listbox's opening takes about 0.7 s).
-fn run_out(rt: &mut Rt) {
+pub(crate) fn run_out(rt: &mut Rt) {
     for _ in 0..60 {
         rt.frame(1.0 / 60.0);
     }

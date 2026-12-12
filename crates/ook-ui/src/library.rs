@@ -445,6 +445,14 @@ fn open_book(s: &mut State, id: i64, tx: &mut Tx) {
     s.reading = Some(Reading { id, stored });
 }
 
+/// The gear was pressed: the Settings screen takes the window (#206). Opening it leaves edit mode
+/// (as Add does), and the status line stays for when the reader comes back.
+pub(crate) fn open_settings(s: &mut State, tx: &mut Tx) {
+    s.shelf.set_mode(Mode::Browsing);
+    crate::settings_screen::open(s);
+    tx.instant();
+}
+
 /// Escape on the library, when nothing has taken it: leaves edit mode. (The delete dialog takes
 /// the first Escape itself, as a surface.) Returns whether it was used.
 pub(crate) fn on_key(s: &mut State, ev: &KeyEvent) -> bool {
@@ -551,6 +559,9 @@ pub(crate) fn view(s: &State, cx: &mut Cx<State>) -> El {
     if matches!(s.shelf, Shelf::Open { .. }) {
         header = header.child(edit_toggle(mode, kit));
     }
+    // The gear is last, as in ook-reader's header. It's there whatever the library's state: the
+    // settings work without a database (kept in memory).
+    header = header.child(crate::settings_screen::gear_button(kit));
     let body = match &s.shelf {
         Shelf::Closed => el().grow(1.0),
         Shelf::Failed(message) => notice(message.clone(), theme),

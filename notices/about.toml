@@ -1,0 +1,25 @@
+# cargo-about's configuration for the Rust crates' part of NOTICES.txt (#170, #206). `just notices`
+# runs it (scripts/notices.sh) and scripts/notices.py assembles the file from its JSON.
+#
+# No `targets`: every crate in Cargo.lock gets an entry, whatever platform or dev/build role pulled
+# it in. A superset of what ships is harmless; a gap is not (the guard in
+# crates/ook-ui/tests/app/notices.rs compares against Cargo.lock).
+#
+# MIT is listed first, so a crate that is "MIT OR Apache-2.0" gets its MIT file, which carries the
+# copyright holder; the Apache-2.0 text names none.
+accepted = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "BSL-1.0",
+    "ISC",
+    "MPL-2.0",
+    "Unicode-3.0",
+    "Zlib",
+]
+# Our own crates (publish = false) are read too; notices.py leaves them out.
+private = { ignore = false }
+ignore-build-dependencies = false
+ignore-dev-dependencies = false

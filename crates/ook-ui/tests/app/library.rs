@@ -310,11 +310,18 @@ fn turn_keys_do_nothing_on_the_library() {
     assert!(rect(&rt, &cover(ids[0]))[1] < top, "Page Down didn't reach the grid");
 
     let mut rt = mac(&library);
-    // The header's buttons come first in the focus order, Add then Edit, then the covers.
+    // The header's buttons come first in the focus order, Add, Edit, then Settings (#206), then
+    // the covers.
     key(&mut rt, Key::Tab);
     assert_eq!(rt.presented_focus_key(), Some("library-add"), "Tab reaches Add first");
     key(&mut rt, Key::Tab);
     assert_eq!(rt.presented_focus_key(), Some("edit-toggle"), "Edit comes after Add");
+    key(&mut rt, Key::Tab);
+    assert_eq!(
+        rt.presented_focus_key(),
+        Some("library-settings"),
+        "Settings comes after Edit"
+    );
     key(&mut rt, Key::Tab);
     let focused = rt.presented_focus_key().map(str::to_owned);
     assert_eq!(
@@ -924,8 +931,8 @@ fn tab_then_space_deletes_through_the_dialog() {
     let library = TestLibrary::new();
     let (first, second) = two_books(&library);
     let mut rt = mac(&library);
-    // All by keyboard: Tab past Add to Edit, Space enters edit mode, Tab on to the first delete
-    // button.
+    // All by keyboard: Tab past Add to Edit, Space enters edit mode, Tab past Settings (#206) on to
+    // the first delete button.
     key_rest(&mut rt, Key::Tab);
     assert_eq!(rt.presented_focus_key(), Some("library-add"));
     key_rest(&mut rt, Key::Tab);
@@ -935,6 +942,8 @@ fn tab_then_space_deletes_through_the_dialog() {
         rt.presented(&delete_badge(first)).is_some(),
         "Space on Edit didn't enter edit mode"
     );
+    key_rest(&mut rt, Key::Tab);
+    assert_eq!(rt.presented_focus_key(), Some("library-settings"));
     key_rest(&mut rt, Key::Tab);
     assert_eq!(
         rt.presented_focus_key(),
