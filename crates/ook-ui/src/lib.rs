@@ -251,6 +251,8 @@ pub struct State {
     panel_open: bool,
     /// The panel's Theme picker: whether its listbox is open.
     theme_select: SelectState,
+    /// The panel's Font picker (#205): whether its listbox is open.
+    font_select: SelectState,
     /// The reading settings (#203): read from the library's database as it opens (at launch,
     /// whenever there's a data folder), else the defaults, kept in memory; saved on each change.
     settings: ReadingSettings,
@@ -298,6 +300,7 @@ impl State {
             toc_open: false,
             panel_open: false,
             theme_select: SelectState::new(),
+            font_select: SelectState::new(),
             settings: ReadingSettings::default(),
             drawn: Theme::default(),
             kit: theme::kit(Theme::default()),
@@ -463,8 +466,7 @@ fn open(s: &mut State, opening: Result<Opening, String>, tx: &mut Tx) {
         Err(message) => Book::failed(message, s.settings.theme),
     });
     s.toc_open = false;
-    s.panel_open = false;
-    s.theme_select = SelectState::new();
+    panel::close(s);
     // The old book's page took its selection with it.
     s.selection_heard = false;
     // A press held across Close and the reopen would otherwise end on the new book's page as

@@ -526,7 +526,7 @@ idpf-jlreq-in-english	U+033B	1
 idpf-jlreq-in-english	U+033C	1
 idpf-jlreq-in-english	U+033D	1
 idpf-jlreq-in-english	U+0361	1
-idpf-jlreq-in-english	U+2016	3
+idpf-jlreq-in-english	U+2016	2
 idpf-jlreq-in-english	U+2025	11
 idpf-jlreq-in-english	U+203B	1
 idpf-jlreq-in-english	U+203C	1
@@ -584,7 +584,7 @@ idpf-jlreq-in-english	U+2225	2
 idpf-jlreq-in-english	U+2226	2
 idpf-jlreq-in-english	U+2227	3
 idpf-jlreq-in-english	U+2228	3
-idpf-jlreq-in-english	U+2229	5
+idpf-jlreq-in-english	U+2229	2
 idpf-jlreq-in-english	U+222A	5
 idpf-jlreq-in-english	U+222C	2
 idpf-jlreq-in-english	U+222E	1
@@ -710,8 +710,8 @@ idpf-jlreq-in-english	U+260E	2
 idpf-jlreq-in-english	U+2616	1
 idpf-jlreq-in-english	U+2617	1
 idpf-jlreq-in-english	U+261E	2
-idpf-jlreq-in-english	U+2640	3
-idpf-jlreq-in-english	U+2642	3
+idpf-jlreq-in-english	U+2640	2
+idpf-jlreq-in-english	U+2642	2
 idpf-jlreq-in-english	U+2660	2
 idpf-jlreq-in-english	U+2661	2
 idpf-jlreq-in-english	U+2662	2
@@ -2226,14 +2226,11 @@ idpf-linear-algebra	U+211B	160
 idpf-linear-algebra	U+211D	12
 idpf-linear-algebra	U+2124	9
 idpf-linear-algebra	U+2130	91
-idpf-linear-algebra	U+21D0	23
-idpf-linear-algebra	U+21D2	54
 idpf-linear-algebra	U+21D4	16
 idpf-linear-algebra	U+2208	353
 idpf-linear-algebra	U+2209	25
 idpf-linear-algebra	U+2217	330
 idpf-linear-algebra	U+2218	128
-idpf-linear-algebra	U+2229	11
 idpf-linear-algebra	U+222A	15
 idpf-linear-algebra	U+223C	1
 idpf-linear-algebra	U+2245	1
@@ -2247,8 +2244,6 @@ idpf-linear-algebra	U+22A0	138
 idpf-linear-algebra	U+22C6	13
 idpf-linear-algebra	U+22EE	26
 idpf-linear-algebra	U+22EF	264
-idpf-linear-algebra	U+25B4	8
-idpf-linear-algebra	U+2666	12
 idpf-mahabharata	U+0901	288
 idpf-mahabharata	U+0902	152868
 idpf-mahabharata	U+0903	103085

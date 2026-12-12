@@ -467,9 +467,13 @@ pub enum FamilyName {
     /// A family name, quoted or not, as written: an `@font-face` family the book embeds, or a
     /// system font, which is skipped (ADR-0001).
     Named(String),
-    /// A generic family that stands for the reading font: `serif`, `sans-serif`, `cursive`,
-    /// `fantasy`, `system-ui` and the other generics but one.
+    /// A generic family that stands for the reading font: `serif`, `cursive`, `fantasy` and the
+    /// other generics but the sans and monospace ones.
     Reading,
+    /// The generic `sans-serif` (or `system-ui`, `ui-sans-serif`): Source Sans 3 under the
+    /// Publisher font choice (#201's decision 3, ADR-0002's slice-8 addendum), as WebKit gave
+    /// ook-reader the system sans.
+    Sans,
     /// The generic `monospace` (or `ui-monospace`): IBM Plex Mono (ADR-0002's addendum).
     Monospace,
 }
@@ -500,6 +504,7 @@ impl FontFamilies {
                 [w] if w.eq_ignore_ascii_case("monospace") || w.eq_ignore_ascii_case("ui-monospace") => {
                     FamilyName::Monospace
                 }
+                [w] if SANS_FAMILIES.iter().any(|g| w.eq_ignore_ascii_case(g)) => FamilyName::Sans,
                 [w] if GENERIC_FAMILIES.iter().any(|g| w.eq_ignore_ascii_case(g)) => FamilyName::Reading,
                 _ => FamilyName::Named(words.join(" ")),
             });
@@ -523,16 +528,16 @@ impl FontFamilies {
     }
 }
 
-/// CSS's generic families other than `monospace` and `ui-monospace` (CSS Fonts 4): each is the
+/// CSS's sans generic families (CSS Fonts 4): each is Source Sans 3 under Publisher.
+const SANS_FAMILIES: &[&str] = &["sans-serif", "system-ui", "ui-sans-serif"];
+
+/// CSS's other generic families but `monospace` and `ui-monospace` (CSS Fonts 4): each is the
 /// reading font.
 const GENERIC_FAMILIES: &[&str] = &[
     "serif",
-    "sans-serif",
     "cursive",
     "fantasy",
-    "system-ui",
     "ui-serif",
-    "ui-sans-serif",
     "ui-rounded",
     "math",
     "emoji",
@@ -540,7 +545,8 @@ const GENERIC_FAMILIES: &[&str] = &[
 ];
 
 impl fmt::Display for FontFamilies {
-    /// As a list: `"OldStandard", serif, monospace` (every generic but `monospace` is `serif`).
+    /// As a list: `"OldStandard", serif, sans-serif, monospace` (every generic but the sans
+    /// ones and `monospace` is `serif`).
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         for (i, family) in self.iter().enumerate() {
             if i > 0 {
@@ -549,6 +555,7 @@ impl fmt::Display for FontFamilies {
             match family {
                 FamilyName::Named(name) => write!(f, "{name:?}")?,
                 FamilyName::Reading => write!(f, "serif")?,
+                FamilyName::Sans => write!(f, "sans-serif")?,
                 FamilyName::Monospace => write!(f, "monospace")?,
             }
         }

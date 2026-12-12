@@ -2,12 +2,16 @@
 //! subset and renamed "Ook Fixture Script", a script that looks nothing like Literata) as
 //! IDPF-obfuscated WOFF2, WOFF, Adobe-obfuscated TTF, a TTF with real small caps ("Ook Fixture
 //! Caps"), a corrupt file and one under DRM, named by `@font-face` families in its stylesheets.
-//! Each test asserts which face draws the chars of a line: the run's font's own family name.
+//! Each test asserts which face draws the chars of a line: the run's font's own family name. The
+//! font choice's tests (#205) are at the end.
 
-use crate::support::{self, BookDocument, VIEWPORT, book_engine, face_of, faces_in_line, faces_of_line};
+use crate::support::{self, BookDocument, VIEWPORT, book_engine, face_of, faces_in_line, faces_of_line, fixture};
 
-use ook_core::{Theme, Typography};
-use ook_layout::{BookEngine, BookFonts, Chapter, ContentDocument, RasterContext, ReaderEngine, raster};
+use ook_core::{FontFamily, Theme, Typography};
+use ook_layout::{
+    BookEngine, BookFonts, Chapter, ContentDocument, GlyphRun, NoResources, RasterContext, ReaderEngine, Viewport,
+    raster,
+};
 use ook_testkit::{Image, Tolerance, assert_png_golden};
 
 const SCRIPT: &str = "Ook Fixture Script";
@@ -184,10 +188,8 @@ fn font_family_list_is_a_fallback_stack_in_its_order() {
 #[test]
 fn generic_families_give_reading_font_at_their_place() {
     let chapter = chapter_1();
-    // `"Fixture Nowhere", sans-serif, "Fixture WOFF"`: a family the book doesn't embed is
-    // skipped; `sans-serif` is the reading font, there.
-    assert_eq!(face_of_char(&chapter, "who has taken", 'w'), LITERATA);
-    assert_eq!(face_of_char(&chapter, "who has taken", KA), SCRIPT);
+    // `serif, "Fixture WOFF"` is in `font_family_list_is_a_fallback_stack_in_its_order`, and
+    // `sans-serif` (Source Sans 3 since #205) in `publisher_sans_serif_is_source_sans`.
     // `monospace, "Fixture WOFF"`: Plex Mono at its place.
     assert_eq!(face_of_char(&chapter, "no objection", 'o'), PLEX);
     assert_eq!(face_of_char(&chapter, "hearing it", KA), SCRIPT);
@@ -522,5 +524,362 @@ fn faux_bold_carries_to_markers_and_hyphens() {
     assert!(
         hyphens.iter().all(|h| face_of(h) == SCRIPT && h.embolden),
         "{hyphens:?}"
+    );
+}
+
+// The font choice (#205, ADR-0002's slice-8 addendum): a bundled face leads every non-monospace
+// run, the book's embedded families after it per character; monospace text keeps its Publisher
+// stack; under Publisher `sans-serif` is Source Sans 3.
+
+const CHARTER: &str = "Charter";
+const SOURCE_SANS: &str = "Source Sans 3";
+const FIRA: &str = "Fira Sans";
+
+/// Each chosen face and the family that sets it.
+const CHOSEN: [(FontFamily, &str); 4] = [
+    (FontFamily::OldStyle, LITERATA),
+    (FontFamily::Modern, CHARTER),
+    (FontFamily::Sans, SOURCE_SANS),
+    (FontFamily::Humanist, FIRA),
+];
+
+fn under(font_family: FontFamily) -> Typography {
+    Typography {
+        font_family,
+        ..Typography::default()
+    }
+}
+
+/// A content document on its own (no book), laid out under `typography`.
+fn alone(xhtml: &[u8], typography: &Typography) -> Chapter {
+    ReaderEngine::new()
+        .paginate(support::doc(xhtml), &NoResources, typography, VIEWPORT)
+        .expect("the document parses")
+}
+
+/// `xhtml` as a document of the embedded-font book (its stylesheet linked), laid out under
+/// `typography` by an engine with the book's fonts registered.
+fn in_book(xhtml: &str, typography: &Typography) -> Chapter {
+    let d = open(CHAPTER_1);
+    let document = ContentDocument {
+        href: CHAPTER_1,
+        bytes: xhtml.as_bytes(),
+    };
+    book_engine(&d.book)
+        .paginate(document, &d.book, typography, VIEWPORT)
+        .expect("the document parses")
+}
+
+/// Chapter 1 of the embedded-font book under `typography`.
+fn chapter_1_under(typography: &Typography) -> Chapter {
+    let d = open(CHAPTER_1);
+    book_engine(&d.book)
+        .paginate(d.document(), &d.book, typography, VIEWPORT)
+        .expect("the document parses")
+}
+
+/// Each source char the chapter's runs draw (by its element and offset), with its face.
+fn char_faces(chapter: &Chapter) -> Vec<(String, (String, usize))> {
+    (chapter.pages().iter())
+        .flat_map(|p| &p.runs)
+        .flat_map(|r| {
+            r.source
+                .clone()
+                .map(move |at| (face_of(r), (format!("{:?}", r.path), at)))
+        })
+        .collect()
+}
+
+/// The source chars set in Plex Mono.
+fn plex_chars(chapter: &Chapter) -> std::collections::BTreeSet<(String, usize)> {
+    (char_faces(chapter).into_iter())
+        .filter(|(f, _)| f == PLEX)
+        .map(|(_, at)| at)
+        .collect()
+}
+
+#[test]
+fn chosen_face_sets_every_non_monospace_run() {
+    // `inline.xhtml`: headings, small caps, figures, sub- and superscripts, right-to-left
+    // blocks, and `pre`, `code` and a `monospace` list (Plex Mono, below). Its `.notmono` code
+    // names `Georgia, serif`: the chosen face sets it too.
+    let xhtml = fixture("inline.xhtml");
+    let mono = plex_chars(&alone(&xhtml, &Typography::default()));
+    assert!(!mono.is_empty());
+    for (choice, face) in CHOSEN {
+        let chars = char_faces(&alone(&xhtml, &under(choice)));
+        let other: Vec<_> = (chars.iter())
+            .filter(|(f, at)| f != face && !(f == PLEX && mono.contains(at)))
+            .collect();
+        assert!(other.is_empty(), "{choice:?}: chars not in {face}: {other:?}");
+        assert!(chars.iter().any(|(f, _)| f == face), "{choice:?}");
+    }
+    // In a book: a run whose list names an embedded family (`"Times New Roman", Times,
+    // "Fixture WOFF", serif`) is set in the chosen face, not the family.
+    for (choice, face) in CHOSEN {
+        let chapter = chapter_1_under(&under(choice));
+        assert_eq!(faces(&chapter, "Mrs. Long has just"), [face], "{choice:?}");
+        assert_eq!(faces(&chapter, "truth universally"), [face], "{choice:?}");
+    }
+}
+
+#[test]
+fn embedded_families_follow_a_chosen_face_per_character() {
+    // `serif, "Fixture WOFF"`, and `"Fixture Nowhere", sans-serif, "Fixture WOFF"`: Ӄ is in
+    // the fixture face, not in Literata or Charter, so under Old style and Modern it comes from
+    // the embedded family after the chosen face. Source Sans 3 and Fira Sans have it: the
+    // chosen face sets it.
+    for (choice, face) in CHOSEN {
+        let chapter = chapter_1_under(&under(choice));
+        for line in ["no answer", "who has taken"] {
+            assert_eq!(face_of_char(&chapter, line, 'a'), face, "{choice:?}: {line}");
+            let ka = if matches!(choice, FontFamily::Sans | FontFamily::Humanist) {
+                face
+            } else {
+                SCRIPT
+            };
+            assert_eq!(face_of_char(&chapter, line, KA), ka, "{choice:?}: {line}");
+        }
+    }
+    // Only the run's own list: a family the book embeds but the run doesn't name never fills in,
+    // and Literata does (after it, Plex Mono).
+    let xhtml = r#"<html xmlns="http://www.w3.org/1999/xhtml"><head><link rel="stylesheet" href="../css/book.css"/></head><body>
+<p style="font-family: serif">Not named Ӄ.</p>
+<p style="font-family: 'Fixture Nowhere', 'Fixture WOFF', 'Fixture Late', serif">Named twice Ӄ ж ↗.</p>
+</body></html>"#;
+    let chapter = in_book(xhtml, &under(FontFamily::Modern));
+    assert!(
+        chapter.missing_glyphs().contains_key(&KA),
+        "a missing glyph in the run that doesn't name the family"
+    );
+    let named = faces_in_line(&chapter, "Named twice");
+    let face = |c: char| named.iter().find(|(d, _)| *d == c).unwrap().1.clone();
+    assert_eq!(face('N'), CHARTER);
+    assert_eq!(face(KA), SCRIPT, "the first embedded family in the list");
+    assert_eq!(face('ж'), LITERATA, "Charter and the fixture face lack it");
+    assert_eq!(face('↗'), PLEX, "Literata lacks it");
+}
+
+#[test]
+fn monospace_stays_plex_under_every_choice() {
+    // `inline.xhtml`'s `pre`, `code`, `kbd` and `"Courier New", Courier, monospace` span: the
+    // same runs in Plex Mono as under Publisher, whatever the choice.
+    let xhtml = fixture("inline.xhtml");
+    let publisher = plex_chars(&alone(&xhtml, &Typography::default()));
+    assert!(publisher.len() >= 40, "{publisher:?}");
+    for (choice, _) in CHOSEN {
+        assert_eq!(plex_chars(&alone(&xhtml, &under(choice))), publisher, "{choice:?}");
+    }
+    // A monospace list keeps its whole Publisher stack: `monospace, "Fixture WOFF"` is Plex
+    // Mono, then the fixture face for the Ӄ Plex Mono lacks, under every choice.
+    for (choice, _) in CHOSEN {
+        let chapter = chapter_1_under(&under(choice));
+        assert_eq!(face_of_char(&chapter, "no objection", 'o'), PLEX, "{choice:?}");
+        assert_eq!(face_of_char(&chapter, "hearing it", KA), SCRIPT, "{choice:?}");
+    }
+}
+
+#[test]
+fn publisher_sans_serif_is_source_sans() {
+    // #201's decision 3: under Publisher the generic `sans-serif` (and `system-ui`,
+    // `ui-sans-serif`) is Source Sans 3 at its place, as WebKit gave ook-reader the system
+    // sans; `serif`, `cursive` and `fantasy` stay Literata.
+    let xhtml = br#"<html xmlns="http://www.w3.org/1999/xhtml"><body>
+<p style="font-family: sans-serif">A sans line.</p>
+<p style="font-family: system-ui">A system line.</p>
+<p style="font-family: ui-sans-serif">A ui sans line.</p>
+<p style="font-family: Helvetica, Arial, sans-serif">A named sans line.</p>
+<p style="font-family: serif">A serif line.</p>
+<p style="font-family: cursive">A cursive line.</p>
+<p style="font-family: fantasy">A fantasy line.</p>
+</body></html>"#;
+    let chapter = alone(xhtml, &Typography::default());
+    for line in ["A sans line", "A system line", "A ui sans line", "A named sans line"] {
+        assert_eq!(faces(&chapter, line), [SOURCE_SANS], "{line}");
+    }
+    for line in ["A serif line", "A cursive line", "A fantasy line"] {
+        assert_eq!(faces(&chapter, line), [LITERATA], "{line}");
+    }
+    // At its place in a book's list: `"Fixture Nowhere", sans-serif, "Fixture WOFF"` is Source
+    // Sans 3, which has Ӄ too, before the embedded family.
+    let chapter = chapter_1();
+    assert_eq!(faces(&chapter, "who has taken"), [SOURCE_SANS]);
+    // And a char it lacks goes on down the list: `sans-serif, "Fixture WOFF"`.
+    let xhtml = r#"<html xmlns="http://www.w3.org/1999/xhtml"><head><link rel="stylesheet" href="../css/book.css"/></head><body>
+<p style="font-family: sans-serif, 'Fixture WOFF'">Sans first ↗.</p>
+</body></html>"#;
+    let chapter = in_book(xhtml, &Typography::default());
+    assert_eq!(face_of_char(&chapter, "Sans first", 'S'), SOURCE_SANS);
+}
+
+/// The advance of `0` in `run`'s face, in ems.
+fn zero_em(run: &GlyphRun) -> f32 {
+    let font = swash::FontRef::from_index(run.font.data.data(), run.font.index as usize).unwrap();
+    let glyph = font.charmap().map('0');
+    assert_ne!(glyph, 0, "{} has a 0", face_of(run));
+    font.glyph_metrics(&[]).advance_width(glyph) / f32::from(font.metrics(&[]).units_per_em)
+}
+
+#[test]
+fn line_length_measures_in_the_body_face() {
+    // A window wide enough that the line length sets the column: its width is 70 `ch` of the
+    // face the body is set in (#18's "`ch` of the resolved body font"), and the column is
+    // centred, so a left-aligned line starts at (width − column) / 2.
+    let wide = Viewport {
+        width: 1600.0,
+        height: 860.0,
+    };
+    let column = |chapter: &Chapter| {
+        let page = &chapter.pages()[0];
+        wide.width - 2.0 * page.rects[0][0]
+    };
+    // The face the line's `0` is drawn in (parley's per-char fallback finds the same first face
+    // with a `0` as `ch` does), and 70 of its `0`s.
+    let expect = |chapter: &Chapter| {
+        let (_, face) = faces_in_line(chapter, "Plain text")
+            .into_iter()
+            .find(|(c, _)| *c == '0')
+            .unwrap();
+        let run = chapter.pages()[0].runs.iter().find(|r| face_of(r) == face).unwrap();
+        (face, 70.0 * 16.0 * zero_em(run))
+    };
+    let plain = br#"<html xmlns="http://www.w3.org/1999/xhtml"><body><p style="text-align: left; text-indent: 0">Plain text 0123.</p></body></html>"#;
+    let lay = |xhtml: &[u8], t: &Typography| -> Chapter {
+        ReaderEngine::new()
+            .paginate(support::doc(xhtml), &NoResources, t, wide)
+            .unwrap()
+    };
+    let mut widths = Vec::new();
+    for (choice, face) in [(FontFamily::Publisher, LITERATA)].into_iter().chain(CHOSEN) {
+        let chapter = lay(plain, &under(choice));
+        let (drawn, ch70) = expect(&chapter);
+        assert_eq!(drawn, face, "{choice:?}");
+        let got = column(&chapter);
+        assert!(
+            (got - ch70).abs() < 0.01,
+            "{choice:?}: column {got}, 70 ch of {face} {ch70}"
+        );
+        widths.push(got);
+    }
+    // Each face's `0` differs, so each column does.
+    widths.sort_by(f32::total_cmp);
+    widths.dedup();
+    assert_eq!(widths.len(), 4, "{widths:?}: Old style is Publisher's Literata");
+    // Under Publisher, a body set in an embedded family (or the generic `sans-serif`) measures in
+    // that face. The fixture's faces have no `0`, so the book here also embeds Charter's bytes
+    // as "Fixture Digits"; a body in the script face measures in the next face with a `0`,
+    // Literata.
+    let d = open(CHAPTER_1);
+    let digits =
+        std::fs::read(ook_testkit::workspace_root().join("crates/ook-layout/fonts/Charter-Regular.ttf")).unwrap();
+    // "Fixture Weights" declares Fira Sans Bold first and Charter as its regular: `ch` is the
+    // regular face's.
+    let bold = std::fs::read(ook_testkit::workspace_root().join("crates/ook-layout/fonts/FiraSans-Bold.ttf")).unwrap();
+    let book = Patched {
+        book: &d.book,
+        css: r#"@font-face { font-family: "Fixture Digits"; src: url(../fonts/digits.ttf); }
+@font-face { font-family: "Fixture Weights"; font-weight: bold; src: url(../fonts/bold.ttf); }
+@font-face { font-family: "Fixture Weights"; src: url(../fonts/digits.ttf); }"#,
+        files: vec![("EPUB/fonts/digits.ttf", digits), ("EPUB/fonts/bold.ttf", bold)],
+    };
+    let bodies = [
+        ("'Fixture Digits', serif", CHARTER),
+        ("'Fixture Weights', serif", CHARTER),
+        ("'Fixture WOFF', serif", LITERATA),
+        ("sans-serif", SOURCE_SANS),
+    ];
+    for (body, face) in bodies {
+        let xhtml = format!(
+            r#"<html xmlns="http://www.w3.org/1999/xhtml"><head><link rel="stylesheet" href="../css/book.css"/></head><body style="font-family: {body}"><p style="text-align: left; text-indent: 0">Plain text 0123.</p></body></html>"#
+        );
+        let document = ContentDocument {
+            href: CHAPTER_1,
+            bytes: xhtml.as_bytes(),
+        };
+        let mut engine = ReaderEngine::new();
+        engine.register_book_fonts(&BookFonts::of(&d.book), &book);
+        let chapter = engine.paginate(document, &book, &Typography::default(), wide).unwrap();
+        let (drawn, ch70) = expect(&chapter);
+        assert_eq!(drawn, face, "{body}");
+        let got = column(&chapter);
+        assert!(
+            (got - ch70).abs() < 0.01,
+            "{body}: column {got}, 70 ch of {face} {ch70}"
+        );
+    }
+}
+
+#[test]
+fn every_bundled_face_has_four_styles() {
+    // Regular, italic, bold and bold italic, each its own face, none synthesized.
+    let xhtml = br#"<html xmlns="http://www.w3.org/1999/xhtml"><body>
+<p>Upright one.</p><p><i>Italic two.</i></p><p><b>Bold three.</b></p><p><b><i>Both four.</i></b></p>
+</body></html>"#;
+    for (choice, face) in CHOSEN {
+        let chapter = alone(xhtml, &under(choice));
+        let page = &chapter.pages()[0];
+        let mut fonts = Vec::new();
+        for line in ["Upright", "Italic", "Bold", "Both"] {
+            let s = (page.segments.iter())
+                .find(|s| page.text[s.text.clone()].contains(line))
+                .unwrap();
+            let runs: Vec<&GlyphRun> = page.runs.iter().filter(|r| *r.path == *s.path).collect();
+            assert!(!runs.is_empty());
+            for r in &runs {
+                assert_eq!(face_of(r), face, "{choice:?} {line}");
+                assert!(!r.embolden && r.skew.is_none(), "{choice:?} {line}: synthesized");
+            }
+            fonts.push(runs[0].font.data.id());
+        }
+        fonts.dedup();
+        assert_eq!(fonts.len(), 4, "{choice:?}: four faces");
+    }
+}
+
+#[test]
+fn small_caps_real_or_synthesized_per_face() {
+    // `font-variant: small-caps` is the face's own `smcp` where the face that sets the run has
+    // it, read per face: Literata's and Fira Sans's every face do, Source Sans 3's uprights do
+    // but its italics don't, and Charter has none. Synthesized ones are capitals at 0.7 of the
+    // size (#159).
+    let xhtml = br#"<html xmlns="http://www.w3.org/1999/xhtml"><body>
+<p style="font-variant: small-caps">Upright caps.</p>
+<p style="font-variant: small-caps"><i>Italic caps.</i></p>
+<p style="font-variant: small-caps"><b>Bold caps.</b></p>
+</body></html>"#;
+    let synthesized = |chapter: &Chapter, line: &str| {
+        let page = &chapter.pages()[0];
+        let s = (page.segments.iter())
+            .find(|s| page.text[s.text.clone()].contains(line))
+            .unwrap();
+        (page.runs.iter())
+            .filter(|r| *r.path == *s.path)
+            .any(|r| (r.size - 16.0 * 0.7).abs() < 0.001)
+    };
+    let expected = [
+        (FontFamily::OldStyle, [false, false, false]),
+        (FontFamily::Modern, [true, true, true]),
+        (FontFamily::Sans, [false, true, false]),
+        (FontFamily::Humanist, [false, false, false]),
+    ];
+    for (choice, want) in expected {
+        let chapter = alone(xhtml, &under(choice));
+        let got = ["Upright", "Italic", "Bold"].map(|l| synthesized(&chapter, l));
+        assert_eq!(got, want, "{choice:?}: synthesized upright, italic, bold");
+    }
+    // An embedded family's faces too, under Publisher: "Fixture Styled" is the script face
+    // (no `smcp`) upright and the caps face (with it) italic; "Fixture Weighted" the script face
+    // regular and the caps face bold, so its bold italic, with no italic face, is the caps face.
+    let xhtml = r#"<html xmlns="http://www.w3.org/1999/xhtml"><head><link rel="stylesheet" href="../css/book.css"/></head><body>
+<p class="styled" style="font-variant: small-caps">Upright caps.</p>
+<p class="styled" style="font-variant: small-caps"><i>Italic caps.</i></p>
+<p class="weighted" style="font-variant: small-caps"><b><i>Bold caps.</i></b></p>
+</body></html>"#;
+    let chapter = in_book(xhtml, &Typography::default());
+    let got = ["Upright", "Italic", "Bold"].map(|l| synthesized(&chapter, l));
+    assert_eq!(
+        got,
+        [true, false, false],
+        "embedded: synthesized upright, italic, bold italic"
     );
 }

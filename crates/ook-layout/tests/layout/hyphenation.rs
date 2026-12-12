@@ -523,32 +523,36 @@ fn every_break_in_a_marked_word_draws_a_hyphen() {
 
 /// At the largest font size and the smallest margins (250 %, 50 %: a 12 pt gutter), a hyphen
 /// hanging into the margin still ends a point inside the page: the gutter grows to a body
-/// hyphen and a point (#155's decision 2).
+/// hyphen and a point (#155's decision 2), in every font choice's face (#205: Fira Sans's hyphen
+/// is wider than Literata's).
 #[test]
 fn hanging_hyphen_stays_on_the_page() {
     let d = support::time_machine_chapter_1();
-    let settings = ook_core::Typography {
-        font_size: 250,
-        page_margins: 50,
-        ..ook_core::Typography::default()
-    };
-    let chapter = ook_layout::ReaderEngine::new()
-        .paginate(d.document(), &d.book, &settings, support::VIEWPORT)
-        .expect("the chapter lays out");
-    let mut checked = 0;
-    for page in chapter.pages() {
-        for (line, run) in hyphens(page) {
-            let font = FontRef::from_index(run.font.data.data(), run.font.index as usize).expect("a face");
-            let g = run.glyphs[0];
-            let advance = font.glyph_metrics(&[]).scale(run.size).advance_width(g.id as u16);
-            assert!(
-                g.x + advance <= page.width - 1.0 + 0.01,
-                "line {line}: the hyphen ends at {} on a {} pt page",
-                g.x + advance,
-                page.width
-            );
-            checked += 1;
+    for font_family in ook_core::FontFamily::ALL {
+        let settings = ook_core::Typography {
+            font_family,
+            font_size: 250,
+            page_margins: 50,
+            ..ook_core::Typography::default()
+        };
+        let chapter = ook_layout::ReaderEngine::new()
+            .paginate(d.document(), &d.book, &settings, support::VIEWPORT)
+            .expect("the chapter lays out");
+        let mut checked = 0;
+        for page in chapter.pages() {
+            for (line, run) in hyphens(page) {
+                let font = FontRef::from_index(run.font.data.data(), run.font.index as usize).expect("a face");
+                let g = run.glyphs[0];
+                let advance = font.glyph_metrics(&[]).scale(run.size).advance_width(g.id as u16);
+                assert!(
+                    g.x + advance <= page.width - 1.0 + 0.01,
+                    "{font_family:?} line {line}: the hyphen ends at {} on a {} pt page",
+                    g.x + advance,
+                    page.width
+                );
+                checked += 1;
+            }
         }
+        assert!(checked >= 10, "{font_family:?}: {checked} hyphens");
     }
-    assert!(checked >= 10, "{checked} hyphens");
 }

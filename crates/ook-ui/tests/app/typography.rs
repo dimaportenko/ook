@@ -3,7 +3,7 @@
 //! (no parse). The page on screen stays until its chapter is laid out, then the view lands on
 //! the reading position's page with no slide, its old pixels kept over it until it's drawn.
 
-use ook_core::{TextAnchor, Typography};
+use ook_core::{FontFamily, TextAnchor, Typography};
 use ook_ui::testing::{self, settle};
 use ook_ui::{Book, Services};
 use rune::accesskit::Action;
@@ -99,6 +99,49 @@ fn font_size_change_keeps_anchor() {
     );
     assert_eq!(anchor(&rt), before, "a re-layout moved the reading position");
     assert!(holds(&rt, &before), "page {} doesn't hold {before}", book.current() + 1);
+}
+
+/// A font choice keeps the reader on the same text (#205): picked from the panel's Font listbox
+/// by a finger, it's a new layout key like a step, so the reading position doesn't move and the
+/// page on screen after the re-layout holds its char, now set in the chosen face (Fira Sans,
+/// Humanist).
+#[test]
+fn font_choice_change_keeps_anchor() {
+    let mut rt = league_on_page_6(testing::services());
+    let before = anchor(&rt);
+    let fira = std::fs::read(ook_testkit::workspace_root().join("crates/ook-layout/fonts/FiraSans-Regular.ttf"))
+        .expect("the bundled face");
+    let in_fira = |rt: &Rt| {
+        let book = book(rt);
+        book.pages()[book.current()]
+            .runs
+            .iter()
+            .any(|r| r.font.data.data() == &fira[..])
+    };
+    assert!(!in_fira(&rt));
+    open_panel(&mut rt);
+    let trigger = centre_of(&rt, "font-trigger");
+    tap(&mut rt, trigger);
+    for _ in 0..60 {
+        rt.frame(1.0 / 60.0);
+    }
+    let humanist = centre_of(&rt, "font-option-humanist");
+    tap(&mut rt, humanist);
+    assert_eq!(rt.state.settings().typography.font_family, FontFamily::Humanist);
+    assert_eq!(book(&rt).typography().font_family, FontFamily::Humanist);
+    assert!(panel_open(&rt), "picking leaves the panel open");
+    assert_eq!(
+        node(&rt, "font-trigger")["value"],
+        "Humanist",
+        "the picker shows the choice"
+    );
+    assert!(in_fira(&rt), "the page on screen is set in Fira Sans");
+    assert_eq!(anchor(&rt), before, "a re-layout moved the reading position");
+    assert!(
+        holds(&rt, &before),
+        "page {} doesn't hold {before}",
+        book(&rt).current() + 1
+    );
 }
 
 /// Stepping up and back down lands on the page the reader started on: the anchor never moved.
