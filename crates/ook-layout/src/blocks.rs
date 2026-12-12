@@ -77,6 +77,11 @@ pub struct Image {
     /// The size the book asks for: its CSS `width`, `height`, `max-width` and `max-height`, and
     /// where the CSS gives no `width` or `height`, its `width` and `height` attributes.
     pub size: ReplacedSize,
+    /// Its description (`alt`, trimmed): what a screen reader reads (#184). `None` for an image
+    /// with no `alt` or an empty one (decorative), which a screen reader skips.
+    pub alt: Option<String>,
+    /// The `a[href]` it's in, if any: an image in a link is a **link region** (#184).
+    pub link: Option<Arc<LinkTarget>>,
 }
 
 /// A block that holds other blocks and contributes only its edges.
@@ -431,9 +436,15 @@ struct Builder<'s> {
 }
 
 impl Builder<'_> {
-    /// The image `node` (an `img` or `svg`, styled `style`) draws, sized: `None` (logged) for one
-    /// that isn't an image, has no file, or whose size can't be read: it lays out as nothing.
-    fn image(&self, node: roxmltree::Node<'_, '_>, style: &ComputedStyle) -> Option<Image> {
+    /// The image `node` (an `img` or `svg`, styled `style`, in `link` or no link) draws, sized:
+    /// `None` (logged) for one that isn't an image, has no file, or whose size can't be read: it
+    /// lays out as nothing.
+    fn image(
+        &self,
+        node: roxmltree::Node<'_, '_>,
+        style: &ComputedStyle,
+        link: Option<Arc<LinkTarget>>,
+    ) -> Option<Image> {
         let tag = node.tag_name().name().to_ascii_lowercase();
         let (source, intrinsic) = match tag.as_str() {
             "img" => {
@@ -475,17 +486,23 @@ impl Builder<'_> {
             height: style.size.height.or_else(|| attribute("height")),
             ..style.size
         };
+        // An SVG has no `alt`: it's read by nothing (its `<title>` is out of scope).
+        let alt = (node.attribute("alt").map(str::trim))
+            .filter(|alt| !alt.is_empty())
+            .map(str::to_owned);
         Some(Image {
             source,
             intrinsic,
             size,
+            alt,
+            link,
         })
     }
 
     /// A replaced block for the image `node` (at `path`), aligned in a block styled `holder`.
     fn replaced(&self, node: roxmltree::Node<'_, '_>, path: &[u32], holder: &ComputedStyle) -> Option<Block> {
         let style = self.styles.get(node);
-        let image = self.image(node, style)?;
+        let image = self.image(node, style, enclosing_link(node, path))?;
         Some(Block::Replaced(ReplacedBlock {
             tag: tag(node),
             path: Arc::from(path),
@@ -611,7 +628,7 @@ impl Builder<'_> {
 /// of their own (alone, whitespace aside, or floated), in order.
 enum Piece {
     Text(Collapsed),
-    Image(Found),
+    Image(Box<Found>),
 }
 
 impl Piece {
@@ -851,7 +868,7 @@ impl InlineRun {
         let tag = node.tag_name().name();
         if style.display != Display::None
             && is_replaced(node)
-            && let Some(image) = builder.image(node, style)
+            && let Some(image) = builder.image(node, style, self.link.clone())
         {
             // In the flow, the whitespace before it is before it; a float takes no place in the
             // line (#182).
@@ -992,7 +1009,7 @@ impl InlineRun {
     fn finish(self, end: usize) -> Vec<Piece> {
         let (collapsed, found) = self.collapse(end);
         let Some(mut rest) = collapsed else {
-            return found.into_iter().map(Piece::Image).collect();
+            return found.into_iter().map(|f| Piece::Image(Box::new(f))).collect();
         };
         let mut pieces = Vec::new();
         // The inline images of `rest` so far, and where `rest` starts in the whole text.
@@ -1017,7 +1034,7 @@ impl InlineRun {
                 std::mem::replace(&mut rest, after),
                 std::mem::take(&mut inline),
             );
-            pieces.push(Piece::Image(f));
+            pieces.push(Piece::Image(Box::new(f)));
             base += at + trimmed;
         }
         emit(&mut pieces, rest, inline);
@@ -1120,7 +1137,7 @@ impl InlineRun {
 /// when it's only whitespace, its images as blocks of their own.
 fn emit(pieces: &mut Vec<Piece>, mut text: Collapsed, inline: Vec<Found>) {
     if text.text.trim().is_empty() {
-        pieces.extend(inline.into_iter().map(Piece::Image));
+        pieces.extend(inline.into_iter().map(|f| Piece::Image(Box::new(f))));
         return;
     }
     let len = text.text.len();

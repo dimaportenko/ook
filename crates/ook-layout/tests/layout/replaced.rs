@@ -577,3 +577,51 @@ fn assert_near(got: [u8; 3], want: [u8; 3], what: &str) {
         "{what}: {got:?}, want {want:?}"
     );
 }
+
+/// An image inside `a[href]` is a link region (#184): a piece with the image's box and no text,
+/// whether it's a replaced block (alone in its paragraph, or `display: block` itself) or in a
+/// line with the link's text (then a piece of the same region as the text). An image outside a
+/// link is no region.
+#[test]
+fn image_in_link_is_link_region() {
+    let chapter = lay_out(
+        "",
+        &format!(
+            "<p><a href='plate.xhtml'><img src='{PNG}' alt='A plate'/></a></p>\
+             <p><a href='notes.xhtml#n1'>See the note<img src='{PNG}' alt=''/></a>, or \
+             <img src='{PNG}'/> nothing.</p>\
+             <a href='display.xhtml'><img src='{PNG}' style='display: block'/></a>"
+        ),
+    );
+    let page = &chapter.pages()[0];
+    let [(_, block), (_, linked), (_, unlinked), (_, display)] = images(&chapter)[..] else {
+        panic!("four images: {:?}", images(&chapter));
+    };
+    assert!(block.block && !linked.block && !unlinked.block && display.block);
+    let [plate, note, displayed] = &page.links[..] else {
+        panic!("three link regions: {:?}", page.links);
+    };
+    assert_eq!((displayed.href.as_str(), &*displayed.path), ("display.xhtml", &[2][..]));
+    assert_eq!(
+        displayed.fragments[..],
+        [ook_layout::LinkFragment {
+            rect: display.rect,
+            text: None
+        }]
+    );
+    assert_eq!(plate.href, "plate.xhtml");
+    assert_eq!(*plate.path, [0, 0], "the `a`'s path");
+    let [piece] = &plate.fragments[..] else {
+        panic!("one piece: {plate:?}");
+    };
+    assert_eq!((piece.rect, &piece.text), (block.rect, &None));
+    // The inline one: the link's text on its line, then the image's piece.
+    let [text, image] = &note.fragments[..] else {
+        panic!("a text piece and an image piece: {note:?}");
+    };
+    assert_eq!(&page.text[text.text.clone().unwrap()], "See the note");
+    assert_eq!((image.rect, &image.text), (linked.rect, &None));
+    // What a screen reader reads: the `alt`, none for an empty one or none at all.
+    assert_eq!(block.alt.as_deref(), Some("A plate"));
+    assert_eq!((linked.alt.as_deref(), unlinked.alt.as_deref()), (None, None));
+}

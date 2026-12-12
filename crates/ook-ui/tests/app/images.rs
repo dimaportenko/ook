@@ -4,7 +4,7 @@
 
 use ook_ui::testing::{self, settle};
 use ook_ui::{Services, Status};
-use rune::{Key, KeyEvent, Mods, Runtime};
+use rune::{Key, KeyEvent, Mods, Runtime, TouchPhase};
 
 type Rt = Runtime<ook_ui::State>;
 
@@ -123,43 +123,66 @@ fn image_png(width: u32, height: u32, rgb: [u8; 3]) -> Vec<u8> {
     out
 }
 
-/// A book of two chapters: the first with a good image and one whose decode panics (a test-only
-/// trailer, `ook_layout::PANICS_THE_DECODER`), the second with text.
-fn book_with_a_panicking_image() -> &'static [u8] {
+/// A book (EPUB 2, `content.opf` at the root) whose spine is `chapters`' bodies, `a.xhtml`,
+/// `b.xhtml` and on, with `files` beside them (PNGs).
+fn epub(id: &str, chapters: &[&str], files: Vec<(&str, Vec<u8>)>) -> &'static [u8] {
     use std::io::Write;
+    let name = |k: usize| char::from(b'a' + k as u8);
     let page = |body: &str| {
         format!(
             r#"<?xml version="1.0" encoding="utf-8"?><html xmlns="http://www.w3.org/1999/xhtml"><head><title>t</title></head><body>{body}</body></html>"#
         )
     };
-    let panics = [image_png(40, 40, [0, 0, 255]), ook_layout::PANICS_THE_DECODER.to_vec()].concat();
-    let files: [(&str, Vec<u8>); 6] = [
-        (
-            "META-INF/container.xml",
-            br#"<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"#.to_vec(),
-        ),
-        (
-            "content.opf",
-            br#"<?xml version="1.0" encoding="utf-8"?><package xmlns="http://www.idpf.org/2007/opf" version="2.0" unique-identifier="id"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">panicking-image</dc:identifier><dc:title>Panicking Image</dc:title><dc:language>en</dc:language></metadata><manifest><item id="a" href="a.xhtml" media-type="application/xhtml+xml"/><item id="b" href="b.xhtml" media-type="application/xhtml+xml"/><item id="g" href="good.png" media-type="image/png"/><item id="p" href="panics.png" media-type="image/png"/></manifest><spine><itemref idref="a"/><itemref idref="b"/></spine></package>"#.to_vec(),
-        ),
-        (
-            "a.xhtml",
-            page(r#"<p>Before.</p><div><img src="good.png"/></div><div><img src="panics.png"/></div><p>After.</p>"#)
-                .into_bytes(),
-        ),
-        ("b.xhtml", page("<p>The next chapter.</p>").into_bytes()),
-        ("good.png", image_png(40, 40, [200, 0, 200])),
-        ("panics.png", panics),
+    let manifest: String = (0..chapters.len())
+        .map(|k| {
+            format!(
+                r#"<item id="{0}" href="{0}.xhtml" media-type="application/xhtml+xml"/>"#,
+                name(k)
+            )
+        })
+        .chain(
+            (files.iter().enumerate())
+                .map(|(k, (href, _))| format!(r#"<item id="f{k}" href="{href}" media-type="image/png"/>"#)),
+        )
+        .collect();
+    let spine: String = (0..chapters.len())
+        .map(|k| format!(r#"<itemref idref="{}"/>"#, name(k)))
+        .collect();
+    let opf = format!(
+        r#"<?xml version="1.0" encoding="utf-8"?><package xmlns="http://www.idpf.org/2007/opf" version="2.0" unique-identifier="id"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">{id}</dc:identifier><dc:title>{id}</dc:title><dc:language>en</dc:language></metadata><manifest>{manifest}</manifest><spine>{spine}</spine></package>"#
+    );
+    let container = br#"<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"#;
+    let mut all: Vec<(String, Vec<u8>)> = vec![
+        ("META-INF/container.xml".into(), container.to_vec()),
+        ("content.opf".into(), opf.into_bytes()),
     ];
+    for (k, body) in chapters.iter().enumerate() {
+        all.push((format!("{}.xhtml", name(k)), page(body).into_bytes()));
+    }
+    all.extend(files.into_iter().map(|(href, bytes)| (href.to_owned(), bytes)));
     let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
     let stored = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
     zip.start_file("mimetype", stored).unwrap();
     zip.write_all(b"application/epub+zip").unwrap();
-    for (name, body) in files {
+    for (name, body) in all {
         zip.start_file(name, stored).unwrap();
         zip.write_all(&body).unwrap();
     }
     zip.finish().unwrap().into_inner().leak()
+}
+
+/// A book of two chapters: the first with a good image and one whose decode panics (a test-only
+/// trailer, `ook_layout::PANICS_THE_DECODER`), the second with text.
+fn book_with_a_panicking_image() -> &'static [u8] {
+    let panics = [image_png(40, 40, [0, 0, 255]), ook_layout::PANICS_THE_DECODER.to_vec()].concat();
+    epub(
+        "panicking-image",
+        &[
+            r#"<p>Before.</p><div><img src="good.png"/></div><div><img src="panics.png"/></div><p>After.</p>"#,
+            "<p>The next chapter.</p>",
+        ],
+        vec![("good.png", image_png(40, 40, [200, 0, 200])), ("panics.png", panics)],
+    )
 }
 
 /// One image's decoder panicking (#182, story 26) leaves that image's box empty: the page draws
@@ -196,4 +219,65 @@ fn panicking_image_decode_leaves_its_box_empty() {
     assert!(matches!(book.status(), Status::Ready), "{:?}", book.status());
     assert_eq!(book.spine_index(), Some(1), "the worker laid out the next chapter");
     assert!(book.pixels(book.spot().unwrap()).is_some(), "and drew it");
+}
+
+/// The accessibility shape of a page with images (#184): each image with an `alt` is an `image`
+/// node labelled with it, an image in a link is a `link` node labelled with its `alt`, an image
+/// with an empty `alt` or none has no node, and each sits among the text layers where it is in
+/// the text, the last after the last layer. The next chapter's image, on a mounted neighbour,
+/// isn't in the tree.
+#[test]
+fn a11y_image_page() {
+    let book = epub(
+        "image-labels",
+        &[
+            r#"<h1>Plates</h1><p>Before the plate.</p><div><img src="plate.png" alt="A green plate"/></div><p>A line with an ornament<img src="ornament.png" alt=""/> in it, and one with no alt<img src="ornament.png"/>, and a <img src="ornament.png" alt="star"/> in it.</p><p><a href="b.xhtml"><img src="plate.png" alt="To the next chapter"/></a></p><p>After the link.</p><div><img src="ornament.png" alt="A tail-piece"/></div>"#,
+            r#"<p>The next chapter.</p><div><img src="plate.png" alt="On the next page"/></div>"#,
+        ],
+        vec![
+            ("plate.png", image_png(120, 60, [0, 160, 0])),
+            ("ornament.png", image_png(12, 12, [200, 0, 200])),
+        ],
+    );
+    let mut rt = testing::headless(Services::compiled_in(book), (800.0, 600.0), 2.0);
+    settle(&mut rt);
+    let book = rt.state.book().expect("a book");
+    assert_eq!(book.pages().len(), 1, "the chapter is one page");
+    assert!(!book.pages_of(1).is_empty(), "the next chapter is laid out");
+    assert!(
+        rt.presented("page-1-0").is_some(),
+        "the next chapter's first page is mounted"
+    );
+    ook_testkit::assert_json_golden(
+        "crates/ook-ui/tests/golden/a11y/image_page.json",
+        &rt.accessibility_json(),
+    );
+}
+
+/// Two image links on a page, the first at its top (#184): a tap on each, at its middle and near
+/// its bottom, opens its own link. The text layer after an image link starts below it, the
+/// page's first layer too, so no layer is over the link.
+#[test]
+fn image_links_follow_their_own_from_the_page_top() {
+    let book = epub(
+        "image-links",
+        &[
+            r#"<p><a href="https://example.com/one"><img src="plate.png" alt="One"/></a></p><p>Between.</p><p><a href="https://example.com/two"><img src="plate.png" alt="Two"/></a></p><p>After.</p>"#,
+        ],
+        vec![("plate.png", image_png(120, 60, [0, 160, 0]))],
+    );
+    let mut rt = testing::headless(Services::compiled_in(book), (800.0, 600.0), 2.0);
+    settle(&mut rt);
+    let book = rt.state.book().expect("a book");
+    let rects: Vec<[f32; 4]> = book.pages()[0].images.iter().map(|i| i.rect).collect();
+    assert_eq!(rects.len(), 2, "{rects:?}");
+    for (&[x, y, w, h], href) in rects.iter().zip(["https://example.com/one", "https://example.com/two"]) {
+        for at in [y + h * 0.5, y + h - 2.0] {
+            rt.touch(1, TouchPhase::Started, x + w * 0.5, at, 0.0);
+            rt.frame(0.05);
+            rt.touch(1, TouchPhase::Ended, x + w * 0.5, at, 0.05);
+            settle(&mut rt);
+            assert_eq!(rt.take_url_requests(), [href], "at {at} on {href}");
+        }
+    }
 }

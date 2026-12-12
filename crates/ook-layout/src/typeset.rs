@@ -37,7 +37,7 @@ use parley::{
 use crate::blocks::{Block, BlockTree, Image, InlineStyle, Marker, ReplacedBlock, Span, TextBlock};
 use crate::fonts::{Family, FontLibrary};
 use crate::hyphenate::SOFT_HYPHEN;
-use crate::page::{Glyph, GlyphRun, ImageSource, LinkFragment, Page, PageImage, PageMark, Segment};
+use crate::page::{Glyph, GlyphRun, LinkFragment, Page, PageImage, PageMark, Segment};
 use crate::style::{BASE_FONT_SIZE, Break, Caps, TextAlign, VerticalAlign};
 
 /// The size of the area a chapter is laid out for, in points.
@@ -208,7 +208,7 @@ struct Placed {
     width: f32,
     height: f32,
     path: crate::ElementPath,
-    source: ImageSource,
+    image: Image,
 }
 
 /// A text block, laid out.
@@ -470,7 +470,7 @@ impl<'t> Planner<'t, '_> {
             width: w,
             height: h,
             path: r.path.clone(),
-            source: r.image.source.clone(),
+            image: r.image.clone(),
         });
         self.plan.events.push(Event::Replaced(self.plan.replaced.len() - 1));
     }
@@ -1093,12 +1093,17 @@ impl Paginator<'_, '_> {
         }
         self.make_room(r.height);
         let top = self.geometry.top + self.y;
+        let rect = [r.x, top, r.width, r.height];
         self.page.images.push(PageImage {
-            rect: [r.x, top, r.width, r.height],
+            rect,
             path: r.path.clone(),
-            source: r.source.clone(),
+            source: r.image.source.clone(),
             block: true,
+            alt: r.image.alt.clone(),
+            link: None,
         });
+        let image = self.page.images.len() - 1;
+        place_image_link(&mut self.page, image, &r.image, rect);
         self.y += r.height;
         for b in &mut self.blocks {
             b.started = true;
@@ -1371,18 +1376,24 @@ impl Paginator<'_, '_> {
             .flatten()
             .map(|(i, _)| range.start + i);
 
+        // The line's images, in order: their link pieces go after its text's.
+        let mut images = Vec::new();
         for item in line.items() {
             let gr = match item {
                 PositionedLayoutItem::GlyphRun(gr) => gr,
                 // An image in the line (#182), at its place.
                 PositionedLayoutItem::InlineBox(b) => {
                     let image = &block.images[b.id as usize];
+                    let rect = [b.x + dx, b.y + dy, b.width, b.height];
                     self.page.images.push(PageImage {
-                        rect: [b.x + dx, b.y + dy, b.width, b.height],
+                        rect,
                         path: image.path.clone(),
                         source: image.image.source.clone(),
                         block: false,
+                        alt: image.image.alt.clone(),
+                        link: None,
                     });
+                    images.push((self.page.images.len() - 1, &image.image, rect));
                     continue;
                 }
             };
@@ -1486,6 +1497,9 @@ impl Paginator<'_, '_> {
             self.page.rects.push(boxes[i].unwrap_or([end_x, top, 0.0, height]));
         }
         self.place_links(block, &placed);
+        for (at, image, rect) in images {
+            place_image_link(&mut self.page, at, image, rect);
+        }
         self.page.segments.push(Segment {
             text: start..self.page.text.len(),
             block: index,
@@ -1587,6 +1601,15 @@ fn line_range(line: &parley::Line<'_, ()>, block: &TextBlock) -> Range<usize> {
         })
         .unwrap_or(0);
     at..at
+}
+
+/// An image in a link is a piece of that link's region (#184): its box, with no text. The
+/// image (`page.images[at]`) names the region.
+fn place_image_link(page: &mut Page, at: usize, image: &Image, rect: [f32; 4]) {
+    if let Some(link) = &image.link {
+        let fragment = LinkFragment { rect, text: None };
+        page.images[at].link = Some(page.add_link(&link.href, &link.path, fragment));
+    }
 }
 
 fn line_height(line: &parley::Line<'_, ()>) -> f32 {

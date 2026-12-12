@@ -3,7 +3,8 @@
 //! with the pages around the current one rasterized there too and shown as `Pixels`.
 //!
 //! Each page also gets one glyph-less text layer per block it shows ([`BlockText`]), for
-//! selection, copy and accessibility (#23).
+//! selection, copy and accessibility (#23), and an [`ImageLayer`] per image a screen reader
+//! reads or a press follows (#184), among them in document order ([`PageLayers`]).
 //!
 //! The worker owns the publication, the book engine and the [`ChapterCache`]. The UI thread only
 //! sends it the viewport, the chapter to centre on and the pages it wants drawn, and receives
@@ -199,8 +200,8 @@ pub struct Book {
 /// A laid-out chapter the book view holds.
 struct Held {
     chapter: Arc<Chapter>,
-    /// Each page's block text layers, by page index.
-    texts: Vec<Vec<BlockText>>,
+    /// Each page's layers, by page index.
+    layers: Vec<PageLayers>,
     /// The layout it was laid out under.
     generation: u64,
 }
@@ -222,6 +223,27 @@ pub struct BlockText {
     /// The link region pieces on this layer (#181): each one's byte range in the layer's text,
     /// and its region's index in the page's [`Page::links`].
     pub links: Vec<(Range<usize>, usize)>,
+}
+
+/// A page's layers over its raster: its block text layers in reading order, and the image
+/// layers among them.
+pub struct PageLayers {
+    pub texts: Vec<BlockText>,
+    /// In document order: each one goes before `texts[image.before]`, or after the last.
+    pub images: Vec<ImageLayer>,
+}
+
+/// An image on a page that a screen reader reads or a press follows (#184): one with an `alt`,
+/// or one in a link. An image with neither gets none.
+pub struct ImageLayer {
+    /// Its box in page points.
+    pub rect: [f32; 4],
+    /// What a screen reader reads: the image's `alt`.
+    pub alt: Option<String>,
+    /// For an image in a link, its region's index in the page's [`Page::links`].
+    pub link: Option<usize>,
+    /// How many of the page's text layers come before it in document order.
+    pub before: usize,
 }
 
 /// A mounted page's raster.
@@ -267,7 +289,7 @@ enum Update {
         spine_index: usize,
         generation: u64,
         chapter: Arc<Chapter>,
-        texts: Vec<Vec<BlockText>>,
+        layers: Vec<PageLayers>,
         /// How many content documents the engine parsed for this layout (#174).
         #[cfg(feature = "testing")]
         parses: u64,
@@ -447,12 +469,11 @@ impl Book {
         self.position.as_ref()
     }
 
-    /// The block text layers of the page at `spot`.
-    pub fn texts(&self, spot: Spot) -> &[BlockText] {
+    /// The text and image layers of the page at `spot`, if it's laid out.
+    pub fn layers(&self, spot: Spot) -> Option<&PageLayers> {
         self.chapters
             .get(&spot.spine_index)
-            .and_then(|h| h.texts.get(spot.page))
-            .map_or(&[], Vec::as_slice)
+            .and_then(|h| h.layers.get(spot.page))
     }
 
     /// Whether the page on screen is the book's first page, and whether it's its last: a swipe
@@ -882,13 +903,13 @@ impl Book {
                 spine_index,
                 generation,
                 chapter,
-                texts,
+                layers,
                 #[cfg(feature = "testing")]
                 parses,
             } => {
                 #[cfg(feature = "testing")]
                 self.parses.push((spine_index, parses));
-                return self.laid(spine_index, generation, chapter, texts);
+                return self.laid(spine_index, generation, chapter, layers);
             }
             Update::Drawn {
                 generation,
@@ -918,7 +939,7 @@ impl Book {
     }
 
     /// Chapter `spine_index` arrived, laid out under layout `generation`.
-    fn laid(&mut self, spine_index: usize, generation: u64, chapter: Arc<Chapter>, texts: Vec<Vec<BlockText>>) -> bool {
+    fn laid(&mut self, spine_index: usize, generation: u64, chapter: Arc<Chapter>, layers: Vec<PageLayers>) -> bool {
         // A layout the view has moved on from: a newer size, or a window it left.
         if generation != self.generation || !self.window().contains(&spine_index) {
             return false;
@@ -940,7 +961,7 @@ impl Book {
             spine_index,
             Held {
                 chapter: chapter.clone(),
-                texts,
+                layers,
                 generation,
             },
         );
@@ -1271,7 +1292,7 @@ impl Worker {
                 if spine_index == self.opened_at {
                     mark(&self.first_open, |t| &mut t.paginated);
                 }
-                let texts = chapter.pages().iter().map(|p| block_texts(p, &chapter)).collect();
+                let layers = chapter.pages().iter().map(|p| page_layers(p, &chapter)).collect();
                 let chapter = Arc::new(chapter);
                 self.cache.insert(spine_index, key, chapter.clone());
                 #[cfg(feature = "testing")]
@@ -1282,7 +1303,7 @@ impl Worker {
                     spine_index,
                     generation,
                     chapter,
-                    texts,
+                    layers,
                     #[cfg(feature = "testing")]
                     parses: self.engine.parses() - parsed,
                 });
@@ -1387,9 +1408,10 @@ fn open(opening: &Opening) -> Result<(StylesheetCache<Publication>, Position), S
     Ok((book, start))
 }
 
-/// Splits a page into one text layer per block: each run of consecutive lines from one text
-/// block, given its heading level from the `chapter` the page is in.
-fn block_texts(page: &Page, chapter: &Chapter) -> Vec<BlockText> {
+/// Splits a page into one text layer per block (each run of consecutive lines from one text
+/// block, given its heading level from the `chapter` the page is in), and the image layers among
+/// them (#184).
+fn page_layers(page: &Page, chapter: &Chapter) -> PageLayers {
     // Each block's byte range in the page text, up to the end of its last line.
     let mut spans: Vec<(usize, Range<usize>)> = Vec::new();
     for segment in &page.segments {
@@ -1418,15 +1440,36 @@ fn block_texts(page: &Page, chapter: &Chapter) -> Vec<BlockText> {
             (block, range, rects, [y0, y1])
         })
         .collect();
+    // The images a screen reader reads or a press follows, each before the first text layer
+    // that starts below its top: an image between two paragraphs goes between their layers, one
+    // in a line after its block's layer.
+    let images: Vec<ImageLayer> = (page.images.iter())
+        .filter(|image| image.alt.is_some() || image.link.is_some())
+        .map(|image| ImageLayer {
+            rect: image.rect,
+            alt: image.alt.clone(),
+            link: image.link,
+            before: laid.iter().filter(|(.., [y0, _])| *y0 <= image.rect[1]).count(),
+        })
+        .collect();
+    // How far down the image links just before text layer `k` reach: that layer starts below
+    // them, so they're over the layer before it, which goes on under them and beside them.
+    let links_end = |k: usize| {
+        (images.iter())
+            .filter(|i| i.link.is_some() && i.before == k)
+            .map(|i| i.rect[1] + i.rect[3])
+            .fold(f32::MIN, f32::max)
+    };
     // The layers tile the page in full-width bands split at the gaps' midpoints, so a press in
     // a margin or between two blocks lands on the nearest block's layer, which maps it to its
-    // nearest char (#47). Highlights still paint on the char boxes only.
+    // nearest char (#47). Highlights still paint on the char boxes only. A layer after an image
+    // link starts below it, so the link (a child before the layer) isn't under the layer.
     let mut texts = Vec::with_capacity(laid.len());
-    let mut top = 0.0;
+    let mut top = laid.first().map_or(0.0, |&(.., [y0, _])| links_end(0).max(0.0).min(y0));
     for (k, (block, range, rects, [_, y1])) in laid.iter().enumerate() {
-        let bottom = laid
-            .get(k + 1)
-            .map_or(page.height, |&(_, _, _, [next_top, _])| (y1 + next_top) * 0.5);
+        let bottom = laid.get(k + 1).map_or(page.height, |&(.., [next_top, _])| {
+            ((y1 + next_top) * 0.5).max(links_end(k + 1)).min(next_top)
+        });
         // At least a point tall, and the next layer starts where this one ends: two splits less
         // than a point apart never make a layer that overlaps the next.
         let bottom = bottom.max(top + 1.0);
@@ -1467,5 +1510,5 @@ fn block_texts(page: &Page, chapter: &Chapter) -> Vec<BlockText> {
             links,
         });
     }
-    texts
+    PageLayers { texts, images }
 }

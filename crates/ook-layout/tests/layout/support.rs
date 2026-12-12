@@ -364,30 +364,34 @@ pub fn dump_pages(pages: &[Page]) -> String {
 }
 
 /// The page's images (#182): each one's element path, whether it's a replaced block or inline,
-/// its box (whole points) and what it draws.
+/// its box (whole points), what it draws and its `alt` (#184), if it has one.
 fn dump_images(page: &Page, out: &mut String) {
     for image in &page.images {
         let path: Vec<String> = image.path.iter().map(u32::to_string).collect();
         let [x, y, w, h] = image.rect.map(|v| v.round() as i32);
         let kind = if image.block { "block" } else { "inline" };
+        let alt = image.alt.as_ref().map_or(String::new(), |alt| format!(" alt {alt:?}"));
         out.push_str(&format!(
-            "image {kind} at {} [{x} {y} {w} {h}] {:?}\n",
+            "image {kind} at {} [{x} {y} {w} {h}] {:?}{alt}\n",
             path.join("/"),
             image.source
         ));
     }
 }
 
-/// The page's link regions (#181): each one's `href` and `a` path, then each piece's text and
-/// rect (whole points).
+/// The page's link regions (#181): each one's `href` and `a` path, then each piece's text (or
+/// `(image)` for an image's piece, #184) and rect (whole points).
 fn dump_links(page: &Page, out: &mut String) {
     for region in &page.links {
         let path: Vec<String> = region.path.iter().map(u32::to_string).collect();
         out.push_str(&format!("link {:?} at {}\n", region.href, path.join("/")));
         for f in &region.fragments {
-            let text = f.text.clone().map_or("", |t| &page.text[t]);
+            let text = f
+                .text
+                .clone()
+                .map_or("(image)".to_owned(), |t| format!("{:?}", &page.text[t]));
             let [x, y, w, h] = f.rect.map(|v| v.round() as i32);
-            out.push_str(&format!("  {text:?} [{x} {y} {w} {h}]\n"));
+            out.push_str(&format!("  {text} [{x} {y} {w} {h}]\n"));
         }
     }
 }

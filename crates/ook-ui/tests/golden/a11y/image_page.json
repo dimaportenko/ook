@@ -1,0 +1,149 @@
+{
+  "bounds": [
+    0.0,
+    0.0,
+    800.0,
+    600.0
+  ],
+  "children": [
+    {
+      "bounds": [
+        0.0,
+        0.0,
+        800.0,
+        600.0
+      ],
+      "children": [
+        {
+          "actions": [
+            "click",
+            "focus",
+            "set-text-selection"
+          ],
+          "bounds": [
+            0.0,
+            0.0,
+            800.0,
+            600.0
+          ],
+          "children": [
+            {
+              "bounds": [
+                0.0,
+                0.0,
+                800.0,
+                72.7
+              ],
+              "key": "text-0-0",
+              "level": 1,
+              "name": "Plates",
+              "role": "heading"
+            },
+            {
+              "bounds": [
+                0.0,
+                72.7,
+                800.0,
+                65.2
+              ],
+              "key": "text-0-1",
+              "name": "Before the plate.",
+              "role": "paragraph"
+            },
+            {
+              "bounds": [
+                76.3,
+                107.8,
+                120.0,
+                60.0
+              ],
+              "key": "image-0-0",
+              "name": "A green plate",
+              "role": "image"
+            },
+            {
+              "bounds": [
+                0.0,
+                137.8,
+                800.0,
+                112.4
+              ],
+              "key": "text-0-2",
+              "name": "A line with an ornament in it, and one with no alt, and a  in it.",
+              "role": "paragraph"
+            },
+            {
+              "bounds": [
+                548.8,
+                174.0,
+                12.0,
+                12.0
+              ],
+              "key": "image-0-1",
+              "name": "star",
+              "role": "image"
+            },
+            {
+              "actions": [
+                "click"
+              ],
+              "bounds": [
+                76.3,
+                190.3,
+                120.0,
+                60.0
+              ],
+              "key": "image-0-2",
+              "name": "To the next chapter",
+              "role": "link"
+            },
+            {
+              "bounds": [
+                0.0,
+                250.3,
+                800.0,
+                349.8
+              ],
+              "key": "text-0-3",
+              "name": "After the link.",
+              "role": "paragraph"
+            },
+            {
+              "bounds": [
+                76.3,
+                272.7,
+                12.0,
+                12.0
+              ],
+              "key": "image-0-3",
+              "name": "A tail-piece",
+              "role": "image"
+            }
+          ],
+          "key": "page-0",
+          "name": "Page 1 of 1",
+          "role": "document",
+          "states": [
+            "read-only"
+          ]
+        }
+      ],
+      "key": "book",
+      "role": "group"
+    },
+    {
+      "bounds": [
+        0.0,
+        0.0,
+        1.0,
+        1.0
+      ],
+      "role": "status",
+      "states": [
+        "live-polite"
+      ]
+    }
+  ],
+  "name": "Ook",
+  "role": "window"
+}

@@ -43,6 +43,11 @@ pub struct PageImage {
     pub source: ImageSource,
     /// A **replaced block**, as opposed to an image inline in a line of text.
     pub block: bool,
+    /// Its description (`alt`), `None` for none or an empty one (#184): a screen reader reads
+    /// it. An image in a link is also a piece of that link's region, with no text.
+    pub alt: Option<String>,
+    /// For an image in a link, its region's index in [`Page::links`].
+    pub link: Option<usize>,
 }
 
 /// What an image draws (#182).
@@ -92,14 +97,21 @@ impl Page {
 
     /// Adds a line's piece of the link `href` (the `a` at `path`) to its region, which it starts
     /// if it's the link's first piece on the page.
-    pub(crate) fn add_link(&mut self, href: &str, path: &ElementPath, fragment: LinkFragment) {
-        match self.links.iter_mut().find(|r| r.path == *path) {
-            Some(region) => region.fragments.push(fragment),
-            None => self.links.push(LinkRegion {
-                href: href.to_owned(),
-                path: path.clone(),
-                fragments: vec![fragment],
-            }),
+    /// Returns the region's index in [`Page::links`].
+    pub(crate) fn add_link(&mut self, href: &str, path: &ElementPath, fragment: LinkFragment) -> usize {
+        match self.links.iter().position(|r| r.path == *path) {
+            Some(i) => {
+                self.links[i].fragments.push(fragment);
+                i
+            }
+            None => {
+                self.links.push(LinkRegion {
+                    href: href.to_owned(),
+                    path: path.clone(),
+                    fragments: vec![fragment],
+                });
+                self.links.len() - 1
+            }
         }
     }
 
