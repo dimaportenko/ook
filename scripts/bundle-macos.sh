@@ -38,6 +38,8 @@ rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$bin" "$app/Contents/MacOS/ook-macos"
 cp assets/icons/icon.icns "$app/Contents/Resources/Ook.icns"
+# The third-party notices (#170, #206): the file the Settings screen shows, beside the icon.
+cp crates/ook-ui/NOTICES.txt "$app/Contents/Resources/NOTICES.txt"
 sed "s/@VERSION@/$version/g" apps/macos/Info.plist > "$app/Contents/Info.plist"
 plutil -lint "$app/Contents/Info.plist" >/dev/null
 

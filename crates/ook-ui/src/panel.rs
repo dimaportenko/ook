@@ -93,8 +93,20 @@ pub(crate) fn settings_el(s: &State, max_height: f32, layer: &mut Vec<El>) -> El
     panel
 }
 
-/// The panel's rows, scrolling inside `max_height`: Theme, Font, then the four steppers.
+/// The panel's rows, scrolling inside `max_height`: the controls, with the panel's keys.
 fn rows(s: &State, max_height: f32, layer: &mut Vec<El>) -> El {
+    // With focus elsewhere (nothing in the panel has it as it opens), the key layer hears
+    // keys before anything else; with focus on a control, the control has them first (Space
+    // and Return open the picker) and the rest come here.
+    let list = controls(s, "panel", layer).key_layer(panel_key).on_key(panel_key);
+    popover::fit_scroll(list).max_h(max_height)
+}
+
+/// The reading settings' controls, one component for the panel and the Settings screen's Reader
+/// theme section (#206): Theme, Font, then the four steppers. `name` keys the column
+/// (`<name>-list`) and the two picker rows (`<name>-theme`, `<name>-font`); the listboxes go into
+/// `layer`.
+pub(crate) fn controls(s: &State, name: &'static str, layer: &mut Vec<El>) -> El {
     let options = Theme::ALL.iter().map(|t| SelectOption::new(t.slug(), t.label()));
     let theme_picker = Select::options("theme", options)
         .current(Some(s.settings.theme.slug()))
@@ -122,24 +134,18 @@ fn rows(s: &State, max_height: f32, layer: &mut Vec<El>) -> El {
             choose_typography(s, typography, tx);
         })
         .build(s.kit(), layer);
-    let list = col()
-        .key("panel-list")
+    col()
+        .key(format!("{name}-list"))
         .w_full()
         .gap(8.0)
-        .child(picker_row(s, "panel-theme", "Theme", theme_picker))
-        .child(picker_row(s, "panel-font", "Font", font_picker))
+        .child(picker_row(s, format!("{name}-theme"), "Theme", theme_picker))
+        .child(picker_row(s, format!("{name}-font"), "Font", font_picker))
         .children(SETTINGS.map(|setting| stepper(s, setting, LABEL_WIDTH)))
-        // With focus elsewhere (nothing in the panel has it as it opens), the key layer hears
-        // keys before anything else; with focus on a control, the control has them first (Space
-        // and Return open the picker) and the rest come here.
-        .key_layer(panel_key)
-        .on_key(panel_key);
-    popover::fit_scroll(list).max_h(max_height)
 }
 
 /// A picker's row: its label, hidden from a screen reader (the picker carries the name), and the
 /// picker.
-fn picker_row(s: &State, key: &'static str, label: &'static str, picker: El) -> El {
+fn picker_row(s: &State, key: String, label: &'static str, picker: El) -> El {
     row()
         .key(key)
         .w_full()

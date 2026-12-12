@@ -26,6 +26,10 @@ targets:
     platform: iOS
     sources:
       - Ook
+      # The third-party notices (#170, #206): the same file the Settings screen shows, carried in
+      # the bundle as a resource. `just notices` writes it.
+      - path: ../../crates/ook-ui/NOTICES.txt
+        buildPhase: resources
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.dimaportenko.ook
