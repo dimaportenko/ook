@@ -1,6 +1,7 @@
 //! Styling a content document (ADR-0002, #9): stylesheets parsed behind our own [`CssParser`]
-//! trait (simplecss today, #14), cascaded per element, then [`Typography`] applied to the
-//! computed style on the reader-owned properties.
+//! trait (simplecss today, #14), cascaded per element without the reading settings, then
+//! [`Typography`] applied to the computed style on the reader-owned properties in a pass of its
+//! own ([`ComputedStyle::apply`], #204), so a change of settings restyles without a cascade.
 //!
 //! Two origins (ADR-0002): the bundled RS defaults, then the book's author styles (its sheets,
 //! read by `sheets.rs` after the pre-passes, and its `style` attributes). Author `!important`
@@ -356,12 +357,58 @@ impl Size {
 }
 
 /// A replaced element's `width`, `height`, `max-width` and `max-height` (#182). Not inherited.
+/// The four sizes are written by [`ReplacedSize::apply`] from the settings-free `basis` the
+/// cascade leaves (#204): an `em` follows the reader's font size.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct ReplacedSize {
     pub width: Option<Size>,
     pub height: Option<Size>,
     pub max_width: Option<Size>,
     pub max_height: Option<Size>,
+    /// Width, height, max-width, max-height, before the reading settings.
+    pub(crate) basis: [Option<SizeBasis>; 4],
+}
+
+impl ReplacedSize {
+    /// The sizes `basis` gives, unresolved until [`ReplacedSize::apply`].
+    pub(crate) fn from_basis(basis: [Option<SizeBasis>; 4]) -> ReplacedSize {
+        ReplacedSize {
+            basis,
+            ..ReplacedSize::default()
+        }
+    }
+
+    /// Writes the sizes for a body font size of `body` points.
+    pub(crate) fn apply(&mut self, body: f32) {
+        [self.width, self.height, self.max_width, self.max_height] = self.basis.map(|b| b.map(|b| b.at(body)));
+    }
+}
+
+/// A replaced element's size as the cascade leaves it (#204): a length, which may follow the
+/// body font size, or a percentage, which waits for layout.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum SizeBasis {
+    Length(Rel),
+    Percent(f32),
+}
+
+impl SizeBasis {
+    fn at(self, body: f32) -> Size {
+        match self {
+            SizeBasis::Length(l) => Size::Pt(l.at(body)),
+            SizeBasis::Percent(p) => Size::Percent(p),
+        }
+    }
+}
+
+impl From<Size> for SizeBasis {
+    /// An HTML attribute's size: CSS pixels never follow the font size.
+    fn from(size: Size) -> SizeBasis {
+        match size {
+            Size::Pt(pt) => SizeBasis::Length(Rel::pt(pt)),
+            Size::Percent(p) => SizeBasis::Percent(p),
+        }
+    }
 }
 
 /// `hyphens` and its prefixed names.
@@ -804,7 +851,8 @@ impl<'a> Cascade<'a> {
     }
 
     /// `element`'s computed style, inheriting from `parent` (the root's parent is
-    /// [`ComputedStyle::root`]), with the reading settings applied after the cascade.
+    /// [`ComputedStyle::root`]), before the reading settings: [`ComputedStyle::apply`] writes
+    /// them in after the cascade (#204).
     pub fn compute(&self, element: Element<'_, '_>, parent: &ComputedStyle) -> ComputedStyle {
         let mut specified = Specified::default();
         for d in self.declarations(element) {
@@ -818,8 +866,8 @@ impl<'a> Cascade<'a> {
 
 /// ADR-0002: after the cascade, the reading settings own font size, line height, font family,
 /// colours and page margins, whatever any origin said, `!important` included. Line height,
-/// family and colours never reach [`Specified`]; the root's size and line height come from the
-/// settings ([`ComputedStyle::root`]). This drops the rest.
+/// family and colours never reach [`Specified`]; the body's size and the line height are the
+/// settings' ([`ComputedStyle::apply`]). This drops the rest.
 fn reading_settings_override(specified: &mut Specified, element: Element<'_, '_>) {
     let name = element.0.tag_name().name();
     let is = |tags: &[&str]| tags.iter().any(|t| name.eq_ignore_ascii_case(t));
@@ -971,20 +1019,92 @@ pub struct ComputedStyle {
     /// `width`, `height`, `max-width`, `max-height` (#182): read only on a replaced element. Not
     /// inherited.
     pub size: ReplacedSize,
+    /// What the cascade settled on for the lengths the reading settings move (#204, ADR-0002):
+    /// [`ComputedStyle::apply`] writes `font_size`, `line_height`, `text_indent`, `margin`,
+    /// `padding`, `border`, `letter_spacing`, `word_spacing` and `size` from it.
+    pub(crate) basis: Basis,
+}
+
+/// A length as the cascade leaves it, before the reading settings (#204): points, or a multiple
+/// of the body font size the settings pick (an `em` or a percentage, which follow the reader's
+/// size). One of the two is always 0.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct Rel {
+    pt: f32,
+    body: f32,
+}
+
+impl Rel {
+    pub(crate) const ZERO: Rel = Rel { pt: 0.0, body: 0.0 };
+
+    fn pt(pt: f32) -> Rel {
+        Rel { pt, body: 0.0 }
+    }
+
+    /// In points, for a body font size of `body` points. Exact: the part that's 0 adds nothing.
+    pub(crate) fn at(self, body: f32) -> f32 {
+        self.pt + self.body * body
+    }
+
+    fn max0(self) -> Rel {
+        Rel {
+            pt: self.pt.max(0.0),
+            body: self.body.max(0.0),
+        }
+    }
+}
+
+/// An element's lengths before the reading settings (#204): what [`ComputedStyle::apply`] writes
+/// its reader-owned and font-relative properties from, so a restyle needs no cascade.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Basis {
+    /// The font size as a multiple of the body size: only `h1`–`h6`, `sub`, `sup` and `small`
+    /// keep one other than their parent's (ADR-0002).
+    pub(crate) font_size: f32,
+    pub(crate) text_indent: Rel,
+    pub(crate) margin: [Rel; 4],
+    pub(crate) padding: [Rel; 4],
+    pub(crate) border: [Rel; 4],
+    pub(crate) letter_spacing: Rel,
+    pub(crate) word_spacing: Rel,
 }
 
 /// The base body font size at 100%, in points (ook-reader's 16 px browser default).
 pub const BASE_FONT_SIZE: f32 = 16.0;
 
+/// The body font size `typography` sets, in points.
+pub(crate) fn body_size(typography: &Typography) -> f32 {
+    BASE_FONT_SIZE * typography.font_size as f32 / 100.0
+}
+
 impl ComputedStyle {
-    /// The style the root element inherits from: the reading settings' body font and line height.
-    pub fn root(settings: &Typography) -> ComputedStyle {
+    /// Writes the reading settings into the style (ADR-0002, #204): the font size (the body's,
+    /// times what the cascade kept), the line height, and every length that follows the font
+    /// size. Everything it writes comes from `basis` and `typography` alone, so a style restyled
+    /// any number of times equals one cascaded under `typography` fresh.
+    pub(crate) fn apply(&mut self, typography: &Typography) {
+        let body = body_size(typography);
+        let b = &self.basis;
+        self.font_size = b.font_size * body;
+        self.line_height = typography.line_height as f32 / 100.0;
+        self.text_indent = b.text_indent.at(body);
+        self.margin = b.margin.map(|l| l.at(body));
+        self.padding = b.padding.map(|l| l.at(body));
+        self.border = b.border.map(|l| l.at(body));
+        self.letter_spacing = b.letter_spacing.at(body);
+        self.word_spacing = b.word_spacing.at(body);
+        self.size.apply(body);
+    }
+
+    /// The style the root element inherits from, before the reading settings: the body font size
+    /// (a multiple of 1) and the line height come from them ([`ComputedStyle::apply`]).
+    pub fn root() -> ComputedStyle {
         ComputedStyle {
             display: Display::Block,
-            font_size: BASE_FONT_SIZE * settings.font_size as f32 / 100.0,
+            font_size: 0.0,
             font_weight: 400,
             italic: false,
-            line_height: settings.line_height as f32 / 100.0,
+            line_height: 0.0,
             text_align: TextAlign::Start,
             text_indent: 0.0,
             preserve_whitespace: false,
@@ -1013,6 +1133,10 @@ impl ComputedStyle {
             text_align_last: None,
             float: false,
             size: ReplacedSize::default(),
+            basis: Basis {
+                font_size: 1.0,
+                ..Basis::default()
+            },
         }
     }
 }
@@ -1128,10 +1252,14 @@ impl Length {
         matches!(self, Length::Em(_))
     }
 
-    fn resolve(self, font_size: f32) -> f32 {
+    /// For an element whose font size is `font_size` times the body's (#204).
+    fn rel(self, font_size: f32) -> Rel {
         match self {
-            Length::Pt(n) => n,
-            Length::Em(n) => n * font_size,
+            Length::Pt(n) => Rel::pt(n),
+            Length::Em(n) => Rel {
+                pt: 0.0,
+                body: n * font_size,
+            },
         }
     }
 }
@@ -1380,17 +1508,24 @@ impl Specified {
         self.decoration = Some((underline, line_through));
     }
 
+    /// The computed style, inheriting from `parent`, before the reading settings (#204): every
+    /// length that follows the font size is left in [`Basis`] as a multiple of the body size, and
+    /// the lengths themselves are 0 until [`ComputedStyle::apply`] writes them.
     fn resolve(&self, parent: &ComputedStyle) -> ComputedStyle {
-        let font_size = self.font_size.map_or(parent.font_size, |l| l.resolve(parent.font_size));
+        // As a multiple of the body size: only a relative size is ever specified (`font_size`).
+        let font_size = self.font_size.map_or(parent.basis.font_size, |l| match l {
+            Length::Em(n) => n * parent.basis.font_size,
+            Length::Pt(_) => unreachable!("an absolute font size is dropped as it's read"),
+        });
         let font_weight = match (self.font_weight, self.bolder) {
             (_, true) => (parent.font_weight + 300).min(900),
             (Some(w), false) => w,
             (None, false) => parent.font_weight,
         };
-        let length = |l: Option<Length>| l.map_or(0.0, |l| l.resolve(font_size).max(0.0));
+        let length = |l: Option<Length>| l.map_or(Rel::ZERO, |l| l.rel(font_size).max0());
         let border = std::array::from_fn(|i| match self.border_style[i] {
-            Some(true) => self.border_width[i].map_or(3.0, |l| l.resolve(font_size).max(0.0)),
-            _ => 0.0,
+            Some(true) => self.border_width[i].map_or(Rel::pt(3.0), |l| l.rel(font_size).max0()),
+            _ => Rel::ZERO,
         });
         let display = self.display.unwrap_or(Display::Inline);
         let features = Features {
@@ -1403,18 +1538,36 @@ impl Specified {
             },
         };
         let (underline, line_through) = self.decoration.unwrap_or((false, false));
-        ComputedStyle {
-            display,
+        let p = &parent.basis;
+        let basis = Basis {
             font_size,
-            font_weight,
-            italic: self.italic.unwrap_or(parent.italic),
-            line_height: parent.line_height,
-            text_align: self.text_align.unwrap_or(parent.text_align),
-            text_indent: self.text_indent.map_or(parent.text_indent, |l| l.resolve(font_size)),
-            preserve_whitespace: self.white_space.unwrap_or(parent.preserve_whitespace),
-            margin: self.margin.map(|m| m.map_or(0.0, |l| l.resolve(font_size))),
+            text_indent: self.text_indent.map_or(p.text_indent, |l| l.rel(font_size)),
+            margin: self.margin.map(|m| m.map_or(Rel::ZERO, |l| l.rel(font_size))),
             padding: self.padding.map(length),
             border,
+            // Computed to a length where it's declared, as CSS has it: an `em` follows this
+            // element's size, and its descendants inherit the length.
+            letter_spacing: self.letter_spacing.map_or(p.letter_spacing, |l| l.rel(font_size)),
+            word_spacing: self.word_spacing.map_or(p.word_spacing, |l| l.rel(font_size)),
+        };
+        // An `em` is this element's; a percentage waits for layout.
+        let size = |spec: Option<Option<SizeSpec>>| match spec.flatten()? {
+            SizeSpec::Length(l) => Some(SizeBasis::Length(l.rel(font_size).max0())),
+            SizeSpec::Percent(p) => Some(SizeBasis::Percent(p.max(0.0))),
+        };
+        // The lengths are the reading settings' to write (`ComputedStyle::apply`).
+        ComputedStyle {
+            display,
+            font_size: 0.0,
+            font_weight,
+            italic: self.italic.unwrap_or(parent.italic),
+            line_height: 0.0,
+            text_align: self.text_align.unwrap_or(parent.text_align),
+            text_indent: 0.0,
+            preserve_whitespace: self.white_space.unwrap_or(parent.preserve_whitespace),
+            margin: [0.0; 4],
+            padding: [0.0; 4],
+            border: [0.0; 4],
             list_style_type: self.list_style_type.unwrap_or(parent.list_style_type),
             orphans: self.orphans.unwrap_or(parent.orphans),
             widows: self.widows.unwrap_or(parent.widows),
@@ -1422,12 +1575,8 @@ impl Specified {
             break_after: self.break_after.unwrap_or(Break::Auto),
             break_inside_avoid: self.break_inside.unwrap_or(false),
             features,
-            // Computed to points where it's declared, as CSS has it: an `em` follows this
-            // element's size, and its descendants inherit the length.
-            letter_spacing: self
-                .letter_spacing
-                .map_or(parent.letter_spacing, |l| l.resolve(font_size)),
-            word_spacing: self.word_spacing.map_or(parent.word_spacing, |l| l.resolve(font_size)),
+            letter_spacing: 0.0,
+            word_spacing: 0.0,
             vertical_align: self.vertical_align.unwrap_or(match display {
                 Display::Inline => parent.vertical_align,
                 _ => VerticalAlign::Baseline,
@@ -1442,19 +1591,8 @@ impl Specified {
             dictionary: self.dictionary.unwrap_or(parent.dictionary),
             text_align_last: self.text_align_last.unwrap_or(parent.text_align_last),
             float: self.float.unwrap_or(false),
-            size: {
-                // An `em` is this element's; a percentage waits for layout.
-                let resolve = |spec: Option<Option<SizeSpec>>| match spec.flatten()? {
-                    SizeSpec::Length(l) => Some(Size::Pt(l.resolve(font_size).max(0.0))),
-                    SizeSpec::Percent(p) => Some(Size::Percent(p.max(0.0))),
-                };
-                ReplacedSize {
-                    width: resolve(self.size[0]),
-                    height: resolve(self.size[1]),
-                    max_width: resolve(self.size[2]),
-                    max_height: resolve(self.size[3]),
-                }
-            },
+            size: ReplacedSize::from_basis(self.size.map(size)),
+            basis,
         }
     }
 }

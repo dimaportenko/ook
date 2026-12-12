@@ -18,10 +18,11 @@ use crate::image::{lone_image, serialize_svg, svg_size};
 use crate::page::ImageSource;
 use crate::sheets::resolve;
 use crate::style::{
-    Break, Cascade, ComputedStyle, Display, Element, Features, FontFamilies, Hyphens, ListStyleType, ReplacedSize,
-    Size, TextAlign, TextTransform, VerticalAlign,
+    Basis, Break, Cascade, ComputedStyle, Display, Element, Features, FontFamilies, Hyphens, ListStyleType, Rel,
+    ReplacedSize, Size, SizeBasis, TextAlign, TextTransform, VerticalAlign, body_size,
 };
 use crate::text;
+use ook_core::Typography;
 
 /// Element-child indices from `<body>`, 0-based (ADR-0003). `<body>` itself is the empty path.
 pub type ElementPath = Arc<[u32]>;
@@ -233,11 +234,26 @@ pub struct InlineStyle {
     pub vertical_align: VerticalAlign,
     pub underline: bool,
     pub line_through: bool,
+    /// The font size (a multiple of the body's) and spacings before the reading settings, which
+    /// [`InlineStyle::apply`] writes `font_size`, `letter_spacing` and `word_spacing` from (#204).
+    basis: InlineBasis,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+struct InlineBasis {
+    font_size: f32,
+    letter_spacing: Rel,
+    word_spacing: Rel,
 }
 
 impl InlineStyle {
     pub(crate) fn of(style: &ComputedStyle) -> InlineStyle {
         InlineStyle {
+            basis: InlineBasis {
+                font_size: style.basis.font_size,
+                letter_spacing: style.basis.letter_spacing,
+                word_spacing: style.basis.word_spacing,
+            },
             font_size: style.font_size,
             font_weight: style.font_weight,
             italic: style.italic,
@@ -250,6 +266,16 @@ impl InlineStyle {
             underline: style.underline,
             line_through: style.line_through,
         }
+    }
+}
+
+impl InlineStyle {
+    /// Writes the reading settings' body font size `body` into the run (#204), as
+    /// [`ComputedStyle::apply`] does into its element.
+    fn apply(&mut self, body: f32) {
+        self.font_size = self.basis.font_size * body;
+        self.letter_spacing = self.basis.letter_spacing.at(body);
+        self.word_spacing = self.basis.word_spacing.at(body);
     }
 }
 
@@ -335,15 +361,48 @@ impl BlockTree {
     }
 }
 
+/// Writes the reading settings into every style of `tree` (ADR-0002, #204): each block's, each
+/// run's and each image's size, from what the cascade left. A tree [`build`] made, applied under
+/// one typography and then another, equals one applied under the second alone, so the cascade
+/// runs once per document whatever the settings do.
+pub(crate) fn apply(tree: &mut BlockTree, typography: &Typography) {
+    fn walk(blocks: &mut [Block], typography: &Typography, body: f32) {
+        for block in blocks {
+            match block {
+                Block::Container(c) => {
+                    c.style.apply(typography);
+                    walk(&mut c.children, typography, body);
+                }
+                Block::Text(t) => {
+                    t.style.apply(typography);
+                    for span in &mut t.spans {
+                        span.style.apply(body);
+                    }
+                    for image in &mut t.images {
+                        image.image.size.apply(body);
+                    }
+                }
+                Block::Replaced(r) => {
+                    r.style.apply(typography);
+                    r.image.size.apply(body);
+                }
+            }
+        }
+    }
+    let body = body_size(typography);
+    tree.body.style.apply(typography);
+    walk(&mut tree.body.children, typography, body);
+}
+
 /// Builds the block tree of `body`, from the content document at zip path `href`, whose images'
-/// sizes come from `resources`.
+/// sizes come from `resources`, before the reading settings: [`apply`] writes them in.
 pub fn build(
     body: roxmltree::Node<'_, '_>,
     cascade: &Cascade<'_>,
-    root: &ComputedStyle,
     href: &str,
     resources: &dyn ResourceResolver,
 ) -> BlockTree {
+    let root = &ComputedStyle::root();
     let styles = Styles::compute(body, cascade, root);
     let body_style = styles.get(body).clone();
     let children = Builder {
@@ -480,12 +539,14 @@ impl Builder<'_> {
             }
         };
         // The attributes are presentational hints: any CSS size beats them.
-        let attribute = |name| node.attribute(name).and_then(Size::attribute);
-        let size = ReplacedSize {
-            width: style.size.width.or_else(|| attribute("width")),
-            height: style.size.height.or_else(|| attribute("height")),
-            ..style.size
-        };
+        let attribute = |name| node.attribute(name).and_then(Size::attribute).map(SizeBasis::from);
+        let [width, height, max_width, max_height] = style.size.basis;
+        let size = ReplacedSize::from_basis([
+            width.or_else(|| attribute("width")),
+            height.or_else(|| attribute("height")),
+            max_width,
+            max_height,
+        ]);
         // An SVG has no `alt`: it's read by nothing (its `<title>` is out of scope).
         let alt = (node.attribute("alt").map(str::trim))
             .filter(|alt| !alt.is_empty())
@@ -671,6 +732,13 @@ struct Found {
 fn anonymous(holder: &ComputedStyle) -> ComputedStyle {
     ComputedStyle {
         display: Display::Block,
+        // The edges `apply` writes (#204).
+        basis: Basis {
+            margin: [Rel::ZERO; 4],
+            padding: [Rel::ZERO; 4],
+            border: [Rel::ZERO; 4],
+            ..holder.basis.clone()
+        },
         margin: [0.0; 4],
         padding: [0.0; 4],
         border: [0.0; 4],

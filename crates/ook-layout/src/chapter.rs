@@ -11,6 +11,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::ops::Range;
+use std::sync::Arc;
 
 use ook_core::TextAnchor;
 
@@ -21,12 +22,9 @@ use crate::page::Page;
 #[derive(Clone, Debug)]
 pub struct Chapter {
     pages: Vec<Page>,
-    /// Every element in `<body>` (and `<body>` itself, the empty path): its range in the body's
-    /// source text.
-    elements: HashMap<Vec<u32>, Range<usize>>,
-    /// The path of every element in `<body>` with an `id` attribute, by that id. A duplicated
-    /// id names its first element in document order.
-    ids: HashMap<String, Vec<u32>>,
+    /// Its content document's elements and ids: the same for every layout of it, so a restyle
+    /// shares them (#204).
+    index: Arc<Index>,
     /// Every line in reading order: where its source ends in the body's text, and its page. A
     /// replaced block is here too, where its element starts, so an anchor in text that isn't
     /// rendered just before it goes to it.
@@ -34,14 +32,14 @@ pub struct Chapter {
     /// The page each image is on, by its element's path (#182).
     images: HashMap<Vec<u32>, usize>,
     /// Each text block's heading level, by its index ([`Segment::block`](crate::Segment)).
-    headings: Vec<Option<u32>>,
+    headings: Arc<[Option<u32>]>,
 }
 
 impl Chapter {
-    /// Indexes `pages`, laid out from `body`, whose text blocks have the heading levels
-    /// `headings`. Panics if a segment names an element `body` doesn't have.
-    pub(crate) fn new(pages: Vec<Page>, body: roxmltree::Node<'_, '_>, headings: Vec<Option<u32>>) -> Chapter {
-        let Index { elements, ids } = Index::of(body);
+    /// Indexes `pages`, laid out from the `<body>` `index` was made of, whose text blocks have
+    /// the heading levels `headings`. Panics if a segment names an element `index` doesn't have.
+    pub(crate) fn new(pages: Vec<Page>, index: Arc<Index>, headings: Arc<[Option<u32>]>) -> Chapter {
+        let elements = &index.elements;
         let mut lines: Vec<(usize, usize)> = pages
             .iter()
             .enumerate()
@@ -62,8 +60,7 @@ impl Chapter {
         lines.sort_unstable();
         Chapter {
             pages,
-            elements,
-            ids,
+            index,
             lines,
             images,
             headings,
@@ -83,7 +80,7 @@ impl Chapter {
     /// to the next rendered char, by `page_of`'s rule. `None` when no element has that id: see
     /// [`landing`](Chapter::landing) for the fallback.
     pub fn fragment_anchor(&self, id: &str) -> Option<TextAnchor> {
-        self.ids.get(id).map(|path| TextAnchor {
+        self.index.ids.get(id).map(|path| TextAnchor {
             path: path.clone(),
             offset: 0,
         })
@@ -161,7 +158,7 @@ impl Chapter {
         if let Some(&page) = self.images.get(anchor.path.as_slice()) {
             return page;
         }
-        let Some(element) = self.elements.get(anchor.path.as_slice()) else {
+        let Some(element) = self.index.elements.get(anchor.path.as_slice()) else {
             log::warn!("text anchor {anchor} names no element of this chapter: opening at its start");
             return 0;
         };
@@ -174,15 +171,19 @@ impl Chapter {
 
 /// What one walk of `<body>` gathers: every element's range in the body's text, and the path of
 /// every `id`.
-#[derive(Default)]
-struct Index {
+#[derive(Debug, Default)]
+pub(crate) struct Index {
+    /// Every element in `<body>` (and `<body>` itself, the empty path): its range in the body's
+    /// source text.
     elements: HashMap<Vec<u32>, Range<usize>>,
+    /// The path of every element in `<body>` with an `id` attribute, by that id. A duplicated
+    /// id names its first element in document order.
     ids: HashMap<String, Vec<u32>>,
 }
 
 impl Index {
     /// Indexes `<body>`: itself (the empty path, and its own id first) and everything under it.
-    fn of(body: roxmltree::Node<'_, '_>) -> Index {
+    pub(crate) fn of(body: roxmltree::Node<'_, '_>) -> Index {
         let mut index = Index::default();
         if let Some(id) = body.attribute("id") {
             index.ids.insert(id.to_owned(), Vec::new());

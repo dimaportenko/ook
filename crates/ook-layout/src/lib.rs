@@ -3,9 +3,16 @@
 //! Linux CI. [`decode_image`] decodes a cover or a book image to the size it's drawn.
 //!
 //! ```text
-//! bytes ─ entity pre-pass ─ roxmltree ─ cascade (RS defaults < author) + Typography ─ blocks
-//!       ─ parley lines ─ greedy pages ─ raster (swash)
+//! bytes ─ entity pre-pass ─ roxmltree ─ cascade (RS defaults < author) ─ blocks ┐ style
+//!       ┌────────────────────────────────────────────────────────────────────────┘
+//!       └ apply(Typography) ─ parley lines ─ greedy pages                          restyle
+//!       ─ raster (swash)
 //! ```
+//!
+//! The cascade knows nothing of the reading settings (ADR-0002's #204 addendum): [`ReaderEngine::style`]
+//! parses and cascades a content document once, and [`ReaderEngine::restyle`] lays the
+//! [`StyledDocument`] out under any settings and viewport, writing the settings into its styles
+//! first. [`BookEngine::paginate`] is the two in a row.
 
 pub mod blocks;
 mod cache;
@@ -26,6 +33,7 @@ mod typeset;
 use std::collections::HashSet;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant};
 
 use ook_core::{Publication, Typography};
 use parley::LayoutContext;
@@ -49,7 +57,7 @@ pub use raster::{Raster, RasterContext, raster};
 pub use sheets::{Stylesheet, StylesheetCache};
 pub use typeset::{PAGE_GUTTER, Viewport};
 
-use style::{Cascade, ComputedStyle, CssParser, RS_DEFAULTS, Rule, SimpleCss};
+use style::{Cascade, CssParser, RS_DEFAULTS, Rule, SimpleCss};
 
 /// A content document to lay out: its zip path and its bytes.
 #[derive(Clone, Copy, Debug)]
@@ -130,6 +138,36 @@ pub struct ReaderEngine {
     parses: AtomicU64,
     /// The content documents whose missing glyphs have been logged (debug builds, #185).
     logged_missing: HashSet<String>,
+    /// How long the last restyle's steps took.
+    spans: Spans,
+}
+
+/// A content document parsed and cascaded without the reading settings (ADR-0002, #204): its
+/// settings-free styled blocks, its elements' index and its headings. [`ReaderEngine::restyle`]
+/// lays it out under any settings and viewport without parsing it again; it writes the
+/// settings into its styles each time, so it's only ever read by one restyle at a time.
+#[derive(Debug)]
+pub struct StyledDocument {
+    href: String,
+    tree: BlockTree,
+    index: Arc<chapter::Index>,
+    headings: Arc<[Option<u32>]>,
+}
+
+impl StyledDocument {
+    /// The content document's zip path.
+    pub fn href(&self) -> &str {
+        &self.href
+    }
+}
+
+/// How long each step of the last [`ReaderEngine::restyle`] took (#204's `restyle_*` rows):
+/// writing the settings into the styles, shaping and breaking the lines, and filling the pages.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Spans {
+    pub apply: Duration,
+    pub typeset: Duration,
+    pub paginate: Duration,
 }
 
 // The engine is shared by reference across threads (#174's review): keep it `Sync`.
@@ -152,6 +190,7 @@ impl ReaderEngine {
             rs_defaults: SimpleCss.parse(RS_DEFAULTS),
             parses: AtomicU64::new(0),
             logged_missing: HashSet::new(),
+            spans: Spans::default(),
         }
     }
 
@@ -164,12 +203,14 @@ impl ReaderEngine {
         self.fonts.register_book(book, resources)
     }
 
-    /// How many content documents this engine has parsed: one for each [`blocks`] or
-    /// [`paginate`] call that got as far as parsing. A caller that wants a chapter's pages and its
-    /// heading levels gets both from one `paginate` ([`Chapter::heading_level`]), so a lay-out
-    /// costs one parse and one cascade (#174).
+    /// How many content documents this engine has parsed: one for each [`blocks`], [`style`] or
+    /// [`paginate`] call that got as far as parsing, and none for a [`restyle`] (#204). A caller
+    /// that wants a chapter's pages and its heading levels gets both from one `paginate`
+    /// ([`Chapter::heading_level`]), so a lay-out costs one parse and one cascade (#174).
     ///
     /// [`blocks`]: ReaderEngine::blocks
+    /// [`style`]: ReaderEngine::style
+    /// [`restyle`]: ReaderEngine::restyle
     /// [`paginate`]: BookEngine::paginate
     pub fn parses(&self) -> u64 {
         self.parses.load(Ordering::Relaxed)
@@ -209,27 +250,84 @@ impl ReaderEngine {
     ) -> Result<BlockTree, LayoutError> {
         let text = parse::prepare(document.bytes);
         let doc = self.parse(&text)?;
-        Ok(self.build(&doc, document.href, resources, settings)?)
+        let mut tree = self.cascade(&doc, document.href, resources)?;
+        blocks::apply(&mut tree, settings);
+        Ok(tree)
     }
 
-    fn build(
+    /// Parses and cascades `document` with its own stylesheets (from `resources`), without the
+    /// reading settings (#204): what [`ReaderEngine::restyle`] lays out under them, as often as
+    /// they change, with no parse. Also registers the document's own `<style>` faces, for it
+    /// alone (#183), at its first styling.
+    pub fn style(
+        &mut self,
+        document: ContentDocument<'_>,
+        resources: &dyn ResourceResolver,
+    ) -> Result<StyledDocument, LayoutError> {
+        let text = parse::prepare(document.bytes);
+        let doc = self.parse(&text)?;
+        let body = parse::body(&doc)?;
+        let tree = self.cascade(&doc, document.href, resources)?;
+        let headings = tree.text_blocks().iter().map(|b| b.heading_level()).collect();
+        // The document's own `<style>` faces, for it alone (#183): registered at its first
+        // layout, under names no other document's stack can reach.
+        if !self.fonts.has_document(document.href) {
+            let faces = sheets::inline_faces(&doc, document.href);
+            self.fonts.register_document(document.href, &faces, resources);
+        }
+        Ok(StyledDocument {
+            href: document.href.to_owned(),
+            tree,
+            index: Arc::new(chapter::Index::of(body)),
+            headings,
+        })
+    }
+
+    /// Lays `styled` out under `settings` at `viewport` (#204): the settings written into its
+    /// styles ([`ComputedStyle::apply`](style::ComputedStyle)), then typeset and paginated. No
+    /// parse and no cascade; the chapter equals [`BookEngine::paginate`]'s under the same
+    /// settings, whatever `styled` was laid out under before (`restyled_layout_equals_fresh_layout`).
+    pub fn restyle(&mut self, styled: &mut StyledDocument, settings: &Typography, viewport: Viewport) -> Chapter {
+        let start = Instant::now();
+        blocks::apply(&mut styled.tree, settings);
+        let mut spans = Spans {
+            apply: start.elapsed(),
+            ..Spans::default()
+        };
+        let pages = typeset::paginate(
+            &styled.tree,
+            &mut self.fonts,
+            &mut self.lcx,
+            settings,
+            viewport,
+            &styled.href,
+            &mut spans,
+        );
+        self.spans = spans;
+        let chapter = Chapter::new(pages, styled.index.clone(), styled.headings.clone());
+        if cfg!(debug_assertions) {
+            self.log_missing(&styled.href, &chapter);
+        }
+        chapter
+    }
+
+    /// How long each step of the last [`ReaderEngine::restyle`] (or `paginate`) took.
+    pub fn spans(&self) -> Spans {
+        self.spans
+    }
+
+    /// `doc`'s blocks, cascaded with its stylesheets, before the reading settings.
+    fn cascade(
         &self,
         doc: &roxmltree::Document<'_>,
         href: &str,
         resources: &dyn ResourceResolver,
-        settings: &Typography,
     ) -> Result<BlockTree, ParseError> {
         let body = parse::body(doc)?;
         let sheets = sheets::author_sheets(doc, href, resources);
         let author: Vec<Rule<'_>> = sheets.iter().flat_map(|s| SimpleCss.parse(s.css())).collect();
         let cascade = Cascade::new(&self.rs_defaults, &author);
-        Ok(blocks::build(
-            body,
-            &cascade,
-            &ComputedStyle::root(settings),
-            href,
-            resources,
-        ))
+        Ok(blocks::build(body, &cascade, href, resources))
     }
 }
 
@@ -241,22 +339,7 @@ impl BookEngine for ReaderEngine {
         settings: &Typography,
         viewport: Viewport,
     ) -> Result<Chapter, LayoutError> {
-        let text = parse::prepare(document.bytes);
-        let doc = self.parse(&text)?;
-        let body = parse::body(&doc)?;
-        let tree = self.build(&doc, document.href, resources, settings)?;
-        let headings = tree.text_blocks().iter().map(|b| b.heading_level()).collect();
-        // The document's own `<style>` faces, for it alone (#183): registered at its first
-        // layout, under names no other document's stack can reach.
-        if !self.fonts.has_document(document.href) {
-            let faces = sheets::inline_faces(&doc, document.href);
-            self.fonts.register_document(document.href, &faces, resources);
-        }
-        let pages = typeset::paginate(&tree, &mut self.fonts, &mut self.lcx, settings, viewport, document.href);
-        let chapter = Chapter::new(pages, body, headings);
-        if cfg!(debug_assertions) {
-            self.log_missing(document.href, &chapter);
-        }
-        Ok(chapter)
+        let mut styled = self.style(document, resources)?;
+        Ok(self.restyle(&mut styled, settings, viewport))
     }
 }

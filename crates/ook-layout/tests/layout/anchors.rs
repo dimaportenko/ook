@@ -3,8 +3,10 @@
 //! that has text, every one of `images.epub`'s (#182: image-only pages included),
 //! `media-supports/` and the sloppy EPUB 2's chapter, each laid out with its own stylesheets
 //! (#156), at viewports
-//! 320–1600 × 480–1200 pt, snapped to device pixels at scale 1, 2 or 3, with the font size, line
-//! height and margins varied.
+//! 320–1600 × 480–1200 pt, snapped to device pixels at scale 1, 2 or 3, with the typography
+//! varied: the font, its size, the line height, the margins and the line length (#204). A
+//! restyle of the kept, settings-free blocks lays out the same pages as a fresh layout
+//! (`restyled_layout_equals_fresh_layout`, ADR-0002).
 //!
 //! A plain `cargo test` runs a few cases from a fixed seed, to fit the test budget
 //! (CODING_STANDARDS.md), so it covers part of the book on each run; `just soak` runs 4096
@@ -15,7 +17,7 @@ use crate::support;
 use std::cell::RefCell;
 use std::sync::{Arc, LazyLock};
 
-use ook_core::{Publication, Typography};
+use ook_core::{FontFamily, Publication, Typography};
 use ook_layout::{
     BlockTree, BookEngine, Chapter, ContentDocument, NoResources, ReaderEngine, ResourceResolver, Viewport,
 };
@@ -153,9 +155,9 @@ fn layout() -> impl Strategy<Value = Layout> {
         480..=1200u32,
         0..=1000u32,
         0..=1000u32,
-        (3..=10u16, 10..=20u16, 2..=8u16),
+        (3..=10u16, 10..=20u16, 2..=8u16, 9..=20u16, 0..FontFamily::ALL.len()),
     )
-        .prop_map(|(scale, w, h, dw, dh, (size, line, margins))| {
+        .prop_map(|(scale, w, h, dw, dh, (size, line, margins, length, font))| {
             // A window is a whole number of device pixels, so at scale 2 and 3 its size in
             // points is often fractional.
             let px = |pt: u32, frac: u32| (pt * scale + frac * scale / 1000) as f32 / scale as f32;
@@ -165,10 +167,11 @@ fn layout() -> impl Strategy<Value = Layout> {
                     height: px(h, dh),
                 },
                 settings: Typography {
+                    font_family: FontFamily::ALL[font],
                     font_size: size * 25,
                     line_height: line * 10,
                     page_margins: margins * 25,
-                    ..Typography::default()
+                    max_line_length: length * 5,
                 },
             }
         })
@@ -203,6 +206,21 @@ fn blocks(document: &Document, layout: &Layout) -> BlockTree {
         .unwrap_or_else(|e| panic!("{} parses: {e}", document.name))
 }
 
+/// `document` styled once (parsed and cascaded without the settings), laid out under `before`,
+/// then restyled under `after` from the same kept blocks (#204), as the book view's worker does
+/// on a typography change or a resize; with how many documents the engine parsed meanwhile.
+fn restyled(document: &Document, before: &Layout, after: &Layout) -> (Chapter, u64) {
+    ENGINE.with_borrow_mut(|engine| {
+        let mut styled = engine
+            .style(document.content(), document.resources())
+            .unwrap_or_else(|e| panic!("{} parses: {e}", document.name));
+        let parsed = engine.parses();
+        engine.restyle(&mut styled, &before.settings, before.viewport);
+        let chapter = engine.restyle(&mut styled, &after.settings, after.viewport);
+        (chapter, engine.parses() - parsed)
+    })
+}
+
 /// An invariant's verdict, as a property-test result.
 fn verdict(check: Result<(), String>) -> Result<(), TestCaseError> {
     check.map_err(TestCaseError::fail)
@@ -233,6 +251,23 @@ mod properties {
         fn pages_tile_the_chapter(document in document(), layout in layout()) {
             let chapter = lay_out(document, &layout);
             verdict(invariants::pages_tile_the_chapter(&chapter, &blocks(document, &layout)))?;
+        }
+
+        /// ADR-0002's restyle without re-parse (#204): a chapter restyled from its kept blocks,
+        /// after a layout under other settings, is page for page the chapter a fresh parse and
+        /// cascade lay out under the same key, and the restyles parse nothing.
+        #[test]
+        fn restyled_layout_equals_fresh_layout(document in document(), before in layout(), after in layout()) {
+            let (restyled, parsed) = restyled(document, &before, &after);
+            prop_assert_eq!(parsed, 0, "a restyle parsed");
+            let fresh = lay_out(document, &after);
+            prop_assert_eq!(restyled.pages().len(), fresh.pages().len(), "page counts");
+            for (i, (r, f)) in restyled.pages().iter().zip(fresh.pages()).enumerate() {
+                prop_assert_eq!(&r.text, &f.text, "page {} text", i);
+                prop_assert_eq!(&r.segments, &f.segments, "page {} segments", i);
+                prop_assert_eq!(&r.rects, &f.rects, "page {} char rects", i);
+                prop_assert_eq!(format!("{:?}", r), format!("{:?}", f), "page {} drawn", i);
+            }
         }
 
         #[test]
