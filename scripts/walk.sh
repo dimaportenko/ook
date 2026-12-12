@@ -16,7 +16,7 @@
 # checkout, and runs `cargo run --release -p ook-macos -- fixtures/pg1661.epub` there. The
 # worktree has its own target/ (APFS-cloned from the main checkout's on first use) and stays
 # warm between walks: scripts/tidy.sh leaves it alone. The build is a release build made with
-# OOK_DEV_BUILD=1, so the window shows the commit (chrome bar: tap the centre) and stderr
+# OOK_DEV_BUILD=1, so the window shows the commit (in the chrome bar at the top) and stderr
 # prints `ook: <commit>` at launch.
 set -euo pipefail
 

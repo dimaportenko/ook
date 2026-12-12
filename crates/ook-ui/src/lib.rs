@@ -14,9 +14,10 @@
 //! resize lays the chapters out again once it pauses, on the page holding the reading position.
 //! A memory warning (iOS) gives back the layout worker's glyph cache and keeps the mounted pages.
 //! On iOS the page sits inside the safe area, with the paper filling the view to its edges.
-//! A tap or click in the centre toggles the chrome: a bar over the top of the page with a close
-//! button, the chapter label and a ToC button. That opens the ToC in a popover, and picking an
-//! entry jumps to it, `#fragment` included. What a press, a drag or a key on the page means is
+//! The chrome is always shown (#198): a header row at the top of the safe area with a close
+//! button, the chapter label and a ToC button, and the page sits below it, never under it. The
+//! ToC button opens the ToC in a popover, and picking an entry jumps to it, `#fragment` included.
+//! A tap or click in the centre of the page does nothing. What a press, a drag or a key on the page means is
 //! decided in one place, the gesture arbiter ([`gesture`], ADR-0005); the page's handlers only
 //! translate.
 
@@ -224,9 +225,7 @@ pub struct State {
     reading: Option<library::Reading>,
     /// What the layout worker of a book opened later wakes the app with (`setup` gives it).
     wake: Option<Waker>,
-    /// Whether the chrome is shown. The book opens with it hidden (#58).
-    chrome_shown: bool,
-    /// Whether the ToC popover is open (over the chrome).
+    /// Whether the ToC popover is open (below the chrome).
     toc_open: bool,
     /// What page input means (ADR-0005).
     gesture: Arbiter,
@@ -259,7 +258,6 @@ impl State {
             book: None,
             reading: None,
             wake: None,
-            chrome_shown: false,
             toc_open: false,
             gesture: Arbiter::default(),
             page_rect: [0.0; 4],
@@ -286,7 +284,7 @@ impl State {
     }
 }
 
-/// Opens a book as the screen: a new `Book`, the chrome hidden, the ToC closed and a fresh
+/// Opens a book as the screen: a new `Book`, the ToC closed and a fresh
 /// gesture arbiter, however the last book was left (#102: the press that opened it is never a
 /// page gesture, and what shows never depends on the last book). `Err` is a book that can't be
 /// reached at all: the book view shows the message and the way back.
@@ -306,7 +304,6 @@ fn open(s: &mut State, opening: Result<Opening, String>, tx: &mut Tx) {
         ),
         Err(message) => Book::failed(message),
     });
-    s.chrome_shown = false;
     s.toc_open = false;
     // The old book's page took its selection with it.
     s.selection_heard = false;
@@ -320,13 +317,12 @@ fn open(s: &mut State, opening: Result<Opening, String>, tx: &mut Tx) {
 type Scene = (&'static str, fn(&mut State));
 
 /// The scenes `--snap --scene <name>` renders (#21: every screen registers one). The book
-/// scene is the app as it opens; book-chrome is it with the chrome shown, and book-toc with the
-/// ToC open over it. The library scenes show the library in `--data-dir` (a loose book given
+/// scene is the app as it opens, its chrome always shown (#198), and book-toc is it with the ToC
+/// open. The library scenes show the library in `--data-dir` (a loose book given
 /// too isn't opened): library as it is, library-empty with its list emptied (on screen only).
 const SCENES: &[Scene] = &[
     ("book", |_| {}),
-    ("book-chrome", |s| s.chrome_shown = true),
-    ("book-toc", |s| (s.chrome_shown, s.toc_open) = (true, true)),
+    ("book-toc", |s| s.toc_open = true),
     ("library", library::show),
     ("library-edit", |s| {
         library::show(s);
@@ -577,11 +573,6 @@ fn step(s: &mut State, input: Input, tx: &mut Tx) -> Verdict {
     match verdict {
         Verdict::Nothing => {}
         Verdict::Turn(delta) => turn(s, delta, tx),
-        // At once: fades are motion (slice 5).
-        Verdict::ToggleChrome => {
-            s.chrome_shown = !s.chrome_shown;
-            tx.instant();
-        }
         // A tap on a link with text selected (#181); edge and centre taps give it once the
         // scene's `selection` is fed (slice 9, see `scene`).
         Verdict::ClearSelection => tx.clear_text_selection(),
@@ -786,10 +777,12 @@ fn focus_follows(s: &State, tx: &mut Tx) {
     }
 }
 
-/// The book view: the paper fills the whole view, and the page sits inside the safe area (#63),
-/// clear of the status bar, the Dynamic Island or notch, the home indicator and, in landscape,
-/// the sensor housing. On macOS the insets are 0 and the page fills the view. With no book open
-/// the screen is the library.
+/// The book view: the paper fills the whole view, and the chrome and the page sit inside the safe
+/// area (#63), clear of the status bar, the Dynamic Island or notch, the home indicator and, in
+/// landscape, the sensor housing. On macOS the insets are 0. The chrome is a row at the top of the
+/// safe area, below [`top_band`] (the macOS titlebar band or full-screen menu bar), and the page
+/// fills the rest, below it (#198): nothing of the page is drawn under the chrome, and the chrome
+/// comes before the page in the accessibility order. With no book open the screen is the library.
 fn view(s: &State, cx: &mut Cx<State>) -> El {
     let Some(book) = &s.book else {
         return library::view(s, cx);
@@ -799,11 +792,13 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     // `Cx`'s; `Tx` has none (gap 3 in #135).
     s.reduced_motion.set(cx.is_reduced_motion());
     let [top, right, bottom, left] = cx.safe_area();
-    // The page's viewport: its size is what the chapter is laid out at, so a change of insets
-    // (a rotation, the status bar appearing) is a resize. It clips, so the mounted neighbours
-    // either side never show in the inset strips.
+    let band = top_band(cx);
+    // The page's viewport, the safe area below the chrome: its size is what the chapter is laid
+    // out at, so a change of insets (a rotation, the status bar appearing, the titlebar band
+    // coming or going) is a resize. It clips, so the mounted neighbours either side never show in
+    // the inset strips, and nothing of the page shows under the chrome.
     let safe = el()
-        .pin(Some(left), Some(top), Some(right), Some(bottom))
+        .pin(Some(left), Some(top + band + BAR_HEIGHT), Some(right), Some(bottom))
         .clip_soft(0.0)
         .on_layout_tx(|s: &mut State, [x, y, width, height], tx| {
             s.page_rect = [x, y, width, height];
@@ -835,6 +830,23 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         .on_pointer_move_local(on_pointer_move);
     // What overlays the view (the ToC popover and its outside-press scrim), over everything.
     let mut layer = Vec::new();
+    // Shown whatever the book's status, so the page's viewport is the same size while it opens
+    // as once it's open, and Close is there from the start. The ToC's list fits the page's
+    // height, the viewport's as last laid out until a page is.
+    let page_height = book
+        .spot()
+        .and_then(|at| book.page(at))
+        .map_or(s.page_rect[3], |page| page.height);
+    let chrome = chrome_el(
+        book,
+        [left, top + band, right],
+        s.services.build_stamp,
+        s.toc_open,
+        page_height,
+        &mut layer,
+    );
+    // The chrome first: a screen reader reads it before the page.
+    let stage = stage.child(chrome);
     let safe = match book.status() {
         // A blank page until the book takes a moment, then "Opening…" (#130).
         Status::Loading if book.slow_to_open() => safe.child(
@@ -860,7 +872,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         ),
         Status::Ready => {
             let (Some(current), Some(page)) = (book.spot(), book.spot().and_then(|s| book.page(s))) else {
-                return stage.child(safe);
+                return stage.child(safe).children(layer);
             };
             // The mounted pages side by side along the strip, the current one over the viewport
             // once the strip is at rest. The strip element moves on its live offset (#135): a
@@ -885,18 +897,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
                 let dx = base + (k as f32 - here as f32) * page.width;
                 strip = strip.child(page_el(book, current, spot, dx));
             }
-            let mut safe = safe.child(strip);
-            if s.chrome_shown {
-                safe = safe.child(chrome_el(
-                    book,
-                    top_band(cx),
-                    s.services.build_stamp,
-                    s.toc_open,
-                    page.height,
-                    &mut layer,
-                ));
-            }
-            safe.child(
+            safe.child(strip).child(
                 text(page_label(current.page, book.pages().len()))
                     .key("page-label")
                     // The page's document label says it already.
@@ -912,7 +913,8 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     stage.child(safe).children(layer)
 }
 
-/// The chrome bar's height. It sits over the top of the page, which keeps its size.
+/// The chrome's height. The page sits below it, so the page is this much shorter than the safe
+/// area below [`top_band`] (#198).
 const BAR_HEIGHT: f32 = 44.0;
 
 /// AppKit's titlebar height with no toolbar: the band at the top of the macOS window where the
@@ -948,14 +950,22 @@ fn kit() -> Kit {
     })
 }
 
-/// The chrome (#65): a bar over the top of the page, `band` down from it ([`top_band`]: clear of
-/// the macOS traffic lights), its full width, on the paper: close
-/// (leading), the chapter label (one line, cut short to fit) and the ToC button (trailing; none
-/// when the book has no ToC). A dev build's `stamp` (#89) sits small and muted between the label
-/// and the ToC button. The bar takes presses between its controls, so a near miss of a
-/// button never turns the page. The ToC button opens the ToC popover (#66) into `layer`, below
-/// it, its list fitting the `page_height` of the safe area.
-fn chrome_el(book: &Book, band: f32, stamp: Option<&str>, toc_open: bool, page_height: f32, layer: &mut Vec<El>) -> El {
+/// The chrome (#65), always shown (#198): a row above the page, its top-left `left`, `top` from
+/// the view's (the safe area's top below [`top_band`]: clear of the macOS traffic lights) and
+/// `right` short of the view's right edge, on the paper: close (leading), the chapter label (one
+/// line, cut short to fit) and the ToC button (trailing; none when the book has no ToC). A dev
+/// build's `stamp` (#89) sits small and muted between the label and the ToC button. The bar takes
+/// presses between its controls, so a near miss of a button never turns the page. The ToC button
+/// opens the ToC popover (#66) into `layer`, below it, its list fitting the page's `page_height`
+/// (the page sits right below the chrome and reaches the safe area's bottom).
+fn chrome_el(
+    book: &Book,
+    [left, top, right]: [f32; 3],
+    stamp: Option<&str>,
+    toc_open: bool,
+    page_height: f32,
+    layer: &mut Vec<El>,
+) -> El {
     let kit = kit();
     let button = |icon: &'static Icon, label: &str| {
         IconButton::new(icon)
@@ -982,8 +992,7 @@ fn chrome_el(book: &Book, band: f32, stamp: Option<&str>, toc_open: bool, page_h
         .key("chrome")
         .role("toolbar")
         // Below the macOS traffic lights: Close sat under the red one (#121's review).
-        .absolute(0.0, band)
-        .w_full()
+        .pin(Some(left), Some(top), Some(right), None)
         .h(BAR_HEIGHT)
         .px(4.0)
         .gap(4.0)
@@ -1033,8 +1042,9 @@ fn chrome_el(book: &Book, band: f32, stamp: Option<&str>, toc_open: bool, page_h
                 tx.instant();
             });
         if toc_open {
-            // The list's height is capped to the page (the safe area's) below the bar.
-            let max_height = page_height - band - BAR_HEIGHT - 2.0 * TOC_GAP;
+            // The list's height is capped to the page's, which starts at the bar's bottom: a gap
+            // below the bar and one above the page's bottom.
+            let max_height = page_height - 2.0 * TOC_GAP;
             popover = popover.child(toc_list(book.toc(), current, max_height));
         }
         let popover = popover.build(&kit, layer);

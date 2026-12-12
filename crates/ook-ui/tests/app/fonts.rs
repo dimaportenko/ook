@@ -218,7 +218,6 @@ fn a_second_book_never_sees_the_first_books_fonts() {
     settle(&mut rt);
     tap(&mut rt, &format!("cover-{first}"));
     assert!(rt.state.book().is_some(), "the first book opened");
-    tap(&mut rt, "book");
     tap(&mut rt, "chrome-close");
     assert!(rt.state.book().is_none(), "Close left the book open");
     tap(&mut rt, &format!("cover-{second}"));

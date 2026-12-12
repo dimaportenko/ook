@@ -18,7 +18,7 @@ fn drawn(rt: &mut Rt) -> (u32, Vec<u8>) {
     (w, rgba)
 }
 
-/// The RGB of the drawn page at window point `(x, y)`, at scale 2.
+/// The RGB of the drawn page at page point `(x, y)` (from its top-left), at scale 2.
 fn at((w, rgba): &(u32, Vec<u8>), x: f32, y: f32) -> [u8; 3] {
     let i = (((y * 2.0) as u32 * w + (x * 2.0) as u32) * 4) as usize;
     [rgba[i], rgba[i + 1], rgba[i + 2]]
@@ -239,7 +239,12 @@ fn a11y_image_page() {
             ("ornament.png", image_png(12, 12, [200, 0, 200])),
         ],
     );
-    let mut rt = testing::headless(Services::compiled_in(book), (800.0, 600.0), 2.0);
+    // The chrome is in the tree (#198): its build stamp pinned, as `testing::services` pins it.
+    let services = Services {
+        build_stamp: Some(testing::STAMP),
+        ..Services::compiled_in(book)
+    };
+    let mut rt = testing::headless(services, (800.0, 600.0), 2.0);
     settle(&mut rt);
     let book = rt.state.book().expect("a book");
     assert_eq!(book.pages().len(), 1, "the chapter is one page");
@@ -269,7 +274,11 @@ fn image_links_follow_their_own_from_the_page_top() {
     let mut rt = testing::headless(Services::compiled_in(book), (800.0, 600.0), 2.0);
     settle(&mut rt);
     let book = rt.state.book().expect("a book");
-    let rects: Vec<[f32; 4]> = book.pages()[0].images.iter().map(|i| i.rect).collect();
+    // In window points: the page sits below the chrome (#198).
+    let [ox, oy] = testing::page_origin(&rt);
+    let rects: Vec<[f32; 4]> = (book.pages()[0].images.iter())
+        .map(|i| [ox + i.rect[0], oy + i.rect[1], i.rect[2], i.rect[3]])
+        .collect();
     assert_eq!(rects.len(), 2, "{rects:?}");
     for (&[x, y, w, h], href) in rects.iter().zip(["https://example.com/one", "https://example.com/two"]) {
         for at in [y + h * 0.5, y + h - 2.0] {

@@ -126,6 +126,18 @@ pub fn headless(services: Services, size: (f32, f32), scale: f32) -> Runtime<Sta
     rt
 }
 
+/// Where the page on screen's top-left sits in the window, in points: the safe area's left inset,
+/// and below the chrome (#198). A page's own coordinates (its char rects, its images) are from
+/// there. Panics if no page is on screen.
+pub fn page_origin(rt: &Runtime<State>) -> [f32; 2] {
+    let book = rt.state.book().expect("a book");
+    let spot = book.spot().expect("a page on screen");
+    let ([x, y, ..], _) = rt
+        .presented(&format!("page-{}", spot.page))
+        .expect("the page on screen is presented");
+    [x, y]
+}
+
 /// The committed fixture with the worker's neighbour layouts held back: it lays out only the
 /// chapter the book opens at until [`open_gate`]. For "a turn into a chapter that isn't laid out
 /// yet", without racing the worker.

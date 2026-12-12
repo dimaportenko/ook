@@ -11,6 +11,17 @@ fn runtime(services: Services) -> Runtime<ook_ui::State> {
     rt
 }
 
+/// The macOS titlebar band the headless runtime reports (Rune's default window has traffic
+/// lights): the chrome starts below it.
+const BAND: f32 = 28.0;
+/// The chrome's height: the page starts below it (#198).
+const CHROME: f32 = 44.0;
+
+/// The page's size in a macOS window of `size`: the window less the band and the chrome.
+fn page_size((w, h): (f32, f32)) -> (f32, f32) {
+    (w, h - BAND - CHROME)
+}
+
 fn first_page_text(rt: &Runtime<ook_ui::State>) -> &str {
     &rt.state.book().expect("a book").pages()[0].text
 }
@@ -29,11 +40,11 @@ fn opens_on_its_cover() {
     };
     assert!(image.block);
 
-    // The page fills the view and its raster is at the window's scale.
+    // The page fills the view below the chrome and its raster is at the window's scale.
     let ([_, _, w, h], _) = rt.presented("page-0").expect("the first page is on screen");
-    assert_eq!((w, h), (800.0, 600.0));
+    assert_eq!((w, h), page_size((800.0, 600.0)));
     let first = book.spot().expect("a page landed");
-    assert_eq!(book.pixels(first).expect("page 1 is drawn").size(), (1600, 1200));
+    assert_eq!(book.pixels(first).expect("page 1 is drawn").size(), (1600, 1056));
 }
 
 #[test]
@@ -155,7 +166,7 @@ fn edge_tap_turns() {
     assert_eq!((shown(&rt), label(&rt)), (2, format!("3 of {count}")));
     tap(&mut rt, 10.0, 590.0);
     assert_eq!((shown(&rt), label(&rt)), (1, format!("2 of {count}")));
-    // The centre toggles the chrome: no turn.
+    // The centre does nothing (#198): no turn.
     for x in [170.0, 400.0, 630.0] {
         tap(&mut rt, x, 300.0);
     }
@@ -183,15 +194,17 @@ fn click_while_window_moves(rt: &mut Runtime<ook_ui::State>, (x, y): (f32, f32),
     settle(rt);
 }
 
-/// #78: dragging the window by its title bar sends the page a press and a release at the same
-/// window point. The window moved between them, so it's a move, not a click: no turn and no
-/// chrome toggle. The same click with the window still turns: the band the system drags the
-/// window by stays the page's (ADR-0005, #80), as the macOS window sets it up.
+/// #78: a press and a release at the same window point on the page, with the window moved
+/// between them, is a move, not a click: no turn. The same click with the window still turns.
+/// Since #198 the band the system drags the window by sits above the chrome, off the page, so a
+/// still click there turns nothing either.
 #[test]
 fn click_that_moved_the_window_does_nothing() {
     let (mut rt, count) = league();
-    rt.set_native_titlebar_band(28.0);
+    rt.set_native_titlebar_band(BAND);
     click_while_window_moves(&mut rt, (790.0, 12.0), [400.0, 200.0], [400.0, 200.0]);
+    assert_eq!(shown(&rt), 0, "a still click in the band turned");
+    click_while_window_moves(&mut rt, (790.0, 300.0), [400.0, 200.0], [400.0, 200.0]);
     assert_eq!(
         (shown(&rt), label(&rt)),
         (1, format!("2 of {count}")),
@@ -200,23 +213,18 @@ fn click_that_moved_the_window_does_nothing() {
 
     // Along x only, along y only, and along both: a move on either axis is a move.
     for up in [[700.0, 200.0], [400.0, 360.0], [700.0, 360.0]] {
-        for (x, y) in [(10.0, 12.0), (790.0, 12.0), (400.0, 12.0), (10.0, 300.0)] {
+        for (x, y) in [(10.0, 100.0), (790.0, 100.0), (10.0, 300.0), (790.0, 590.0)] {
             click_while_window_moves(&mut rt, (x, y), [400.0, 200.0], up);
             assert_eq!(
                 (shown(&rt), label(&rt)),
                 (1, format!("2 of {count}")),
                 "a window move to {up:?} from ({x}, {y}) turned"
             );
-            assert_eq!(
-                chapter_label(&rt),
-                None,
-                "a window move to {up:?} from ({x}, {y}) showed the chrome"
-            );
         }
     }
 
     // The next still click turns again: nothing of the move is left over.
-    click_while_window_moves(&mut rt, (10.0, 12.0), [700.0, 360.0], [700.0, 360.0]);
+    click_while_window_moves(&mut rt, (10.0, 100.0), [700.0, 360.0], [700.0, 360.0]);
     assert_eq!((shown(&rt), label(&rt)), (0, format!("1 of {count}")));
 }
 
@@ -377,7 +385,7 @@ fn mounted_pages_span_the_boundary() {
     // The next chapter's first pages are drawn before any turn reaches them, one page to the
     // right of the current one.
     for page in [0, 1] {
-        assert_eq!(book.pixels(spot(3, page)).map(|p| p.size()), Some((1600, 1200)));
+        assert_eq!(book.pixels(spot(3, page)).map(|p| p.size()), Some((1600, 1056)));
     }
     assert_eq!(rt.presented("page-3-0").map(|(r, _)| r[0]), Some(800.0));
 }
@@ -451,7 +459,8 @@ fn char_centre(rt: &Runtime<ook_ui::State>, at: usize) -> (f32, f32) {
     let book = rt.state.book().expect("a book");
     let page = &book.pages()[book.current()];
     let [x, y, w, h] = page.rects[page.text[..at].chars().count()];
-    (x + w * 0.5, y + h * 0.5)
+    let [ox, oy] = testing::page_origin(rt);
+    (ox + x + w * 0.5, oy + y + h * 0.5)
 }
 
 /// A mouse drag from `from` to `to`, in ten steps.
@@ -579,7 +588,12 @@ fn drag_from_block_gap_selects_from_nearer_block() {
     let book = rt.state.book().unwrap();
     let page = &book.pages()[0];
     let text = page.text.clone();
-    let rect = |at: usize| page.rects[text[..at].chars().count()];
+    // In window points.
+    let [ox, oy] = testing::page_origin(&rt);
+    let rect = |at: usize| {
+        let [x, y, w, h] = page.rects[text[..at].chars().count()];
+        [ox + x, oy + y, w, h]
+    };
     // The gap between the heading's last line and paragraph 1's first.
     let heading_end = text.find("LEAGUE").unwrap();
     let [_, top, _, height] = rect(heading_end);
@@ -609,6 +623,9 @@ fn drag_from_block_gap_selects_from_nearer_block() {
 /// The mean colour of a rect (window points) of the current page as drawn: its raster with any
 /// selection highlight over it.
 fn mean_rgb(rt: &mut Runtime<ook_ui::State>, [x, y, rw, rh]: [f32; 4]) -> [f32; 3] {
+    // The capture is the page's own, from its top-left.
+    let [ox, oy] = testing::page_origin(rt);
+    let (x, y) = (x - ox, y - oy);
     let page = format!("page-{}", rt.state.book().unwrap().current());
     let pixels = rt.capture_subtree_pixels(&page).expect("the page draws");
     let (w, _, rgba) = pixels.to_rgba().expect("CPU pixels");
@@ -640,6 +657,7 @@ fn selection_highlight_shows_on_the_page() {
 
     // The selected words' line box, inset from the ends of the drag.
     let [_, top, _, height] = rt.state.book().unwrap().pages()[0].rects[text[..from].chars().count()];
+    let top = top + testing::page_origin(&rt)[1];
     let [r, g, b] = mean_rgb(&mut rt, [x0 + 2.0, top + 1.0, x1 - x0 - 4.0, height - 2.0]);
     // Paper and ink are greys: the highlight tints the words plainly blue.
     assert!(
@@ -670,7 +688,7 @@ fn edge_drag_selects_and_keys_still_turn() {
 
 /// ADR-0005 rule 6: Shift with an arrow extends the selection and never turns; a plain arrow
 /// turns. That holds after a mouse drag, with nothing focused (a press never focuses the page,
-/// #84), and with the page focused by Tab (#86), which keeps the selection.
+/// #84), and with the page focused by Shift+Tab (#86), which keeps the selection.
 #[test]
 fn shift_arrows_extend_the_selection_and_plain_arrows_turn() {
     let (mut rt, count) = league();
@@ -684,8 +702,10 @@ fn shift_arrows_extend_the_selection_and_plain_arrows_turn() {
     assert_eq!(focus(&rt), None, "the drag focused the page");
     assert_eq!(shown(&rt), 0, "Shift+→ turned");
 
-    press(&mut rt, Key::Tab, false);
-    assert_eq!(focus(&rt), Some("page-0"), "Tab focuses the page");
+    // Shift+Tab: the page is the last Tab stop, after the chrome's buttons (#198), and focusing a
+    // button on the way would take the selection.
+    press(&mut rt, Key::Tab, true);
+    assert_eq!(focus(&rt), Some("page-0"), "Shift+Tab focuses the page");
     press(&mut rt, Key::Right, true);
     press(&mut rt, Key::Right, true);
     assert_eq!(copy(&mut rt).as_deref(), Some("Holmes pulled me"));
@@ -699,18 +719,37 @@ fn focus(rt: &Runtime<ook_ui::State>) -> Option<&str> {
     rt.presented_focus_key()
 }
 
+/// Presses Tab until the page on screen has focus: the chrome's buttons come before it (#198).
+fn tab_to_page(rt: &mut Runtime<ook_ui::State>) {
+    for _ in 0..3 {
+        press(rt, Key::Tab, false);
+        if focus(rt).is_some_and(|k| k.starts_with("page-")) {
+            return;
+        }
+    }
+    panic!("Tab never reached the page: focus is on {:?}", focus(rt));
+}
+
 /// The way into the page is Tab (a press never focuses it, #84), so Tab and Shift+Tab reach the
-/// page on screen and never the hidden neighbours the strip keeps either side of it (#86).
+/// page on screen and never the hidden neighbours the strip keeps either side of it (#86). The
+/// chrome's buttons come before it, as they read before it (#198).
 #[test]
 fn tab_reaches_only_the_page_on_screen() {
     // The Red-Headed League's first page: the previous chapter's last pages are mounted before
     // it in the strip, and its next pages after it.
+    let cycle = ["chrome-close", "chrome-toc", "page-0"];
     for shift in [false, true] {
         let (mut rt, _) = league();
-        for _ in 0..3 {
+        let mut seen = Vec::new();
+        for _ in 0..6 {
             press(&mut rt, Key::Tab, shift);
-            assert_eq!(focus(&rt), Some("page-0"), "Tab with shift {shift}");
+            seen.push(focus(&rt).unwrap_or("nothing").to_owned());
         }
+        let mut expected: Vec<&str> = cycle.iter().chain(&cycle).copied().collect();
+        if shift {
+            expected.reverse();
+        }
+        assert_eq!(seen, expected, "Tab with shift {shift}");
     }
 }
 
@@ -721,7 +760,7 @@ fn tab_reaches_only_the_page_on_screen() {
 fn focus_follows_the_page_on_screen_across_turns() {
     // A Scandal in Bohemia, turned to its last page and on into The Red-Headed League.
     let mut rt = at_spine(2);
-    press(&mut rt, Key::Tab, false);
+    tab_to_page(&mut rt);
     assert_eq!(focus(&rt), Some("page-0"));
     press(&mut rt, Key::Right, false);
     assert_eq!(focus(&rt), Some("page-1"), "after a turn forward");
@@ -733,8 +772,11 @@ fn focus_follows_the_page_on_screen_across_turns() {
     press(&mut rt, Key::Right, false);
     assert_eq!(rt.state.book().unwrap().spine_index(), Some(3));
     assert_eq!(focus(&rt), Some("page-0"), "after a turn across the boundary");
+    // Tab goes round to the chrome, never to a hidden neighbour, and back.
     press(&mut rt, Key::Tab, false);
-    assert_eq!(focus(&rt), Some("page-0"), "Tab after the turns");
+    assert_eq!(focus(&rt), Some("chrome-close"), "Tab after the turns");
+    press(&mut rt, Key::Tab, true);
+    assert_eq!(focus(&rt), Some("page-0"), "Shift+Tab after the turns");
 
     // A resize lays the chapter out again, onto the page holding the reading position.
     for _ in 0..5 {
@@ -759,7 +801,7 @@ fn focus_follows_the_page_on_screen_across_turns() {
         2.0,
     );
     settle(&mut rt);
-    press(&mut rt, Key::Tab, false);
+    tab_to_page(&mut rt);
     to_last_page(&mut rt);
     press(&mut rt, Key::Right, false);
     testing::open_gate(&mut rt);
@@ -768,8 +810,10 @@ fn focus_follows_the_page_on_screen_across_turns() {
     assert_eq!(focus(&rt), Some("page-0"), "after an awaited landing");
 }
 
-/// The accessibility shape of a page (#23): the current page is a document "Page n of m" holding
-/// a heading with its level and paragraphs; its raster and the other mounted pages are hidden.
+/// The accessibility shape of the book view as it opens: the chrome first (#198), a toolbar with
+/// the labelled close and ToC buttons and the chapter label, then the page (#23): the current page
+/// is a document "Page n of m" holding a heading with its level and paragraphs; its raster and
+/// the other mounted pages are hidden.
 #[test]
 fn a11y_book_page() {
     let (rt, _) = league();
@@ -835,7 +879,10 @@ fn resize_keeps_anchor() {
         rt.frame(0.05);
         settle(&mut rt);
         assert_eq!(shown(&rt), 5, "at {size:?}");
-        assert_eq!(rt.presented("page-5").map(|(r, _)| (r[2], r[3])), Some((800.0, 600.0)));
+        assert_eq!(
+            rt.presented("page-5").map(|(r, _)| (r[2], r[3])),
+            Some(page_size((800.0, 600.0)))
+        );
         assert_eq!(rt.state.book().unwrap().pages().len(), laid_out, "laid out mid-resize");
     }
     rt.frame(0.1);
@@ -852,7 +899,7 @@ fn resize_keeps_anchor() {
     assert!(page > 5 && count > laid_out, "page {} of {count}", page + 1);
     assert_eq!(
         rt.presented(&format!("page-{page}")).map(|(r, _)| (r[2], r[3])),
-        Some((420.0, 520.0))
+        Some(page_size((420.0, 520.0)))
     );
     assert_holds(book, page, &position.anchor);
     assert_eq!(label(&rt), format!("{} of {count}", page + 1));
@@ -876,7 +923,7 @@ fn resize_keeps_anchor() {
     assert!(book.pages()[count - 1].text.contains("honourable title of the woman"));
     assert_eq!(
         rt.presented(&format!("page-{}", count - 1)).map(|(r, _)| (r[2], r[3])),
-        Some((420.0, 520.0))
+        Some(page_size((420.0, 520.0)))
     );
 }
 
@@ -923,7 +970,7 @@ fn turn_after_relayout_awaits_stale_neighbour() {
     );
     assert_eq!(
         rt.presented(&format!("page-{}", count - 1)).map(|(r, _)| (r[2], r[3])),
-        Some((420.0, 520.0))
+        Some(page_size((420.0, 520.0)))
     );
 }
 
@@ -965,7 +1012,7 @@ fn rotate(rt: &mut Runtime<ook_ui::State>, size: (f32, f32), insets: [f32; 4]) -
     let page = shown_at(rt, left);
     assert_eq!(
         rt.presented(&format!("page-{page}")).map(|(r, _)| r),
-        Some(safe_rect(size, insets))
+        Some(page_rect(size, insets))
     );
     page
 }
@@ -975,16 +1022,27 @@ fn safe_rect((w, h): (f32, f32), [top, right, bottom, left]: [f32; 4]) -> [f32; 
     [left, top, w - left - right, h - top - bottom]
 }
 
+/// The page's rect on an iPhone (no titlebar band) of `size` with the safe-area `insets`: the
+/// safe area below the chrome (#198).
+fn page_rect(size: (f32, f32), insets: [f32; 4]) -> [f32; 4] {
+    let [x, y, w, h] = safe_rect(size, insets);
+    [x, y + CHROME, w, h - CHROME]
+}
+
+/// The app on an iPhone in portrait at its scale of 3, with no safe-area insets yet, not
+/// settled: the headless runtime reports the macOS host's traffic lights, which an iPhone hasn't.
+fn phone(services: Services) -> Runtime<ook_ui::State> {
+    let mut rt = testing::headless(services, PORTRAIT, 3.0);
+    rt.set_titlebar_inset(0.0);
+    rt
+}
+
 #[test]
 fn rotation_keeps_anchor() {
-    let mut rt = testing::headless(
-        Services {
-            spine: Some(3),
-            ..testing::services()
-        },
-        PORTRAIT,
-        3.0,
-    );
+    let mut rt = phone(Services {
+        spine: Some(3),
+        ..testing::services()
+    });
     settle(&mut rt);
     for _ in 0..10 {
         tap(&mut rt, 380.0, 400.0);
@@ -1029,19 +1087,16 @@ fn darkest(rt: &mut Runtime<ook_ui::State>, [x, y, rw, rh]: [f32; 4]) -> u8 {
     min
 }
 
-/// On the iPhone the page sits inside the safe areas (#63): it's laid out at the view minus the
-/// insets, its text and folio sit inside them, the paper fills the strips under the system UI,
-/// and a change of insets is a resize that keeps the reading position.
+/// On the iPhone the chrome and the page sit inside the safe areas (#63): the page is laid out at
+/// the view minus the insets and the chrome (#198), its text and folio sit inside them, the paper
+/// fills the strips under the system UI, and a change of insets is a resize that keeps the
+/// reading position.
 #[test]
 fn safe_area_insets_the_page() {
-    let mut rt = testing::headless(
-        Services {
-            spine: Some(3),
-            ..testing::services()
-        },
-        PORTRAIT,
-        3.0,
-    );
+    let mut rt = phone(Services {
+        spine: Some(3),
+        ..testing::services()
+    });
     rt.set_safe_area(PORTRAIT_INSETS);
     settle(&mut rt);
     let safe = safe_rect(PORTRAIT, PORTRAIT_INSETS);
@@ -1049,10 +1104,15 @@ fn safe_area_insets_the_page() {
     let page = &book.pages()[0];
     assert_eq!(
         [page.width, page.height],
-        [390.0, 751.0],
-        "laid out at the view minus the insets"
+        [390.0, 751.0 - CHROME],
+        "laid out at the view minus the insets and the chrome"
     );
-    assert_eq!(rt.presented("page-0").map(|(r, _)| r), Some(safe));
+    assert_eq!(
+        rt.presented("page-0").map(|(r, _)| r),
+        Some(page_rect(PORTRAIT, PORTRAIT_INSETS))
+    );
+    let (bar, _) = rt.presented("chrome").expect("the chrome");
+    assert_eq!(bar[1], safe[1], "the chrome starts at the safe area's top");
     // Char rects are in page points: offset them by the page's origin on screen.
     let ([px, py, ..], _) = rt.presented("page-0").expect("the first page");
     let first = page.rects[0];
@@ -1086,12 +1146,8 @@ fn safe_area_insets_the_page() {
     assert_eq!(darkest(&mut rt, [0.0, 0.0, 59.0, 390.0]), 255);
     assert_eq!(darkest(&mut rt, [844.0 - 59.0, 0.0, 59.0, 390.0]), 255);
     // The edge zones are the page's, inside the insets: 620 pt is in the centre of a page that
-    // spans 59 to 785 pt, so a tap there shows the chrome and doesn't turn.
+    // spans 59 to 785 pt, so a tap there doesn't turn.
     tap(&mut rt, 620.0, 200.0);
-    assert!(
-        chapter_label(&rt).is_some(),
-        "a centre tap in landscape didn't show the chrome"
-    );
     assert_eq!(rt.state.book().unwrap().position(), Some(&position), "it turned");
 
     // Back to portrait: the same layout as before, so the same page.
@@ -1170,23 +1226,42 @@ fn chapter_label(rt: &Runtime<ook_ui::State>) -> Option<String> {
         .and_then(|e| e.text)
 }
 
-/// A tap or click in the centre (between the edge zones) shows the chrome and another hides it
-/// (#65). It opens hidden. Showing it is instant, changes no page size and moves no text, and
-/// edge taps and keys still turn under it.
+/// #198: the book opens with the chrome shown, and a tap or click in the centre (between the edge
+/// zones) does nothing: no turn, no chrome hidden, no page moved or laid out again, nothing
+/// drawing after. Edge taps and keys still turn, and the chrome stays.
 #[test]
-fn centre_tap_toggles_chrome() {
+fn centre_tap_does_nothing_and_the_chrome_stays() {
     let (mut rt, count) = league();
-    assert_eq!(chapter_label(&rt), None, "the book opens with the chrome hidden");
+    assert_eq!(
+        chapter_label(&rt).as_deref(),
+        Some("II. THE RED-HEADED LEAGUE"),
+        "the book opens with the chrome shown"
+    );
     let laid_out = rt.state.book().unwrap().pages().as_ptr();
     let page = rt.presented("page-0").map(|(r, _)| r);
 
-    tap(&mut rt, 400.0, 300.0);
-    assert_eq!(chapter_label(&rt).as_deref(), Some("II. THE RED-HEADED LEAGUE"));
-    assert!(!rt.animating, "the chrome shows at once");
-    assert_eq!(rt.presented("page-0").map(|(r, _)| r), page, "the page moved");
-    assert_eq!(rt.state.book().unwrap().pages().as_ptr(), laid_out, "laid out again");
+    type Press = fn(&mut Runtime<ook_ui::State>, f32, f32);
+    for (how, press, x) in [
+        ("tap", tap as Press, 400.0),
+        ("tap", tap, 170.0),
+        ("click", click, 630.0),
+    ] {
+        press(&mut rt, x, 300.0);
+        assert_eq!(
+            (shown(&rt), label(&rt)),
+            (0, format!("1 of {count}")),
+            "a centre {how} at {x}"
+        );
+        assert!(chapter_label(&rt).is_some(), "a centre {how} at {x} hid the chrome");
+        assert_eq!(
+            rt.presented("page-0").map(|(r, _)| r),
+            page,
+            "a centre {how} moved the page"
+        );
+        assert!(!rt.animating, "a centre {how} at {x} left something drawing");
+    }
 
-    // Keys and edge taps still turn with it shown, and it stays.
+    // Keys and edge taps still turn, and the chrome stays.
     press(&mut rt, Key::Right, false);
     assert_eq!((shown(&rt), label(&rt)), (1, format!("2 of {count}")));
     tap(&mut rt, 10.0, 300.0);
@@ -1194,38 +1269,19 @@ fn centre_tap_toggles_chrome() {
     tap(&mut rt, 790.0, 300.0);
     assert_eq!((shown(&rt), label(&rt)), (1, format!("2 of {count}")));
     assert!(chapter_label(&rt).is_some());
-
-    tap(&mut rt, 400.0, 300.0);
-    assert_eq!(chapter_label(&rt), None);
-    assert!(!rt.animating, "the chrome hides at once");
-
-    // A mouse click does the same.
-    click(&mut rt, 400.0, 300.0);
-    assert!(chapter_label(&rt).is_some());
-    assert!(!rt.animating);
-    click(&mut rt, 630.0, 300.0);
-    assert_eq!(chapter_label(&rt), None);
-    assert_eq!((shown(&rt), label(&rt)), (1, format!("2 of {count}")));
     assert_eq!(rt.state.book().unwrap().pages().as_ptr(), laid_out, "laid out again");
 }
 
-/// The chrome is a bar over the top of the page, on the paper, with the label in the ink: its
-/// colours are decided, not Rune's (CODING_STANDARDS.md).
+/// The chrome is a bar across the top of the safe area, on the paper, with the label in the ink:
+/// its colours are decided, not Rune's (CODING_STANDARDS.md).
 #[test]
 fn chrome_bar_is_paper_with_ink() {
-    let mut rt = testing::headless(
-        Services {
-            spine: Some(3),
-            ..testing::services()
-        },
-        PORTRAIT,
-        3.0,
-    );
+    let mut rt = phone(Services {
+        spine: Some(3),
+        ..testing::services()
+    });
     rt.set_safe_area(PORTRAIT_INSETS);
-    // An iPhone has no traffic lights (the headless runtime reports the macOS host's).
-    rt.set_titlebar_inset(0.0);
     settle(&mut rt);
-    tap(&mut rt, 195.0, 400.0);
     let safe = safe_rect(PORTRAIT, PORTRAIT_INSETS);
     let (bar, _) = rt.presented("chrome").expect("the chrome is on screen");
     assert_eq!(
@@ -1233,8 +1289,7 @@ fn chrome_bar_is_paper_with_ink() {
         [safe[0], safe[1], safe[2]],
         "across the top of the safe area"
     );
-    // The bar hides the page's text under it: below its buttons and label, across its whole
-    // width, it's plain paper.
+    // Below its buttons and label, across its whole width, it's plain paper.
     let ([lx, ly, lw, lh], _) = rt.presented("chapter-label").expect("the label");
     let (close, _) = rt.presented("chrome-close").expect("the close button");
     let below = close[1] + close[3];
@@ -1263,6 +1318,7 @@ fn chrome_shows_the_build_stamp_in_dev_builds_only() {
             3.0,
         );
         rt.set_safe_area(PORTRAIT_INSETS);
+        rt.set_titlebar_inset(0.0);
         settle(&mut rt);
         rt
     };
@@ -1274,8 +1330,6 @@ fn chrome_shows_the_build_stamp_in_dev_builds_only() {
     };
 
     let mut rt = open(testing::services());
-    assert_eq!(stamp_text(&rt), None, "the chrome is hidden");
-    tap(&mut rt, 195.0, 400.0);
     assert_eq!(stamp_text(&rt).as_deref(), Some(testing::STAMP));
     let (rect, _) = rt.presented("build-stamp").expect("the stamp is on screen");
     let (bar, _) = rt.presented("chrome").expect("the chrome");
@@ -1288,11 +1342,10 @@ fn chrome_shows_the_build_stamp_in_dev_builds_only() {
     let ink = darkest(&mut rt, rect);
     assert!((100..220).contains(&ink), "drawn muted, not in the label's ink: {ink}");
 
-    let mut rt = open(Services {
+    let rt = open(Services {
         build_stamp: None,
         ..testing::services()
     });
-    tap(&mut rt, 195.0, 400.0);
     assert!(chapter_label(&rt).is_some());
     assert_eq!(stamp_text(&rt), None, "a release build shows no stamp");
 }
@@ -1301,18 +1354,16 @@ fn chrome_shows_the_build_stamp_in_dev_builds_only() {
 /// it follows every landing: a turn across a boundary and a ToC jump.
 #[test]
 fn chapter_label_follows_toc() {
-    let mut rt = runtime(Services {
+    let rt = runtime(Services {
         spine: Some(0),
         ..testing::services()
     });
-    tap(&mut rt, 400.0, 300.0);
     assert_eq!(chapter_label(&rt).as_deref(), Some("Chapter 1 of 15"), "on the cover");
 
     let mut rt = tall(Services {
         spine: Some(2),
         ..testing::services()
     });
-    tap(&mut rt, 400.0, 300.0);
     assert_eq!(chapter_label(&rt).as_deref(), Some("I. A SCANDAL IN BOHEMIA"));
     to_last_page(&mut rt);
     press(&mut rt, Key::Right, false);
@@ -1359,11 +1410,10 @@ fn book_without_toc() -> &'static [u8] {
 /// A book with no ToC entries gets no ToC button: it's never offered an empty list (#58).
 #[test]
 fn no_toc_button_without_entries() {
-    let mut rt = runtime(Services::compiled_in(book_without_toc()));
+    let rt = runtime(Services::compiled_in(book_without_toc()));
     let book = rt.state.book().unwrap();
     assert!(book.toc().is_empty());
     assert!(matches!(book.status(), ook_ui::Status::Ready), "{:?}", book.status());
-    tap(&mut rt, 400.0, 300.0);
     assert_eq!(chapter_label(&rt).as_deref(), Some("Chapter 1 of 2"));
     assert!(rt.presented("chrome-close").is_some());
     assert!(rt.presented("chrome-toc").is_none(), "a ToC button with no ToC");
@@ -1450,16 +1500,14 @@ fn a_lay_out_parses_its_chapter_once() {
     assert!(parses.iter().all(|&(_, n)| n == 1), "parses per layout: {parses:?}");
 }
 
-/// The bar takes presses between its controls: a near miss of close, in the left edge zone,
-/// neither turns nor hides the chrome nor quits. So the top 44 pt of each edge zone doesn't
-/// turn while the chrome is shown. Keys still do.
+/// The bar takes presses between its controls: a near miss of close, above the left edge zone,
+/// neither turns nor hides the chrome nor closes the book. Keys still turn.
 #[test]
 fn press_on_chrome_bar_does_nothing() {
     let (mut rt, count) = league();
-    tap(&mut rt, 400.0, 300.0);
     let ([x, y, w, h], _) = rt.presented("chrome-close").expect("the close button");
     let (px, py) = (x + w + 10.0, y + h * 0.5);
-    assert!(px < 800.0 * 0.2, "the press at x = {px} is in the left edge zone");
+    assert!(px < 800.0 * 0.2, "the press at x = {px} is above the left edge zone");
     press(&mut rt, Key::Right, false);
     tap(&mut rt, px, py);
     click(&mut rt, px, py);
@@ -1470,6 +1518,7 @@ fn press_on_chrome_bar_does_nothing() {
     );
     assert!(chapter_label(&rt).is_some(), "a press on the bar hid the chrome");
     assert_eq!(rt.shell_request, None);
+    assert!(rt.state.book().is_some(), "a press on the bar closed the book");
     press(&mut rt, Key::Right, false);
     assert_eq!((shown(&rt), label(&rt)), (2, format!("3 of {count}")));
 }
@@ -1478,11 +1527,10 @@ fn press_on_chrome_bar_does_nothing() {
 /// row's hover fill. They take about 0.35 s (21 frames); 0.5 s leaves a margin.
 const PRESS_FEEDBACK_FRAMES: usize = 30;
 
-/// Nothing draws at rest with the chrome shown, or with the ToC open over it.
+/// Nothing draws at rest with the chrome shown, or with the ToC open below it.
 #[test]
 fn not_animating_with_chrome_and_toc() {
     let (mut rt, _) = league();
-    tap(&mut rt, 400.0, 300.0);
     assert!(chapter_label(&rt).is_some());
     assert_still_for(&mut rt, 10.0);
     open_toc(&mut rt);
@@ -1514,12 +1562,14 @@ fn assert_page_is_its_raster(rt: &mut Runtime<ook_ui::State>, after: &str) {
 #[test]
 fn page_press_leaves_no_caret() {
     let (mut rt, _) = league();
+    // The page's top margin, just below the chrome.
+    let margin = testing::page_origin(&rt)[1] + 10.0;
     type Press = fn(&mut Runtime<ook_ui::State>, f32, f32);
     let presses: [(&str, Press, f32, f32); 6] = [
         ("a centre tap on the text", tap, 400.0, 300.0),
-        ("a centre tap in the top margin", tap, 400.0, 10.0),
+        ("a centre tap in the top margin", tap, 400.0, margin),
         ("a centre click on the text", click, 400.0, 300.0),
-        ("a centre click in the top margin", click, 400.0, 10.0),
+        ("a centre click in the top margin", click, 400.0, margin),
         ("an edge tap", tap, 790.0, 300.0),
         ("an edge click", click, 10.0, 300.0),
     ];
@@ -1595,11 +1645,8 @@ fn centre_of(rt: &Runtime<ook_ui::State>, key: &str) -> (f32, f32) {
     (x + w * 0.5, y + h * 0.5)
 }
 
-/// Shows the chrome with a centre tap and opens the ToC with a tap on its button.
+/// Opens the ToC with a tap on its button.
 fn open_toc(rt: &mut Runtime<ook_ui::State>) {
-    if chapter_label(rt).is_none() {
-        tap(rt, 400.0, 300.0);
-    }
     let (x, y) = centre_of(rt, "chrome-toc");
     tap(rt, x, y);
     assert!(rt.presented("toc-list").is_some(), "the ToC opened");
@@ -1651,7 +1698,7 @@ fn toc_jump_with_fragment() {
     let position = book.position().expect("a jump commits the reading position");
     assert_eq!(position.spine_index, 2);
     // The heading's own `path:0`, from the layout of the same chapter (#61).
-    let chapter = chapter_at(2, (800.0, 1100.0));
+    let chapter = chapter_at(2, page_size((800.0, 1100.0)));
     assert_eq!(Some(&position.anchor), chapter.fragment_anchor(&id).as_ref());
     assert_holds(book, page, &position.anchor);
     assert!(book.pages()[page].text.contains("III."));
@@ -1665,7 +1712,7 @@ fn toc_jump_with_fragment() {
     assert_eq!((book.spine_index(), shown(&rt)), (Some(8), 0));
     assert!(first_page_text(&rt).contains("BLUE CARBUNCLE"));
     let position = book.position().unwrap();
-    let landing = chapter_at(8, (800.0, 1100.0)).landing(target.fragment.as_deref());
+    let landing = chapter_at(8, page_size((800.0, 1100.0))).landing(target.fragment.as_deref());
     assert_eq!((position.spine_index, &position.anchor), (8, &landing));
 
     // With the worker held back from every chapter but the one opened, the jump waits on the
@@ -1743,7 +1790,6 @@ fn toc_keys_go_to_the_list() {
         spine: Some(3),
         ..testing::services()
     });
-    click(&mut rt, 400.0, 300.0);
     let (x, y) = centre_of(&rt, "chrome-toc");
     click(&mut rt, x, y);
     assert!(rt.presented("toc-list").is_some(), "the ToC opened");
@@ -1770,25 +1816,21 @@ fn toc_keys_go_to_the_list() {
 #[test]
 fn toc_opens_on_current_entry() {
     // The licence, whose entry is the ToC's last: the list is taller than the safe area.
-    let mut rt = testing::headless(
-        Services {
-            spine: Some(14),
-            ..testing::services()
-        },
-        PORTRAIT,
-        3.0,
-    );
+    let mut rt = phone(Services {
+        spine: Some(14),
+        ..testing::services()
+    });
     rt.set_safe_area(PORTRAIT_INSETS);
     settle(&mut rt);
-    tap(&mut rt, 195.0, 400.0);
     let (x, y) = centre_of(&rt, "chrome-toc");
     tap(&mut rt, x, y);
     let count = rt.state.book().unwrap().toc().len();
     let current = count - 1;
 
-    let safe = safe_rect(PORTRAIT, PORTRAIT_INSETS);
+    // Below the chrome, inside the page's part of the safe area.
+    let page = page_rect(PORTRAIT, PORTRAIT_INSETS);
     let (list, _) = rt.presented("toc-content").expect("the ToC is on screen");
-    assert!(inside(list, safe), "the ToC {list:?} leaves the safe area {safe:?}");
+    assert!(inside(list, page), "the ToC {list:?} leaves the page's area {page:?}");
     let (row, _) = rt.presented(&format!("toc-{current}")).expect("the current entry");
     assert!(
         inside(row, list),
@@ -1866,18 +1908,6 @@ fn chapter_at(spine: usize, (width, height): (f32, f32)) -> ook_layout::Chapter 
         .expect("the chapter lays out")
 }
 
-/// The accessibility shape with the chrome shown: the labelled close and ToC buttons and the
-/// chapter label, over the page.
-#[test]
-fn a11y_book_chrome() {
-    let (mut rt, _) = league();
-    tap(&mut rt, 400.0, 300.0);
-    ook_testkit::assert_json_golden(
-        "crates/ook-ui/tests/golden/a11y/book_chrome.json",
-        &rt.accessibility_json(),
-    );
-}
-
 /// #92: an EPUB that won't open puts the path Ook tried and the reason on the page, where
 /// accessibility reads them, wrapped inside the window with a margin. The stderr line (the
 /// `eprintln!` in `book.rs`'s worker) can't be seen headless: checked by hand in PR #95.
@@ -1929,12 +1959,13 @@ fn a11y_label_containing<'a>(tree: &'a serde_json::Value, needle: &str) -> Optio
 
 /// ADR-0005: a mouse press that travels past the 4 pt mouse slop isn't a tap, even released
 /// where Rune still counts it as a press (beyond a line's end, where it selects nothing). A drag
-/// from an edge zone's margin, out and back to where it started too, neither turns nor shows the
-/// chrome. A click that wobbles within the slop still turns.
+/// from an edge zone's margin, out and back to where it started too, doesn't turn. A click that
+/// wobbles within the slop still turns.
 #[test]
 fn mouse_drag_from_edge_margin_does_not_turn() {
     let (mut rt, count) = league();
-    for (from, to) in [((780.0, 590.0), (740.0, 590.0)), ((790.0, 10.0), (750.0, 10.0))] {
+    let top = testing::page_origin(&rt)[1] + 10.0;
+    for (from, to) in [((780.0, 590.0), (740.0, 590.0)), ((790.0, top), (750.0, top))] {
         drag(&mut rt, from, to);
         settle(&mut rt);
         assert_eq!(shown(&rt), 0, "a drag from {from:?} to {to:?} turned");
@@ -1949,7 +1980,6 @@ fn mouse_drag_from_edge_margin_does_not_turn() {
         settle(&mut rt);
         assert_eq!(shown(&rt), 0, "a drag from {from:?} to {to:?} and back turned");
     }
-    assert_eq!(chapter_label(&rt), None, "a drag showed the chrome");
 
     // 6 pt out and back: past the mouse's 4 pt, within a finger's 8 pt.
     rt.pointer_move(790.0, 590.0);
@@ -2005,7 +2035,6 @@ fn turn_key_right_after_toc_pick_turns() {
     });
     let xi = entry(&rt, "XI. THE ADVENTURE OF THE BERYL CORONET", None);
     let target = rt.state.book().unwrap().toc()[xi].target.spine_index;
-    click(&mut rt, 400.0, 300.0);
     let (x, y) = centre_of(&rt, "chrome-toc");
     click(&mut rt, x, y);
     let (x, y) = centre_of(&rt, &format!("toc-{xi}"));

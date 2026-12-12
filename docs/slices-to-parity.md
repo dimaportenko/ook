@@ -178,7 +178,7 @@ parley follows the version the pinned Rune uses (0.12 with the spike's pin). `oo
   - a turn across a chapter boundary is an ordinary page turn
   - a turn into a neighbour that isn't laid out yet is accepted and lands once its page exists
   - book start and end do nothing
-- Chrome: a centre tap or click toggles it. It shows the chapter label (the ToC label, else "Chapter N of M"), "N of M", and buttons for ToC and close. Close quits for now and goes to the library in slice 4.
+- Chrome: a centre tap or click toggles it (superseded by #198: the chrome is always shown, above the page, and a centre tap does nothing). It shows the chapter label (the ToC label, else "Chapter N of M"), "N of M", and buttons for ToC and close. Close quits for now and goes to the library in slice 4.
 - A ToC popover: the current entry is marked, and picking an entry jumps to it, fragment included.
 
 **Tests:**

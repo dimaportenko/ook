@@ -424,8 +424,6 @@ fn toc_jump_snaps() {
         2.0,
     );
     settle(&mut rt);
-    click(&mut rt, (400.0, 300.0));
-    settle(&mut rt);
     let toc = centre_of(&rt, "chrome-toc");
     key(&mut rt, Key::Right);
     rt.frame(FRAME);
@@ -468,8 +466,6 @@ fn toc_jump_snaps() {
         settle(&mut rt);
     }
     key(&mut rt, Key::Right);
-    settle(&mut rt);
-    click(&mut rt, (400.0, 300.0));
     settle(&mut rt);
     let toc = centre_of(&rt, "chrome-toc");
     click(&mut rt, toc);
@@ -521,8 +517,6 @@ fn close_mid_slide_leaves_library_still() {
     settle(&mut rt);
     let cover = centre_of(&rt, &format!("cover-{id}"));
     click(&mut rt, cover);
-    settle(&mut rt);
-    click(&mut rt, (400.0, 300.0));
     settle(&mut rt);
     key(&mut rt, Key::Right);
     rt.frame(FRAME);
@@ -923,8 +917,14 @@ fn mouse_drag_never_moves_the_strip() {
     let y = {
         let book = rt.state.book().unwrap();
         let page = &book.pages()[0];
-        let [_, top, _, h] = *page.rects.iter().find(|r| r[2] > 0.0 && r[1] + r[3] > 300.0).unwrap();
-        top + h * 0.5
+        // In window points: the page sits below the chrome (#198).
+        let oy = testing::page_origin(&rt)[1];
+        let [_, top, _, h] = *page
+            .rects
+            .iter()
+            .find(|r| r[2] > 0.0 && oy + r[1] + r[3] > 300.0)
+            .unwrap();
+        oy + top + h * 0.5
     };
     for (from, to) in [((10.0, y), (600.0, y)), ((600.0, y), (50.0, y + 4.0))] {
         rt.pointer_move(from.0, from.1);
@@ -950,8 +950,6 @@ fn mouse_drag_never_moves_the_strip() {
 #[test]
 fn swipe_on_chrome_bar_does_not_turn() {
     let mut rt = phone();
-    touch_tap(&mut rt, 195.0, Y);
-    settle(&mut rt);
     let ([_, top, _, height], _) = rt.presented("chrome").expect("the chrome shows");
     let y = top + height * 0.5;
     finger_down(&mut rt, 250.0, y);
@@ -1154,10 +1152,11 @@ fn selection_without_menu_vetoes_swipe() {
     assert_eq!((current(&rt), current_edge(&rt).1), (0, 0.0));
 }
 
-/// A centre tap on the page's text, anywhere down it, only toggles the chrome: it leaves no
-/// selection, so the next swipe turns (#144, the guard for rune#4595's fix). On the iPhone's
-/// runtime with its 59 pt top inset, at `scale`: a tap every 17 pt from just under the chrome bar
-/// (y 112) to y 775, each followed by a swipe from where it tapped, through the chapter's pages.
+/// A centre tap on the page's text, anywhere down it, does nothing (#198): it leaves no selection,
+/// so the next swipe turns (#144, the guard for rune#4595's fix), and the chrome stays. On the
+/// iPhone's runtime with its 59 pt top inset, at `scale`: a tap every 17 pt from just under the
+/// chrome bar (y 112; the page starts at 103) to y 775, each followed by a swipe from where it
+/// tapped, through the chapter's pages.
 /// One test per scale: 1×, 1.5× (a scaled Mac display's kind), 2× and 3×.
 fn centre_tap_on_text_leaves_the_next_swipe_free(scale: f32) {
     let mut rt = testing::headless(
@@ -1171,18 +1170,16 @@ fn centre_tap_on_text_leaves_the_next_swipe_free(scale: f32) {
     rt.set_safe_area(PORTRAIT_INSETS);
     rt.set_titlebar_inset(0.0);
     settle(&mut rt);
-    let mut shown = false;
     for (k, y) in (112..=790).step_by(17).enumerate() {
         let y = y as f32;
+        let page = current(&rt);
         touch_tap(&mut rt, 195.0, y);
         rt.frame(FRAME);
-        shown = !shown;
-        assert_eq!(
+        assert!(
             rt.presented("chrome").is_some(),
-            shown,
-            "{scale}×: the tap at y {y} didn't toggle the chrome"
+            "{scale}×: the tap at y {y} hid the chrome"
         );
-        let page = current(&rt);
+        assert_eq!(current(&rt), page, "{scale}×: the tap at y {y} turned");
         finger_down(&mut rt, 300.0, y);
         for step in 1..=4 {
             finger_to(&mut rt, 300.0 - 20.0 * step as f32, y);

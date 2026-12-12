@@ -75,7 +75,7 @@ A **pointer sequence** that ends close to where it started, before it would beco
 _Avoid_: Click (a click is the mouse's tap), press
 
 **Edge zone**:
-The outer ~20% of the **page**'s width on each side, where a **tap** asks for a **page turn** that way. The centre between them toggles the **chrome**.
+The outer ~20% of the **page**'s width on each side, where a **tap** asks for a **page turn** that way. A tap in the centre between them does nothing (#198).
 _Avoid_: Turn zone, hotspot
 
 **Swipe**:
@@ -95,11 +95,11 @@ The macOS **gesture** that moves the window from its top band. It is never also 
 _Avoid_: Titlebar drag
 
 **Surface**:
-Anything drawn over the **page** that takes every press on its own area: the **chrome** bar, the ToC popover, selection handles, and a panel or sheet. (The macOS window move band is not a surface: it stays the native titlebar drag, and a press during which the window moved is cancelled.) A press on a surface is never a page **gesture**.
+Anything drawn over or beside the **page** that takes every press on its own area: the **chrome**, the ToC popover, selection handles, and a panel or sheet. (The macOS window move band is not a surface: it stays the native titlebar drag, and a press during which the window moved is cancelled.) A press on a surface is never a page **gesture**.
 _Avoid_: Overlay, layer, modal
 
 **Chrome**:
-The reader's controls over the top of the **page**: close (back to the **library**), the chapter label and the ToC button. A centre **tap** shows or hides it, and it never moves the text.
+The reader's controls in a row at the top of the book screen, above the **page**: close (back to the **library**), the chapter label and the ToC button. Always shown (#198): the page sits below it and is laid out at the height left, and nothing on the page hides it.
 _Avoid_: Toolbar, controls, HUD
 
 ## Styling a content document
