@@ -600,3 +600,148 @@ Measured by an agent on 2026-12-11 for [#176](https://github.com/dimaportenko/oo
 **Not measured:** Power Profiler (the frames per turn and stop times didn't change); Reduce Motion and a real finger stay in the walk.
 
 The `probe/` libraries were removed (`OOK_PROBE_CLEAN`), the traces and seeds were deleted from the Mac, and a clean Debug build of `main` @ `a10e493` (stamp `ook: a10e493`) was installed over the probe build for the walk (#162), with Ook not running. The dev library in `com.dimaportenko.ook.dev/` (the #124 seed and the walk's books) was left as it was.
+
+## Slice 7. Links, images and embedded fonts
+
+Measured by an agent on 2026-12-12 for [#186](https://github.com/dimaportenko/ook/issues/186), against the budgets in [#180](https://github.com/dimaportenko/ook/issues/180) ("Budgets, each with its reading"). It also answers [#133](https://github.com/dimaportenko/ook/issues/133) (below, "Memory"). All of it predates the user's walk ([#187](https://github.com/dimaportenko/ook/issues/187)). **Nothing is over a budget**, so no follow-up ticket was needed.
+
+### iPhone
+
+- **Device:** iPhone 13 Pro (iPhone14,2), iOS 27.2.1 (24B156), on USB and charging (the status bar's charging bolt in a `devicectl` screenshot). Free space couldn't be read (`devicectl` gives only the capacity) and the user wasn't asked, so traces were kept short, one on disk at a time, and each was deleted once read (`measuring-on-device.md`, Traps).
+- **Builds:** both Release, Xcode 27.2 (27B52), dev builds (`OOK_DEV_BUILD=1`) with the tap probe (`OOK_PROBE`), `docs/agents/probe-rust.patch`, and this round's `docs/agents/probe-slice7.patch` (new, below). None of it is committed.
+  - **After:** `main` @ `afc2afe` (every slice-7 ticket merged: #181–#185; stamp `afc2afe-dirty`: the probe).
+  - **Before:** `main` @ `41574ef` (#174, the last commit before slice 7), as #186 names. It has no first-open hook, so the probe adds the same instants by hand, at the same places (no fonts step: that's #183's).
+- **Rune pin:** `f178aaec3722c77d6d75fb6ad02a2e789c9ab7ff`
+- **Viewport:** portrait 390 × 763 pt at 3× (the probe printed 1170 × 2289 px rasters), default settings.
+
+**Method.** Slice 6's (above): one-book libraries seeded on the Mac with a stored position, a cover tap at 1.5 s after a cold launch, one library per run and per build. Frames and rest windows are slice 2's definition (a frame is one of Ook's presenting Metal command buffers; a pass is a main-thread run-loop iteration; rest windows last 10 s from 1 s after the last frame of the input before them). New this round:
+
+- **The first-open span (#180, #182's hook).** The probe un-gates #182's `FirstOpen` hook from the `testing` feature and prints it once, at the first view run that puts the landed page's pixels on the page (`Book::drew_page`). Every instant is on one monotonic clock, in ms from `Book::open`. The **total** runs to that view run. The GPU presents it at the next vsync (≤ 8.3 ms at 120 Hz), which the console runs don't time. The sub-spans: the worker opens the publication; registers its fonts; waits for `Job::Layout` (always ≤ 0.5 ms: the view sends it before it takes `Opened` in); paginates (parse, cascade, typeset and paginate, one parse since #174); builds the layers and sends `Laid`; waits for the view to take `Laid` in and land ("Opening…" clears there, #130), then for the `Job::Raster` the landing asks for; rasters the page with its images; and the view takes `Drawn` in and draws.
+- **`[PROBE] turn`** prints, for each `Book::turn`, whether the landed page's raster was there when the turn was accepted; **`[PROBE] raster`** prints each raster's worker time and image count.
+
+| Row (3 runs) | After (`afc2afe`): total, ms | "Opening…" clears (landed) | Before (`41574ef`): total | landed | Budget |
+|---|---|---|---|---|---|
+| `pg1661` spine 3 | **98.0 / 101.2 / 98.1** | 72.2 / 74.8 / 64.7 | 98.0 / 92.0 / 97.8 | 71.5 / 62.9 / 71.5 | < 300 ms: **pass** |
+| `se-t-s-eliot-poetry` `poetry.xhtml` (spine 2) | **131.1 / 133.8 / 126.1** | 105.5 / 121.6 / 113.7 | 121.9 / 117.2 / 121.7 | 113.8 / 100.6 / 113.5 | **pass** |
+| `pgimg-1342` spine 2, stored at the illustration `i_034.jpg`'s own anchor `27/0:0` (lands on page 5 of the chapter: the plate "Mr. & Mrs. Bennet" and its caption) | **112.9 / 134.8 / 121.4** | 71.4 / 76.5 / 58.4 | 107.0 / 97.0 / 92.7 (no images; lands on page 4) | 69.6 / 47.2 / 63.7 | **pass** |
+| `idpf-wasteland-otf-obf` spine 0 (its one document) | **67.5 / 80.2 / 92.2** | 49.9 / 51.1 / 63.2 | 76.9 / 86.1 / 85.6 | 47.6 / 57.0 / 56.4 | **pass** |
+| `idpf-moby-dick` spine 6 (`chapter_001.xhtml`) | **84.2 / 59.6 / 71.9** | 42.4 / 33.3 / 42.6 | 76.8 / 56.7 / 71.8 | 39.4 / 27.5 / 42.7 | **pass** |
+| `pgimg-1342` freshly imported, no stored position (opens on its cover, decision 6) | **146.5 / 150.8 / 146.9** | 27.1 / 22.3 / 26.8 | — | — | record |
+
+Sub-spans, after (ms, three runs):
+
+| Row | Publication | Fonts | Paginate | Layers + `Laid` | Wait: view lands | Wait: `Job::Raster` (from `Laid`, so it includes the column before) | Raster (with images) | Wait: view takes `Drawn` |
+|---|---|---|---|---|---|---|---|---|
+| pg1661 sp 3 | 12.6 / 16.8 / 5.5 | 0.9 / 0.9 / 0.9 | 45.9 / 43.1 / 51.2 | 1.8 / 1.7 / 1.6 | 11.0 / 12.0 / 5.4 | 20.2 / 19.0 / 20.1 | 10.7 / 10.2 / 10.7 | 5.9 / 9.2 / 7.9 |
+| Eliot | 7.0 / 10.3 / 7.5 | 1.2 / 1.1 / 1.5 | 91.4 / 88.9 / 91.7 | 1.8 | 3.6 / 19.4 / 11.2 | 6.3 / 19.4 / 11.2 | 8.6 / 8.1 / 8.5 | 14.2 / 4.1 / 3.9 |
+| pgimg page 5 | 11.1 / 16.4 / 12.4 | 1.1 / 2.3 / 1.0 | 42.5 / 45.9 / 43.5 | 1.1 | 15.6 / 10.9 / 0.3 | 30.1 / 33.4 / 30.7 | 25.0 / 25.2 / 24.6 (1 image) | 2.0 / 10.5 / 8.0 |
+| Wasteland | 6.1 / 5.2 / 5.7 | **15.7 / 15.0 / 14.0** (3 obfuscated OTFs) | 26.7 / 27.7 / 27.9 | 1.1 | 0.3 / 2.1 / 14.4 | 0.3 / 2.1 / 14.5 | 15.1 / 15.5 / 16.2 | 2.5 / 13.6 / 12.7 |
+| Moby-Dick ch. 1 | 9.9 / 8.8 / 8.6 | **8.8 / 9.7 / 9.7** (STIX) | 11.8 / 11.5 / 11.7 | 0.7 | 11.2 / 2.6 / 12.0 | 24.2 / 6.4 / 25.3 | 15.7 / 19.8 / 15.6 | 13.0 / 2.6 / 0.3 |
+| pgimg fresh (cover) | 11.2 / 11.0 / 11.2 | 0.9 / 1.0 / 0.8 | 2.6 / 2.1 / 3.1 | 0.0 | 12.4 / 8.1 / 5.9 | 36.5 / 37.6 / 38.7 | **81.7 / 80.7 / 81.4** (the cover) | 13.6 / 18.3 / 5.9 |
+
+**First open.** Every book opens with its pixels in 60–151 ms, half the budget at most, so "Opening…" (#130's 300 ms) never shows. Slice 7 costs little on the plain books: pg1661 and Moby-Dick are within run-to-run noise of before. Eliot is about 10 ms slower on average, 3 ms of it in `paginate` and the rest in the waits. Its time is still mostly `paginate`'s. The Wasteland is no slower: registering its three de-obfuscated faces costs 14–16 ms, and paginating in Old Standard is 8–12 ms faster than in Literata. The illustrated page costs its image: its raster is 25 ms against 8–9 ms for a text page. The slowest row is the fresh `pgimg-1342`, which now opens on its cover (decision 6): it lays out in 3 ms, then decodes and scales the 257 KB cover JPEG in about 81 ms of raster. The waits on the view (to land and ask for the raster, then to take the pixels in) add 3–57 ms to a row, one to three view frames.
+
+| Row | Reading | Budget |
+|---|---|---|
+| Raster waits: 20 tap turns 1 s apart in `pgimg-1342`'s spine 2 from a fresh open at its start (`ar1`–`ar3`) | **0 of 20** turns in each run landed on a page without its raster (`[PROBE] turn … drawn true` for all 60) | 0 of 20: **pass** |
+| … each image page's raster (worker, decodes included) | page 1 of spine 2 (`i_031`, "He came down to see the place", at the open) 32.6–32.9 ms; then while turning: 5 (`i_034`) 64.7–70.4; 6 (2 images) 72.5–79.9; 10: 67.9–75.1; 12 (2): 67.6–73.5; 15: 69.0–75.3; 19: 67.6–71.4; 23 (2): 63.5–69.7. Spine 1's page 33 (1 image) 28.5–29.5 ms (prefetched at the open). Text pages took 19–40 ms while turning, against 8–10 ms at rest: the slide's frames share the CPU | record |
+| Frames and passes over 10 s at rest after a same-chapter link jump (`links.epub` chapter 1, "the second part" → `#second-part`, `j1`–`j3`) | 0 / 0 in each run | 0 / 0: **pass** |
+| … after a noteref jump that waited for its chapter (`links.epub` noteref "1" → `endnotes.xhtml#note-1`, spine 3, outside the window of spine 1; `n1`–`n3`) | 0 / 0 in each run | 0 / 0: **pass** |
+| … on an image page (`pgimg-1342` spine 2 page 5, opened from the library; `i1`–`i3`) | 0 / 0 in each run | 0 / 0: **pass** |
+| … after an external link opened Safari and Ook came back (`links.epub` "Project Gutenberg" → Safari; back by `devicectl … process launch` without `--terminate-existing`; `s1`–`s3`) | 0 / 0 in each run. Ook was away 2.3 / 8.1 / 9.4 s (`s1` came back early: a leftover process threw the script's timing off) and drew one frame on its return. It resumes rather than relaunching (below) | 0 / 0: **pass** |
+| Frames stop after a link jump (from the tap's release) | same chapter: 89.9 / 88.5 / 87.8 ms, 6 frames; noteref to another chapter: 108.5 / 105.7 / 106.6 ms, 5–6 frames | ≤ ~800 ms: **pass** |
+
+**Does Ook resume from Safari?** Yes. A plain `xcrun devicectl device process launch --device <udid> com.dimaportenko.ook` (no `--terminate-existing`) brought back the same process: pid 52826 before the link tap, in Safari, and after. A `devicectl` screenshot before the tap and one after the return were byte-identical below 110 pt; above it, the status bar showed "◀ Safari". The trace's life-cycle table shows the same: Background, then Foreground - Active, with one process. So the return is measured here, not left to #187.
+
+**Traces.** Twelve Animation Hitches plus Points of Interest traces, 15–30 s each, 64–166 MB each on the Mac, about 1.2 GB in all, each deleted after export. One Allocations + VM Tracker + Metal Resource Events trace (15 s, 32 MB) was taken for #133.
+
+### Memory (#133)
+
+`phys_footprint` from the tap probe's `m@` (three runs, except where noted), and a breakdown from the probe's in-process VM-tag walk (`vmtags`, dirty pages per region tag), a counting Rust allocator, a `malloc_logger` hook (every malloc ≥ 1 MB, any language) and Instruments' Metal Resource Events. Instruments' Allocations and VM Tracker tables don't come out of `xctrace export` (Traps), so the probe stands in for them.
+
+| State | Footprint (MB) | After a memory warning (`w@`) | Slice 4 / 6 |
+|---|---|---|---|
+| Library, empty | 43.3–43.4 at 1 s, 37.9–38.1 at 3 s | 37.0–37.2 | slice 4: 31 |
+| Library, `n20` (20 books) | 203.3–204.9 at 1 s, 195.7–197.3 at 3 s | 150.5–153.1 | — |
+| Library, `n45` (45 books) | 184.6–185.3 at 1 s, 177.0–177.7 at 3 s | 137.2–140.8 | slice 4: 184 at 0.5 s, 158–176 filled |
+| A text book open (pg1661 spine 3) | 165.0 / 165.1 / 153.1 | 154.6 / 158.0 / 149.0 | slice 6: 167–179 |
+| `idpf-moby-dick` open (STIX faces) | 156.8 / 156.8 / 149.0 | 150.7 / 150.3 / 142.8 | — |
+| `pgimg-1342` on an illustrated page (spine 2 page 1, 2.8 s after the open) | 173.0 / 191.9 / 182.1 | 151.8 / 185.6 / 166.3 | — |
+| … after 20 turns | 160.9 / 169.3 / 160.2 | 156.0 / 160.3 / 155.4 | — |
+
+What the footprint is made of (one run each, MB):
+
+| Part | Library `n20` at 1 s (≈ 205) | A text book open (≈ 159) | Whose |
+|---|---|---|---|
+| `MALLOC_LARGE`, live (`malloc_logger`: every malloc ≥ 1 MB is Rust's) | 19.3: Ook's decoded covers, 11 × 1.5 (16.3), and a 3 MB buffer behind a `LazyLock`, grown by `fmt::write` | 51.1: Ook's five mounted page rasters, 5 × 10.2 MiB (1170 × 2289 RGBA) | **Ook** |
+| `MALLOC_LARGE`, freed and not yet reclaimed | **≈ 83** (102 dirty − 19 live) | ≈ 1–15 | the allocator, after **Ook's** churn (below) |
+| Metal resources (tag 100, IOAccelerator) | 30.5: cover textures, glyph and image atlases | 38–42: the pages again as textures (Instruments, on `pgimg-1342`: four page textures, 36.1 MB), a 4 MB glyph atlas | **Rune** |
+| Drawables (tag 88, IOSurface) | 35.3: three 1170 × 2532 BGRA drawables (`CAMetalLayer`'s default `maximumDrawableCount`), held at rest too | 35.3 | **Rune** |
+| `MALLOC_SMALL` and tiny | 27–29 | 16–24 | both (Rust live total: 17.8 in the library, 63.6 with the book) |
+
+- **The library's unexplained 120–170 MB (#133).** About 35 MB is drawables and 30 MB is Rune's Metal resources. 25–30 MB is small heap. The rest, 35–80 MB, is large allocations that Ook already freed, still counted in the footprint because they haven't been reclaimed. In its first second the library allocates 292 MB in blocks of ≥ 1 MB and frees 272 MB of it. Nearly all of that is the cover decode, which runs for every cover on screen at every launch. The cover file kept at import is the book's full-size cover (701 × 1028 up to 1663 × 2560 px), so each decode does a full-size decode (63 MB over 11 covers), a crop copy (59 MB) and `resize_exact`'s float buffers (149 MB) to make a 513 × 770 cell of 1.5 MB: about 26 MB of large buffers per cover. Freed large blocks stay dirty in `MALLOC_LARGE`. Over five runs it read 78–102 MB at 1 s and 54–102 MB at 3 s, falling on its own, and 19–60 MB after a memory warning. Over the same warning, live large mallocs fell only 9 MB. `malloc_zone_pressure_relief` freed 0 bytes. That's why the footprint swings by 30–45 MB between runs and states, and why slice 4 saw 184 MB at 0.5 s and less once the grid had filled.
+- **A book open.** Ook holds the five mounted pages' rasters, 51 MB, as `rune::Pixels`. Rune uploads them to textures (another ≈ 36–40 MB of the same pixels) and keeps reading them for re-uploads, so each page is held twice: once on the CPU, once on the GPU. The worker allocates a fresh 10.2 MiB raster for each page it draws (415 MB in ≥ 1 MB blocks over 20 turns of `pgimg-1342`, 361 MB freed). Rust's live heap peaked at 77 MB there.
+- **Image decoding.** No decoded image is cached (#182), so an image lives only in its page's raster. A decode's transient is the image at full size plus `resize_exact`'s buffers: in `pgimg-1342`, at most 3.7 MB per RGBA conversion and 11.6 MB per resize, so a few times 10 MB for a 1400 × 2100 plate. `MAX_ALLOC` (256 MB, #182's review) bounds one buffer. An image at the 8192 px side limit would fill it (8192² RGBA is 256 MB), and its decode, conversion and resize buffers could take ≈ 0.5–0.7 GB at once on the worker; the phone reported ≈ 2.9 GB of `limit_bytes_remaining`, and no corpus image comes near it.
+- **A memory warning** frees 37–46 MB in the library: Ook's off-screen covers (Rust 21 → 13 MB) and the reclaim of freed large blocks its frees set off. In a book it frees 4–21 MB. Rune's Metal falls by 2–4 MB (the glyph atlas) and is rebuilt at the next frame (Instruments: 72.9 → 47.5 → 68.9 MB within 30 ms).
+- **What could be released.**
+  - **Rune:** each page's CPU copy (51 MB with a book open). Rune at the pin has a GPU-only mode for images it decodes (`ImageLimits::with_gpu_only`) but none for app-set RGBA `Pixels`.
+  - **Rune:** the drawables at rest (35 MB; 12 MB with two drawables).
+  - **Ook:** the cover churn, by keeping a cell-sized cover at import, or decoding JPEGs at a reduced scale.
+
+  Both Rune issues are drafted in the docs PR, for the user's OK (ADR-0004), not posted. Nothing is over a budget, since memory has none, so the Ook one is proposed there too, not filed.
+
+### Accessibility (rule 13)
+
+No Rune bump in slice 7, so slice 3's five-point list isn't owed (#180). The checks below are #184's, on the device, from the probe's `a@` (RuneView's `accessibilityElements`, VoiceOver off):
+
+- **`links.epub` chapter 1, first page:** the noterefs and links are link nodes (trait 2, link) with their own frames; a link that wraps has one node per line (`has been my partner and helper in many of` / `my most successful cases`). The image link is `image-0-0`, labelled "An ornament" (its `alt`), with the link trait. It comes after the paragraph of links that go nowhere and before "Try the settee…", as in the document. **Pass.**
+- **`pgimg-1342` spine 2:** the illustration pages' images have `alt=""` and get no node (page 5: two text blocks only). **Pass.** On page 6 the drop cap `<img alt="M">` is `image-5-0`, labelled "M", with the image trait (4). **Pass.** But it comes *after* its paragraph's text block (`text-5-1`, "R. BENNET was among…"). An image inline in a line of text is ordered after its block, not at its place in the line, so VoiceOver reads the paragraph and then "M". It's in document order between blocks but not within one. Recorded for slice 9's by-ear pass (proposed in the docs PR); not a budget.
+
+### App size
+
+Clean Release builds (no probe), `xcodebuild -configuration Release`: the `Ook` binary is 48,687,424 bytes at `afc2afe` against 48,095,824 at `41574ef`: **+591,600 bytes (+0.56 MiB)**; the `.app` is 47,684 KB against 47,108 KB (+576 KB). That's the WOFF/WOFF2 decoder, SHA-1 and the image and link code together, under #180's ~1 MB flag.
+
+**Not measured:**
+- A real finger: the synthetic taps skip UIKit's gesture handling, as before.
+- Power, launch and the slide's tail: slice 7 doesn't touch them, and #186 doesn't ask.
+- VoiceOver by ear, the touch tint, Safari and Mail by eye: in the walk (#187).
+
+**The phone afterwards.** The `probe/` libraries were removed (`OOK_PROBE_CLEAN`) and every trace deleted from the Mac. The walk's six books that the dev library lacked (`pg-1661`, `pgimg-1342`, `idpf-wasteland-otf-obf`, `idpf-israelsailing`, `idpf-internallinks`, `fixtures/links.epub`) were imported into `com.dimaportenko.ook.dev/` through a probe-build launch with `OOK_PROBE_IMPORT` (`import start 6`, six staged). *Poetry* was already there from slice 6. Then a clean **Debug** build of `main` @ `afc2afe` was installed over the probe build; it prints `ook: afc2afe`, and Ook was left not running. `com.dimaportenko.ook/` was left as it was (its files date from 2026-12-09).
+
+### macOS
+
+- **Machine:** Apple M1 Pro, macOS 26.6.2
+- **Build:** `main` @ `afc2afe`, in a clean worktree: release for `just perf` and `just corpus`, debug for `--snap`
+- **Rune pin:** `f178aaec3722c77d6d75fb6ad02a2e789c9ab7ff`
+
+`just perf`, three runs (load average 12, 42 and 39 at their starts). Each `first_open_*` row runs three opens itself, so each cell lists 3 × 3:
+
+| Measurement | Value | Slice 6 | Budget |
+|---|---|---|---|
+| Red-Headed League, layout first run | 30.6 / 19.7 / 18.1 ms | 28.8 / 19.1 / 18.4 ms | 200 ms |
+| … next runs | 17.2–19.9 / 17.2–18.1 / 17.1–17.5 ms | 17.0–26.9 ms | 200 ms |
+| The Time Machine `chapter-5.xhtml`, layout first run | 26.1 / 16.4 / 15.3 ms | 21.0 / 21.5 / 15.6 ms | 200 ms |
+| … next runs | 14.8–18.3 / 14.7–14.9 / 14.6–14.9 ms | 14.1–23.9 ms | 200 ms |
+| Raster per page @2x, Red-Headed League | median 9.3 / 9.3 / 9.3 ms over 23 pages, 7.4–10.4 ms | median 9.5–9.6 ms | — |
+| `first_open_pg1661_spine_3` (new) | 45.8, 43.4, 43.6 / 42.5, 43.8, 42.8 / 45.1, 43.2, 43.2 ms; "Opening…" clears at 19.9–22.2 ms | — | 300 ms |
+| `first_open_pgimg_1342_illustration` (stored at spine 5 `0/0:0`) | 71.1, 69.6, 68.5 / 71.4, 69.4, 68.5 / 71.3, 70.7, 68.6 ms; clears at 21.8–23.1 ms | — | 300 ms |
+| `first_open_pgimg_1342_fresh` (the cover) | 91.2, 88.9, 86.3 / 94.4, 87.1, 85.5 / 91.7, 87.9, 85.9 ms; clears at 1.3–1.7 ms | — | 300 ms |
+| `first_open_wasteland_otf_obf` | 28.4, 23.7, 22.9 / 25.4, 24.6, 23.3 / 24.7, 24.4, 23.8 ms; fonts registered at 4.2–5.9 ms | — | 300 ms |
+
+Both layouts are a tenth of their budget and match slice 6's. Every first open is a third of its budget or less. Like the phone, the Mac's fresh `pgimg-1342` spends its time on the cover (raster done at 86–91 ms, from 14–15 ms).
+
+Frames at rest (Rune's frame stats, `--snap OUT --scene book --settle --data-dir <tmp> <book> --spine N`, one run each: the headless clock is virtual): `at-rest frames 0` for an image page (`pgimg-1342` spine 2, its full-page illustration), a page with links (`fixtures/links.epub` spine 1) and an embedded-font page (`idpf-wasteland-otf-obf` spine 0).
+
+`just corpus`: 0 failures, no panics; the missing-glyph baseline holds (`corpus_missing_glyphs_within_baseline` passes). The same two Standard Ebooks titles are missing as in every run.
+
+```text
+corpus covers: 69 books, 6 without a cover, 126 decodes, 0 errors, 0 panics or oversize, the slowest 100.9 ms, in 3.8 s
+missing glyphs: 5508894 placeholders for 2373 code points in 15 of 69 books
+corpus: 69 books, 4755 content documents (0 skipped) at 2 viewports in 60.1 s on 10 threads: 0 failures
+```
+
+Of the 15 books with placeholders, 12 are IDPF samples (`idpf-mahabharata` alone has 5,468,866). The three others are `pg-2701` (3), `pg-4300` (3) and `se-herman-melville-moby-dick` (2).
+
+**The hand cursor: not run.** This round ran with no real app window on the Mac, so the `--window-script` and `screencapture -l` check moves to the walk (#187, step 2).
+
+**The walk's Mac library.** `pg-1661`, `pgimg-1342`, `idpf-wasteland-otf-obf`, `idpf-israelsailing`, `idpf-internallinks` and `fixtures/links.epub` were imported into `ook-walk-data` with the `ook-core` import example, as books 11–16. *Poetry* (book 5, slice 6) was there already. Its earlier books were left alone. Book 1 is the fixture's copy of *The Adventures of Sherlock Holmes* and book 11 is `pg-1661`; both have the contents page.

@@ -1,0 +1,682 @@
+#186's throwaway probes for slice 7 (docs/agents/measuring-on-device.md, step 2), on top of
+probe-rust.patch. Apply in a measuring worktree only, never commit the result:
+    git apply docs/agents/probe-rust.patch && git apply docs/agents/probe-slice7.patch
+Made against main @ afc2afe (applies at 20e2a3d); if it no longer applies, apply by hand and refresh this file.
+- ook-ui book.rs/lib.rs: #182's FirstOpen hook un-gated from the `testing` feature; the first frame
+  that draws the landed page prints `[PROBE] first-open t=… pub … fonts … opened_taken … layout_rx …
+  paginated … laid_sent … landed … raster_rx … rastered … drawn_taken … frame … at Some((spine, page))`,
+  ms from Book::open; `[PROBE] turn … to S:P drawn <bool> awaited <bool>` per Book::turn (drawn: the
+  landed page's raster was there when the turn was accepted); `[PROBE] raster … S:P images N ms X`
+  per raster; `[PROBE] held rasters N x MB` per Drawn.
+- TapProbe.swift: `a@ms` prints RuneView's accessibilityElements (id, label, traits, container-space
+  frame); `m@ms` also prints `vm` (phys_footprint, graphics ledger, internal, compressed, lifetime
+  peak), `malloc` (malloc_zone_statistics) and `vmtags` (dirty MB per VM region tag: 1/2/3/7 malloc,
+  88 IOSurface = drawables, 100 IOAccelerator = Metal); `r@ms` calls malloc_zone_pressure_relief.
+- ook-ios heap_probe.rs: a counting global allocator. OOK_PROBE_HEAP=ms,ms,… prints the live Rust
+  heap, its peak, the ≥ 1 MB bytes allocated and freed so far, and the call sites of live ≥ 256 KB
+  and of every ≥ 1 MB allocation; OOK_PROBE_MLOG=1 also hooks libmalloc's `malloc_logger` (every
+  malloc ≥ 1 MB from any language, lock-free table; a Mutex/TLS version killed the app at launch).
+
+diff --git a/apps/ios/Ook/TapProbe.swift b/apps/ios/Ook/TapProbe.swift
+index 77e36ed..8ea4d5a 100644
+--- a/apps/ios/Ook/TapProbe.swift
++++ b/apps/ios/Ook/TapProbe.swift
+@@ -59,6 +59,53 @@ import os
+                     NotificationCenter.default.post(name: UIApplication.didReceiveMemoryWarningNotification, object: UIApplication.shared)
+                 case ("m", 0):
+                     mark("memory", at)
++                    var info = task_vm_info_data_t()
++                    var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
++                    _ = withUnsafeMutablePointer(to: &info) {
++                        $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
++                            task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
++                        }
++                    }
++                    let mb = { (x: Double) in String(format: "%.1f", x / 1_048_576) }
++                    var zs = malloc_statistics_t()
++                    malloc_zone_statistics(nil, &zs)
++                    say("malloc \(Int(at)) in_use \(mb(Double(zs.size_in_use))) allocated \(mb(Double(zs.size_allocated)))")
++                    // In-process VM Tracker: dirty + swapped pages per region tag.
++                    var addr: vm_address_t = 0
++                    var size: vm_size_t = 0
++                    var depth: natural_t = 0
++                    var tags: [UInt32: (dirty: Double, resident: Double, n: Int)] = [:]
++                    let page = 16384.0
++                    while true {
++                        var sub = vm_region_submap_info_data_64_t()
++                        var cnt = mach_msg_type_number_t(MemoryLayout<vm_region_submap_info_data_64_t>.size / 4)
++                        let kr = withUnsafeMutablePointer(to: &sub) {
++                            $0.withMemoryRebound(to: Int32.self, capacity: Int(cnt)) {
++                                vm_region_recurse_64(mach_task_self_, &addr, &size, &depth, $0, &cnt)
++                            }
++                        }
++                        if kr != KERN_SUCCESS { break }
++                        if sub.is_submap != 0 { depth += 1; continue }
++                        var e = tags[sub.user_tag] ?? (0, 0, 0)
++                        e.dirty += Double(sub.pages_dirtied + sub.pages_swapped_out) * page
++                        e.resident += Double(sub.pages_resident) * page
++                        e.n += 1
++                        tags[sub.user_tag] = e
++                        addr += size
++                    }
++                    let top = tags.sorted { $0.value.dirty > $1.value.dirty }.prefix(12)
++                    say("vmtags \(Int(at)) " + top.map { "tag\($0.key)=\(mb($0.value.dirty))d/\(mb($0.value.resident))r x\($0.value.n)" }.joined(separator: " "))
++                    say("vm \(Int(at)) footprint \(mb(Double(info.phys_footprint))) graphics \(mb(Double(info.ledger_tag_graphics_footprint))) graphics_compressed \(mb(Double(info.ledger_tag_graphics_footprint_compressed))) internal \(mb(Double(info.internal))) compressed \(mb(Double(info.compressed))) peak \(mb(Double(info.ledger_phys_footprint_peak))) limit_remaining \(mb(Double(info.limit_bytes_remaining)))")
++                case ("r", 0):
++                    let freed = malloc_zone_pressure_relief(nil, 0)
++                    mark("pressure relief freed \(String(format: "%.1f", Double(freed) / 1_048_576)) MB", at)
++                case ("a", 0):
++                    mark("a11y", at)
++                    for (i, e) in (view.accessibilityElements ?? []).enumerated() {
++                        guard let e = e as? UIAccessibilityElement else { say("a11y \(i) \(e)"); continue }
++                        let f = e.accessibilityFrameInContainerSpace
++                        say("a11y \(i) id=\(e.accessibilityIdentifier ?? "-") label=\(e.accessibilityLabel ?? "-") value=\(e.accessibilityValue ?? "-") traits=\(e.accessibilityTraits.rawValue) frame=\(Int(f.minX)),\(Int(f.minY)),\(Int(f.width)),\(Int(f.height))")
++                    }
+                 default:
+                     say("bad step \(step)")
+                 }
+diff --git a/apps/ios/ook-ios/src/lib.rs b/apps/ios/ook-ios/src/lib.rs
+index 7249c73..b4f14c9 100644
+--- a/apps/ios/ook-ios/src/lib.rs
++++ b/apps/ios/ook-ios/src/lib.rs
+@@ -4,6 +4,10 @@
+ //! without a simulator. Only [`ook_ios_new_view`](ffi) is iOS-only: it hands that app to
+ //! `rune::ios::view_app`.
+ 
++mod heap_probe;
++#[global_allocator]
++static HEAP_PROBE: heap_probe::Counting = heap_probe::Counting;
++
+ use ook_ui::{Services, State};
+ use rune::{App, GpuBackend};
+ 
+@@ -12,6 +16,7 @@ use rune::{App, GpuBackend};
+ /// Add and the Files picker (#107); nothing is compiled in.
+ pub fn app() -> App<State> {
+     let _ = ook_ui::probe_ms();
++    heap_probe::start();
+     let home = std::env::home_dir();
+     let probe = home.as_ref().map(|h| h.join("Library/Application Support/com.dimaportenko.ook.dev/probe"));
+     if std::env::var_os("OOK_PROBE_CLEAN").is_some() {
+diff --git a/crates/ook-ui/src/book.rs b/crates/ook-ui/src/book.rs
+index 812135e..9400f31 100644
+--- a/crates/ook-ui/src/book.rs
++++ b/crates/ook-ui/src/book.rs
+@@ -106,7 +106,6 @@ pub enum Followed {
+ /// first-open budget), and each sub-span is either the worker's own work or a wait between its
+ /// steps. Recorded in test builds only (the `testing` feature); `just perf`'s `first_open_*` rows
+ /// read it. Each step keeps its first instant.
+-#[cfg(feature = "testing")]
+ #[derive(Clone, Debug, Default)]
+ pub struct FirstOpen {
+     /// `Book::open` (UI thread).
+@@ -137,7 +136,6 @@ pub struct FirstOpen {
+ }
+ 
+ /// Records the instant of a first-open step, once (test builds).
+-#[cfg(feature = "testing")]
+ fn mark(timings: &std::sync::Mutex<FirstOpen>, step: impl FnOnce(&mut FirstOpen) -> &mut Option<std::time::Instant>) {
+     let now = std::time::Instant::now();
+     let mut t = timings.lock().unwrap_or_else(|e| e.into_inner());
+@@ -193,7 +191,6 @@ pub struct Book {
+     #[cfg(feature = "testing")]
+     parses: Vec<(usize, u64)>,
+     /// The first open's steps (#182), shared with the worker.
+-    #[cfg(feature = "testing")]
+     first_open: Arc<std::sync::Mutex<FirstOpen>>,
+ }
+ 
+@@ -314,7 +311,6 @@ impl Book {
+     /// loading for as long as it likes without racing the worker (#130).
+     #[doc(hidden)]
+     pub fn open_held(opening: Opening, gate: Option<Gate>, hold: Option<Gate>, wake: Waker) -> Book {
+-        #[cfg(feature = "testing")]
+         let first_open = Arc::new(std::sync::Mutex::new(FirstOpen {
+             open: Some(std::time::Instant::now()),
+             ..FirstOpen::default()
+@@ -326,7 +322,6 @@ impl Book {
+             opening,
+             gate: worker_gate,
+             hold,
+-            #[cfg(feature = "testing")]
+             first_open: first_open.clone(),
+         };
+         std::thread::Builder::new()
+@@ -335,7 +330,6 @@ impl Book {
+             .expect("spawn the layout worker");
+         #[allow(unused_mut, reason = "set in test builds only")]
+         let mut book = Book::with(jobs, updates, Status::Loading, gate);
+-        #[cfg(feature = "testing")]
+         {
+             book.first_open = first_open;
+         }
+@@ -373,7 +367,6 @@ impl Book {
+             opening_slow: false,
+             #[cfg(feature = "testing")]
+             parses: Vec::new(),
+-            #[cfg(feature = "testing")]
+             first_open: Arc::default(),
+         }
+     }
+@@ -614,6 +607,9 @@ impl Book {
+         // onto the page on screen lands at once, and nothing is awaited.
+         self.turn_awaited = nav.awaited().is_some() && (self.turn_awaited || !awaiting);
+         self.go(next);
++        if let Some(s) = self.spot() {
++            eprintln!("[PROBE] turn t={:.1} delta {delta} to {}:{} drawn {} awaited {}", crate::probe_ms(), s.spine_index, s.page, self.pixels(s).is_some(), self.nav.as_ref().is_some_and(|n| n.awaited().is_some()));
++        }
+         self.spot() != before
+     }
+ 
+@@ -696,7 +692,6 @@ impl Book {
+                 spine_index: spot.spine_index,
+                 anchor,
+             });
+-            #[cfg(feature = "testing")]
+             mark(&self.first_open, |t| &mut t.landed);
+             self.status = Status::Ready;
+         }
+@@ -813,15 +808,25 @@ impl Book {
+     }
+ 
+     /// When each step of the book's first open happened so far (#182).
+-    #[cfg(feature = "testing")]
+     pub fn first_open_timings(&self) -> FirstOpen {
+         self.first_open.lock().unwrap_or_else(|e| e.into_inner()).clone()
+     }
+ 
+     /// The view put the page on screen's pixels on it: the first time, the first open's last step.
+-    #[cfg(feature = "testing")]
+     pub(crate) fn drew_page(&self) {
++        let first = self.first_open.lock().unwrap_or_else(|e| e.into_inner()).frame.is_none();
+         mark(&self.first_open, |t| &mut t.frame);
++        if first {
++            let t = self.first_open_timings();
++            let o = t.open.unwrap();
++            let ms = |x: Option<std::time::Instant>| x.map_or(-1.0, |x| x.duration_since(o).as_secs_f64() * 1e3);
++            eprintln!(
++                "[PROBE] first-open t={:.1} pub {:.1} fonts {:.1} opened_taken {:.1} layout_rx {:.1} paginated {:.1} laid_sent {:.1} landed {:.1} raster_rx {:.1} rastered {:.1} drawn_taken {:.1} frame {:.1} at {:?}",
++                crate::probe_ms(), ms(t.publication_opened), ms(t.fonts_registered), ms(t.opened_taken), ms(t.layout_received),
++                ms(t.paginated), ms(t.laid_sent), ms(t.landed), ms(t.raster_received), ms(t.rastered),
++                ms(t.drawn_taken), ms(t.frame), self.spot().map(|s| (s.spine_index, s.page)),
++            );
++        }
+     }
+ 
+     /// Lays the chapters out at the size a resize paused at, once its deadline has passed.
+@@ -891,7 +896,6 @@ impl Book {
+     fn apply(&mut self, update: Update) -> bool {
+         match update {
+             Update::Opened { spine, start, toc } => {
+-                #[cfg(feature = "testing")]
+                 mark(&self.first_open, |t| &mut t.opened_taken);
+                 self.toc = toc;
+                 // Opening the book awaits its stored position, or the start of its first chapter.
+@@ -926,9 +930,11 @@ impl Book {
+                 let Some(slot) = self.rasters.get_mut(&spot) else {
+                     return false;
+                 };
++                let probe_bytes = raster.rgba.len();
+                 slot.pixels.set(raster.width, raster.height, raster.rgba);
+                 slot.drawn = true;
+-                #[cfg(feature = "testing")]
++                let held = self.rasters.values().filter(|r| r.drawn).count();
++                eprintln!("[PROBE] held rasters {held} x {:.1} MB = {:.1} MB", probe_bytes as f64 / 1048576.0, (held * probe_bytes) as f64 / 1048576.0);
+                 if self.spot() == Some(spot) {
+                     mark(&self.first_open, |t| &mut t.drawn_taken);
+                 }
+@@ -1039,7 +1045,6 @@ struct WorkerOpening {
+     gate: Option<Gate>,
+     /// The tests' hold on the opening itself.
+     hold: Option<Gate>,
+-    #[cfg(feature = "testing")]
+     first_open: Arc<std::sync::Mutex<FirstOpen>>,
+ }
+ 
+@@ -1065,7 +1070,6 @@ struct Worker {
+     /// The pages mounted at the latest ask.
+     mounted: Vec<Spot>,
+     cx: RasterContext,
+-    #[cfg(feature = "testing")]
+     first_open: Arc<std::sync::Mutex<FirstOpen>>,
+ }
+ 
+@@ -1108,7 +1112,6 @@ fn run_worker(start: WorkerOpening, jobs: Receiver<Job>, updates: &Sender<Update
+         opening,
+         gate,
+         hold,
+-        #[cfg(feature = "testing")]
+         first_open,
+     } = start;
+     let send = |update: Update| {
+@@ -1129,7 +1132,6 @@ fn run_worker(start: WorkerOpening, jobs: Receiver<Job>, updates: &Sender<Update
+             return send(Update::Failed(e));
+         }
+     };
+-    #[cfg(feature = "testing")]
+     mark(&first_open, |t| &mut t.publication_opened);
+     let spine_count = book.spine().len();
+     let start_spine = start.spine_index;
+@@ -1142,7 +1144,6 @@ fn run_worker(start: WorkerOpening, jobs: Receiver<Job>, updates: &Sender<Update
+     // the faces of every stylesheet in its manifest, so what a chapter can name doesn't depend on
+     // which chapter is laid out first. The engine is this book's, and ends with it.
+     engine.register_book_fonts(&BookFonts::of(&book), &book);
+-    #[cfg(feature = "testing")]
+     mark(&first_open, |t| &mut t.fonts_registered);
+     let mut w = Worker {
+         book,
+@@ -1158,7 +1159,6 @@ fn run_worker(start: WorkerOpening, jobs: Receiver<Job>, updates: &Sender<Update
+         rasters: VecDeque::new(),
+         mounted: Vec::new(),
+         cx: RasterContext::new(),
+-        #[cfg(feature = "testing")]
+         first_open,
+     };
+     // One unit of work at a time (a chapter's layout, a page's raster), taking in every job
+@@ -1205,7 +1205,6 @@ impl Worker {
+                 scale,
+                 generation,
+             } => {
+-                #[cfg(feature = "testing")]
+                 mark(&self.first_open, |t| &mut t.layout_received);
+                 let key = LayoutKey {
+                     settings: ReadingSettings::default(),
+@@ -1223,7 +1222,6 @@ impl Worker {
+                 generation,
+                 mounted,
+             } => {
+-                #[cfg(feature = "testing")]
+                 mark(&self.first_open, |t| &mut t.raster_received);
+                 self.rasters.push_back((spot, generation));
+                 self.mounted = mounted;
+@@ -1288,14 +1286,12 @@ impl Worker {
+                 #[cfg(feature = "testing")]
+                 let parsed = self.engine.parses();
+                 let chapter = self.lay_out(spine_index, key.viewport);
+-                #[cfg(feature = "testing")]
+                 if spine_index == self.opened_at {
+                     mark(&self.first_open, |t| &mut t.paginated);
+                 }
+                 let layers = chapter.pages().iter().map(|p| page_layers(p, &chapter)).collect();
+                 let chapter = Arc::new(chapter);
+                 self.cache.insert(spine_index, key, chapter.clone());
+-                #[cfg(feature = "testing")]
+                 if spine_index == self.opened_at {
+                     mark(&self.first_open, |t| &mut t.laid_sent);
+                 }
+@@ -1318,6 +1314,8 @@ impl Worker {
+                 let Some(page) = chapter.pages().get(spot.page) else {
+                     return;
+                 };
++                let probe_start = std::time::Instant::now();
++                let probe_images = page.images.len();
+                 let raster = raster(
+                     page,
+                     key.scale,
+@@ -1325,8 +1323,8 @@ impl Worker {
+                     &mut self.cx,
+                     &self.book,
+                 );
+-                #[cfg(feature = "testing")]
+                 mark(&self.first_open, |t| &mut t.rastered);
++                eprintln!("[PROBE] raster t={:.1} {}:{} images {} ms {:.2} px {}x{}", crate::probe_ms(), spot.spine_index, spot.page, probe_images, probe_start.elapsed().as_secs_f64() * 1e3, raster.width, raster.height);
+                 send(Update::Drawn {
+                     generation,
+                     spot,
+diff --git a/crates/ook-ui/src/lib.rs b/crates/ook-ui/src/lib.rs
+index 4f2e488..65679df 100644
+--- a/crates/ook-ui/src/lib.rs
++++ b/crates/ook-ui/src/lib.rs
+@@ -43,7 +43,6 @@ mod strip;
+ #[cfg(feature = "testing")]
+ pub mod testing;
+ 
+-#[cfg(feature = "testing")]
+ pub use book::FirstOpen;
+ pub use book::{Book, Followed, Opening, Status};
+ use book::{ImageLayer, OpeningWatch};
+@@ -1175,7 +1174,6 @@ fn page_el(book: &Book, current: Spot, spot: Spot, dx: f32) -> El {
+     let mut raster = el().absolute(0.0, 0.0).size(page.width, page.height).a11y_hidden();
+     if let Some(pixels) = book.pixels(spot) {
+         raster = raster.pixels(pixels);
+-        #[cfg(feature = "testing")]
+         if spot == current {
+             book.drew_page();
+         }
+diff --git a/apps/ios/ook-ios/src/heap_probe.rs b/apps/ios/ook-ios/src/heap_probe.rs
+new file mode 100644
+index 0000000..5867c6c
+--- /dev/null
++++ b/apps/ios/ook-ios/src/heap_probe.rs
+@@ -0,0 +1,331 @@
++//! [PROBE] throwaway (#186): counts the Rust heap and records large allocations' call sites.
++//! `OOK_PROBE_HEAP=ms,ms,…` prints a summary at those times after start.
++
++use std::alloc::{GlobalAlloc, Layout, System};
++use std::cell::Cell;
++use std::collections::HashMap;
++use std::sync::Mutex;
++use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
++
++pub struct Counting;
++
++static LIVE: AtomicI64 = AtomicI64::new(0);
++static COUNT: AtomicI64 = AtomicI64::new(0);
++static PEAK: AtomicI64 = AtomicI64::new(0);
++static ON: AtomicUsize = AtomicUsize::new(0);
++const BIG: usize = 256 * 1024;
++
++thread_local! {
++    static IN: Cell<bool> = const { Cell::new(false) };
++}
++
++struct Big {
++    size: usize,
++    bt: std::backtrace::Backtrace,
++    thread: String,
++}
++
++static BIGS: Mutex<Option<HashMap<usize, Big>>> = Mutex::new(None);
++static ALL_BIG: Mutex<Vec<(usize, String, std::backtrace::Backtrace)>> = Mutex::new(Vec::new());
++
++fn note_alloc(ptr: *mut u8, size: usize) {
++    if size >= 1 << 20 {
++        RUST_BIG_ALLOCS.fetch_add(size as i64, Ordering::Relaxed);
++    }
++    let live = LIVE.fetch_add(size as i64, Ordering::Relaxed) + size as i64;
++    COUNT.fetch_add(1, Ordering::Relaxed);
++    PEAK.fetch_max(live, Ordering::Relaxed);
++    if size >= BIG && ON.load(Ordering::Relaxed) == 1 {
++        let _ = IN.try_with(|f| {
++            if f.get() {
++                return;
++            }
++            f.set(true);
++            let bt = std::backtrace::Backtrace::force_capture();
++            let thread = std::thread::current().name().unwrap_or("?").to_owned();
++            if size >= 1 << 20 && let Ok(mut v) = ALL_BIG.lock() {
++                v.push((size, thread.clone(), std::backtrace::Backtrace::force_capture()));
++            }
++            if let Ok(mut m) = BIGS.lock() {
++                m.get_or_insert_with(HashMap::new).insert(ptr as usize, Big { size, bt, thread });
++            }
++            f.set(false);
++        });
++    }
++}
++
++pub static RUST_BIG_FREED: AtomicI64 = AtomicI64::new(0);
++pub static RUST_BIG_ALLOCS: AtomicI64 = AtomicI64::new(0);
++
++fn note_free(ptr: *mut u8, size: usize) {
++    if size >= 1 << 20 {
++        RUST_BIG_FREED.fetch_add(size as i64, Ordering::Relaxed);
++    }
++    LIVE.fetch_sub(size as i64, Ordering::Relaxed);
++    COUNT.fetch_sub(1, Ordering::Relaxed);
++    if size >= BIG && ON.load(Ordering::Relaxed) == 1 {
++        let _ = IN.try_with(|f| {
++            if f.get() {
++                return;
++            }
++            f.set(true);
++            if let Ok(mut m) = BIGS.lock()
++                && let Some(m) = m.as_mut()
++            {
++                m.remove(&(ptr as usize));
++            }
++            f.set(false);
++        });
++    }
++}
++
++unsafe impl GlobalAlloc for Counting {
++    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
++        let p = unsafe { System.alloc(layout) };
++        if !p.is_null() {
++            note_alloc(p, layout.size());
++        }
++        p
++    }
++    unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
++        let p = unsafe { System.alloc_zeroed(layout) };
++        if !p.is_null() {
++            note_alloc(p, layout.size());
++        }
++        p
++    }
++    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
++        note_free(ptr, layout.size());
++        unsafe { System.dealloc(ptr, layout) }
++    }
++    unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
++        let p = unsafe { System.realloc(ptr, layout, new_size) };
++        if !p.is_null() {
++            note_free(ptr, layout.size());
++            note_alloc(p, new_size);
++        }
++        p
++    }
++}
++
++/// The frames worth naming: the first few in rune/ook/parley/image/etc., not std or the allocator.
++fn site(bt: &std::backtrace::Backtrace) -> String {
++    let s = format!("{bt}");
++    let mut out = Vec::new();
++    for line in s.lines() {
++        let l = line.trim();
++        let Some((_, name)) = l.split_once(": ") else { continue };
++        if !l.chars().next().is_some_and(|c| c.is_ascii_digit()) {
++            continue;
++        }
++        let skip = ["heap_probe", "std::", "core::", "alloc::", "__rust", "rust_begin", "<alloc::", "<core::", "<std::", "hashbrown"];
++        if skip.iter().any(|k| name.contains(k)) {
++            continue;
++        }
++        let mut n = name.to_owned();
++        if let Some(i) = n.rfind("::h") && n.len() - i == 19 {
++            n.truncate(i);
++        }
++        out.push(n);
++        if out.len() == 4 {
++            break;
++        }
++    }
++    out.join(" < ")
++}
++
++pub fn dump(at: u64) {
++    let live = LIVE.load(Ordering::Relaxed) as f64 / 1048576.0;
++    let peak = PEAK.load(Ordering::Relaxed) as f64 / 1048576.0;
++    let count = COUNT.load(Ordering::Relaxed);
++    let mut sites: HashMap<String, (usize, usize)> = HashMap::new();
++    let mut big_total = 0usize;
++    IN.with(|f| f.set(true));
++    if let Ok(m) = BIGS.lock()
++        && let Some(m) = m.as_ref()
++    {
++        for b in m.values() {
++            let e = sites.entry(format!("[{}] {}", b.thread, site(&b.bt))).or_default();
++            e.0 += 1;
++            e.1 += b.size;
++            big_total += b.size;
++        }
++    }
++    let mut cum: HashMap<String, (usize, usize)> = HashMap::new();
++    if let Ok(v) = ALL_BIG.lock() {
++        for (size, thread, bt) in v.iter() {
++            let e = cum.entry(format!("[{thread}] {}", site(bt))).or_default();
++            e.0 += 1;
++            e.1 += size;
++        }
++    }
++    IN.with(|f| f.set(false));
++    let mut c: Vec<_> = cum.into_iter().collect();
++    c.sort_by(|a, b| b.1.1.cmp(&a.1.1));
++    for (k, (n, size)) in c.iter().take(12) {
++        eprintln!("[PROBE] heapcum {at} {:.1} MB x{n} {k}", *size as f64 / 1048576.0);
++    }
++    eprintln!(
++        "[PROBE] heap {at} rust_live {live:.1} MB in {count} allocs, peak {peak:.1} MB; >=256K live {:.1} MB; >=1MB allocated {:.1} MB freed {:.1} MB",
++        big_total as f64 / 1048576.0, RUST_BIG_ALLOCS.load(Ordering::Relaxed) as f64 / 1048576.0, RUST_BIG_FREED.load(Ordering::Relaxed) as f64 / 1048576.0
++    );
++    let mut v: Vec<_> = sites.into_iter().collect();
++    v.sort_by(|a, b| b.1.1.cmp(&a.1.1));
++    for (k, (n, size)) in v.iter().take(25) {
++        eprintln!("[PROBE] heap {at} {:.1} MB x{n} {k}", *size as f64 / 1048576.0);
++    }
++}
++
++pub fn start() {
++    let Ok(plan) = std::env::var("OOK_PROBE_HEAP") else { return };
++    ON.store(1, Ordering::Relaxed);
++    if std::env::var_os("OOK_PROBE_MLOG").is_some() {
++        mlog::install();
++    }
++    let t0 = std::time::Instant::now();
++    let times: Vec<u64> = plan.split(',').filter_map(|s| s.parse().ok()).collect();
++    std::thread::Builder::new()
++        .name("heap-probe".into())
++        .spawn(move || {
++            for t in times {
++                let due = t0 + std::time::Duration::from_millis(t);
++                if let Some(d) = due.checked_duration_since(std::time::Instant::now()) {
++                    std::thread::sleep(d);
++                }
++                dump(t);
++                mlog::dump(t);
++            }
++        })
++        .ok();
++}
++
++// ---- every malloc ≥ 1 MB, from any language, through libmalloc's `malloc_logger` hook.
++mod mlog {
++    use std::collections::HashMap;
++    use std::ffi::{CStr, c_char, c_int, c_void};
++
++    type Logger = unsafe extern "C" fn(u32, usize, usize, usize, usize, u32);
++    unsafe extern "C" {
++        static mut malloc_logger: Option<Logger>;
++        fn backtrace(buf: *mut *mut c_void, n: c_int) -> c_int;
++        fn dladdr(addr: *const c_void, info: *mut DlInfo) -> c_int;
++    }
++    #[repr(C)]
++    struct DlInfo {
++        fname: *const c_char,
++        fbase: *mut c_void,
++        sname: *const c_char,
++        saddr: *mut c_void,
++    }
++    const MIN: usize = 1 << 20;
++    const SLOTS: usize = 4096;
++    use std::sync::atomic::{AtomicUsize, AtomicU64, Ordering};
++    static KEYS: [AtomicUsize; SLOTS] = [const { AtomicUsize::new(0) }; SLOTS];
++    static SIZES: [AtomicUsize; SLOTS] = [const { AtomicUsize::new(0) }; SLOTS];
++    static FRAMES: [[AtomicUsize; 16]; SLOTS] = [const { [const { AtomicUsize::new(0) }; 16] }; SLOTS];
++    pub static CALLS: AtomicU64 = AtomicU64::new(0);
++
++    fn record(ptr: usize, size: usize) {
++        ALLOCD.fetch_add(size, Ordering::Relaxed);
++        let h = (ptr >> 14) % SLOTS;
++        for k in 0..SLOTS {
++            let i = (h + k) % SLOTS;
++            if KEYS[i].compare_exchange(0, usize::MAX, Ordering::AcqRel, Ordering::Relaxed).is_ok() {
++                let mut buf = [std::ptr::null_mut::<c_void>(); 16];
++                let n = unsafe { backtrace(buf.as_mut_ptr(), 16) } as usize;
++                for j in 0..16 {
++                    FRAMES[i][j].store(if j < n { buf[j] as usize } else { 0 }, Ordering::Relaxed);
++                }
++                SIZES[i].store(size, Ordering::Relaxed);
++                KEYS[i].store(ptr, Ordering::Release);
++                return;
++            }
++        }
++    }
++    pub static FREED: AtomicUsize = AtomicUsize::new(0);
++    pub static ALLOCD: AtomicUsize = AtomicUsize::new(0);
++    fn forget(ptr: usize) {
++        if ptr == 0 {
++            return;
++        }
++        let h = (ptr >> 14) % SLOTS;
++        for k in 0..SLOTS {
++            let i = (h + k) % SLOTS;
++            let key = KEYS[i].load(Ordering::Acquire);
++            if key == ptr {
++                if KEYS[i].compare_exchange(ptr, 0, Ordering::AcqRel, Ordering::Relaxed).is_ok() {
++                    FREED.fetch_add(SIZES[i].load(Ordering::Relaxed), Ordering::Relaxed);
++                    return;
++                }
++            }
++            if k > 64 && key == 0 {
++                return;
++            }
++        }
++    }
++    unsafe extern "C" fn logger(kind: u32, _a1: usize, a2: usize, a3: usize, result: usize, _skip: u32) {
++        CALLS.fetch_add(1, Ordering::Relaxed);
++        let alloc = kind & 2 != 0;
++        let free = kind & 4 != 0;
++        if alloc && free {
++            if a2 != result { forget(a2); }
++            if a3 >= MIN { if a2 == result { forget(a2); } record(result, a3); }
++        } else if alloc {
++            if a2 >= MIN { record(result, a2); }
++        } else if free {
++            forget(a2);
++        }
++    }
++    pub fn install() {
++        unsafe { malloc_logger = Some(logger) };
++    }
++    fn name(addr: usize) -> String {
++        let mut info = DlInfo { fname: std::ptr::null(), fbase: std::ptr::null_mut(), sname: std::ptr::null(), saddr: std::ptr::null_mut() };
++        if unsafe { dladdr(addr as *const c_void, &mut info) } == 0 {
++            return format!("{addr:#x}");
++        }
++        let f = if info.fname.is_null() { "?".into() } else { unsafe { CStr::from_ptr(info.fname) }.to_string_lossy().rsplit('/').next().unwrap_or("?").to_owned() };
++        let s = if info.sname.is_null() { "?".into() } else { unsafe { CStr::from_ptr(info.sname) }.to_string_lossy().into_owned() };
++        let mut s = s;
++        if s.len() > 90 {
++            s.truncate(90);
++        }
++        format!("{f}:{s}")
++    }
++    pub fn dump(at: u64) {
++        let mut entries: Vec<(usize, [usize; 20])> = Vec::new();
++        for i in 0..SLOTS {
++            let key = KEYS[i].load(Ordering::Acquire);
++            if key == 0 || key == usize::MAX { continue; }
++            let mut f = [0usize; 20];
++            for j in 0..16 { f[j] = FRAMES[i][j].load(Ordering::Relaxed); }
++            entries.push((SIZES[i].load(Ordering::Relaxed), f));
++        }
++        eprintln!("[PROBE] mlog {at} logger calls {} >=1MB allocated {:.1} MB freed {:.1} MB", CALLS.load(Ordering::Relaxed), ALLOCD.load(Ordering::Relaxed) as f64 / 1048576.0, FREED.load(Ordering::Relaxed) as f64 / 1048576.0);
++        let mut sites: HashMap<String, (usize, usize)> = HashMap::new();
++        let mut total = 0;
++        for (size, frames) in entries {
++            total += size;
++            let mut names = Vec::new();
++            for &a in frames.iter().filter(|&&a| a != 0) {
++                let n = name(a);
++                if n.starts_with("libsystem_malloc") || n.contains("heap_probe") || n.contains("backtrace") {
++                    continue;
++                }
++                names.push(n);
++                if names.len() == 5 {
++                    break;
++                }
++            }
++            let e = sites.entry(names.join(" < ")).or_default();
++            e.0 += 1;
++            e.1 += size;
++        }
++        eprintln!("[PROBE] mlog {at} live >=1MB mallocs {:.1} MB", total as f64 / 1048576.0);
++        let mut v: Vec<_> = sites.into_iter().collect();
++        v.sort_by(|a, b| b.1.1.cmp(&a.1.1));
++        for (k, (n, s)) in v.iter().take(20) {
++            eprintln!("[PROBE] mlog {at} {:.1} MB x{n} {k}", *s as f64 / 1048576.0);
++        }
++    }
++}
