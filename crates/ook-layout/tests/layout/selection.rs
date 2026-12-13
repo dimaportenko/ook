@@ -14,6 +14,7 @@ const NARROW: Viewport = Viewport {
     width: 240.0,
     height: 860.0,
 };
+const COLUMN_LEFT: f32 = 24.0;
 const COLUMN_RIGHT: f32 = 216.0;
 
 const TEXT: &str = "The Time Traveller (for so it will be convenient to speak of him) was expounding a \
@@ -78,6 +79,19 @@ fn offset_maps_to_anchor_through_segments() {
     // Only newlines, or an empty range, hold no char.
     assert_eq!(page.selection_anchors(br, br + 1), None);
     assert_eq!(page.selection_anchors(2, 2), None);
+    // A table row's cell gap is no source char either: it points at the next cell's first char,
+    // so a range ending on it would take that char in (#228's review).
+    let table = self::chapter("", "<table><tr><td>Alpha</td><td>Beta</td></tr></table>", NARROW);
+    let page = &table.pages()[0];
+    assert_eq!(page.text, "Alpha\u{2003}Beta\n");
+    let (row, gap) = (vec![0, 0], "Alpha".len());
+    let at = |from, to| page.selection_anchors(from, to);
+    let a = |p: &[u32], o| anchor(p, o);
+    assert_eq!(at(0, gap + 3), Some((a(&row, 0), a(&row, 5))), "`Alpha` and the gap");
+    assert_eq!(at(0, page.text.len()), Some((a(&row, 0), a(&row, 9))), "the whole row");
+    assert_eq!(at(gap, gap + 3), None, "the gap alone");
+    assert_eq!(at(gap, gap + 4), Some((a(&row, 5), a(&row, 6))), "the gap and `B`");
+    assert_eq!(at(gap + 3, page.text.len()), Some((a(&row, 5), a(&row, 9))), "`Beta`");
 }
 
 #[test]
@@ -114,41 +128,71 @@ fn range_skips_soft_breaks_and_drawn_hyphens() {
     assert_eq!((from, to), (anchor(&[0], 0), anchor(&[0], TEXT.chars().count())));
 }
 
-#[test]
-fn justified_line_trailing_space_stays_in_column() {
-    // #167: on a justified line the trailing space before the wrap started at the column's edge
-    // and ran ~3 pt past it, and a selection across such lines painted that box.
-    let chapter = chapter("p { text-align: justify }", &format!("<p>{TEXT}</p>"), NARROW);
-    let page = &chapter.pages()[0];
+/// Every whitespace char of every line of `page` has a box inside the column; how many lines
+/// end in whitespace.
+fn whitespace_in_column(page: &Page) -> usize {
     let mut trailing = 0;
     for s in &page.segments {
         let first = page.text[..s.text.start].chars().count();
         let n = page.text[s.text.clone()].chars().count();
-        for (c, r) in page.text[s.text.clone()].chars().zip(&page.rects[first..first + n]) {
-            assert!(r[0] + r[2] <= COLUMN_RIGHT + 0.01, "{c:?} reaches {}", r[0] + r[2]);
-            trailing += usize::from(c == ' ');
+        let line = page.text[s.text.clone()].chars().zip(&page.rects[first..first + n]);
+        for (c, r) in line.filter(|(c, _)| c.is_whitespace()) {
+            assert!(
+                r[0] >= COLUMN_LEFT - 0.01 && r[0] + r[2] <= COLUMN_RIGHT + 0.01,
+                "{c:?} spans {}..{} of the column {COLUMN_LEFT}..{COLUMN_RIGHT}",
+                r[0],
+                r[0] + r[2]
+            );
         }
+        trailing += usize::from(page.text[s.text.clone()].ends_with(char::is_whitespace));
     }
-    assert!(trailing >= 3, "{trailing} lines wrap at a space");
+    trailing
 }
 
 #[test]
-fn overlong_word_last_char_box_is_clamped_to_the_column() {
-    // A word wider than the column overflows it, so its last char starts past the edge: the
-    // clamp leaves it a box on the edge with no width, never a negative one (#167).
+fn justified_line_trailing_space_stays_in_column() {
+    // #167: on a justified line the trailing space before the wrap started at the column's edge
+    // and ran ~3 pt past it, and a selection across such lines painted that box. Right to left
+    // the space hangs past the left edge instead, and `pre-wrap` keeps several at a line's end
+    // (#228's review).
+    let lines = ["p { text-align: justify }", "p { text-align: justify; direction: rtl }"];
+    let arabic =
+        "\u{0628}\u{0633}\u{0645} \u{0627}\u{0644}\u{0644}\u{0647} \u{0627}\u{0644}\u{0631}\u{062d}\u{0645}\u{0646} "
+            .repeat(12);
+    let pre = "p { white-space: pre-wrap }";
+    let spaced = TEXT.replace(' ', "     ");
+    for (style, text) in [
+        (lines[0], TEXT),
+        (lines[1], TEXT),
+        (lines[1], arabic.as_str()),
+        (pre, spaced.as_str()),
+    ] {
+        let chapter = chapter(style, &format!("<p>{text}</p>"), NARROW);
+        let trailing = whitespace_in_column(&chapter.pages()[0]);
+        assert!(trailing >= 3, "{style}: {trailing} lines wrap at a space");
+    }
+}
+
+#[test]
+fn overlong_word_keeps_its_last_letter_a_box() {
+    // A word wider than the column overflows it. Its letters stay where they're drawn, each with
+    // a box to hit: only whitespace is clamped (#167; the first version clamped the last letter
+    // to no width).
     let word = "Supercalifragilisticexpialidocious".repeat(2);
     let chapter = chapter("", &format!("<p>Short {word} end.</p>"), NARROW);
     let page = &chapter.pages()[0];
-    let ends: Vec<_> = page
-        .segments
-        .iter()
-        .map(|s| page.rects[page.text[..s.text.end].chars().count() - 1])
+    let ends: Vec<_> = (page.segments.iter())
+        .map(|s| {
+            let last = page.text[s.text.clone()].trim_end().chars().count();
+            page.rects[page.text[..s.text.start].chars().count() + last - 1]
+        })
         .collect();
     assert!(
-        ends.iter().any(|r| r[0] >= COLUMN_RIGHT - 0.01),
-        "a last char starts at the edge: {ends:?}"
+        ends.iter().any(|r| r[0] + r[2] > COLUMN_RIGHT),
+        "a letter overflows: {ends:?}"
     );
-    for r in ends {
-        assert!(r[2] >= 0.0 && r[0] + r[2] <= COLUMN_RIGHT + 0.01, "{r:?}");
-    }
+    assert!(
+        ends.iter().all(|r| r[2] > 0.0),
+        "every last letter has a width: {ends:?}"
+    );
 }
