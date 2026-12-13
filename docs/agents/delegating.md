@@ -32,6 +32,7 @@ A PR that changes only `*.md` or `docs/**` doesn't run CI (`paths-ignore` in `ci
 - Wrap long or interactive commands in `timeout`.
 - Leave machine-wide settings alone (`defaults`, Simulator and Xcode preferences, global git config). If a check seems to need one, report it instead.
 - Commit (a WIP commit is fine) before any git command that rewrites the working tree: `checkout`, `restore`, `reset`, `stash`, `rebase`. A #87 implementer wiped its own uncommitted tests with `git checkout` and rewrote them.
+- Branch from `origin/main` after a `git fetch`, never from the local `main` (`git worktree add ../<name> origin/main`), and before pushing check `git diff origin/main --stat` for deletions you didn't make. A slice-9 branch cut from a stale local `main` reverted #235's tests and fix in its commit tree; the reviewer caught it and it was rebuilt on `origin/main` (#236).
 - Build in your worktree's own `target/`. To start warm, clone the main checkout's (`cp -c -R <main>/target .`); never point `CARGO_TARGET_DIR` at another checkout's. Cargo reuses a crate built from another checkout without rebuilding it, so `env!("CARGO_MANIFEST_DIR")` keeps that checkout's path: in #67, 15 tests failed looking for fixtures in a removed worktree until `cargo clean -p ook-testkit`.
 - Once your PR is open and CI is green, remove your worktree (`git worktree remove`) and with it its `target/`. Fix-ups after review get a fresh worktree.
 
@@ -56,6 +57,8 @@ Every hand-off (a walk checklist, a "merge gate, by hand", a question in chat) c
 1. **The build:** the commit, and the exact commands that build and run it. On macOS that is `just walk <ref>` (`<ref>` is a PR number, a branch or a commit; none means `origin/main`). It fetches, builds that commit in its own persistent worktree (`ook-walk`, warm after the first run; `rm -rf ../ook-walk/target` is the reset if its cache goes bad, so it never moves the main checkout's branch or touches its uncommitted work) and prints `walk: <commit> <subject>` before the window opens. Dev builds show the commit in the app: it sits small and grey in the chrome bar at the top, beside the chapter label (`ook: <commit>` goes to stderr too). Release builds made for distribution don't. For iOS, name the Xcode scheme and configuration too (a Debug build shows the stamp). The hand-off says which commit to expect, and the user confirms the one in the window or on stderr matches: a binary built before the fix under test once sent the user through a whole check on the old code.
 2. **The steps,** numbered, each one action.
 3. **What pass looks like** for each step, and what to send back if it fails (a screenshot, the page number shown).
+
+Steps that need real VoiceOver on the phone are the likeliest to be skipped (slices 8 and 9: the user kept it off). Say so when the walk is handed over, and when a step is skipped open a ticket for it at once (#243), so a closed slice doesn't hide an unchecked item.
 
 Done when the user can do it without asking what's expected: "what's expected from me exactly?" means the hand-off is missing one of the three.
 
