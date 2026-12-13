@@ -56,6 +56,9 @@ fn offset_maps_to_anchor_through_segments() {
     // A word after collapsed spaces: `b` is the 9th char of the source (offset 8); the end is
     // one past `a`, the source's 13th char.
     assert_eq!(range(page, "beta", "beta"), (anchor(&[1], 8), anchor(&[1], 12)));
+    // One char is a range: `b` alone, from its anchor to the next one.
+    let b = page.text.find("beta").unwrap();
+    assert_eq!(page.selection_anchors(b, b + 1), Some((anchor(&[1], 8), anchor(&[1], 9))));
     // Through the `em`'s collapsed double space (offsets 16 and 17 hold one space): the last `a`
     // is at 19, so the end after `ma` is 20.
     assert_eq!(range(page, "gam", "ma"), (anchor(&[1], 13), anchor(&[1], 20)));
