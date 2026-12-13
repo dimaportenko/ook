@@ -287,6 +287,8 @@ pub struct State {
     /// turn, a footnote's after a jump) is the native accessibility focus, where VoiceOver reads on
     /// (see `read_on`).
     read_on: Option<Spot>,
+    /// The chapter on screen as the last poll saw it (`focus_follows`, #231).
+    seen_chapter: Option<usize>,
     /// Whether the page on screen's paragraphs and headings carry the turn actions too, besides its
     /// document (#220). Always on in the apps; `testing::paragraph_turn_actions` turns it off for
     /// `just perf`'s with-and-without rows.
@@ -331,6 +333,7 @@ impl State {
             held_wake: false,
             turned: None,
             read_on: None,
+            seen_chapter: None,
             paragraph_turns: true,
             strip: strip::Strip::default(),
             reduced_motion: std::cell::Cell::new(false),
@@ -1173,16 +1176,22 @@ fn on_wheel(s: &mut State, ev: WheelEvent, tx: &mut Tx) -> bool {
 /// (#86): only that page is focusable, and a turn across a chapter boundary renames the page
 /// that held focus, which leaves nothing focused. Keys and VoiceOver stay on the page the reader
 /// sees.
-fn focus_follows(s: &State, tx: &mut Tx) {
+///
+/// A move into another chapter takes it too, though the keys are the same (#231; ADR-0005's
+/// addendum has why): asked for in the frame of the move, before Rune's rescue at commit.
+fn focus_follows(s: &mut State, tx: &mut Tx) {
+    let current = s.book.as_ref().and_then(Book::spot);
+    let chapter = current.map(|c| c.spine_index);
+    let before = s.seen_chapter;
+    s.seen_chapter = chapter;
+    let changed = before != chapter;
     // Most polls have nothing focused: check that before building the page's key.
     if !tx.focused().is_some_and(is_page_key) {
         return;
     }
-    let Some(current) = s.book.as_ref().and_then(Book::spot) else {
-        return;
-    };
+    let Some(current) = current else { return };
     let here = page_key(current, current);
-    if tx.focused() != Some(here.as_str()) {
+    if changed || tx.focused() != Some(here.as_str()) {
         let ring = tx.focus_visible();
         tx.focus(here, ring);
     }

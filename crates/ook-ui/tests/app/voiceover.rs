@@ -1191,3 +1191,261 @@ fn voiceover_noteref_lands_on_the_note() {
     assert_eq!(spot(&rt).spine_index, LINKS_ENDNOTES);
     assert_eq!(focus(&rt), None, "a tap's jump took the focus");
 }
+
+/// The centre of the link to `href` on the page on screen, in window points.
+fn link_centre(rt: &Rt, href: &str) -> (f32, f32) {
+    let book = rt.state.book().expect("a book");
+    let page = &book.pages()[book.current()];
+    let region = page.links.iter().find(|r| r.href == href).expect("the link");
+    let [x, y, w, h] = region.fragments[0].rect;
+    let [ox, oy] = testing::page_origin(rt);
+    (ox + x + w * 0.5, oy + y + h * 0.5)
+}
+
+/// A finger tap at `(x, y)`.
+fn tap_at(rt: &mut Rt, (x, y): (f32, f32)) {
+    rt.touch(1, TouchPhase::Started, x, y, 0.0);
+    rt.frame(0.05);
+    rt.touch(1, TouchPhase::Ended, x, y, 0.05);
+    settle(rt);
+}
+
+/// #231: after an assistive turn, a tap on a link into another chapter leaves the keyboard focus
+/// on the page, never on the header (Space would open the panel, or the ToC). Every chapter's
+/// first page is keyed `page-0`, so the page that held focus and the one that took its place
+/// have the same key, and Rune, seeing the node change under that key, rescued the focus onto the
+/// previous Tab stop. In `links.epub`, Right crosses from the Contents (one page) into Chapter I,
+/// VoiceOver's Previous page comes back, a tap on its link goes forward again.
+#[test]
+fn tap_jump_after_an_assistive_turn_keeps_focus_on_the_page() {
+    let mut rt = fixture_at("links.epub", 0);
+    key(&mut rt, Key::Right);
+    assert!(act_here(&mut rt, "Previous page"));
+    settle(&mut rt);
+    assert_eq!(spot(&rt).spine_index, 0);
+    assert_eq!(focus(&rt), Some("page-0"), "the assistive turn's");
+    let at = link_centre(&rt, "chapter-1.xhtml");
+    tap_at(&mut rt, at);
+    assert_eq!(
+        spot(&rt),
+        Spot {
+            spine_index: 1,
+            page: 0
+        },
+        "the tap jumped"
+    );
+    assert_eq!(focus(&rt), Some("page-0"), "focus left the page");
+    key(&mut rt, Key::Text(" ".into()));
+    assert!(rt.presented("panel-list").is_none(), "Space opened the panel");
+    assert_eq!(
+        spot(&rt),
+        Spot {
+            spine_index: 1,
+            page: 1
+        },
+        "Space turned the page"
+    );
+}
+
+/// The same drop without VoiceOver (#231's family): a page the keyboard holds, left for another
+/// chapter whose first page has the same key, by a key, a ToC jump or a tap, keeps it. A page that
+/// held none is left alone (nothing is focused after, as before).
+#[test]
+fn page_focus_survives_a_move_to_a_chapter_with_the_same_page_key() {
+    let tab_to_page = |rt: &mut Rt| {
+        while focus(rt) != Some("page-0") {
+            key(rt, Key::Tab);
+        }
+    };
+    let mut rt = fixture_at("links.epub", 0);
+    tab_to_page(&mut rt);
+    key(&mut rt, Key::Right);
+    assert_eq!(
+        spot(&rt),
+        Spot {
+            spine_index: 1,
+            page: 0
+        }
+    );
+    assert_eq!(focus(&rt), Some("page-0"), "a key's turn");
+
+    for to in [2, 3, 1] {
+        let mut rt = fixture_at("links.epub", 0);
+        tab_to_page(&mut rt);
+        testing::jump_to(&mut rt, to);
+        settle(&mut rt);
+        assert_eq!(
+            spot(&rt),
+            Spot {
+                spine_index: to,
+                page: 0
+            }
+        );
+        assert_eq!(focus(&rt), Some("page-0"), "a jump to chapter {to}");
+    }
+
+    let mut rt = fixture_at("links.epub", 0);
+    key(&mut rt, Key::Right);
+    assert_eq!(focus(&rt), None, "a turn takes no focus the page didn't have");
+    testing::jump_to(&mut rt, 2);
+    settle(&mut rt);
+    assert_eq!(focus(&rt), None, "a jump takes no focus the page didn't have");
+}
+
+/// A turn or a jump into a chapter not laid out yet, from a page that held the focus: the spot
+/// moves only when the chapter lands, and the focus is on the page that lands, not the header's.
+#[test]
+fn page_focus_survives_a_chapter_landing_late() {
+    let gated = |spine: usize| {
+        let mut rt = testing::headless(
+            testing::gate_neighbours(Services {
+                spine: Some(spine),
+                ..testing::fixture_services("links.epub")
+            }),
+            MAC,
+            2.0,
+        );
+        settle(&mut rt);
+        rt
+    };
+    let mut rt = gated(0);
+    while focus(&rt) != Some("page-0") {
+        key(&mut rt, Key::Tab);
+    }
+    key(&mut rt, Key::Right);
+    assert_eq!(announced(&rt), None, "nothing said before the chapter lands");
+    testing::open_gate(&mut rt);
+    settle(&mut rt);
+    assert_eq!(
+        spot(&rt),
+        Spot {
+            spine_index: 1,
+            page: 0
+        }
+    );
+    assert_eq!(focus(&rt), Some("page-0"), "a key's turn, landed late");
+    // A jump into a chapter not laid out yet (a link's, the ToC's).
+    let mut rt2 = gated(0);
+    while focus(&rt2) != Some("page-0") {
+        key(&mut rt2, Key::Tab);
+    }
+    testing::jump_to(&mut rt2, 2);
+    settle(&mut rt2);
+    testing::open_gate(&mut rt2);
+    settle(&mut rt2);
+    assert_eq!(
+        spot(&rt2),
+        Spot {
+            spine_index: 2,
+            page: 0
+        }
+    );
+    assert_eq!(focus(&rt2), Some("page-0"), "a jump, landed late");
+    // And the Tab order after a key's turn: forward leaves the page, back returns to it.
+    key(&mut rt, Key::Tab);
+    assert_ne!(focus(&rt), Some("page-0"));
+    rt.key(KeyEvent {
+        key: Key::Tab,
+        mods: Mods {
+            shift: true,
+            ..Mods::default()
+        },
+    });
+    settle(&mut rt);
+    assert_eq!(focus(&rt), Some("page-0"), "Shift+Tab came back");
+}
+
+/// #231's family, a regression guard that is green at main: an assistive turn into a chapter
+/// not laid out yet, then a key's turn and a
+/// finger's swipe after it lands. The page the screen reader was put on keeps the
+/// keyboard focus through each, the swipe's turn included (a swipe is Rune's drag, which takes
+/// no focus), and Tab goes on from the page, not from the header.
+#[test]
+fn turns_after_an_assistive_turn_into_an_unlaid_chapter_keep_page_focus() {
+    let mut rt = testing::headless(
+        testing::gate_neighbours(Services {
+            spine: Some(0),
+            ..testing::fixture_services("links.epub")
+        }),
+        MAC,
+        2.0,
+    );
+    settle(&mut rt);
+    assert!(act_here(&mut rt, "Next page"));
+    settle(&mut rt);
+    testing::open_gate(&mut rt);
+    settle(&mut rt);
+    assert_eq!(
+        spot(&rt),
+        Spot {
+            spine_index: 1,
+            page: 0
+        }
+    );
+    assert_eq!(focus(&rt), Some("page-0"), "the landing's");
+    key(&mut rt, Key::Right);
+    assert_eq!(
+        spot(&rt),
+        Spot {
+            spine_index: 1,
+            page: 1
+        }
+    );
+    assert_eq!(focus(&rt), Some("page-1"), "a key's turn");
+    let [ox, oy] = testing::page_origin(&rt);
+    let (y, x0) = (oy + 200.0, ox + 600.0);
+    rt.touch(1, TouchPhase::Started, x0, y, 0.0);
+    for k in 1..=10 {
+        rt.frame(FRAME);
+        rt.touch(1, TouchPhase::Moved, x0 - 40.0 * k as f32, y, 0.0);
+    }
+    rt.touch(1, TouchPhase::Ended, x0 - 400.0, y, 0.0);
+    settle(&mut rt);
+    assert_eq!(
+        spot(&rt),
+        Spot {
+            spine_index: 1,
+            page: 2
+        },
+        "the swipe turned"
+    );
+    assert_eq!(focus(&rt), Some("page-2"), "a swipe's turn");
+    // Past the last page of the chapter into the next, by key, then Tab and back.
+    while spot(&rt).spine_index == 1 {
+        key(&mut rt, Key::Right);
+    }
+    assert_eq!(focus(&rt), Some("page-0"), "a key's turn across a chapter");
+    key(&mut rt, Key::Tab);
+    assert_ne!(focus(&rt), Some("page-0"), "Tab leaves the page");
+    rt.key(KeyEvent {
+        key: Key::Tab,
+        mods: Mods {
+            shift: true,
+            ..Mods::default()
+        },
+    });
+    settle(&mut rt);
+    assert_eq!(focus(&rt), Some("page-0"), "Shift+Tab is back");
+}
+
+/// #231's review: a page that holds the focus is asked for it when the chapter changes, once, not
+/// at every poll after (each ask is a commit, and a rebuild could reset the caret's blink).
+#[test]
+fn page_focus_is_asked_for_once_per_chapter_move() {
+    let mut rt = fixture_at("links.epub", 0);
+    while focus(&rt) != Some("page-0") {
+        key(&mut rt, Key::Tab);
+    }
+    testing::jump_to(&mut rt, 2);
+    settle(&mut rt);
+    assert_eq!(focus(&rt), Some("page-0"));
+    let commits = rt.frame_damage().commit;
+    for _ in 0..120 {
+        rt.frame(FRAME);
+    }
+    assert_eq!(
+        rt.frame_damage().commit,
+        commits,
+        "the page's focus was asked for again at rest"
+    );
+}
