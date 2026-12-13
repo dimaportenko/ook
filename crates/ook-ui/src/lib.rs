@@ -37,8 +37,8 @@ use ook_core::{ReadingSettings, Spot, Theme, TocEntry, Typography};
 use ook_layout::Viewport;
 use rune::{
     Align, App, AppSpec, ColorScheme, Current, Cursor, Cx, El, GesturePhase, Icon, Key, KeyEvent, Link, LinkPaint,
-    LiveRegion, PointerButton, StatusBarStyle, SystemChrome, TextStyle, Tx, WakeKey, Waker, WheelEvent, col, el,
-    positioned_text, row, text,
+    LiveRegion, PointerButton, PointerKind, StatusBarStyle, SystemChrome, TextStyle, Tx, WakeKey, Waker, WheelEvent,
+    col, el, positioned_text, row, text,
 };
 use rune_kit::{ControlSize, IconButton, IconButtonVariant, Kit, Placement, Popover, SelectState, popover};
 
@@ -1773,9 +1773,9 @@ fn turn_button(which: TurnButton, [x, width, height]: [f32; 3]) -> El {
 /// Tab stop either, since Ook doesn't turn on `Cx::web_focus`; `on_background_press` keeps it so
 /// if that changes. `image_link_is_not_a_tab_stop` catches a focusable one.) Rune runs the press
 /// on any release over it, so a mouse drag across it releases there too: the arbiter's link row
-/// hears that sequence as no longer a tap. A press held for the long press follows nothing (the
-/// empty `on_long_press`, below). No pressed tint: Rune has no pressed look for a bare element,
-/// and the arbiter's sequence state isn't in the view.
+/// hears that sequence as no longer a tap. A finger held for the long press follows nothing (the
+/// empty, touch-only `on_long_press`, below); a click held as long follows. No pressed tint: Rune
+/// has no pressed look for a bare element, and the arbiter's sequence state isn't in the view.
 fn image_el(book: &Book, image: &ImageLayer, key: &str, spot: Spot) -> El {
     let [x, y, w, h] = image.rect;
     let mut el = el().key(key).absolute(x, y).size(w, h);
@@ -1788,13 +1788,13 @@ fn image_el(book: &Book, image: &ImageLayer, key: &str, spot: Spot) -> El {
             .role("link")
             .cursor(Cursor::Pointer)
             .on_background_press(move |s: &mut State, tx: &mut Tx| image_link_pressed(s, spot, region, tx))
-            // Rule 3: a press held for the long press is no tap. There's no text here for Rune's
+            // Rule 3: a finger held for the long press is no tap. There's no text here for Rune's
             // long press to select, so it's this element's: having a handler is what makes Rune
-            // skip the press on the release. WORKAROUND for a Rune gap (anomalyco/rune#6618):
-            // Rune arms the long press for a held mouse click too (`arm_mouse_long_press`),
-            // so a click held 0.5 s follows nothing. Remove with a touch-only long press (or a
-            // pointer kind on the handler); `rune_gap_held_click_on_image_link_follows`.
-            .on_long_press(|_: &mut State, _, _: &mut Tx| {}),
+            // skip the press on the release. A finger's only (anomalyco/rune#6618): a mouse click
+            // held as long is still a click and follows, as on a text link
+            // (`held_click_on_image_link_follows`).
+            .on_long_press(|_: &mut State, _, _: &mut Tx| {})
+            .long_press_pointer_kinds([PointerKind::Touch]),
         None => el.role("image"),
     }
 }
