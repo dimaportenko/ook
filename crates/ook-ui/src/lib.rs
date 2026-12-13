@@ -282,8 +282,10 @@ pub struct State {
     held_wake: bool,
     /// The turns since the page on screen was last announced (#220): announced once they land.
     turned: Option<Turned>,
-    /// The page an assistive turn landed on, while it keeps the keyboard focus (#220): its first
-    /// text layer is the native accessibility focus, where VoiceOver reads on (see `read_on`).
+    /// The page an assistive turn, or a link VoiceOver followed (#218), landed on, while it keeps
+    /// the keyboard focus (#220): the text layer the reading position is in (the first after a
+    /// turn, a footnote's after a jump) is the native accessibility focus, where VoiceOver reads on
+    /// (see `read_on`).
     read_on: Option<Spot>,
     /// Whether the page on screen's paragraphs and headings carry the turn actions too, besides its
     /// document (#220). Always on in the apps; `testing::paragraph_turn_actions` turns it off for
@@ -820,7 +822,9 @@ fn arbitrate(s: &mut State, input: Input, fired: bool, tx: &mut Tx) -> Verdict {
             turn(s, pages, false, tx);
             arbitrate(s, input, true, tx);
         }
-        Verdict::FollowLink(at) => follow_link(s, at, tx),
+        // A link VoiceOver followed is announced and focused where it lands, as an assistive turn
+        // is (#230's review).
+        Verdict::FollowLink(at) => follow_link(s, at, matches!(input, Input::Activate { .. }), tx),
         Verdict::Declined => {}
         // A finger drags the strip: only its live offset moves, so the view doesn't run again,
         // unless the drag fired a held turn, whose pages move.
@@ -898,23 +902,25 @@ fn on_selection_change(s: &mut State, change: &rune::SelectionChange, tx: &mut T
 /// only it turns a page: Rune calls this for a middle click too (and gives an assistive
 /// activation the primary button).
 ///
-/// Rune tells the handler nothing of where the press came from (no point, no event, the primary
-/// button either way, at `4007e61`), so the sequence does: a link press that ends the pointer
-/// sequence under way on the page is a tap's ([`Input::Link`]), and one with no sequence under
-/// way came from no pointer: assistive technology ([`Input::Activate`], not a tap).
-/// **Workaround for a Rune gap:** `on_link` gives no `press_point` (the issue drafted on #218 for
-/// the user's OK, not yet posted:
-/// https://github.com/dimaportenko/ook/issues/218#issuecomment-7666312681). A press whose end the
-/// page never hears (a right-click, a long press that selected) leaves a sequence under way, and
-/// an activation right after it is read as its tap: `rune_gap_activation_after_a_right_click_follows`.
-/// Read the press's point here, as [`image_link_pressed`] does, once Rune gives it.
+/// What pressed it: a mouse's press is Rune's to say (`Tx::press_activation` is `Some` for a
+/// press from a non-touch pointer, rune#3543, and `None` for a touch and an accessibility action,
+/// at `4007e61`), so a click's is a tap ([`Input::Link`]). For the rest Rune gives no point or
+/// touch flag in `on_link`, so the sequence says: a press that ends a finger's sequence under way
+/// on the page is a tap's, and one with none came from no pointer: assistive technology
+/// ([`Input::Activate`], not a tap). **Workaround for a Rune gap:** `on_link` gives no
+/// `press_point` or `touch_tap` for a touch (the issue drafted on #218 for the user's OK, not yet
+/// posted: https://github.com/dimaportenko/ook/issues/218#issuecomment-7666312681). A finger's
+/// press whose end the page never hears (a long press that selected, a finger still held) leaves
+/// its sequence under way, and an activation right after it is read as its tap:
+/// `rune_gap_activation_after_a_long_press_follows`. Read the touch here, as
+/// [`image_link_pressed`] reads the point, once Rune gives it.
 fn on_link(s: &mut State, spot: Spot, id: &str, tx: &mut Tx) {
     if tx.button() != PointerButton::Primary {
         return;
     }
     let Ok(region) = id.parse::<usize>() else { return };
     let region = LinkAt { spot, region };
-    let input = if s.gesture.under_way() {
+    let input = if tx.press_activation().is_some() || s.gesture.finger_under_way() {
         Input::Link { region }
     } else {
         Input::Activate { region }
@@ -936,10 +942,20 @@ fn image_link_pressed(s: &mut State, spot: Spot, region: usize, tx: &mut Tx) {
 
 /// Follows a link (#181): a place in the book is a jump, as a ToC entry's; anything else goes to
 /// the platform, which opens `http`, `https` and `mailto` (Safari, Mail) and refuses the rest.
-fn follow_link(s: &mut State, at: LinkAt, tx: &mut Tx) {
+/// A jump VoiceOver asked for (`assistive`, #218) is announced once it lands and takes the focus
+/// there, as an assistive turn does ([`announce_turn`]): to the text it landed on (a footnote's),
+/// so the reader hears where the link went (spec story 22, footnotes by ear).
+fn follow_link(s: &mut State, at: LinkAt, assistive: bool, tx: &mut Tx) {
     let Some(book) = &mut s.book else { return };
+    let from = book.spot();
     match book.follow_link(at.spot, at.region) {
-        Followed::Jumped => tx.instant(),
+        Followed::Jumped => {
+            if assistive && let Some(from) = from {
+                let turned = s.turned.get_or_insert(Turned { from, assistive });
+                turned.assistive = true;
+            }
+            tx.instant();
+        }
         Followed::Open(href) => {
             if let Err(e) = tx.open_url(&href) {
                 log::warn!("link {href:?} not opened: {e}");
@@ -1020,8 +1036,8 @@ fn turn(s: &mut State, delta: isize, assistive: bool, tx: &mut Tx) {
     }
 }
 
-/// Turns since the page on screen was last announced (#220): the page they left, and whether any
-/// was assistive (a VoiceOver action or a turn button).
+/// Turns since the page on screen was last announced (#220), and jumps VoiceOver followed (#218):
+/// the page they left, and whether any was assistive (a VoiceOver action, a turn button, a link).
 #[derive(Clone, Copy, Debug)]
 struct Turned {
     from: Spot,
@@ -1031,8 +1047,9 @@ struct Turned {
 /// Once this frame's turns have landed (a turn into a chapter not laid out yet lands later), says
 /// where the reader is (#220, decision 6 on #216): "Page n of m", or with the chapter's label
 /// first when the turns crossed into another chapter, as page numbers restart in each. Politely:
-/// it waits for what the screen reader is saying. After an assistive turn the page on screen's
-/// document takes the keyboard focus and its first text layer the screen reader's ([`read_on`]),
+/// it waits for what the screen reader is saying. After an assistive turn, or a link VoiceOver
+/// followed into the book (#218), the page on screen's document takes the keyboard focus and the
+/// text it landed on the screen reader's ([`read_on`]: the first layer after a turn),
 /// so VoiceOver reads on from the new page and not from the one that slid away (now hidden from
 /// it); a turn by key, tap or wheel moves focus only as [`focus_follows`] does. Not while a
 /// surface is open (the ToC, the panel: it holds the keys, ADR-0005 rule 6): an assistive turn
@@ -1061,6 +1078,12 @@ fn announce_turn(s: &mut State, tx: &mut Tx) {
     tx.announce(words, LiveRegion::Polite);
     if turned.assistive && !surface_open(s) {
         tx.focus(page_key(spot, spot), false);
+        // Focus entering the page puts Rune's caret-browsing caret at its start, which blinks at
+        // 2 Hz in a focused window for as long as it's there (#84). A turn that lands at once
+        // clears the selection in the same frame (`turn`), which takes that caret too; one that
+        // waited for its chapter, or a jump, didn't, and kept the app drawing at rest (#230's
+        // review: `not_animating_after_assistive_landing`).
+        tx.clear_text_selection();
         s.read_on = Some(spot);
     }
 }
@@ -1257,7 +1280,9 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
                 back: !at_start && !surface,
                 forward: !at_end && !surface,
                 paragraphs: s.paragraph_turns,
-                read_on: s.read_on == Some(current) && !surface,
+                // The text it landed on: a footnote's after a link VoiceOver followed, else the
+                // page's first.
+                read_on: (s.read_on == Some(current) && !surface).then(|| book.position_layer(current).unwrap_or(0)),
             };
             let base = s.strip.base();
             // Unkeyed: a keyed element is a group to accessibility, and the strip is
@@ -1616,7 +1641,7 @@ fn page_el(book: &Book, current: Spot, spot: Spot, dx: f32, theme: Theme, turns:
             // whichever one a turn brings on screen.
             layer = turns.on(layer);
         }
-        if k == 0 && spot == current && turns.read_on {
+        if spot == current && turns.read_on == Some(k) {
             // Where VoiceOver reads on after an assistive turn (#220, #229's review). On iOS the
             // document is no accessibility element (Rune's bridge flattens it into its
             // paragraphs), so Rune's layout-changed notice would name no element to move to for
@@ -1658,9 +1683,9 @@ struct Turns {
     back: bool,
     forward: bool,
     paragraphs: bool,
-    /// The page on screen is where an assistive turn landed ([`State::read_on`]): its first text
+    /// The page on screen is where an assistive turn or jump landed ([`State::read_on`]): this text
     /// layer is the native accessibility focus.
-    read_on: bool,
+    read_on: Option<usize>,
 }
 
 impl Turns {

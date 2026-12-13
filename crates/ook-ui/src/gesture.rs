@@ -134,8 +134,9 @@ pub(crate) enum Input {
     /// apply, so it follows whatever is selected (a VoiceOver user selects through the rotor),
     /// and never waits. It fires a held tap first, as any other input does, and, as an assistive
     /// turn, follows nothing while a surface holds the keyboard. The adapter tells it from a
-    /// tap's [`Input::Link`] by the sequence ([`Arbiter::under_way`]) for a text link, and by the
-    /// press having no point for an image link.
+    /// tap's [`Input::Link`]: for a text link by Rune's mouse press (`Tx::press_activation`), else
+    /// by a finger's sequence under way ([`Arbiter::finger_under_way`]); for an image link by the
+    /// press having no point.
     Activate { region: LinkAt },
     /// The window's content is at this origin on screen (its top-left, in global points), as
     /// the system reports it. A change from the last report is a window move; the first report
@@ -312,9 +313,9 @@ pub(crate) struct Arbiter {
     held: Option<Held>,
     /// The last press Rune counts towards a double press (#217).
     last: Option<Press>,
-    /// A pointer sequence went down on the page and the page hasn't heard its end (#218): its
-    /// release, its cancel, or its leaving Rune's click slop (past which Rune runs no link's press
-    /// for it). See [`Arbiter::under_way`].
+    /// A finger went down on the page and the page hasn't heard its sequence's end (#218): its
+    /// release, its cancel, or its leaving Rune's touch slop (past which Rune runs no link's press
+    /// for it). See [`Arbiter::finger_under_way`].
     sequence: bool,
 }
 
@@ -458,8 +459,9 @@ impl Arbiter {
                 let on_page = at[0] >= left && at[0] <= left + width && at[1] >= top && at[1] <= top + height;
                 let mut paired = false;
                 // A press on a surface over the page or off it (the chrome) ends on that element,
-                // never on the page: its end isn't the page's to hear.
-                self.sequence = on_page && !scene.surface_holds_keys;
+                // never on the page: its end isn't the page's to hear. A mouse's link press Rune
+                // tells apart itself (`Tx::press_activation`).
+                self.sequence = pointer == Pointer::Touch && on_page && !scene.surface_holds_keys;
                 if !on_page {
                     // Another element (the chrome, a surface): Rune pairs nothing with it, and a held
                     // turn is left to the surface's drop, Close's or its deadline.
@@ -656,13 +658,13 @@ impl Arbiter {
         self.held.is_some()
     }
 
-    /// Whether a pointer sequence on the page is under way that a link's press can be the end of
-    /// (#218): one went down on the page, with no surface over it, and the page has heard
-    /// neither its release nor its cancel, nor seen it leave Rune's click slop. A link press with
-    /// none under way came from no pointer: assistive technology ([`Input::Activate`]). A window
-    /// move keeps it under way: Rune still runs the link's press at the release, which is the
-    /// tap's (rule 2: nothing).
-    pub(crate) fn under_way(&self) -> bool {
+    /// Whether a finger's sequence on the page is under way that a link's press can be the end of
+    /// (#218): a finger went down on the page, with no surface over it, and the page has heard
+    /// neither its release nor its cancel, nor seen it leave Rune's touch slop. A link press that
+    /// isn't a mouse's (Rune says which) with none under way came from no pointer: assistive
+    /// technology ([`Input::Activate`]). A window move keeps it under way (no window moves on a
+    /// touch screen, but the rule is rule 2's: the tap's press is still the tap's).
+    pub(crate) fn finger_under_way(&self) -> bool {
         self.sequence
     }
 
@@ -1808,39 +1810,39 @@ mod tests {
         assert_eq!(verdict(&[activate()], &toc), Verdict::Nothing);
     }
 
-    /// What tells a link's press from no pointer (#218): a sequence that went down on the page and
-    /// whose end the page hasn't heard is under way, and a link press ends it. Its release, its
-    /// cancel, or its leaving the slop ends it too. A window move doesn't: Rune still runs the
-    /// link's press at that click's release. A press on a surface, or off the page, isn't the
-    /// page's to end.
+    /// What tells a finger's link press from no pointer (#218): a finger that went down on the
+    /// page and whose end the page hasn't heard is under way, and a link press ends it. Its
+    /// release, its cancel, or its leaving the slop ends it too. A window move doesn't. A press on
+    /// a surface, or off the page, isn't the page's to end; a mouse's press is Rune's to tell
+    /// (`Tx::press_activation`), so it opens none.
     #[test]
-    fn link_press_ends_the_sequence_under_way() {
+    fn link_press_ends_the_finger_under_way() {
         let toc = Scene {
             surface_holds_keys: true,
             ..scene()
         };
-        for pointer in [Pointer::Mouse, Pointer::Touch] {
-            let mut arbiter = Arbiter::default();
-            assert!(!arbiter.under_way());
-            for (end, under_way) in [
-                (on_link(), false),
-                (up(400.0, 300.0), false),
-                (Input::Cancel, false),
-                (to(420.0, 300.0), false),
-                (to(401.0, 300.0), true),
-                (Input::WindowAt([50.0, 50.0]), true),
-            ] {
-                arbiter.step(Input::WindowAt([0.0, 0.0]), &scene());
-                at(&mut arbiter, down(pointer, 400.0, 300.0), 5.0, &scene());
-                assert!(arbiter.under_way(), "{pointer:?}");
-                arbiter.step(end, &scene());
-                assert_eq!(arbiter.under_way(), under_way, "{pointer:?} then {end:?}");
-            }
-            arbiter.step(down(pointer, 400.0, -20.0), &scene());
-            assert!(!arbiter.under_way(), "{pointer:?} off the page");
-            arbiter.step(down(pointer, 400.0, 300.0), &toc);
-            assert!(!arbiter.under_way(), "{pointer:?} on a surface");
+        let mut arbiter = Arbiter::default();
+        assert!(!arbiter.finger_under_way());
+        for (end, under_way) in [
+            (on_link(), false),
+            (up(400.0, 300.0), false),
+            (Input::Cancel, false),
+            (to(420.0, 300.0), false),
+            (to(401.0, 300.0), true),
+            (Input::WindowAt([50.0, 50.0]), true),
+        ] {
+            arbiter.step(Input::WindowAt([0.0, 0.0]), &scene());
+            at(&mut arbiter, down(Pointer::Touch, 400.0, 300.0), 5.0, &scene());
+            assert!(arbiter.finger_under_way());
+            arbiter.step(end, &scene());
+            assert_eq!(arbiter.finger_under_way(), under_way, "then {end:?}");
         }
+        arbiter.step(down(Pointer::Touch, 400.0, -20.0), &scene());
+        assert!(!arbiter.finger_under_way(), "off the page");
+        arbiter.step(down(Pointer::Touch, 400.0, 300.0), &toc);
+        assert!(!arbiter.finger_under_way(), "on a surface");
+        arbiter.step(down(Pointer::Mouse, 400.0, 300.0), &scene());
+        assert!(!arbiter.finger_under_way(), "a mouse");
     }
 
     /// Rule 5: a finger swipe that went down on a link is a swipe: it moves the strip and its

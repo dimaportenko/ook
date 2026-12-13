@@ -293,12 +293,12 @@ fn image_links_follow_their_own_from_the_page_top() {
     }
 }
 
-/// An image link on its paragraph's first line, after text on that line (#218): a tap on it
+/// An image link that opens its paragraph, with text after it on that line (#218): a tap on it
 /// follows it. It stays after its paragraph's layer in the page's children, which are Rune's
 /// hit-testing order as well as the accessibility order, so the layer isn't over it (a drop cap
 /// that isn't a link goes before its paragraph: `drop_cap_reads_before_its_paragraph`).
 #[test]
-fn first_line_image_link_takes_its_taps() {
+fn image_link_opening_its_paragraph_takes_its_taps() {
     let mut rt = testing::headless(
         Services {
             spine: Some(5),
@@ -312,7 +312,7 @@ fn first_line_image_link_takes_its_taps() {
     let page = &book.pages()[book.current()];
     let [ox, oy] = testing::page_origin(&rt);
     let links: Vec<_> = (page.images.iter())
-        .filter_map(|i| Some((i.link?, i.rect, i.first_line)))
+        .filter_map(|i| Some((i.link?, i.rect, i.opens_block.is_some())))
         .map(|(region, [x, y, w, h], first)| (page.links[region].href.clone(), [ox + x, oy + y, w, h], first))
         .collect();
     assert_eq!(links.len(), 4, "{links:?}");
@@ -320,8 +320,8 @@ fn first_line_image_link_takes_its_taps() {
     // refuses the scheme, `unsupported_scheme_opens_nothing`.)
     let links = links.into_iter().filter(|(href, ..)| !href.starts_with("ftp:"));
     let (inside, outside): (Vec<_>, Vec<_>) = links.partition(|(href, ..)| href == "figures.xhtml");
-    for (href, [x, y, w, h], first_line) in outside.into_iter().chain(inside) {
-        assert!(first_line, "{href} isn't on its paragraph's first line");
+    for (href, [x, y, w, h], opens) in outside.into_iter().chain(inside) {
+        assert!(opens, "{href} doesn't open its paragraph");
         let (x, y) = (x + w * 0.5, y + h * 0.5);
         rt.touch(1, TouchPhase::Started, x, y, 0.0);
         rt.frame(0.05);

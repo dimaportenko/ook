@@ -153,17 +153,6 @@
               "role": "image"
             },
             {
-              "bounds": [
-                548.8,
-                246.0,
-                12.0,
-                12.0
-              ],
-              "key": "image-0-1",
-              "name": "star",
-              "role": "image"
-            },
-            {
               "actions": [
                 "custom-action"
               ],
@@ -182,6 +171,17 @@
               "key": "text-0-2",
               "name": "A line with an ornament in it, and one with no alt, and a  in it.",
               "role": "paragraph"
+            },
+            {
+              "bounds": [
+                548.8,
+                246.0,
+                12.0,
+                12.0
+              ],
+              "key": "image-0-1",
+              "name": "star",
+              "role": "image"
             },
             {
               "actions": [

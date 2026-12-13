@@ -50,10 +50,13 @@ pub struct PageImage {
     pub source: ImageSource,
     /// A **replaced block**, as opposed to an image inline in a line of text.
     pub block: bool,
-    /// An inline image on its text block's first line (a drop cap or an initial, #186): a screen
-    /// reader reads it before the block (decision 8 on #216), any other inline image after it.
-    /// Always false for a replaced block.
-    pub first_line: bool,
+    /// For an inline image that opens its text block, with none of the block's text before it (a
+    /// drop cap or an initial, #186): the block's index in the chapter, as [`Segment::block`]. A
+    /// screen reader reads it before the block (decision 8 on #216, refined on #230), any other
+    /// inline image after it. `None` for a replaced block. A text block also starts where a
+    /// replaced block or a float split a paragraph, so an image right after such a split opens
+    /// the block that goes on after it.
+    pub opens_block: Option<usize>,
     /// Its description (`alt`), `None` for none or an empty one (#184): a screen reader reads
     /// it. An image in a link is also a piece of that link's region, with no text.
     pub alt: Option<String>,

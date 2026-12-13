@@ -596,6 +596,36 @@ fn not_animating_after_assistive_turn() {
     }
 }
 
+/// An assistive turn into a chapter not laid out yet: once it lands, with the focus on the new
+/// page, nothing asks for a frame (#230's review: focus entering the page put Rune's
+/// caret-browsing caret there, which blinked at 2 Hz when no turn cleared it in the same frame).
+#[test]
+fn not_animating_after_assistive_landing() {
+    let mut rt = testing::headless(
+        Services {
+            spine: Some(4),
+            ..testing::gated_services()
+        },
+        MAC,
+        2.0,
+    );
+    settle(&mut rt);
+    assert!(act(&mut rt, "page-0", "Previous page"));
+    rt.frame(FRAME);
+    testing::open_gate(&mut rt);
+    settle(&mut rt);
+    assert_eq!(spot(&rt).spine_index, 3);
+    assert_eq!(focus(&rt), Some(page_key(&rt).as_str()));
+    for frame in 0..600 {
+        rt.frame(1.0 / 60.0);
+        assert!(
+            !rt.animating && rt.wake_deadline().is_none(),
+            "frame {frame} after the landing (deadline {:?})",
+            rt.wake_deadline()
+        );
+    }
+}
+
 /// The accessibility shape of the book view after VoiceOver's Next page (#220): the new page is
 /// the document, with its focus, both turn buttons either side of it, and the announcement in the
 /// live region.
@@ -903,8 +933,8 @@ fn image_link_without_alt_is_labelled_by_target() {
     assert_eq!(link_labels(&rt), ["An ornament"]);
 }
 
-/// A drop cap, an image on its paragraph's first line, is read before that paragraph: the
-/// paragraph starts where the eye starts (#186, decision 8 on #216). An image further down a
+/// A drop cap, an image that opens its paragraph, is read before that paragraph: the paragraph
+/// starts where the eye starts (#186, decision 8 on #216, refined on #230). Any other image in a
 /// paragraph's lines is read after it, as before (a node can't sit inside a paragraph's text).
 #[test]
 fn drop_cap_reads_before_its_paragraph() {
@@ -924,12 +954,16 @@ fn drop_cap_reads_before_its_paragraph() {
     let paragraph = |starts: &str| {
         order
             .iter()
-            .position(|k| k.starts_with("text-") && named(k).starts_with(starts))
+            .position(|k| k.starts_with("text-") && named(k).trim_start().starts_with(starts))
             .unwrap_or_else(|| panic!("no paragraph {starts:?} in {order:?}"))
     };
     let drop_cap = image("I");
     assert_eq!(drop_cap + 1, paragraph("t is a truth"), "{order:?}");
     assert_eq!(image("A star"), paragraph("However little known") + 1, "{order:?}");
+    // Mid-line in a one-line paragraph: after it. Alone on a first line before a `<br/>`, so the
+    // paragraph's layer starts on its second line: still just before it (#230's review).
+    assert_eq!(image("MID"), paragraph("A short line") + 1, "{order:?}");
+    assert_eq!(image("LINEONLY") + 1, paragraph("A caption"), "{order:?}");
 }
 
 /// After an assistive turn, a jump to another chapter and back (a link VoiceOver followed, then a
@@ -993,16 +1027,12 @@ fn jumps_after_an_assistive_turn_let_go_of_its_focus() {
     );
 }
 
-/// Rune gap (drafted on #218, not posted:
-/// https://github.com/dimaportenko/ook/issues/218#issuecomment-7666312681): `on_link` doesn't say whether a pointer or assistive
-/// technology pressed the link, so the page tells them apart by the pointer sequence under way
-/// (`Arbiter::under_way`). A press whose end the page never hears, here a right-click on the
-/// selected text, leaves one under way, and VoiceOver's activation right after it is read as that
-/// click's tap on the link: with text selected at the click, it clears and doesn't follow.
-/// Un-ignore once `on_link` gives the press's point (or its source) and the translation reads it.
+/// A right-click on the page (its release is never the page's), then VoiceOver's activation of a
+/// link: it follows, with text selected at the right-click too. Rune says a mouse pressed a link
+/// (`Tx::press_activation`), so a mouse press left open doesn't make the activation its tap
+/// (#230's review).
 #[test]
-#[ignore = "Rune gap: on_link gives no press source (drafted on #218)"]
-fn rune_gap_activation_after_a_right_click_follows() {
+fn activation_after_a_right_click_follows() {
     let mut rt = fixture_at("links.epub", LINKS_CHAPTER_1);
     select_some_text(&mut rt);
     let [x, y, w, h] = rt.presented("text-0-2").expect("a second paragraph").0;
@@ -1020,4 +1050,103 @@ fn rune_gap_activation_after_a_right_click_follows() {
     assert!(activate(&mut rt, "Project Gutenberg"));
     settle(&mut rt);
     assert_eq!(rt.take_url_requests(), ["https://www.gutenberg.org/ebooks/1661"]);
+}
+
+/// `links.epub`'s Chapter I on an iPhone-sized runtime, settled.
+fn links_phone() -> Rt {
+    let mut rt = testing::headless(
+        Services {
+            spine: Some(LINKS_CHAPTER_1),
+            ..testing::fixture_services("links.epub")
+        },
+        PHONE,
+        3.0,
+    );
+    rt.set_safe_area(PORTRAIT_INSETS);
+    rt.set_titlebar_inset(0.0);
+    settle(&mut rt);
+    rt
+}
+
+/// A finger held for Rune's long press at the middle of `key`'s element, then lifted.
+fn long_press(rt: &mut Rt, key: &str) {
+    let [x, y, w, h] = rt.presented(key).unwrap_or_else(|| panic!("no {key}")).0;
+    let (x, y) = (x + w * 0.5, y + h * 0.5);
+    rt.touch(1, TouchPhase::Started, x, y, 0.0);
+    for _ in 0..72 {
+        rt.frame(FRAME);
+    }
+    rt.touch(1, TouchPhase::Ended, x, y, 0.6);
+    settle(rt);
+}
+
+/// Rune gap (drafted on #218, not posted:
+/// https://github.com/dimaportenko/ook/issues/218#issuecomment-7666312681): `on_link` gives a
+/// touch no point and no touch flag, so a finger's link press is told from VoiceOver's by the
+/// finger's sequence under way (`Arbiter::finger_under_way`). A long press that selected is a
+/// sequence whose end the page never hears: with text already selected as it went down, VoiceOver's
+/// activation right after it is read as its tap on the link, which clears and doesn't follow.
+/// Un-ignore once `on_link` says a touch pressed it and the translation reads that.
+#[test]
+#[ignore = "Rune gap: on_link gives a touch no press_point or touch_tap (drafted on #218)"]
+fn rune_gap_activation_after_a_long_press_follows() {
+    let mut rt = links_phone();
+    long_press(&mut rt, "text-0-2");
+    long_press(&mut rt, "text-0-3");
+    assert!(activate(&mut rt, "Project Gutenberg"));
+    settle(&mut rt);
+    assert_eq!(rt.take_url_requests(), ["https://www.gutenberg.org/ebooks/1661"]);
+}
+
+/// A footnote by ear (spec story 22): VoiceOver's activation of a noteref jumps to the note, says
+/// where it landed ("Endnotes, page n of m", as an assistive turn across chapters does), and
+/// moves the screen reader to the note's own text, not the page's first. A tap on the noteref
+/// jumps the same way but moves no focus (as a tap's turn).
+#[test]
+fn voiceover_noteref_lands_on_the_note() {
+    let mut rt = fixture_at("links.epub", LINKS_CHAPTER_1);
+    assert!(activate(&mut rt, "1"));
+    settle(&mut rt);
+    let here = spot(&rt);
+    assert_eq!(here.spine_index, LINKS_ENDNOTES);
+    let book = rt.state.book().unwrap();
+    let chapter = book.chapter_label().expect("a label");
+    assert_eq!(
+        announced(&rt),
+        Some(format!("{chapter}, page {} of {}", here.page + 1, page_count(&rt)))
+    );
+    assert_eq!(focus(&rt), Some(page_key(&rt).as_str()));
+    let native = native_focus(&rt).expect("a screen reader focus");
+    let tree = rt.accessibility_tree();
+    let text = node(&tree, &native).and_then(|n| n.label()).unwrap_or_default();
+    assert!(
+        text.starts_with("“Well, it is just as I have been telling you"),
+        "{native}: {text:?}"
+    );
+    // At rest once it has landed, though the page now holds the focus (#216's budget).
+    for frame in 0..600 {
+        rt.frame(1.0 / 60.0);
+        assert!(
+            !rt.animating && rt.wake_deadline().is_none(),
+            "frame {frame} after VoiceOver's jump (deadline {:?})",
+            rt.wake_deadline()
+        );
+    }
+
+    // A tap on the noteref.
+    let mut rt = links_phone();
+    let book = rt.state.book().unwrap();
+    let page = &book.pages()[book.current()];
+    let region = (page.links.iter())
+        .find(|r| r.href == "endnotes.xhtml#note-1")
+        .expect("the noteref");
+    let [x, y, w, h] = region.fragments[0].rect;
+    let [ox, oy] = testing::page_origin(&rt);
+    let (x, y) = (ox + x + w * 0.5, oy + y + h * 0.5);
+    rt.touch(1, TouchPhase::Started, x, y, 0.0);
+    rt.frame(0.05);
+    rt.touch(1, TouchPhase::Ended, x, y, 0.05);
+    settle(&mut rt);
+    assert_eq!(spot(&rt).spine_index, LINKS_ENDNOTES);
+    assert_eq!(focus(&rt), None, "a tap's jump took the focus");
 }

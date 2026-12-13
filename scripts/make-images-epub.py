@@ -115,20 +115,25 @@ BOTTOM = "\n".join(f"<p>{p}</p>" for p in [P2, P4, P2, P4, P2, P4, P2, P3]) + ""
 
 PLATE = """<div class="plate"><img src="../images/plate.svg" alt="A plate"/></div>"""
 
-# #218: a drop cap (a small image on its paragraph's first line, read before the paragraph), an
-# image later in a paragraph's lines (read after it), and an image link with no `alt` to each kind
-# of target (labelled by where it goes: the web site's host, the address, the chapter's title, and
-# anything else as written).
+# #218: a drop cap (a small image that opens its paragraph, read before the paragraph), an image
+# later in a paragraph's lines and one mid-line in a one-line paragraph (read after their
+# paragraphs), an image alone on its paragraph's first line before a `<br/>` (read before the
+# paragraph: #230's review), and an image link with no `alt` to each kind of target, each opening
+# its paragraph (labelled by where it goes: the web site's host, the address, the chapter's title,
+# and anything else as written; a link stays after its paragraph, which would otherwise take its
+# taps).
 LINKS = (
     """<p><img class="initial" src="../images/initial.png" alt="I"/>t is a truth universally """
     """acknowledged, that a single man in possession of a good fortune, must be in want of a wife.</p>
 <p>"""
     + P2
     + """ <img src="../images/ornament.png" alt="A star"/> The end of the paragraph.</p>
-<p>A web site: <a href="https://example.org/longbourn"><img src="../images/link.png"/></a></p>
-<p>An address: <a href="mailto:name@example.org"><img src="../images/link.png" alt=""/></a></p>
-<p>A chapter: <a href="figures.xhtml"><img src="../images/link.png"/></a></p>
-<p>Anything else: <a href="ftp://example.org/netherfield.txt"><img src="../images/link.png"/></a></p>"""
+<p>A short line with an <img src="../images/ornament.png" alt="MID"/> icon.</p>
+<p><img src="../images/ornament.png" alt="LINEONLY"/><br/>A caption under the image.</p>
+<p><a href="https://Example.org/longbourn"><img src="../images/link.png"/></a> a web site.</p>
+<p><a href="mailto:name%40example.org"><img src="../images/link.png" alt=""/></a> an address.</p>
+<p><a href="figures.xhtml"><img src="../images/link.png"/></a> a chapter.</p>
+<p><a href="ftp://example.org/netherfield.txt"><img src="../images/link.png"/></a> anything else.</p>"""
 )
 
 CSS = """p { margin: 0 0 0.5em 0; }

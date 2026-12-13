@@ -665,6 +665,22 @@ impl Book {
             .and_then(|h| h.layers.get(spot.page))
     }
 
+    /// The text layer of the page at `spot` the reading position is in (#230's review): after a
+    /// jump to a fragment (a footnote), the fragment's first text on that page; after a turn, the
+    /// page's first layer. `None` when the position isn't in that chapter or no text of its
+    /// element is on the page (an empty `<a id>`).
+    pub fn position_layer(&self, spot: Spot) -> Option<usize> {
+        let position = self.position.as_ref().filter(|p| p.spine_index == spot.spine_index)?;
+        let page = self.page(spot)?;
+        let at = (page.segments.iter()).position(|s| s.path.starts_with(&position.anchor.path))?;
+        // Layers are the page's runs of lines from one text block (`page_layers`).
+        let blocks = page.segments[..=at]
+            .windows(2)
+            .filter(|w| w[0].block != w[1].block)
+            .count();
+        Some(blocks)
+    }
+
     /// The text anchors a selection on the page on screen covers (#219): the first selected
     /// char's, and one past the last one's (the end is exclusive, ADR-0003's addendum), read on
     /// demand from what Rune reports, never on every change. A soft wrap, a `<br/>` and the
@@ -1945,21 +1961,28 @@ fn open(opening: &Opening) -> Result<(StylesheetCache<Publication>, Position), S
 
 /// A link's label by where it goes (#184, #216's ticket 4), for an image link with no `alt`: the
 /// ToC label of the chapter an internal link lands in (`spine`; the chrome's label for it), else
-/// "Chapter N"; the host of an `http(s)` URL (`example.org`); the address of a `mailto`
-/// (`name@example.org`); anything else, the `href` as the book wrote it.
+/// "Chapter N", as the chrome's "Chapter N of M"; the host of an `http(s)` URL, lower-cased and
+/// without `www.` (`example.org`); the address of a `mailto`, percent-decoded
+/// (`name@example.org`); anything else, the `href` as the book wrote it. A link to a place in its
+/// own document (`#fn1`) and a `data:` URL say only [`IMAGE_LINK`]: the chapter's title would be
+/// the one the reader is in, and a `data:` URL is the whole payload (#230's review). Punycode
+/// hosts stay as written (no IDNA decoder in the build).
 fn target_label(href: &str, spine: Option<usize>, toc: &[TocEntry]) -> String {
-    if let Some(spine) = spine {
-        return match ook_core::toc::label_for_spine(toc, spine) {
-            Some(label) => label.to_string(),
-            None => format!("Chapter {}", spine + 1),
-        };
-    }
     let href = href.trim();
     let scheme = |name: &str| {
         href.get(..name.len())
             .filter(|s| s.eq_ignore_ascii_case(name))
             .map(|_| &href[name.len()..])
     };
+    if href.starts_with('#') || scheme("data:").is_some() {
+        return IMAGE_LINK.to_string();
+    }
+    if let Some(spine) = spine {
+        return match ook_core::toc::label_for_spine(toc, spine) {
+            Some(label) => label.to_string(),
+            None => format!("Chapter {}", spine + 1),
+        };
+    }
     let part = if let Some(rest) = scheme("http://").or_else(|| scheme("https://")) {
         // The authority, less any user and port.
         let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
@@ -1969,15 +1992,24 @@ fn target_label(href: &str, spine: Option<usize>, toc: &[TocEntry]) -> String {
             Some(v6) => v6.split(']').next().unwrap_or_default(),
             None => host.split(':').next().unwrap_or_default(),
         };
-        Some(host)
+        let host = host.to_ascii_lowercase();
+        Some(host.strip_prefix("www.").map(str::to_string).unwrap_or(host))
     } else {
-        scheme("mailto:").map(|rest| rest.split('?').next().unwrap_or_default())
+        scheme("mailto:").map(|rest| {
+            let address = rest.split('?').next().unwrap_or_default();
+            percent_encoding::percent_decode_str(address)
+                .decode_utf8_lossy()
+                .into_owned()
+        })
     };
     match part.filter(|p| !p.is_empty()) {
-        Some(p) => p.to_string(),
+        Some(p) => p,
         None => href.to_string(),
     }
 }
+
+/// What a screen reader calls an image link with no `alt` whose target says nothing useful.
+const IMAGE_LINK: &str = "image link";
 
 /// Splits a page into one text layer per block (each run of consecutive lines from one text
 /// block, given its heading level from the `chapter` the page is in), and the image layers among
@@ -2012,24 +2044,26 @@ fn page_layers(page: &Page, chapter: &Chapter) -> PageLayers {
         })
         .collect();
     // The images a screen reader reads or a press follows, each before the first text layer
-    // that starts below its middle: an image between two paragraphs goes between their layers,
+    // that starts below its top: an image between two paragraphs goes between their layers,
     // one in a line after its block's layer (a node can't sit inside a paragraph's text). But one
-    // on its block's first line, a drop cap or an initial, goes before that block's layer, the
-    // last that starts above its middle: the paragraph starts where the eye starts (#186,
-    // decision 8 on #216). Not an image link: the accessibility order is the children's order,
-    // which is also Rune's hit-testing order (no z-order of its own at `4007e61`), and the layer
-    // after a link would be over it and take its taps; so a link stays after its block's layer.
+    // that opens its block, a drop cap or an initial, goes before that block's layer: the
+    // paragraph starts where the eye starts (#186, decision 8 on #216, refined on #230). By the
+    // block, not by where the layer starts: a first line with no text drawn (the image, then a
+    // `<br/>`) starts the layer below the image (#230's review). Not an image link: the
+    // accessibility order is the children's order, which is also Rune's hit-testing order (no
+    // z-order of its own at `4007e61`), and the layer after a link would be over it and take its
+    // taps; so a link stays after its block's layer.
     let images: Vec<ImageLayer> = (page.images.iter())
         .filter(|image| image.alt.is_some() || image.link.is_some())
         .map(|image| {
-            let middle = image.rect[1] + image.rect[3] * 0.5;
-            let above = laid.iter().filter(|(.., [y0, _])| *y0 <= middle).count();
-            let drop_cap = image.first_line && image.link.is_none();
+            let opened = (image.opens_block)
+                .filter(|_| image.link.is_none())
+                .and_then(|block| laid.iter().position(|(b, ..)| *b == block));
             ImageLayer {
                 rect: image.rect,
                 alt: image.alt.clone(),
                 link: image.link,
-                before: if drop_cap { above.saturating_sub(1) } else { above },
+                before: opened.unwrap_or_else(|| laid.iter().filter(|(.., [y0, _])| *y0 <= image.rect[1]).count()),
             }
         })
         .collect();
@@ -2102,8 +2136,10 @@ mod tests {
 
     /// An image link's label by where it goes (#218), per kind of target: an internal link's
     /// chapter by its ToC label (the chrome's: an earlier entry's for a document the ToC skips),
-    /// else "Chapter N" before any entry; an `http(s)` URL's host, without its user or port; a
-    /// `mailto`'s address, without its query; anything else, and a URL with no host, as written.
+    /// else "Chapter N" before any entry, but nothing of the chapter for a place in the link's own
+    /// document; an `http(s)` URL's host, lower-cased, without its user, port or `www.`; a
+    /// `mailto`'s address, decoded, without its query; a `data:` URL not at all; anything else,
+    /// and a URL with no host, as written.
     #[test]
     fn target_label_per_kind() {
         let entry = |label: &str, spine_index| TocEntry {
@@ -2116,13 +2152,17 @@ mod tests {
         };
         let toc = [entry("Chapter I", 2), entry("Chapter II", 4)];
         let internal = |spine| target_label("x.xhtml", Some(spine), &toc);
+        assert_eq!(target_label("#fn1", Some(2), &toc), "image link", "in its own document");
         assert_eq!(internal(2), "Chapter I");
         assert_eq!(internal(3), "Chapter I", "a document the ToC skips");
         assert_eq!(internal(4), "Chapter II");
         assert_eq!(internal(1), "Chapter 2", "before the ToC's first entry");
         for (href, label) in [
             ("https://example.org/longbourn?x=1#top", "example.org"),
-            ("HTTP://reader@example.org:8080", "example.org"),
+            ("HTTP://reader@WWW.Example.org:8080", "example.org"),
+            ("mailto:name%40example.org", "name@example.org"),
+            ("#fn1", "image link"),
+            ("data:image/png;base64,iVBORw0KGgo=", "image link"),
             ("https://[::1]:80/", "::1"),
             ("mailto:name@example.org?subject=Hi", "name@example.org"),
             ("ftp://example.org/netherfield.txt", "ftp://example.org/netherfield.txt"),
