@@ -17,7 +17,7 @@ use crate::support;
 use std::cell::RefCell;
 use std::sync::{Arc, LazyLock};
 
-use ook_core::{FontFamily, Publication, Typography};
+use ook_core::{FontFamily, Publication, TextAnchor, Typography};
 use ook_layout::{
     BlockTree, BookEngine, Chapter, ContentDocument, NoResources, ReaderEngine, ResourceResolver, Viewport,
 };
@@ -300,6 +300,42 @@ mod properties {
                 prop_assert_eq!(&r.rects, &f.rects, "page {} char rects", i);
                 prop_assert_eq!(format!("{:?}", r), format!("{:?}", f), "page {} drawn", i);
                 prop_assert_eq!(runs(r), runs(f), "page {} glyph runs", i);
+            }
+        }
+
+        /// A selection's range (#219, ADR-0003's addendum): from any char of a page to any char
+        /// after it, the range's start is that char's anchor and its end is one past the last
+        /// one's, so both resolve (`page_of`) to the page they were picked on, and each lies in
+        /// the source range of the line its char is on. Two picks in one place are one char.
+        #[test]
+        fn selection_range_round_trips(
+            document in document(),
+            layout in layout(),
+            (page, a, b) in (any::<prop::sample::Index>(), any::<prop::sample::Index>(), any::<prop::sample::Index>()),
+        ) {
+            let chapter = lay_out(document, &layout);
+            let p = page.index(chapter.pages().len());
+            let page = &chapter.pages()[p];
+            // Every char of the page's text that isn't a line's end.
+            let chars: Vec<(usize, char)> = page.text.char_indices().filter(|&(_, c)| c != '\n').collect();
+            prop_assume!(!chars.is_empty());
+            let (x, y) = (a.index(chars.len()), b.index(chars.len()));
+            let ((from, _), (to, last)) = (chars[x.min(y)], chars[x.max(y)]);
+            let (start, end) = page
+                .selection_anchors(from, to + last.len_utf8())
+                .expect("a range from a char to one after it");
+            prop_assert_eq!(chapter.page_of(&start), p, "start {} of {:?}", start, document);
+            let last_char = TextAnchor { offset: end.offset - 1, ..end.clone() };
+            prop_assert_eq!(chapter.page_of(&last_char), p, "last {} of {:?}", last_char, document);
+            for (at, anchor) in [(from, &start), (to, &last_char)] {
+                let line = page.segments.iter().find(|s| s.text.contains(&at)).unwrap();
+                prop_assert!(
+                    *line.path == *anchor.path && line.source.contains(&anchor.offset),
+                    "{} outside its line's source {:?} of {:?}", anchor, line.source, document
+                );
+            }
+            if start.path == end.path {
+                prop_assert!(start.offset < end.offset, "{} to {}", start, end);
             }
         }
 

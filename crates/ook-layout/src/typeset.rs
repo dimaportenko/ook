@@ -36,10 +36,10 @@ use parley::{
 };
 
 use crate::Spans;
-use crate::blocks::{Block, BlockTree, Image, InlineStyle, Marker, ReplacedBlock, Span, TextBlock};
+use crate::blocks::{Block, BlockTree, CELL_GAP, Image, InlineStyle, Marker, ReplacedBlock, Span, TextBlock};
 use crate::fonts::{Family, FontLibrary, is_default_ignorable};
 use crate::hyphenate::SOFT_HYPHEN;
-use crate::page::{Glyph, GlyphRun, LinkFragment, Page, PageImage, PageMark, Segment};
+use crate::page::{Glyph, GlyphRun, LinkFragment, NOT_SOURCE, Page, PageImage, PageMark, Segment};
 use crate::style::{Break, Caps, TextAlign, VerticalAlign, body_size};
 
 /// The size of the area a chapter is laid out for, in points.
@@ -242,6 +242,8 @@ struct Text<'t> {
     chars: CharIndex,
     /// Its left edge.
     x: f32,
+    /// Its column's width: its lines break at it.
+    width: f32,
 }
 
 /// A chapter as the paginator walks it: its events, its edge boxes and its text blocks (by
@@ -467,6 +469,7 @@ impl<'t> Planner<'t, '_> {
             layout,
             chars: CharIndex::new(&block.text),
             x,
+            width,
         });
     }
 
@@ -1587,14 +1590,34 @@ impl Paginator<'_, '_> {
         let end_x = boxes.iter().flatten().map(|b| b[0] + b[2]).fold(dx, f32::max);
         // Where each of the line's chars went in the page text (a soft hyphen goes nowhere).
         let mut placed: Vec<(usize, usize, char)> = Vec::with_capacity(body.len());
+        let mut sources = Vec::with_capacity(body.chars().count());
         for (i, c) in body.char_indices() {
             // A soft hyphen is never page text (#160): copy and anchors never see one.
             if c == SOFT_HYPHEN {
                 continue;
             }
             placed.push((range.start + i, self.page.text.len(), c));
+            // A table row's cell gap is no char of the source (its offset is the next cell's).
+            let gap = if c == CELL_GAP && block.tag == "tr" {
+                NOT_SOURCE
+            } else {
+                0
+            };
+            sources.push(block.source[chars.at(range.start + i)] as u32 | gap);
             self.page.text.push(c);
             self.page.rects.push(boxes[i].unwrap_or([end_x, top, 0.0, height]));
+        }
+        // A line's trailing whitespace can have boxes outside the column (#167): the space of a
+        // justified line starts at the edge and runs on (at the left edge, in a right-to-left
+        // line), `pre-wrap` keeps several, and Rune paints every char box of a selection, so the
+        // highlight stuck out of the column. Clamp the whole run into it. A visible char is left
+        // where it is: an overlong word overflows, and its last letter keeps a box to hit.
+        let (left, right) = (dx, dx + text.width);
+        let n = self.page.rects.len();
+        for k in 0..placed.iter().rev().take_while(|p| p.2.is_whitespace()).count() {
+            let r = &mut self.page.rects[n - 1 - k];
+            let (x0, x1) = (r[0].clamp(left, right), (r[0] + r[2]).clamp(left, right));
+            *r = [x0, r[1], x1 - x0, r[3]];
         }
         self.place_links(block, &placed);
         for (at, image, rect) in images {
@@ -1605,6 +1628,7 @@ impl Paginator<'_, '_> {
             block: index,
             path: block.path.clone(),
             source: block.source[chars.at(range.start)]..block.source[chars.at(range.end)],
+            chars: sources,
         });
         let last = range.end >= block.text.len();
         if !(hard || last) {

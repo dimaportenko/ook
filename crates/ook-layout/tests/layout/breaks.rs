@@ -534,13 +534,12 @@ fn avoid_yields_rather_than_empty_page() {
     assert!(held > 5, "the last avoid held over a lone line at only {held} heights");
 }
 
-/// Every visible char's rect and every fill of `page` is inside its content area. (A justified
-/// line's trailing space has a rect just past the column's end: it draws nothing.)
+/// Every char's rect (a space's too: a justified line's trailing space is clamped to the column's
+/// edge, #167) and every fill of `page` is inside its content area.
 fn on_the_page(page: &Page) -> bool {
     let (left, right) = (PAGE_GUTTER - 0.01, page.width - PAGE_GUTTER + 0.01);
     let (top, bottom) = (PAGE_GUTTER - 0.01, page.height - PAGE_GUTTER + 0.01);
-    let chars = page.text.chars().zip(&page.rects);
-    let rects = chars.filter(|(c, r)| !c.is_whitespace() && r[2] > 0.0).map(|(_, r)| r);
+    let rects = page.rects.iter().filter(|r| r[2] > 0.0);
     rects
         .chain(&page.fills)
         .all(|r| r[0] >= left && r[0] + r[2] <= right && r[1] >= top && r[1] + r[3] <= bottom)

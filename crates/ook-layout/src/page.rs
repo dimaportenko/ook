@@ -3,6 +3,8 @@
 
 use std::ops::Range;
 
+use ook_core::TextAnchor;
+
 use crate::blocks::ElementPath;
 
 /// One laid-out screenful of a content document.
@@ -98,6 +100,53 @@ impl Page {
     /// The page's lines, as the reader sees them.
     pub fn lines(&self) -> impl Iterator<Item = &str> {
         self.text.split_terminator('\n')
+    }
+
+    /// The anchors of a selection from byte `start` of [`Page::text`] up to byte `end` (#219):
+    /// the first and the one-past-the-last char it holds, end exclusive (ADR-0003's addendum).
+    /// The bytes must be char boundaries of the text (a Rune selection's are; this panics on a
+    /// byte inside a char). A line's `'\n'` (a soft wrap, a block's end, a `<br/>`) and a table
+    /// row's cell gap ([`CELL_GAP`](crate::blocks::CELL_GAP)) aren't chars of the source and never count: a selection that
+    /// starts on one starts at the next char, and one that ends just after one ends after the char
+    /// before it. `None` if the bytes hold no char.
+    pub fn selection_anchors(&self, start: usize, end: usize) -> Option<(TextAnchor, TextAnchor)> {
+        let (first, first_at) = self.char_from(start)?;
+        let (last, last_at) = self.char_before(end)?;
+        (first_at <= last_at).then(|| {
+            let past = TextAnchor {
+                offset: last.offset + 1,
+                ..last
+            };
+            (first, past)
+        })
+    }
+
+    /// The first char of the source at or after byte `at` of the text, as its anchor and its byte.
+    fn char_from(&self, at: usize) -> Option<(TextAnchor, usize)> {
+        for s in self.segments.iter().filter(|s| s.text.end > at) {
+            let from = at.max(s.text.start);
+            let before = self.text[s.text.start..from].chars().count();
+            for (n, (i, _)) in self.text[from..s.text.end].char_indices().enumerate() {
+                if let Some(offset) = s.source_of(before + n) {
+                    return Some((anchor(s, offset), from + i));
+                }
+            }
+        }
+        None
+    }
+
+    /// The last char of the source before byte `at` of the text, as its anchor and its byte.
+    fn char_before(&self, at: usize) -> Option<(TextAnchor, usize)> {
+        for s in self.segments.iter().rev().filter(|s| s.text.start < at) {
+            let line = &self.text[s.text.start..at.min(s.text.end)];
+            let count = line.chars().count();
+            for (k, (i, _)) in line.char_indices().rev().enumerate() {
+                if let Some(offset) = s.source_of(count - 1 - k) {
+                    return Some((anchor(s, offset), s.text.start + i));
+                }
+            }
+        }
+        None
     }
 
     /// Adds a line's piece of the link `href` (the `a` at `path`) to its region, which it starts
@@ -255,6 +304,14 @@ pub struct Glyph {
     pub y: f32,
 }
 
+/// The anchor at `offset` of segment `s`'s element.
+fn anchor(s: &Segment, offset: usize) -> TextAnchor {
+    TextAnchor {
+        path: s.path.to_vec(),
+        offset,
+    }
+}
+
 /// One line's stretch of page text and where it came from.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Segment {
@@ -267,4 +324,21 @@ pub struct Segment {
     /// The line's range in the source element's text, in chars: from its first char up to the
     /// next line's first char, so it includes the whitespace collapsing removed.
     pub source: Range<usize>,
+    /// For each char of the line's text, its offset in the source element's text, in chars
+    /// (#219), as `u32` (the top bit, [`NOT_SOURCE`], marks a char that isn't the source's):
+    /// what turns a place in the page text into a [`TextAnchor`]. A soft hyphen has no char here,
+    /// and neither has the hyphen drawn at a soft-hyphen break, which isn't text.
+    pub chars: Vec<u32>,
+}
+
+/// Set in a [`Segment::chars`] entry for a char the source doesn't have: a table row's
+/// [`CELL_GAP`](crate::blocks::CELL_GAP), which points at the next cell's first char.
+pub(crate) const NOT_SOURCE: u32 = 1 << 31;
+
+impl Segment {
+    /// The source offset of the line's `n`th char, or `None` for a char that isn't the source's.
+    pub(crate) fn source_of(&self, n: usize) -> Option<usize> {
+        let c = *self.chars.get(n)?;
+        (c & NOT_SOURCE == 0).then_some(c as usize)
+    }
 }

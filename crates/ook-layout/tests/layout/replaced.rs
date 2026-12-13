@@ -408,6 +408,33 @@ fn inline_image_on_a_line_of_its_own_lays_out() {
     support::invariants::page_of_anchor_of_is_identity(&chapter).unwrap();
 }
 
+/// A selection over a line that holds only an image (#219): the line has a segment with no text, so
+/// a range that starts on the wrap before it starts at the next line with text, and the whole
+/// page is one range.
+#[test]
+fn selection_range_passes_an_image_only_line() {
+    // Short, so the line with the image shares the page with the text.
+    let body = format!("<p>Before the plate <img src='{PNG}' style='width: 100%; height: 20px'/></p><p>After it.</p>");
+    let chapter = lay_out("", &body);
+    let page = &chapter.pages()[0];
+    assert!(page.segments.iter().any(|s| s.text.is_empty()), "a line with no text");
+    let wrap = page.text.find('\n').unwrap();
+    let after = page.text.find("After").unwrap();
+    let anchor = |path: &[u32], offset| ook_core::TextAnchor {
+        path: path.to_vec(),
+        offset,
+    };
+    assert_eq!(
+        page.selection_anchors(wrap, page.text.len()),
+        Some((anchor(&[1], 0), anchor(&[1], "After it.".len())))
+    );
+    assert_eq!(
+        page.selection_anchors(0, after).map(|(_, end)| end),
+        Some(anchor(&[0], 17))
+    );
+    assert!(page.selection_anchors(0, page.text.len()).is_some());
+}
+
 /// A page whose first line holds only an image (and the `<br>` after it) anchors to the image:
 /// the line's source range is empty, so its first char's anchor named the next page's first char
 /// (`pgimg-1342`'s illustration wrappers: the plate, a `<br>`, a "back" link).

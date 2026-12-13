@@ -6,9 +6,12 @@
 //! clock, never slept. What's selected is read the way the reader gets it: its copy (⌘C, Rune's
 //! `copy_request`).
 
+use ook_core::{Position, TextAnchor};
 use ook_ui::Services;
 use ook_ui::testing::{self, settle, settle_workers};
 use rune::{GesturePhase, Key, KeyEvent, Mods, Runtime, TouchPhase, WheelEvent};
+
+use crate::settings::{centre_of, open_panel, tap as panel_tap};
 
 type Rt = Runtime<ook_ui::State>;
 
@@ -503,4 +506,163 @@ fn rune_gap_wait_follows_a_changed_double_click_interval() {
     settle(&mut rt);
     assert_eq!(current(&rt), 0, "turned");
     assert_eq!(copy(&mut rt).as_deref().map(str::trim_end), Some(word.as_str()));
+}
+
+// The selection as an anchor range (#219, ADR-0003's addendum).
+
+/// The selection's anchor range, read the way a caller (slice 11's Ask AI) does: Rune's
+/// `Tx::text_selection` through `Book::selection_range`.
+fn range(rt: &mut Rt) -> Option<(Position, Position)> {
+    let mut range = None;
+    rt.update_if(|s, tx| {
+        range = s
+            .book()
+            .zip(tx.text_selection())
+            .and_then(|(book, selection)| book.selection_range(selection));
+        false
+    });
+    range
+}
+
+fn at(spine_index: usize, path: &[u32], offset: usize) -> Position {
+    Position {
+        spine_index,
+        anchor: TextAnchor {
+            path: path.to_vec(),
+            offset,
+        },
+    }
+}
+
+/// The window point at the middle of char `at` (a byte of the page on screen's text).
+fn char_centre(rt: &Rt, at: usize) -> (f32, f32) {
+    let book = rt.state.book().unwrap();
+    let page = &book.pages()[book.current()];
+    let [x, y, w, h] = page.rects[page.text[..at].chars().count()];
+    let [ox, oy] = testing::page_origin(rt);
+    (ox + x + w * 0.5, oy + y + h * 0.5)
+}
+
+/// A mouse drag from `from` to `to` (a hair left of `from`'s first char to a hair right of the
+/// last char of `to`'s word on the page on screen), as the reader drags: a selection.
+fn drag_words(rt: &mut Rt, from: &str, to: &str) {
+    let book = rt.state.book().unwrap();
+    let text = book.pages()[book.current()].text.clone();
+    let start = text.find(from).unwrap_or_else(|| panic!("{from:?} on the page"));
+    let end = start + text[start..].find(to).unwrap_or_else(|| panic!("{to:?} after it")) + to.len() - 1;
+    let ((x0, y0), (x1, y1)) = (char_centre(rt, start), char_centre(rt, end));
+    rt.pointer_move(x0 - 3.0, y0);
+    rt.pointer_down(x0 - 3.0, y0);
+    rt.frame(FRAME);
+    for k in 1..=10 {
+        let t = k as f32 / 10.0;
+        rt.pointer_move(x0 - 3.0 + (x1 + 3.0 - x0 + 3.0) * t, y0 + (y1 - y0) * t);
+        rt.frame(FRAME);
+    }
+    rt.pointer_up(x1 + 3.0, y1);
+    settle(rt);
+}
+
+/// A drag from "Holmes pulled" in The Red-Headed League's first paragraph to the "Very much" of
+/// a later one is the range from the `H` to one past the `h`: source offsets in their elements,
+/// end exclusive. The numbers are the page snapshot's (`pages__red_headed_league`, a layout with
+/// other breaks), which gives each line's source range: `0/1:201..270 apology for my intrusion, I
+/// was about to withdraw when Holmes pulled` puts the `H` at 201 + 55, and `0/4:1..26 “So I am.
+/// Very much so.”` puts the `h` at 1 + 18 (chars, not bytes), one past it at 20.
+#[test]
+fn selection_maps_to_anchor_range() {
+    let mut rt = mac();
+    assert_eq!(range(&mut rt), None, "nothing is selected");
+    drag_words(&mut rt, "Holmes pulled", "Very much");
+    assert_eq!(range(&mut rt), Some((at(3, &[0, 1], 256), at(3, &[0, 4], 20))));
+}
+
+/// The same words are the same range under another layout (ADR-0003: an anchor is the source's,
+/// not the layout's): selected at 100 %, then at 125 % with the line breaks falling elsewhere.
+#[test]
+fn selection_range_survives_relayout() {
+    let mut rt = crate::settings::league(testing::services());
+    drag_words(&mut rt, "Sherlock", "autumn");
+    let (before, copied) = (range(&mut rt), copy(&mut rt));
+    assert_eq!(copied.as_deref(), Some("Sherlock Holmes, one day in the autumn"));
+    let lines = rt.state.book().unwrap().pages()[0].lines().count();
+
+    open_panel(&mut rt);
+    let up = centre_of(&rt, "font-size-up");
+    panel_tap(&mut rt, up);
+    assert_eq!(rt.state.settings().typography.font_size, 125);
+    let book = rt.state.book().unwrap();
+    assert!(book.pages()[book.current()].lines().count() != lines, "the lines moved");
+    // The change cleared the selection (its text moved): select the same words again.
+    assert_eq!(range(&mut rt), None);
+    // Close the panel's scrim out of the way, then drag.
+    rt.key(KeyEvent {
+        key: Key::Escape,
+        mods: Mods::default(),
+    });
+    settle(&mut rt);
+    drag_words(&mut rt, "Sherlock", "autumn");
+    assert_eq!(copy(&mut rt), copied, "the same words");
+    assert_eq!(range(&mut rt), before, "the same range");
+    assert!(before.is_some());
+}
+
+/// A selection stays on one page, and a turn clears it. A drag that runs off the page to the
+/// right (where the next page waits, mounted) still ends on its own page; a selection that Rune
+/// puts on a neighbouring page (`select_text`, which a drag can't do) isn't a range of the page
+/// on screen; and after a turn there is no range.
+#[test]
+fn selection_does_not_cross_page() {
+    let mut rt = mac();
+    let book = rt.state.book().unwrap();
+    assert!(
+        book.mounted().iter().any(|s| s.page == 1),
+        "the next page is mounted beside this one"
+    );
+    let page = book.pages()[0].clone();
+    let from = page.text.find("Holmes pulled").unwrap();
+    let (x0, y0) = char_centre(&rt, from);
+    rt.pointer_move(x0, y0);
+    rt.pointer_down(x0, y0);
+    rt.frame(FRAME);
+    // Down and out past the right edge, the window's and the page's.
+    for k in 1..=10 {
+        rt.pointer_move(x0 + (1_200.0 - x0) * k as f32 / 10.0, y0 + 400.0 * k as f32 / 10.0);
+        rt.frame(FRAME);
+    }
+    rt.pointer_up(1_200.0, y0 + 400.0);
+    settle(&mut rt);
+    let (start, end) = range(&mut rt).expect("a selection");
+    let book = rt.state.book().unwrap();
+    let chapter = book.pages_of(3);
+    assert!(chapter.len() > 1);
+    // Every char it covers is on page 0: its last char's source is on the first page's last line.
+    let last = &page.segments.iter().rev().find(|s| !s.text.is_empty()).unwrap();
+    assert_eq!((start.spine_index, end.spine_index), (3, 3));
+    assert!(
+        *last.path == *end.anchor.path && end.anchor.offset <= last.source.end,
+        "{start:?} to {end:?} runs past page 0's last line {:?}",
+        last.source
+    );
+
+    // Rune's selection of a neighbour's text isn't this page's range.
+    rt.update(|_, tx| tx.select_text("text-1-0", 0..6));
+    rt.frame(FRAME);
+    let mut selected = None;
+    rt.update_if(|_, tx| {
+        selected = tx.text_selection().map(|s| s.text().to_owned());
+        false
+    });
+    assert!(selected.is_some(), "the neighbour's text is selected");
+    assert_eq!(range(&mut rt), None, "not a range of the page on screen");
+
+    // A turn clears the selection, and with it the range.
+    drag_select(&mut rt);
+    assert!(range(&mut rt).is_some());
+    rt.key(KeyEvent {
+        key: Key::Right,
+        mods: Mods::default(),
+    });
+    settle(&mut rt);
+    assert_eq!((current(&rt), range(&mut rt)), (1, None));
 }

@@ -38,7 +38,7 @@ use ook_layout::{
     BookFonts, Chapter, ChapterCache, ContentDocument, LayoutKey, Page, RasterContext, ReaderEngine, StyledDocument,
     StylesheetCache, Viewport, raster,
 };
-use rune::{Pixels, PositionedText, Waker};
+use rune::{Pixels, PositionedText, TextSelection, Waker};
 
 use crate::Source;
 use crate::gate::Gate;
@@ -331,6 +331,9 @@ pub struct BlockText {
     /// to the block above (or the page top) to the midpoint of the gap to the block below (or
     /// the page bottom).
     pub rect: [f32; 4],
+    /// Where the layer's text starts in the page's text, in bytes (#219): a byte offset in the
+    /// layer is that much further in the page.
+    pub start: usize,
     /// The block's text and char boxes, relative to `rect`.
     pub text: PositionedText,
     /// Byte ranges in the layer's text of the soft wraps, which copying drops.
@@ -660,6 +663,39 @@ impl Book {
         self.chapters
             .get(&spot.spine_index)
             .and_then(|h| h.layers.get(spot.page))
+    }
+
+    /// The text anchors a selection on the page on screen covers (#219): the first selected
+    /// char's, and one past the last one's (the end is exclusive, ADR-0003's addendum), read on
+    /// demand from what Rune reports, never on every change. A soft wrap, a `<br/>` and the
+    /// hyphen drawn at a soft-hyphen break are no chars of the source, so they never count.
+    /// `None` when nothing is selected, or when any of the selection isn't on that page: a
+    /// selection stays on one page (a turn clears it).
+    pub fn selection_range(&self, selection: &TextSelection) -> Option<(Position, Position)> {
+        let spot = self.spot()?;
+        let (page, layers) = (self.page(spot)?, self.layers(spot)?);
+        let prefix = format!("text-{}-", crate::page_id(spot, spot));
+        // Each selected text's layer, by the index in its key, with its selected bytes. A text
+        // that isn't a layer of this page gives `None`, for the whole selection. A selection
+        // wholly on another page is refused here (`selection_does_not_cross_page` selects a
+        // neighbour's text, and goes red without the prefix check). A selection with texts on two
+        // pages can't be made at Rune `4007e61`, so the `collect`'s refusing it has no test: a
+        // selection stays in its page's `selection_group` (a drag off the page, Shift+arrows,
+        // Shift+End, Shift+⌘↓ and ⌘A all stay in it, #228's review) and `Tx::select_text` selects
+        // one text. It is there for a later Rune that lets a selection span two groups.
+        let selected = (selection.texts().iter())
+            .map(|t| {
+                let layer = t.key()?.strip_prefix(&prefix)?.parse::<usize>().ok()?;
+                Some((layers.texts.get(layer)?.start, t.range()))
+            })
+            .collect::<Option<Vec<_>>>()?;
+        let ((first, from), (last, to)) = (selected.first()?.clone(), selected.last()?.clone());
+        let (start, end) = page.selection_anchors(first + from.start, last + to.end)?;
+        let position = |anchor| Position {
+            spine_index: spot.spine_index,
+            anchor,
+        };
+        Some((position(start), position(end)))
     }
 
     /// Whether the page on screen is the book's first page, and whether it's its last: a swipe
@@ -1990,6 +2026,7 @@ fn page_layers(page: &Page, chapter: &Chapter) -> PageLayers {
         texts.push(BlockText {
             heading: chapter.heading_level(*block),
             rect,
+            start: range.start,
             text: PositionedText::new(&page.text[range.clone()], shifted).view_box(rect[2], rect[3]),
             soft_breaks,
             links,
