@@ -123,7 +123,7 @@ impl Page {
 
     /// The first char of the source at or after byte `at` of the text, as its anchor and its byte.
     fn char_from(&self, at: usize) -> Option<(TextAnchor, usize)> {
-        for s in self.segments.iter().filter(|s| s.text.end > at && !s.text.is_empty()) {
+        for s in self.segments.iter().filter(|s| s.text.end > at) {
             let from = at.max(s.text.start);
             let before = self.text[s.text.start..from].chars().count();
             for (n, (i, _)) in self.text[from..s.text.end].char_indices().enumerate() {
@@ -137,14 +137,8 @@ impl Page {
 
     /// The last char of the source before byte `at` of the text, as its anchor and its byte.
     fn char_before(&self, at: usize) -> Option<(TextAnchor, usize)> {
-        for s in self
-            .segments
-            .iter()
-            .rev()
-            .filter(|s| s.text.start < at && !s.text.is_empty())
-        {
-            let to = at.min(s.text.end);
-            let line = &self.text[s.text.start..to];
+        for s in self.segments.iter().rev().filter(|s| s.text.start < at) {
+            let line = &self.text[s.text.start..at.min(s.text.end)];
             let count = line.chars().count();
             for (k, (i, _)) in line.char_indices().rev().enumerate() {
                 if let Some(offset) = s.source_of(count - 1 - k) {

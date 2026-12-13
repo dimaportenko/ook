@@ -92,6 +92,12 @@ fn offset_maps_to_anchor_through_segments() {
     assert_eq!(at(gap, gap + 3), None, "the gap alone");
     assert_eq!(at(gap, gap + 4), Some((a(&row, 5), a(&row, 6))), "the gap and `B`");
     assert_eq!(at(gap + 3, page.text.len()), Some((a(&row, 5), a(&row, 9))), "`Beta`");
+    // A cell that opens with whitespace: the gap points at that collapsed space, so a range
+    // starting on the gap starts at the `B` after it, not at the space.
+    let spaced = self::chapter("", "<table><tr><td>Alpha</td><td> Beta</td></tr></table>", NARROW);
+    let page = &spaced.pages()[0];
+    assert_eq!(page.text, "Alpha\u{2003}Beta\n");
+    assert_eq!(page.selection_anchors(gap, gap + 4), Some((a(&row, 6), a(&row, 7))));
 }
 
 #[test]
