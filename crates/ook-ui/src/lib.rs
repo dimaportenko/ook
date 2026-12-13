@@ -778,6 +778,9 @@ fn arbitrate(s: &mut State, input: Input, fired: bool, tx: &mut Tx) -> Verdict {
             tx.text_selection().is_some()
         },
         strip_offset: s.strip.offset(tx.clock()),
+        // The frame's clock, not Rune's own when it dispatched the press (`now_clock`, the wall
+        // clock on a host): they differ by up to a frame, so within about a frame of the window's
+        // end the arbiter and Rune can count a press differently (#226's review; by hand).
         now: tx.clock(),
         ..scene(s)
     };

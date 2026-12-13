@@ -344,7 +344,9 @@ fn opening_toc_drops_held_tap() {
     assert_eq!(current(&rt), 0);
 }
 
-/// Closing the book while an edge tap waits drops the tap's turn, with its wake.
+/// Closing the book while an edge tap waits drops the tap's turn, with its wake: by a finger,
+/// and by a click, whose press on Close (off the page) doesn't fire the turn first, so the book
+/// isn't closed a page on (#226's review).
 #[test]
 fn closing_book_drops_held_tap() {
     let mut rt = phone();
@@ -355,6 +357,51 @@ fn closing_book_drops_held_tap() {
     tap(&mut rt, (x + w * 0.5, y + h * 0.5));
     assert!(rt.state.book().is_none(), "Close left the book open");
     assert_eq!(rt.wake_deadline(), None, "a wake left for the closed book's turn");
+
+    let mut rt = mac();
+    let (_, at) = edge_word(&rt, true);
+    click(&mut rt, at);
+    let ([x, y, w, h], _) = rt.presented("chrome-close").expect("Close");
+    let close = (x + w * 0.5, y + h * 0.5);
+    rt.pointer_move(close.0, close.1);
+    rt.pointer_down(close.0, close.1);
+    rt.frame(FRAME);
+    assert_eq!(current(&rt), 0, "the press on Close fired the click's turn");
+    rt.pointer_up(close.0, close.1);
+    rt.frame(FRAME);
+    assert!(rt.state.book().is_none(), "Close left the book open");
+    assert_eq!(rt.wake_deadline(), None, "a wake left for the closed book's turn");
+}
+
+/// With text selected, a double tap or double click on an edge word selects that word and never
+/// turns (#226's review): the first press clears the selection, and Rune counts it all the same,
+/// so the second is its double press. A finger after a selection made in code (as caret browsing
+/// makes one), a mouse after a drag's.
+#[test]
+fn double_click_with_selection_selects_word() {
+    for mouse in [false, true] {
+        let mut rt = if mouse { mac() } else { phone() };
+        if mouse {
+            drag_select(&mut rt);
+        } else {
+            rt.update(|_, tx| tx.select_text("text-0-0", 0..30));
+            settle(&mut rt);
+            assert!(copy(&mut rt).is_some(), "nothing selected");
+        }
+        let (word, at) = edge_word(&rt, true);
+        let press = if mouse { click } else { tap };
+        press(&mut rt, at);
+        frames(&mut rt, 12);
+        press(&mut rt, at);
+        frames(&mut rt, 120);
+        settle(&mut rt);
+        assert_eq!(current(&rt), 0, "mouse {mouse}: turned");
+        assert_eq!(
+            copy(&mut rt).as_deref().map(str::trim_end),
+            Some(word.as_str()),
+            "mouse {mouse}"
+        );
+    }
 }
 
 /// Nothing draws while an edge tap waits: no frame is animating and the only thing asked of the
@@ -407,6 +454,26 @@ fn wait_matches_runes_double_click_interval() {
     settle(&mut rt);
     assert_eq!(current(&rt), 0, "turned and selected");
     assert_eq!(copy(&mut rt).as_deref().map(str::trim_end), Some(word.as_str()));
+
+    // The outside edge: the first tap's turn comes in the frame the window ends, before a second
+    // tap at the same spot lifts, which is then a first tap of its own on the next page, and waits.
+    let mut rt = phone();
+    let (_, at) = edge_word(&rt, true);
+    tap(&mut rt, at);
+    frames(&mut rt, window - 1);
+    assert_eq!(current(&rt), 0, "turned inside the window");
+    rt.touch(1, TouchPhase::Started, at.0, at.1, 0.0);
+    // The frame at the window's end (a second one if the clock's sum falls a hair short of it).
+    rt.frame(FRAME);
+    if current(&rt) == 0 {
+        rt.frame(FRAME);
+    }
+    assert_eq!(current(&rt), 1, "no turn at the window's end");
+    rt.touch(1, TouchPhase::Ended, at.0, at.1, 0.0);
+    rt.frame(FRAME);
+    assert!(testing::tap_waiting(&rt), "the second tap is no first tap of its own");
+    settle(&mut rt);
+    assert_eq!(current(&rt), 2);
 }
 
 /// **Rune gap (#217):** the arbiter's window is Rune's default (0.5 s), not the interval Rune
