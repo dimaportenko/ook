@@ -65,7 +65,7 @@ pub use book::{FirstOpen, ThemeChange, TypographyChange};
 use book::{ImageLayer, OpeningWatch};
 #[doc(hidden)]
 pub use gate::Gate;
-use gesture::{Arbiter, Input, LinkAt, Phase, Pointer, Verdict};
+use gesture::{Arbiter, Element, Input, LinkAt, Phase, Pointer, Verdict};
 pub use settings_screen::NOTICES;
 
 /// Unix seconds now: the wall clock in the apps (`ook_core::clock::now_secs`), a settable one in
@@ -917,12 +917,16 @@ fn on_selection_change(s: &mut State, change: &rune::SelectionChange, tx: &mut T
 /// its sequence under way, and an activation right after it is read as its tap:
 /// `rune_gap_activation_after_a_long_press_follows`. Read the touch here, as
 /// [`image_link_pressed`] reads the point, once Rune gives it.
-fn on_link(s: &mut State, spot: Spot, id: &str, tx: &mut Tx) {
+fn on_link(s: &mut State, spot: Spot, block: usize, id: &str, tx: &mut Tx) {
     if tx.button() != PointerButton::Primary {
         return;
     }
     let Ok(region) = id.parse::<usize>() else { return };
-    let region = LinkAt { spot, region };
+    let region = LinkAt {
+        spot,
+        region,
+        element: Element::Text { spot, block },
+    };
     let input = if tx.press_activation().is_some() || s.gesture.finger_under_way() {
         Input::Link { region }
     } else {
@@ -935,7 +939,11 @@ fn on_link(s: &mut State, spot: Spot, id: &str, tx: &mut Tx) {
 /// a click or tap's release, at its point, as the link row hears it ([`Input::Link`]); or, with
 /// no point, VoiceOver's activation of it (#218, [`Input::Activate`]).
 fn image_link_pressed(s: &mut State, spot: Spot, region: usize, tx: &mut Tx) {
-    let region = LinkAt { spot, region };
+    let region = LinkAt {
+        spot,
+        region,
+        element: Element::Image { spot, region },
+    };
     let input = match tx.press_point() {
         Some(_) => Input::Link { region },
         None => Input::Activate { region },
@@ -953,6 +961,7 @@ fn follow_link(s: &mut State, at: LinkAt, assistive: bool, tx: &mut Tx) {
     let from = book.spot();
     match book.follow_link(at.spot, at.region) {
         Followed::Jumped => {
+            s.gesture.page_moved();
             if assistive && let Some(from) = from {
                 let turned = s.turned.get_or_insert(Turned {
                     from,
@@ -1696,7 +1705,7 @@ fn page_el(book: &Book, current: Spot, spot: Spot, dx: f32, theme: Theme, turns:
                         .pressed(LinkPaint::new().bg(theme::link_pressed(theme))),
                 );
             }
-            layer = layer.on_link(move |s: &mut State, id: &str, tx: &mut Tx| on_link(s, spot, id, tx));
+            layer = layer.on_link(move |s: &mut State, id: &str, tx: &mut Tx| on_link(s, spot, k, id, tx));
         }
         el = el.child(layer);
     }
