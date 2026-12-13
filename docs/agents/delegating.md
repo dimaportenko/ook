@@ -32,7 +32,7 @@ A PR that changes only `*.md` or `docs/**` doesn't run CI (`paths-ignore` in `ci
 - Wrap long or interactive commands in `timeout`.
 - Leave machine-wide settings alone (`defaults`, Simulator and Xcode preferences, global git config). If a check seems to need one, report it instead.
 - Commit (a WIP commit is fine) before any git command that rewrites the working tree: `checkout`, `restore`, `reset`, `stash`, `rebase`. A #87 implementer wiped its own uncommitted tests with `git checkout` and rewrote them.
-- Branch from `origin/main` after a `git fetch`, never from the local `main` (`git worktree add ../<name> origin/main`), and before pushing check `git diff origin/main --stat` for deletions you didn't make. A slice-9 branch cut from a stale local `main` reverted #235's tests and fix in its commit tree; the reviewer caught it and it was rebuilt on `origin/main` (#236).
+- Branch from `origin/main` after a `git fetch`, never from the local `main` (`git worktree add -b <branch> ../<name> origin/main`), and before pushing check `git diff origin/main --stat` for deletions you didn't make. A slice-9 branch cut from a stale local `main` reverted #235's tests and fix in its commit tree; the reviewer caught it and it was rebuilt on `origin/main` (#236).
 - Build in your worktree's own `target/`. To start warm, clone the main checkout's (`cp -c -R <main>/target .`); never point `CARGO_TARGET_DIR` at another checkout's. Cargo reuses a crate built from another checkout without rebuilding it, so `env!("CARGO_MANIFEST_DIR")` keeps that checkout's path: in #67, 15 tests failed looking for fixtures in a removed worktree until `cargo clean -p ook-testkit`.
 - Once your PR is open and CI is green, remove your worktree (`git worktree remove`) and with it its `target/`. Fix-ups after review get a fresh worktree.
 
@@ -40,11 +40,15 @@ A PR that changes only `*.md` or `docs/**` doesn't run CI (`paths-ignore` in `ci
 
 A spec's budget names the reading, not just the number. Slice 5's "the tail is at most 2 frames" read as 2–3 frames (distance from rest) or 6–8 (per-frame motion), and #139 had to report both (#147). Write the definition next to the budget ("frames drawn ≥ 0.5 device px from rest"), so the implementer's test and the measurement agent measure the same thing.
 
+A budget that ends on a timed wake is written from the frame clock of the poll that heard the input, not from the wake's deadline, and says whether it ends at the view run or at the present (#241: "interval + one frame" couldn't be met by an on-time wake).
+
 A budget times what the reader waits for, end to end, not one call inside it. Slice 6's 500 ms layout budget timed `paginate` alone, so the heading-level pass beside it (12 → 45 ms on Eliot) went unbudgeted until #161 timed it on the side (#174). Slice 7 budgets a book's whole first open, from `Book::open` to the first frame that draws the page (#180), and records beside it, as sub-spans, the worker's own work and the waits between its steps (for the view's next job, for the next frame).
 
 ## Rune gaps: post early, bump at the next slice
 
 When a ticket needs a workaround for a Rune gap, post the Rune issue (after the user's OK) while the ticket is in review, not at the end of the slice; the workaround's comment names it. In slice 5 all five issues were fixed upstream within a day. Don't bump Rune mid-slice to pick the fixes up: file one bump ticket for the start of the next slice (#146) that drops every workaround, so the slice's measurements and walk judge one Rune pin.
+
+After every Rune bump, read what `scripts/ios-stack-frames.py` prints in `just check` against its 512 KB budget: the iOS Debug launch path overflowed the main thread's 1 MB stack on a bump, and only a Debug device build showed it (#239).
 
 Before drafting any upstream issue (Rune, parley, fontique), search that tracker, open and closed, for the same ask and for nearby ones, and cite them in the draft. In slice 7 both memory drafts (#186) asked for things Rune already half had (`frame_latency`, `with_gpu_only`); the reviewer found the issues and the asks became narrower ones (rune#6664, #6665).
 
