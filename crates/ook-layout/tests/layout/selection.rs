@@ -131,3 +131,24 @@ fn justified_line_trailing_space_stays_in_column() {
     }
     assert!(trailing >= 3, "{trailing} lines wrap at a space");
 }
+
+#[test]
+fn overlong_word_last_char_box_is_clamped_to_the_column() {
+    // A word wider than the column overflows it, so its last char starts past the edge: the
+    // clamp leaves it a box on the edge with no width, never a negative one (#167).
+    let word = "Supercalifragilisticexpialidocious".repeat(2);
+    let chapter = chapter("", &format!("<p>Short {word} end.</p>"), NARROW);
+    let page = &chapter.pages()[0];
+    let ends: Vec<_> = page
+        .segments
+        .iter()
+        .map(|s| page.rects[page.text[..s.text.end].chars().count() - 1])
+        .collect();
+    assert!(
+        ends.iter().any(|r| r[0] >= COLUMN_RIGHT - 0.01),
+        "a last char starts at the edge: {ends:?}"
+    );
+    for r in ends {
+        assert!(r[2] >= 0.0 && r[0] + r[2] <= COLUMN_RIGHT + 0.01, "{r:?}");
+    }
+}
