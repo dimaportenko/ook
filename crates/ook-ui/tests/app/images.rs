@@ -356,6 +356,39 @@ fn links_on_different_elements_tapped_quickly_each_open() {
     }
 }
 
+/// Two image links one above the other, 14 pt apart, tapped one right after the other (#236's
+/// review): each image is an element of its own, so the second tap is no double press and opens
+/// its own link. The same link twice is the double tap's: it opens once.
+#[test]
+fn adjacent_image_links_tapped_quickly_each_open() {
+    let book = epub(
+        "image-link-pair",
+        &[
+            r#"<p><a href="https://example.com/one"><img src="strip.png" alt="One"/></a></p><p><a href="https://example.com/two"><img src="strip.png" alt="Two"/></a></p>"#,
+        ],
+        vec![("strip.png", image_png(60, 14, [0, 160, 0]))],
+    );
+    let mut rt = testing::headless(Services::compiled_in(book), (800.0, 600.0), 2.0);
+    settle(&mut rt);
+    let images = rt.state.book().expect("a book").pages()[0].images.clone();
+    assert_eq!(images.len(), 2, "{images:?}");
+    let [ox, oy] = testing::page_origin(&rt);
+    let centres: Vec<(f32, f32)> = images
+        .iter()
+        .map(|i| (ox + i.rect[0] + i.rect[2] * 0.5, oy + i.rect[1] + i.rect[3] * 0.5))
+        .collect();
+    let gap = (centres[1].0 - centres[0].0).hypot(centres[1].1 - centres[0].1);
+    assert!(gap <= 40.0, "the taps are within a finger's multi-tap slop: {gap}");
+    for (at, want) in [(centres[0], Some("one")), (centres[1], Some("two")), (centres[1], None)] {
+        rt.touch(1, TouchPhase::Started, at.0, at.1, 0.0);
+        rt.frame(0.05);
+        rt.touch(1, TouchPhase::Ended, at.0, at.1, 0.05);
+        rt.frame(0.1);
+        let want: Vec<String> = want.map(|n| format!("https://example.com/{n}")).into_iter().collect();
+        assert_eq!(rt.take_url_requests(), want, "at {at:?}");
+    }
+}
+
 /// An image link that opens its paragraph, with text after it on that line (#218): a tap on it
 /// follows it. It stays after its paragraph's layer in the page's children, which are Rune's
 /// hit-testing order as well as the accessibility order, so the layer isn't over it (a drop cap
