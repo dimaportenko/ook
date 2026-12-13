@@ -14,7 +14,13 @@ built at the workspace's dev opt-level, not the `opt-level = 2` Rune gets.
 What it measures: for each root below, the deepest chain of calls between functions in the
 workspace's objects (`ook_*`), summing each function's prologue reservation. Calls into Rune's own
 objects (optimised, small frames) and through function pointers or `dyn` count as nothing, so it's
-a lower bound: the budget leaves room for them and for UIKit's frames under the root.
+a lower bound: the budget leaves room for them and for UIKit's frames under the root. Rune's own
+uncounted frames add about 58 KB on the attach path (502 KB against the 444 KB counted, on the
+device's dylib).
+
+A parse that reads every frame as 0 would pass, so it fails instead if no prologue matched at all, or
+if the attach root's own frame is under `MIN_ROOT_FRAME` (it reserves hundreds of KB, and 7 KB when only the
+probe-loop pattern stops matching: a format change in `llvm-objdump` shows up as a small frame).
 
 Usage: scripts/ios-stack-frames.py [libook_ios.a]
 Default: the simulator Debug build `just check` makes; its frames match the device's (same arch,
@@ -33,11 +39,14 @@ KB = 1024
 BUDGET = 512 * KB
 # Each root's symbol must match exactly one function: a Rune bump that renames one fails here
 # rather than passing on nothing.
+# The second field is the least the root's own prologue reserves, or 0 for no floor.
+MIN_ROOT_FRAME = 32 * KB
 ROOTS = {
-    "attach the app to its layer (RuneView in a window)": re.compile(
-        r"BoxedApp.*6ook_ui5State.*IosApp12attach_layer"
+    "attach the app to its layer (RuneView in a window)": (
+        re.compile(r"BoxedApp.*6ook_ui5State.*IosApp12attach_layer"),
+        MIN_ROOT_FRAME,
     ),
-    "make the view (the scene delegate's ook_ios_new_view)": re.compile(r"^_ook_ios_new_view$"),
+    "make the view (the scene delegate's ook_ios_new_view)": (re.compile(r"^_ook_ios_new_view$"), 0),
 }
 
 FUNC = re.compile(r"^([0-9a-f]+) <(.+)>:$")
@@ -136,10 +145,21 @@ def main():
         sys.exit(f"ios-stack-frames: no {lib}; build it with cargo build -p ook-ios --target aarch64-apple-ios-sim")
     frame, calls = frames_and_calls(disassemble(os.path.abspath(lib)))
     failed = False
-    for label, pattern in ROOTS.items():
+    if not any(frame.values()):
+        print("ios-stack-frames: no function prologue matched: has llvm-objdump's output format changed?", file=sys.stderr)
+        sys.exit(1)
+    for label, (pattern, floor) in ROOTS.items():
         found = [f for f in frame if pattern.search(f)]
         if len(found) != 1:
             print(f"ios-stack-frames: {len(found)} functions match {pattern.pattern} ({label})", file=sys.stderr)
+            failed = True
+            continue
+        if frame[found[0]] < floor:
+            print(
+                f"ios-stack-frames: {label}: its own frame reads {frame[found[0]]} bytes, under {floor}: "
+                "the prologue patterns no longer match",
+                file=sys.stderr,
+            )
             failed = True
             continue
         total, chain = deepest(found[0], frame, calls)

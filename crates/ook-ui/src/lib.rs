@@ -267,7 +267,7 @@ pub struct State {
     drawn: Theme,
     /// rune-kit's components in the `drawn` theme ([`theme::kit`]): built when it changes. Boxed,
     /// as `next_kit` is: each `Kit` is ~4.7 KB, and Rune moves `State` by value on the iOS launch
-    /// path (#239, `scripts/ios-stack-frames.sh`).
+    /// path (#239, anomalyco/rune#6905, `scripts/ios-stack-frames.py`).
     kit: Box<Kit>,
     /// The kit for the reader's theme, built at the change and taken at the swap.
     next_kit: Option<(Theme, Box<Kit>)>,

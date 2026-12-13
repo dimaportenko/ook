@@ -79,7 +79,7 @@ opt-level = 2
 # Rune's generics over `ook_ui::State` are built in ook-ios's own objects, at its opt-level, not the
 # `opt-level = 2` Rune gets above. Unoptimised, they move Rune's ~59 KB `LayerHost` by value into a
 # stack slot per move, and the Debug app overflowed the iOS main thread's 1 MB stack at launch
-# (#239). Remove once Rune stops moving it by value (the Rune issue in #239);
+# (#239). Remove once Rune stops moving it by value (anomalyco/rune#6905);
 # `scripts/ios-stack-frames.py` (in `just check`) measures the launch path.
 [profile.dev.package.ook-ios]
 opt-level = 1
