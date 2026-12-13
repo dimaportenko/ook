@@ -120,23 +120,8 @@
         },
         {
           "actions": [
-            "click"
-          ],
-          "bounds": [
-            0.0,
-            72.0,
-            160.0,
-            528.0
-          ],
-          "key": "turn-previous",
-          "name": "Previous page",
-          "role": "button"
-        },
-        {
-          "actions": [
             "click",
             "focus",
-            "custom-action",
             "set-text-selection"
           ],
           "bounds": [
@@ -147,24 +132,11 @@
           ],
           "children": [
             {
-              "actions": [
-                "custom-action"
-              ],
               "bounds": [
                 0.0,
                 72.0,
                 800.0,
                 101.4
-              ],
-              "customActions": [
-                {
-                  "description": "Next page",
-                  "id": 1112806980
-                },
-                {
-                  "description": "Previous page",
-                  "id": 50142212
-                }
               ],
               "key": "text-0-0",
               "level": 2,
@@ -172,230 +144,103 @@
               "role": "heading"
             },
             {
-              "actions": [
-                "custom-action"
-              ],
               "bounds": [
                 0.0,
                 173.4,
                 800.0,
                 94.5
               ],
-              "customActions": [
-                {
-                  "description": "Next page",
-                  "id": 1112806980
-                },
-                {
-                  "description": "Previous page",
-                  "id": 50142212
-                }
-              ],
               "key": "text-0-1",
               "name": "I had called upon my friend, Mr. Sherlock Holmes, one day in the autumn of last year and found him in deep conversation with a very stout, florid-faced, elderly gentleman with fiery red hair. With an apology for my intrusion, I was about to withdraw when Holmes pulled me abruptly into the room and closed the door behind me.",
               "role": "paragraph"
             },
             {
-              "actions": [
-                "custom-action"
-              ],
               "bounds": [
                 0.0,
                 267.9,
                 800.0,
                 36.6
               ],
-              "customActions": [
-                {
-                  "description": "Next page",
-                  "id": 1112806980
-                },
-                {
-                  "description": "Previous page",
-                  "id": 50142212
-                }
-              ],
               "key": "text-0-2",
               "name": "“You could not possibly have come at a better time, my dear Watson,” he said cordially.",
               "role": "paragraph"
             },
             {
-              "actions": [
-                "custom-action"
-              ],
               "bounds": [
                 0.0,
                 304.5,
                 800.0,
                 19.8
               ],
-              "customActions": [
-                {
-                  "description": "Next page",
-                  "id": 1112806980
-                },
-                {
-                  "description": "Previous page",
-                  "id": 50142212
-                }
-              ],
               "key": "text-0-3",
               "name": "“I was afraid that you were engaged.”",
               "role": "paragraph"
             },
             {
-              "actions": [
-                "custom-action"
-              ],
               "bounds": [
                 0.0,
                 324.3,
                 800.0,
                 19.8
               ],
-              "customActions": [
-                {
-                  "description": "Next page",
-                  "id": 1112806980
-                },
-                {
-                  "description": "Previous page",
-                  "id": 50142212
-                }
-              ],
               "key": "text-0-4",
               "name": "“So I am. Very much so.”",
               "role": "paragraph"
             },
             {
-              "actions": [
-                "custom-action"
-              ],
               "bounds": [
                 0.0,
                 344.1,
                 800.0,
                 19.8
               ],
-              "customActions": [
-                {
-                  "description": "Next page",
-                  "id": 1112806980
-                },
-                {
-                  "description": "Previous page",
-                  "id": 50142212
-                }
-              ],
               "key": "text-0-5",
               "name": "“Then I can wait in the next room.”",
               "role": "paragraph"
             },
             {
-              "actions": [
-                "custom-action"
-              ],
               "bounds": [
                 0.0,
                 363.9,
                 800.0,
                 53.4
               ],
-              "customActions": [
-                {
-                  "description": "Next page",
-                  "id": 1112806980
-                },
-                {
-                  "description": "Previous page",
-                  "id": 50142212
-                }
-              ],
               "key": "text-0-6",
               "name": "“Not at all. This gentleman, Mr. Wilson, has been my partner and helper in many of my most successful cases, and I have no doubt that he will be of the utmost use to me in yours also.”",
               "role": "paragraph"
             },
             {
-              "actions": [
-                "custom-action"
-              ],
               "bounds": [
                 0.0,
                 417.3,
                 800.0,
                 36.6
               ],
-              "customActions": [
-                {
-                  "description": "Next page",
-                  "id": 1112806980
-                },
-                {
-                  "description": "Previous page",
-                  "id": 50142212
-                }
-              ],
               "key": "text-0-7",
               "name": "The stout gentleman half rose from his chair and gave a bob of greeting, with a quick little questioning glance from his small fat-encircled eyes.",
               "role": "paragraph"
             },
             {
-              "actions": [
-                "custom-action"
-              ],
               "bounds": [
                 0.0,
                 453.9,
                 800.0,
                 103.8
               ],
-              "customActions": [
-                {
-                  "description": "Next page",
-                  "id": 1112806980
-                },
-                {
-                  "description": "Previous page",
-                  "id": 50142212
-                }
-              ],
               "key": "text-0-8",
               "name": "“Try the settee,” said Holmes, relapsing into his armchair and putting his fingertips together, as was his custom when in judicial moods. “I know, my dear Watson, that you share my love of all that is bizarre and outside the conventions and humdrum routine of everyday life. You have shown your relish for it by the enthusiasm which has prompted you to chronicle, and, if you will excuse my saying so, somewhat to embellish so many of my own little adventures.”",
               "role": "paragraph"
             },
             {
-              "actions": [
-                "custom-action"
-              ],
               "bounds": [
                 0.0,
                 557.7,
                 800.0,
                 42.3
               ],
-              "customActions": [
-                {
-                  "description": "Next page",
-                  "id": 1112806980
-                },
-                {
-                  "description": "Previous page",
-                  "id": 50142212
-                }
-              ],
               "key": "text-0-9",
               "name": "“Your cases have indeed been of the greatest interest to me,” I observed.",
               "role": "paragraph"
-            }
-          ],
-          "customActions": [
-            {
-              "description": "Next page",
-              "id": 1112806980
-            },
-            {
-              "description": "Previous page",
-              "id": 50142212
             }
           ],
           "key": "page-0",
@@ -404,20 +249,6 @@
           "states": [
             "read-only"
           ]
-        },
-        {
-          "actions": [
-            "click"
-          ],
-          "bounds": [
-            640.0,
-            72.0,
-            160.0,
-            528.0
-          ],
-          "key": "turn-next",
-          "name": "Next page",
-          "role": "button"
         },
         {
           "bounds": [

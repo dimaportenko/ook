@@ -282,6 +282,9 @@ pub struct State {
     held_wake: bool,
     /// The turns since the page on screen was last announced (#220): announced once they land.
     turned: Option<Turned>,
+    /// The page an assistive turn landed on, while it keeps the keyboard focus (#220): its first
+    /// text layer is the native accessibility focus, where VoiceOver reads on (see `read_on`).
+    read_on: Option<Spot>,
     /// Whether the page on screen's paragraphs and headings carry the turn actions too, besides its
     /// document (#220). Always on in the apps; `testing::paragraph_turn_actions` turns it off for
     /// `just perf`'s with-and-without rows.
@@ -325,6 +328,7 @@ impl State {
             selection_heard: false,
             held_wake: false,
             turned: None,
+            read_on: None,
             paragraph_turns: true,
             strip: strip::Strip::default(),
             reduced_motion: std::cell::Cell::new(false),
@@ -640,6 +644,8 @@ fn poll(s: &mut State, clock: f64, tx: &mut rune::Tx) -> bool {
     // Before the strip follows: a held turn that fires here slides in this frame.
     let changed = follow_held(s, tx) || changed;
     let changed = follow_strip(s, tx) || changed;
+    // Before this frame's turn can set it: what the keyboard focus did since the last.
+    follow_read_on(s, tx);
     // After the strip took in a turn that waited for its chapter.
     announce_turn(s, tx);
     // After the book's poll, which took in the raster that swaps the theme, if it came.
@@ -1008,9 +1014,14 @@ struct Turned {
 /// where the reader is (#220, decision 6 on #216): "Page n of m", or with the chapter's label
 /// first when the turns crossed into another chapter, as page numbers restart in each. Politely:
 /// it waits for what the screen reader is saying. After an assistive turn the page on screen's
-/// document takes the focus, so VoiceOver reads on from the new page and not from the one that slid
-/// away (now hidden from it); a turn by key, tap or wheel moves focus only as [`focus_follows`]
-/// does. With the book closed (Close) there's nothing left to say.
+/// document takes the keyboard focus and its first text layer the screen reader's ([`read_on`]),
+/// so VoiceOver reads on from the new page and not from the one that slid away (now hidden from
+/// it); a turn by key, tap or wheel moves focus only as [`focus_follows`] does. Not while a
+/// surface is open (the ToC, the panel: it holds the keys, ADR-0005 rule 6): an assistive turn
+/// into a chapter not laid out yet that lands after the ToC opened leaves the focus in the ToC
+/// (#229's review). Turns that came back to the page they left (into a chapter not laid out yet,
+/// and back by key before it landed) say nothing: nothing moved. With the book closed (Close)
+/// there's nothing left to say.
 fn announce_turn(s: &mut State, tx: &mut Tx) {
     let Some(turned) = s.turned else { return };
     let Some(book) = &s.book else {
@@ -1021,15 +1032,35 @@ fn announce_turn(s: &mut State, tx: &mut Tx) {
         return;
     }
     s.turned = None;
-    let Some(spot) = book.spot() else { return };
+    let Some(spot) = book.spot().filter(|&spot| spot != turned.from) else {
+        return;
+    };
     let page = format!("{} of {}", spot.page + 1, book.pages().len());
     let words = match book.chapter_label() {
         Some(chapter) if spot.spine_index != turned.from.spine_index => format!("{chapter}, page {page}"),
         _ => format!("Page {page}"),
     };
     tx.announce(words, LiveRegion::Polite);
-    if turned.assistive {
+    if turned.assistive && !surface_open(s) {
         tx.focus(page_key(spot, spot), false);
+        s.read_on = Some(spot);
+    }
+}
+
+/// Whether a surface over the page holds the keys: the ToC or the reading settings panel.
+fn surface_open(s: &State) -> bool {
+    s.toc_open || s.panel_open
+}
+
+/// Lets go of [`State::read_on`] once its page no longer holds the keyboard focus (the reader
+/// tabbed away, the ToC took it, a turn moved it on with `focus_follows`): the mark pins the native
+/// accessibility focus, which otherwise follows the keyboard's. (The view marks only the page on
+/// screen, and none under a surface.)
+fn follow_read_on(s: &mut State, tx: &mut Tx) {
+    let Some(at) = s.read_on else { return };
+    if tx.focused() != Some(page_key(at, at).as_str()) {
+        s.read_on = None;
+        tx.instant();
     }
 }
 
@@ -1196,10 +1227,14 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
             let here = mounted.iter().position(|&s| s == current).unwrap_or_default();
             // The turns VoiceOver is offered (#220): none past the book's ends.
             let (at_start, at_end) = book.ends();
+            // While a surface holds the keys they'd turn nothing (rule 6), so they aren't offered:
+            // VoiceOver swiping through the ToC never lands on a dead "Next page" (#229's review).
+            let surface = surface_open(s);
             let turns = Turns {
-                back: !at_start,
-                forward: !at_end,
+                back: !at_start && !surface,
+                forward: !at_end && !surface,
                 paragraphs: s.paragraph_turns,
+                read_on: s.read_on == Some(current) && !surface,
             };
             let base = s.strip.base();
             // Unkeyed: a keyed element is a group to accessibility, and the strip is
@@ -1558,6 +1593,15 @@ fn page_el(book: &Book, current: Spot, spot: Spot, dx: f32, theme: Theme, turns:
             // whichever one a turn brings on screen.
             layer = turns.on(layer);
         }
+        if k == 0 && spot == current && turns.read_on {
+            // Where VoiceOver reads on after an assistive turn (#220, #229's review). On iOS the
+            // document is no accessibility element (Rune's bridge flattens it into its
+            // paragraphs), so Rune's layout-changed notice would name no element to move to for
+            // the document's keyboard focus: this marks the native focus target without moving
+            // Rune's keyboard focus, which stays on the document. On the Mac VoiceOver starts on
+            // the page's first text, not on the document's label, which the announcement says.
+            layer = layer.a11y_focused();
+        }
         if !block.links.is_empty() {
             // Rune's link spans hit-test the links' glyphs (#181); the arbiter decides (ADR-0005).
             // Not Tab stops (`focusable(false)` before `link`): Space stays a turn key, and a
@@ -1591,6 +1635,9 @@ struct Turns {
     back: bool,
     forward: bool,
     paragraphs: bool,
+    /// The page on screen is where an assistive turn landed ([`State::read_on`]): its first text
+    /// layer is the native accessibility focus.
+    read_on: bool,
 }
 
 impl Turns {

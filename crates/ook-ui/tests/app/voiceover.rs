@@ -108,6 +108,15 @@ fn focus(rt: &Rt) -> Option<&str> {
     rt.presented_focus_key()
 }
 
+/// The key of the node the accessibility tree says has the focus: what a screen reader moves to.
+fn native_focus(rt: &Rt) -> Option<String> {
+    let tree = rt.accessibility_tree();
+    tree.nodes
+        .iter()
+        .find(|(id, _)| *id == tree.focus)
+        .and_then(|(_, n)| n.author_id().map(str::to_string))
+}
+
 fn key(rt: &mut Rt, key: Key) {
     rt.key(KeyEvent {
         key,
@@ -390,9 +399,33 @@ fn assistive_turn_focuses_the_new_page() {
     assert!(act(&mut rt, "text-1-1", "Next page"));
     settle(&mut rt);
     assert_eq!(focus(&rt), Some("page-2"), "after a paragraph's Next page");
+    // The screen reader's own focus is the new page's first text (on iOS the document is no
+    // element to land on), while the keyboard's is the document; and it follows the keyboard's
+    // again once a key turns on.
+    assert_eq!(
+        native_focus(&rt).as_deref(),
+        Some("text-2-0"),
+        "VoiceOver reads on from"
+    );
+    key(&mut rt, Key::Right);
+    assert_eq!(focus(&rt), Some("page-3"));
+    assert_eq!(native_focus(&rt).as_deref(), Some("page-3"), "after a key turn");
+    key(&mut rt, Key::Left);
     assert!(rt.accessibility_action("turn-previous", Action::Click, None));
     settle(&mut rt);
     assert_eq!(focus(&rt), Some("page-1"), "after Previous page's button");
+    assert_eq!(native_focus(&rt).as_deref(), Some("text-1-0"));
+    // Tabbing away hands the screen reader's focus back to the keyboard's.
+    rt.key(KeyEvent {
+        key: Key::Tab,
+        mods: Mods {
+            shift: true,
+            ..Mods::default()
+        },
+    });
+    settle(&mut rt);
+    assert_ne!(focus(&rt), Some("page-1"));
+    assert_eq!(native_focus(&rt).as_deref(), focus(&rt), "after Shift+Tab");
 
     // Back into the chapter before, onto its last page.
     let mut rt = mac_at(4);
@@ -436,19 +469,111 @@ fn assistive_turn_focuses_the_new_page() {
 }
 
 /// With the ToC open (a surface holding the keyboard, ADR-0005 rule 6) VoiceOver's turns do
-/// nothing: the page under it stays, and nothing is announced.
+/// nothing: they aren't offered (no action, no turn button: VoiceOver swiping through the ToC never
+/// lands on a dead "Next page", #229's review), and one sent in the frame the ToC opens, before the
+/// page drops its offer, is refused by the arbiter. The page under it stays; nothing is announced.
 #[test]
 fn assistive_turn_with_toc_open_does_nothing() {
     let mut rt = league();
-    assert!(rt.accessibility_action("chrome-toc", Action::Click, None));
-    settle(&mut rt);
     let before = announced(&rt);
-    act(&mut rt, "page-0", "Next page");
-    act(&mut rt, "text-0-1", "Next page");
-    rt.accessibility_action("turn-next", Action::Click, None);
+    // The ToC's button and the page's Next page in one frame: the ToC opens first.
+    assert!(rt.accessibility_action("chrome-toc", Action::Click, None));
+    assert!(act(&mut rt, "page-0", "Next page"));
     settle(&mut rt);
     assert_eq!(spot(&rt).page, 0, "turned under the ToC");
     assert_eq!(announced(&rt), before);
+
+    assert!(actions_on(&rt, "page-0").is_empty(), "turns offered under the ToC");
+    assert!(actions_on(&rt, "text-0-1").is_empty(), "turns offered under the ToC");
+    let tree = rt.accessibility_tree();
+    assert!(node(&tree, "turn-next").is_none() && node(&tree, "turn-previous").is_none());
+}
+
+/// An assistive turn into a chapter not laid out yet that lands after the ToC opened leaves the
+/// focus in the ToC, as a key's turn does (#229's review; ADR-0005 rule 6): the landing is announced,
+/// and VoiceOver stays where the reader is, in the list.
+#[test]
+fn assistive_turn_landing_under_the_toc_keeps_its_focus() {
+    let mut rt = testing::headless(
+        Services {
+            spine: Some(4),
+            ..testing::gated_services()
+        },
+        MAC,
+        2.0,
+    );
+    settle(&mut rt);
+    assert!(act(&mut rt, "page-0", "Previous page"));
+    rt.frame(FRAME);
+    assert!(rt.accessibility_action("chrome-toc", Action::Click, None));
+    rt.frame(FRAME);
+    let row = focus(&rt).map(str::to_string);
+    assert!(
+        row.as_deref().is_some_and(|k| k.starts_with("toc-")),
+        "the ToC has the focus: {row:?}"
+    );
+    testing::open_gate(&mut rt);
+    settle(&mut rt);
+    assert_eq!(spot(&rt).spine_index, 3, "the turn landed");
+    assert_eq!(
+        focus(&rt).map(str::to_string),
+        row,
+        "the landing took the focus from the ToC"
+    );
+    let tree = rt.accessibility_tree();
+    let native = tree
+        .nodes
+        .iter()
+        .find(|(id, _)| *id == tree.focus)
+        .and_then(|(_, n)| n.author_id());
+    assert_eq!(native, row.as_deref(), "the screen reader's focus left the ToC");
+}
+
+/// The reading settings panel opened after an assistive turn: the screen reader's focus isn't
+/// left pinned to the page's text under it (#229's review).
+#[test]
+fn panel_takes_the_native_focus_from_the_page() {
+    let mut rt = league();
+    assert!(act(&mut rt, "page-0", "Next page"));
+    settle(&mut rt);
+    assert_eq!(native_focus(&rt).as_deref(), Some("text-1-0"));
+    assert!(rt.accessibility_action("chrome-settings", Action::Click, None));
+    settle(&mut rt);
+    assert_ne!(native_focus(&rt).as_deref(), Some("text-1-0"), "pinned under the panel");
+}
+
+/// A turn into a chapter not laid out yet, then a key back before it landed: the reader is where
+/// they were, so nothing is said and the focus doesn't move (#229's review).
+#[test]
+fn turns_that_come_back_say_nothing() {
+    let mut rt = testing::headless(
+        Services {
+            spine: Some(4),
+            ..testing::gated_services()
+        },
+        MAC,
+        2.0,
+    );
+    settle(&mut rt);
+    let before = announced(&rt);
+    assert!(act(&mut rt, "page-0", "Previous page"));
+    rt.frame(FRAME);
+    rt.key(KeyEvent {
+        key: Key::Right,
+        mods: Mods::default(),
+    });
+    rt.frame(FRAME);
+    testing::open_gate(&mut rt);
+    settle(&mut rt);
+    assert_eq!(
+        spot(&rt),
+        Spot {
+            spine_index: 4,
+            page: 0
+        }
+    );
+    assert_eq!(announced(&rt), before, "announced a page that never changed");
+    assert_eq!(focus(&rt), None, "the focus moved to a page that never changed");
 }
 
 /// Once an assistive turn's slide has settled nothing asks for a frame, though the page now holds

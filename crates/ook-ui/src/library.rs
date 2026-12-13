@@ -553,6 +553,8 @@ pub(crate) fn view(s: &State, cx: &mut Cx<State>) -> El {
         header = header.child(
             text(stamp)
                 .key("build-stamp")
+                // A dev build's commit is for the eye, not the header's reading (#229's review).
+                .a11y_hidden()
                 .font(TextStyle::new(10.0, 400.0))
                 .color(folio(theme)),
         );
