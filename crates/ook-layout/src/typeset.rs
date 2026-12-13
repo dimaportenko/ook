@@ -1590,7 +1590,7 @@ impl Paginator<'_, '_> {
         let end_x = boxes.iter().flatten().map(|b| b[0] + b[2]).fold(dx, f32::max);
         // Where each of the line's chars went in the page text (a soft hyphen goes nowhere).
         let mut placed: Vec<(usize, usize, char)> = Vec::with_capacity(body.len());
-        let mut sources = Vec::with_capacity(body.len());
+        let mut sources = Vec::with_capacity(body.chars().count());
         for (i, c) in body.char_indices() {
             // A soft hyphen is never page text (#160): copy and anchors never see one.
             if c == SOFT_HYPHEN {
