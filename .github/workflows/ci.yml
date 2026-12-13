@@ -75,3 +75,6 @@ jobs:
           cache-on-failure: true
       - name: iOS simulator build
         run: cargo build -p ook-ios --target aarch64-apple-ios-sim
+      # The Debug app's launch path against the iOS main thread's 1 MB stack (#239).
+      - name: iOS launch stack
+        run: python3 -I scripts/ios-stack-frames.py

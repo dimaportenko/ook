@@ -6,12 +6,14 @@
 
 default: check
 
-# fmt, clippy -D warnings, the workspace tests, and the iOS-simulator build.
+# fmt, clippy -D warnings, the workspace tests, the iOS-simulator build, and its launch path's stack
+# (#239: the Debug app overflowed the iOS main thread's stack at launch).
 check:
     cargo fmt --all --check
     cargo clippy --workspace --all-targets -- -D warnings
     cargo test --workspace
     cargo build -p ook-ios --target aarch64-apple-ios-sim
+    python3 -I scripts/ios-stack-frames.py
 
 # The iOS app for a generic simulator, signing off (#45). Local only: needs Xcode 27 and XcodeGen.
 # `config` is Debug or Release. Derived data goes to target/xcode.
