@@ -22,4 +22,5 @@ mod missing;
 mod pages;
 mod perf;
 mod replaced;
+mod selection;
 mod settings;

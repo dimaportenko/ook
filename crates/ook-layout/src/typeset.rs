@@ -242,6 +242,8 @@ struct Text<'t> {
     chars: CharIndex,
     /// Its left edge.
     x: f32,
+    /// Its column's width: its lines break at it.
+    width: f32,
 }
 
 /// A chapter as the paginator walks it: its events, its edge boxes and its text blocks (by
@@ -467,6 +469,7 @@ impl<'t> Planner<'t, '_> {
             layout,
             chars: CharIndex::new(&block.text),
             x,
+            width,
         });
     }
 
@@ -1587,14 +1590,27 @@ impl Paginator<'_, '_> {
         let end_x = boxes.iter().flatten().map(|b| b[0] + b[2]).fold(dx, f32::max);
         // Where each of the line's chars went in the page text (a soft hyphen goes nowhere).
         let mut placed: Vec<(usize, usize, char)> = Vec::with_capacity(body.len());
+        let mut sources = Vec::with_capacity(body.len());
+        let first_rect = self.page.rects.len();
         for (i, c) in body.char_indices() {
             // A soft hyphen is never page text (#160): copy and anchors never see one.
             if c == SOFT_HYPHEN {
                 continue;
             }
             placed.push((range.start + i, self.page.text.len(), c));
+            sources.push(block.source[chars.at(range.start + i)]);
             self.page.text.push(c);
             self.page.rects.push(boxes[i].unwrap_or([end_x, top, 0.0, height]));
+        }
+        // A line's last char can have a box past the column's edge (#167): the trailing space of
+        // a justified line starts at the edge and runs on, and Rune paints every char box of a
+        // selection, so the highlight stuck out of the column. Clamp it to the edge.
+        if self.page.rects.len() > first_rect
+            && let Some(last) = self.page.rects.last_mut()
+        {
+            let edge = dx + text.width;
+            last[0] = last[0].min(edge);
+            last[2] = last[2].min(edge - last[0]);
         }
         self.place_links(block, &placed);
         for (at, image, rect) in images {
@@ -1605,6 +1621,7 @@ impl Paginator<'_, '_> {
             block: index,
             path: block.path.clone(),
             source: block.source[chars.at(range.start)]..block.source[chars.at(range.end)],
+            chars: sources,
         });
         let last = range.end >= block.text.len();
         if !(hard || last) {

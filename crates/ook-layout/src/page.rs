@@ -3,6 +3,8 @@
 
 use std::ops::Range;
 
+use ook_core::TextAnchor;
+
 use crate::blocks::ElementPath;
 
 /// One laid-out screenful of a content document.
@@ -98,6 +100,48 @@ impl Page {
     /// The page's lines, as the reader sees them.
     pub fn lines(&self) -> impl Iterator<Item = &str> {
         self.text.split_terminator('\n')
+    }
+
+    /// The anchors of a selection from byte `start` of [`Page::text`] up to byte `end` (#219):
+    /// the first and the one-past-the-last char it holds, end exclusive (ADR-0003's addendum). A
+    /// line's `'\n'` (a soft wrap, a block's end, a `<br/>`) isn't a char of the source and never
+    /// counts: a selection that starts on one starts at the next line's first char, and one that
+    /// ends just after one ends after the char before it. `None` if the bytes hold no char.
+    pub fn selection_anchors(&self, start: usize, end: usize) -> Option<(TextAnchor, TextAnchor)> {
+        let (first, first_at) = self.char_from(start)?;
+        let (last, last_at) = self.char_before(end)?;
+        (first_at <= last_at).then(|| {
+            let past = TextAnchor {
+                offset: last.offset + 1,
+                ..last
+            };
+            (first, past)
+        })
+    }
+
+    /// The first char at or after byte `at` of the text, as its anchor and its byte.
+    fn char_from(&self, at: usize) -> Option<(TextAnchor, usize)> {
+        let s = self.segments.iter().find(|s| s.text.end > at && !s.text.is_empty())?;
+        let at = at.max(s.text.start);
+        self.anchor_in(s, at).map(|a| (a, at))
+    }
+
+    /// The last char before byte `at` of the text, as its anchor and its byte.
+    fn char_before(&self, at: usize) -> Option<(TextAnchor, usize)> {
+        let s = self.segments.iter().rfind(|s| s.text.start < at && !s.text.is_empty())?;
+        let at = at.min(s.text.end);
+        // The char's own start: the one before `at`.
+        let at = self.text[..at].char_indices().next_back()?.0;
+        self.anchor_in(s, at).map(|a| (a, at))
+    }
+
+    /// The anchor of the char at byte `at` of segment `s`'s text.
+    fn anchor_in(&self, s: &Segment, at: usize) -> Option<TextAnchor> {
+        let n = self.text[s.text.start..at].chars().count();
+        Some(TextAnchor {
+            path: s.path.to_vec(),
+            offset: *s.chars.get(n)?,
+        })
     }
 
     /// Adds a line's piece of the link `href` (the `a` at `path`) to its region, which it starts
@@ -267,4 +311,9 @@ pub struct Segment {
     /// The line's range in the source element's text, in chars: from its first char up to the
     /// next line's first char, so it includes the whitespace collapsing removed.
     pub source: Range<usize>,
+    /// For each char of the line's text, its offset in the source element's text, in chars
+    /// (#219): what turns a place in the page text into a [`TextAnchor`]. A soft hyphen has no
+    /// char here, and neither has the hyphen drawn at a soft-hyphen break, which isn't text.
+    pub chars: Vec<usize>,
 }
+
