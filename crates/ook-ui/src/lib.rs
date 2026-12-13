@@ -1177,17 +1177,14 @@ fn on_wheel(s: &mut State, ev: WheelEvent, tx: &mut Tx) -> bool {
 /// that held focus, which leaves nothing focused. Keys and VoiceOver stay on the page the reader
 /// sees.
 ///
-/// A move into another chapter takes it too when the keys are the same (#231): every chapter's
-/// first page is `page-0`, so a page that held focus and the one that took its place have one
-/// key, which the check above can't see. Rune sees the node under that key change, though, and
-/// rescues the focus onto the previous Tab stop when the view commits (the ToC or Reading
-/// settings button, where Space opens a panel instead of turning the page). Asking for the focus
-/// in the frame of the move beats the rescue: a request outranks it. A turn or jump into a
-/// chapter not laid out yet moves the spot only once it lands, so the page is there to ask for.
+/// A move into another chapter takes it too, though the keys are the same (#231; ADR-0005's
+/// addendum has why): asked for in the frame of the move, before Rune's rescue at commit.
 fn focus_follows(s: &mut State, tx: &mut Tx) {
     let current = s.book.as_ref().and_then(Book::spot);
     let chapter = current.map(|c| c.spine_index);
-    let changed = std::mem::replace(&mut s.seen_chapter, chapter) != chapter;
+    let before = s.seen_chapter;
+    s.seen_chapter = chapter;
+    let changed = before != chapter;
     // Most polls have nothing focused: check that before building the page's key.
     if !tx.focused().is_some_and(is_page_key) {
         return;

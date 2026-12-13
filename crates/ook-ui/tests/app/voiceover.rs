@@ -1355,7 +1355,8 @@ fn page_focus_survives_a_chapter_landing_late() {
     assert_eq!(focus(&rt), Some("page-0"), "Shift+Tab came back");
 }
 
-/// #231's family: an assistive turn into a chapter not laid out yet, then a key's turn and a
+/// #231's family, a regression guard that is green at main: an assistive turn into a chapter
+/// not laid out yet, then a key's turn and a
 /// finger's swipe after it lands. The page the screen reader was put on keeps the
 /// keyboard focus through each, the swipe's turn included (a swipe is Rune's drag, which takes
 /// no focus), and Tab goes on from the page, not from the header.
@@ -1425,4 +1426,26 @@ fn turns_after_an_assistive_turn_into_an_unlaid_chapter_keep_page_focus() {
     });
     settle(&mut rt);
     assert_eq!(focus(&rt), Some("page-0"), "Shift+Tab is back");
+}
+
+/// #231's review: a page that holds the focus is asked for it when the chapter changes, once, not
+/// at every poll after (each ask is a commit, and a rebuild could reset the caret's blink).
+#[test]
+fn page_focus_is_asked_for_once_per_chapter_move() {
+    let mut rt = fixture_at("links.epub", 0);
+    while focus(&rt) != Some("page-0") {
+        key(&mut rt, Key::Tab);
+    }
+    testing::jump_to(&mut rt, 2);
+    settle(&mut rt);
+    assert_eq!(focus(&rt), Some("page-0"));
+    let commits = rt.frame_damage().commit;
+    for _ in 0..120 {
+        rt.frame(FRAME);
+    }
+    assert_eq!(
+        rt.frame_damage().commit,
+        commits,
+        "the page's focus was asked for again at rest"
+    );
 }
