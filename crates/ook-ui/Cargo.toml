@@ -22,6 +22,7 @@ percent-encoding.workspace = true
 rune.workspace = true
 rune-kit.workspace = true
 rune-motion.workspace = true
+zeroize.workspace = true
 
 # Rune's macOS helpers (`remember_frame`): macOS only, so the iOS app doesn't link what they bring
 # (`rune-notify`'s UserNotifications, since Rune `dc94252`).

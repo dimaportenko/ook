@@ -17,6 +17,7 @@ use ook_core::ai::Provider;
 use ook_core::secrets::{SecretError, SecretStore, api_key};
 use rune::{Autofill, El, Latest, LiveRegion, TextEdit, TextStyle, Tx, Waker, col, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, TextInput};
+use zeroize::Zeroizing;
 
 use crate::State;
 use crate::theme::{ink, quiet};
@@ -68,7 +69,12 @@ struct Answer {
 pub(crate) struct Keys {
     /// `None` until the first answer since the section opened lands.
     status: Option<KeyStatus>,
-    /// The key being typed or pasted. Cleared as Save takes it. Secure: Rune's `text_input` reads
+    /// Whether the read as the section opened failed: the store can't be used until it's opened
+    /// again. A failed Save or Forget shows *Secret store unavailable* too, but leaves Save on, so
+    /// the kept text can be tried again.
+    read_failed: bool,
+    /// The key being typed or pasted. Cleared once a Save of it lands, kept if the Save failed
+    /// (ook-reader's), and cleared when the section opens or the screen goes back. Secure: Rune's `text_input` reads
     /// every protection (masking, no undo, copy, IME or predictions, no accessibility value, a
     /// redacted `Debug`, zeroized buffers) from the model's `is_secure`, so this is the field's
     /// one `secure` (rune-kit's `TextInput::secure` would only repeat it).
@@ -84,6 +90,7 @@ impl Default for Keys {
     fn default() -> Keys {
         Keys {
             status: None,
+            read_failed: false,
             draft: TextEdit::default().secure(),
             call: Latest::default(),
             #[cfg(feature = "testing")]
@@ -153,15 +160,26 @@ fn ask(s: &State, call: Call, work: impl FnOnce(&dyn SecretStore) -> Result<bool
 }
 
 /// The AI section opened: forget what the last visit showed and ask the store where the key
-/// stands. With no store it's unavailable at once.
+/// stands. With no store it's unavailable at once. With a call still in flight (a Save or Forget
+/// made before the section was left), it asks nothing: a read now could finish before that write
+/// and show the wrong status (#257's review), so the status stays blank until the call's own
+/// answer lands.
 pub(crate) fn opened(s: &mut State) {
-    s.keys.draft.clear();
+    clear_draft(s);
+    s.keys.read_failed = false;
     s.keys.status = if s.services.secrets.is_some() {
         None
     } else {
         Some(KeyStatus::Unavailable)
     };
-    ask(s, Call::Read, |store| api_key::is_set(store, PROVIDER));
+    if !s.keys.busy() {
+        ask(s, Call::Read, |store| api_key::is_set(store, PROVIDER));
+    }
+}
+
+/// Drops a typed key that wasn't saved (the section opening, the screen going back).
+pub(crate) fn clear_draft(s: &mut State) {
+    s.keys.draft.clear();
 }
 
 /// Whether Save would do anything: a key typed, a store to keep it in, and no call in flight.
@@ -169,19 +187,20 @@ fn can_save(s: &State) -> bool {
     !s.keys.draft.text.trim().is_empty() && available(s) && !s.keys.busy()
 }
 
-/// Whether the store can be used: there is one, and it hasn't failed since the section opened.
+/// Whether the store can be used: there is one, and its read as the section opened didn't fail.
 fn available(s: &State) -> bool {
-    s.services.secrets.is_some() && s.keys.status != Some(KeyStatus::Unavailable)
+    s.services.secrets.is_some() && !s.keys.read_failed
 }
 
-/// Save (and Enter in the field): keeps the typed key, trimmed, clears the field and lets go of
-/// the focus (the phone's keyboard goes down; the caret stops blinking).
+/// Save (and Enter in the field): keeps the typed key, trimmed, and lets go of the focus (the
+/// phone's keyboard goes down; the caret stops blinking). The field clears when the Save lands;
+/// if it failed, the key stays to be tried again.
 fn save(s: &mut State, tx: &mut Tx) {
     if !can_save(s) {
         return;
     }
-    let key = s.keys.draft.text.to_string();
-    s.keys.draft.clear();
+    // The worker's copy is wiped when the call is done with it.
+    let key = Zeroizing::new(s.keys.draft.text.to_string());
     tx.blur();
     ask(s, Call::Save, move |store| {
         api_key::save(store, PROVIDER, &key).map(|_| true)
@@ -212,9 +231,13 @@ pub(crate) fn poll(s: &mut State, tx: &mut Tx) -> bool {
         Err(error) => {
             // The store's message says how it failed, never what a key is (ADR-0007).
             log::warn!("the {} API key ({:?}): {error}", PROVIDER.label(), answer.call);
+            s.keys.read_failed |= answer.call == Call::Read;
             KeyStatus::Unavailable
         }
     };
+    if answer.call == Call::Save && status == KeyStatus::Set {
+        s.keys.draft.clear();
+    }
     s.keys.status = Some(status);
     // Save and Forget were asked for: say how they went. The read as the section opens is the
     // row's own text.

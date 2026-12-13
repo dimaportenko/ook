@@ -215,8 +215,9 @@ impl SecretStore for FailingStore {
     }
 }
 
-/// With no store, or one that fails, the row says *Secret store unavailable*: the field and Save
-/// are disabled, a typed Save or Enter asks the store nothing, and there's no Forget.
+/// With no store, or one whose read fails, the row says *Secret store unavailable*: Save is
+/// disabled (the field stays enabled, so a key can be typed), a typed Save or Enter asks the
+/// store nothing, and there's no Forget.
 #[test]
 fn key_status_unavailable_disables_save_and_forget() {
     let library = TestLibrary::new();
@@ -368,7 +369,7 @@ fn not_animating_on_ai_settings() {
         run_out(&mut rt);
         assert_still_for(&mut rt, 10.0, "AI, the status landed");
         let field = centre_of(&rt, "openai-key-field");
-        click(&mut rt, field);
+        press_at(&mut rt, field);
         typed(&mut rt, "sk-test");
         let save = centre_of(&rt, "openai-key-save");
         press_at(&mut rt, save);
@@ -394,4 +395,142 @@ fn a11y_settings_ai() {
         "crates/ook-ui/tests/golden/a11y/settings_ai.json",
         &rt.accessibility_json(),
     );
+}
+
+/// A store whose writes wait until [`WriteGated::open`], counting its reads: for "the section
+/// is opened again while a Save is still being written".
+#[derive(Default)]
+struct WriteGated {
+    inner: Memory,
+    open: std::sync::Mutex<bool>,
+    opened: std::sync::Condvar,
+    reads: AtomicUsize,
+}
+
+impl WriteGated {
+    fn open(&self) {
+        *self.open.lock().unwrap() = true;
+        self.opened.notify_all();
+    }
+}
+
+impl SecretStore for WriteGated {
+    fn get(&self, name: &str) -> Result<Option<String>, SecretError> {
+        self.reads.fetch_add(1, Ordering::SeqCst);
+        self.inner.get(name)
+    }
+
+    fn set(&self, name: &str, value: &str) -> Result<(), SecretError> {
+        let open = self.open.lock().unwrap();
+        drop(self.opened.wait_while(open, |open| !*open).unwrap());
+        self.inner.set(name, value)
+    }
+
+    fn forget(&self, name: &str) -> Result<(), SecretError> {
+        self.inner.forget(name)
+    }
+}
+
+/// A click without `settle`: for while a store call is held by the store itself, which `settle`
+/// would wait on.
+fn click_now(rt: &mut Rt, (x, y): (f32, f32)) {
+    rt.pointer_move(x, y);
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    run_out(rt);
+}
+
+/// Leaving the AI section and coming back while a Save is still being written asks the store
+/// nothing: a read then could finish before the write and show *Not set* for a key that's kept
+/// (#257's review). The status is blank until the Save's own answer lands, *Key set*.
+#[test]
+fn reopening_ai_while_saving_waits_for_the_save() {
+    let library = TestLibrary::new();
+    let store = Arc::new(WriteGated::default());
+    let mut rt = mac_over(over(&library, store.clone()));
+    open_ai(&mut rt, click);
+    assert_eq!(store.reads.load(Ordering::SeqCst), 1, "the section's read");
+    type_key(&mut rt, "sk-test");
+
+    let save = centre_of(&rt, "openai-key-save");
+    click_now(&mut rt, save);
+    let reader_theme = centre_of(&rt, "section-reader-theme");
+    click_now(&mut rt, reader_theme);
+    let ai = centre_of(&rt, "section-ai");
+    click_now(&mut rt, ai);
+    assert_eq!(testing::key_status(&rt), None, "blank while the Save is written");
+
+    store.open();
+    settle(&mut rt);
+    assert_eq!(store.reads.load(Ordering::SeqCst), 1, "no read raced the write");
+    assert_eq!(stored(store.as_ref()).as_deref(), Some("sk-test"));
+    assert_eq!(testing::key_status(&rt), Some("Key set"));
+    assert!(on_screen(&rt, "openai-key-forget"));
+}
+
+/// A store whose first write fails, as a keychain prompt answered Deny does; the rest work.
+#[derive(Default)]
+struct FirstWriteFails {
+    inner: Memory,
+    writes: AtomicUsize,
+}
+
+impl SecretStore for FirstWriteFails {
+    fn get(&self, name: &str) -> Result<Option<String>, SecretError> {
+        self.inner.get(name)
+    }
+
+    fn set(&self, name: &str, value: &str) -> Result<(), SecretError> {
+        if self.writes.fetch_add(1, Ordering::SeqCst) == 0 {
+            return UnavailableStore.set(name, value);
+        }
+        self.inner.set(name, value)
+    }
+
+    fn forget(&self, name: &str) -> Result<(), SecretError> {
+        self.inner.forget(name)
+    }
+}
+
+/// A Save that fails keeps the typed key in the field (ook-reader's) and says *Secret store
+/// unavailable*, with Save still on: pressing it again keeps the key, and only then does the
+/// field clear.
+#[test]
+fn failed_save_keeps_the_key_to_retry() {
+    let library = TestLibrary::new();
+    let store = Arc::new(FirstWriteFails::default());
+    let mut rt = mac_over(over(&library, store.clone()));
+    open_ai(&mut rt, click);
+    type_key(&mut rt, "sk-test");
+
+    let save = centre_of(&rt, "openai-key-save");
+    click(&mut rt, save);
+    assert_eq!(testing::key_status(&rt), Some("Secret store unavailable"));
+    assert!(!testing::key_draft_is_empty(&rt), "the key stays in the field");
+    assert!(!disabled(&rt, "openai-key-save"), "Save can be tried again");
+    assert_eq!(stored(store.as_ref()), None);
+
+    click(&mut rt, save);
+    assert_eq!(stored(store.as_ref()).as_deref(), Some("sk-test"));
+    assert_eq!(testing::key_status(&rt), Some("Key set"));
+    assert!(testing::key_draft_is_empty(&rt), "a landed Save clears the field");
+}
+
+/// Back drops a key typed but not saved: on the phone, back to the list and into AI again, the
+/// field is empty and nothing was written.
+#[test]
+fn back_drops_an_unsaved_key() {
+    let library = TestLibrary::new();
+    let store = Arc::new(Memory::default());
+    let mut rt = phone_over(over(&library, store.clone()));
+    open_ai(&mut rt, tap);
+    let field = centre_of(&rt, "openai-key-field");
+    tap(&mut rt, field);
+    typed(&mut rt, "sk-test");
+    assert!(!testing::key_draft_is_empty(&rt));
+
+    let back = centre_of(&rt, "settings-back");
+    tap(&mut rt, back);
+    assert!(testing::key_draft_is_empty(&rt), "back dropped the typed key");
+    assert_eq!(stored(store.as_ref()), None);
 }

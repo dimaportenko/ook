@@ -18,6 +18,7 @@ rbook.workspace = true
 roxmltree.workspace = true
 percent-encoding.workspace = true
 thiserror.workspace = true
+zeroize.workspace = true
 log.workspace = true
 rusqlite.workspace = true
 uuid.workspace = true

@@ -146,6 +146,8 @@ pub(crate) fn close(s: &mut State) {
 /// One step back: a narrow window's open section goes back to the list, anything else back to
 /// the library.
 fn back(s: &mut State, tx: &mut Tx) {
+    // A typed key that wasn't saved is dropped, never written (#244's input rows).
+    ai_settings::clear_draft(s);
     let Some(screen) = &mut s.settings_screen else { return };
     if screen.narrow.get() && screen.chosen.is_some() {
         screen.chosen = None;

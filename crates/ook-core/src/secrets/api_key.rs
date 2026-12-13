@@ -4,6 +4,7 @@
 
 use crate::ai::Provider;
 use crate::secrets::{SecretError, SecretStore};
+use zeroize::Zeroizing;
 
 const OPENAI_API_KEY: &str = "openai-api-key";
 /// Gemini's entry, kept here for slice 12's import before ticket 8 (#253) adds the provider.
@@ -28,11 +29,11 @@ pub fn is_set(store: &dyn SecretStore, provider: Provider) -> Result<bool, Secre
 }
 
 /// Keeps `key` for `provider`, trimmed of the spaces and line breaks a paste brings, and returns
-/// what was kept.
-pub fn save(store: &dyn SecretStore, provider: Provider, key: &str) -> Result<String, SecretError> {
+/// what was kept, wiped when it's dropped.
+pub fn save(store: &dyn SecretStore, provider: Provider, key: &str) -> Result<Zeroizing<String>, SecretError> {
     let key = key.trim();
     store.set(entry(provider), key)?;
-    Ok(key.to_owned())
+    Ok(Zeroizing::new(key.to_owned()))
 }
 
 /// Removes `provider`'s key.
@@ -51,7 +52,7 @@ mod tests {
 
         let saved = save(&store, Provider::OpenAi, "  key\n").expect("save the key");
 
-        assert_eq!(saved, "key");
+        assert_eq!(saved.as_str(), "key");
         assert_eq!(store.get("openai-api-key").expect("read").as_deref(), Some("key"));
         assert!(is_set(&store, Provider::OpenAi).expect("read the key"));
     }
