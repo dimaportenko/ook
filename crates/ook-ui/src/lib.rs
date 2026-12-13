@@ -265,10 +265,12 @@ pub struct State {
     /// The theme the screens are drawn in: the reader's, but for the book view's swap, which
     /// keeps the old one until the page on screen is drawn in the new one ([`Book::shown_theme`]).
     drawn: Theme,
-    /// rune-kit's components in the `drawn` theme ([`theme::kit`]): built when it changes.
-    kit: Kit,
+    /// rune-kit's components in the `drawn` theme ([`theme::kit`]): built when it changes. Boxed,
+    /// as `next_kit` is: each `Kit` is ~4.7 KB, and Rune moves `State` by value on the iOS launch
+    /// path (#239, anomalyco/rune#6905, `scripts/ios-stack-frames.py`).
+    kit: Box<Kit>,
     /// The kit for the reader's theme, built at the change and taken at the swap.
-    next_kit: Option<(Theme, Kit)>,
+    next_kit: Option<(Theme, Box<Kit>)>,
     /// The theme the window's own chrome (the macOS titlebar, the iOS status bar) was last set
     /// for.
     window_theme: Option<Theme>,
