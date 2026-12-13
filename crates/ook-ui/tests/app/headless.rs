@@ -1957,45 +1957,57 @@ fn a11y_label_containing<'a>(tree: &'a serde_json::Value, needle: &str) -> Optio
     children.into_iter().find_map(|c| a11y_label_containing(c, needle))
 }
 
+/// Clears the selection a drag left, so that a release that turns nothing isn't rule 4 (a)'s
+/// clear (#217).
+fn unselect(rt: &mut Runtime<ook_ui::State>) {
+    rt.update(|_, tx| tx.clear_text_selection());
+    settle(rt);
+    assert_eq!(rt.selected_text(), None);
+}
+
 /// ADR-0005: a mouse press that travels past the 4 pt mouse slop isn't a tap, even released
 /// where Rune still counts it as a press (beyond a line's end, where it selects nothing). A drag
 /// from an edge zone's margin, out and back to where it started too, doesn't turn. A click that
-/// wobbles within the slop still turns.
+/// wobbles within the slop still turns: first, as the drags leave text selected, and a click
+/// with text selected only clears it (rule 4 (a), fed since #217).
 #[test]
 fn mouse_drag_from_edge_margin_does_not_turn() {
     let (mut rt, count) = league();
-    let top = testing::page_origin(&rt)[1] + 10.0;
-    for (from, to) in [((780.0, 590.0), (740.0, 590.0)), ((790.0, top), (750.0, top))] {
-        drag(&mut rt, from, to);
-        settle(&mut rt);
-        assert_eq!(shown(&rt), 0, "a drag from {from:?} to {to:?} turned");
-    }
-    // Out and back, released where it went down (Rune still presses the page for these).
-    for (from, to) in [((790.0, 300.0), (700.0, 300.0)), ((780.0, 590.0), (770.0, 590.0))] {
-        rt.pointer_move(from.0, from.1);
-        rt.pointer_down(from.0, from.1);
-        travel(&mut rt, from, to);
-        travel(&mut rt, to, from);
-        rt.pointer_up(from.0, from.1);
-        settle(&mut rt);
-        assert_eq!(shown(&rt), 0, "a drag from {from:?} to {to:?} and back turned");
-    }
-
-    // 6 pt out and back: past the mouse's 4 pt, within a finger's 8 pt.
-    rt.pointer_move(790.0, 590.0);
-    rt.pointer_down(790.0, 590.0);
-    travel(&mut rt, (790.0, 590.0), (784.0, 590.0));
-    travel(&mut rt, (784.0, 590.0), (790.0, 590.0));
-    rt.pointer_up(790.0, 590.0);
-    settle(&mut rt);
-    assert_eq!(shown(&rt), 0, "a 6 pt mouse drag and back turned");
-
     rt.pointer_move(790.0, 300.0);
     rt.pointer_down(790.0, 300.0);
     rt.pointer_move(792.0, 302.0);
     rt.pointer_up(792.0, 302.0);
     settle(&mut rt);
     assert_eq!((shown(&rt), label(&rt)), (1, format!("2 of {count}")), "a wobbly click");
+
+    let top = testing::page_origin(&rt)[1] + 10.0;
+    for (from, to) in [((780.0, 590.0), (740.0, 590.0)), ((790.0, top), (750.0, top))] {
+        unselect(&mut rt);
+        drag(&mut rt, from, to);
+        settle(&mut rt);
+        assert_eq!(shown(&rt), 1, "a drag from {from:?} to {to:?} turned");
+    }
+    // Out and back, released where it went down (Rune still presses the page for these).
+    for (from, to) in [((790.0, 300.0), (700.0, 300.0)), ((780.0, 590.0), (770.0, 590.0))] {
+        unselect(&mut rt);
+        rt.pointer_move(from.0, from.1);
+        rt.pointer_down(from.0, from.1);
+        travel(&mut rt, from, to);
+        travel(&mut rt, to, from);
+        rt.pointer_up(from.0, from.1);
+        settle(&mut rt);
+        assert_eq!(shown(&rt), 1, "a drag from {from:?} to {to:?} and back turned");
+    }
+
+    // 6 pt out and back: past the mouse's 4 pt, within a finger's 8 pt.
+    unselect(&mut rt);
+    rt.pointer_move(790.0, 590.0);
+    rt.pointer_down(790.0, 590.0);
+    travel(&mut rt, (790.0, 590.0), (784.0, 590.0));
+    travel(&mut rt, (784.0, 590.0), (790.0, 590.0));
+    rt.pointer_up(790.0, 590.0);
+    settle(&mut rt);
+    assert_eq!(shown(&rt), 1, "a 6 pt mouse drag and back turned");
 }
 
 /// The pointer moving over the page, held down or not, runs the view no more than it did before

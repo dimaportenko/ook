@@ -278,6 +278,8 @@ pub struct State {
     /// Whether text on the page is selected, as the page last heard (#181): a mouse press clears
     /// Rune's selection before the page hears the press (see `step`).
     selection_heard: bool,
+    /// Whether the held tap's wake ([`HELD_TAP`]) is set (#217).
+    held_wake: bool,
     /// The page strip's motion (#135).
     strip: strip::Strip,
     /// Whether the system asks for reduced motion, as the view last read it (`Cx` has the reader,
@@ -315,6 +317,7 @@ impl State {
             gesture: Arbiter::default(),
             page_rect: [0.0; 4],
             selection_heard: false,
+            held_wake: false,
             strip: strip::Strip::default(),
             reduced_motion: std::cell::Cell::new(false),
             #[cfg(target_os = "macos")]
@@ -626,6 +629,8 @@ fn poll(s: &mut State, clock: f64, tx: &mut rune::Tx) -> bool {
             OpeningWatch::Cancel => tx.cancel_wake(OPENING_SLOW),
         }
     }
+    // Before the strip follows: a held turn that fires here slides in this frame.
+    let changed = follow_held(s, tx) || changed;
     let changed = follow_strip(s, tx) || changed;
     // After the book's poll, which took in the raster that swaps the theme, if it came.
     let changed = follow_theme(s, tx) || changed;
@@ -704,15 +709,12 @@ fn turn_delta(ev: &KeyEvent) -> Option<isize> {
 }
 
 /// What the page looks like to the gesture arbiter now, but for what only an input's `Tx` can
-/// read: `text_selected` and `strip_offset` are left unset (false, 0) here, and [`step`] reads
-/// them. A window report ([`window_at`]) needs neither.
+/// read: `selection`, `strip_offset` and `now` are left unset (false, 0) here, and [`step`]
+/// reads them. A window report ([`window_at`]) needs none of them.
 fn scene(s: &State) -> gesture::Scene {
     let (at_start, at_end) = s.book.as_ref().map_or((false, false), Book::ends);
     gesture::Scene {
         page: s.page_rect,
-        // Not fed until slice 9's edge-tap deferral (docs/slices-to-parity.md, ADR-0005 rule 4):
-        // Rune takes the second of two quick taps at one point as a double tap and selects a
-        // word, so rule 4 (a) would turn the third of three quick edge taps into a clear.
         selection: false,
         // While the ToC is open its list's key layer hears the turn keys before the page and the
         // window do (`toc_key`), so for the ToC this is a backstop no headless test reaches; the
@@ -721,49 +723,95 @@ fn scene(s: &State) -> gesture::Scene {
         // passes →, ←, PageDown and PageUp on to the window: this is what keeps them from turning
         // then (`turn_keys_do_nothing_while_the_panel_is_open`, #211's review).
         surface_holds_keys: s.toc_open || s.panel_open,
-        text_selected: false,
         strip_offset: 0.0,
+        now: 0.0,
+        double_press: DOUBLE_PRESS,
         at_start,
         at_end,
     }
 }
 
-/// Hands the gesture arbiter one input, does what it says, and returns what it said.
+/// Rune's double-press interval: two presses closer than this are a double press, and its
+/// selectable text selects the word (#217). Rune reads it from the system as it makes the window
+/// (`NSEvent.doubleClickInterval` on macOS, 0.5 s by default; 0.5 s on iOS and headless) into
+/// `Runtime::double_click_interval`, but gives the app no reader of it (no `Cx` or `Tx` path at
+/// `4007e61`; `window/chrome/mac.rs`'s reader is crate-private). **Workaround for a Rune gap:**
+/// Rune's default until Rune gives the app its value: the issue drafted on #217 for the user's
+/// OK, not yet posted (`Cx::double_click_interval`,
+/// https://github.com/dimaportenko/ook/issues/217#issuecomment-7661994642). Remove it for that
+/// reader, which fixes `rune_gap_wait_follows_a_changed_double_click_interval`. Until then a Mac
+/// with the setting changed waits 0.5 s while Rune counts by its own: by hand, in #224's walk.
+const DOUBLE_PRESS: f64 = 0.5;
+
+/// The wake for an edge tap's held turn (#217): the end of Rune's double-press window.
+const HELD_TAP: WakeKey = WakeKey::new(4);
+
+/// Hands the gesture arbiter one input, does what it says, and returns what it said: for an input
+/// that fired a held turn first ([`Verdict::Fire`]), that, so no caller takes the handler for one
+/// that changed nothing (`live_only`), which would keep the turn's view from running.
 fn step(s: &mut State, input: Input, tx: &mut Tx) -> Verdict {
-    // Rune clears the selection on a mouse press (it starts a new one there) before the page's
-    // press observer runs, so for a mouse's `Down` the selection is the one the page last heard
-    // of (`selection_heard`). A finger's press clears nothing until it lifts.
-    let heard = matches!(
+    arbitrate(s, input, false, tx)
+}
+
+/// [`step`], after a held turn fired for this input (`fired`) or not.
+fn arbitrate(s: &mut State, input: Input, fired: bool, tx: &mut Tx) -> Verdict {
+    // Rune clears the selection on a mouse press and starts a new one there (a word, on a double
+    // click; whatever a move batched into the frame drags out) before the page's press observer
+    // runs, so for a mouse's `Down` the selection is the one the page last heard of
+    // (`selection_heard`), never Rune's. A finger's press clears nothing until it lifts.
+    let mouse_down = matches!(
         input,
         Input::Down {
             pointer: Pointer::Mouse,
             ..
         }
-    ) && s.selection_heard;
+    );
     let scene = gesture::Scene {
-        // Read at `Down` for rule 5's veto (#137) and the link row's rule 4 (a) (#181); rule 4
-        // (a)'s `selection` for edge and centre taps stays unfed (`scene`).
-        // After a long press Rune's menu and handles take the next press themselves, but with no
-        // menu up (a selection made by caret browsing, #23, or one left after the menu went) Rune
-        // hands the finger to the strip and this is the only veto:
+        // Read at `Down` for rule 4 (a), every tap's (#217) and the link row's (#181), and rule
+        // 5's veto (#137). After a long press Rune's menu and handles take the next press
+        // themselves, but with no menu up (a selection made by caret browsing, #23, or one left
+        // after the menu went) Rune hands the finger to the strip and this is the only veto:
         // `selection_without_menu_vetoes_swipe`.
-        text_selected: tx.text_selection().is_some() || heard,
+        selection: if mouse_down {
+            s.selection_heard
+        } else {
+            tx.text_selection().is_some()
+        },
         strip_offset: s.strip.offset(tx.clock()),
+        // The frame's clock, not Rune's own when it dispatched the press (`now_clock`, the wall
+        // clock on a host): they differ by up to a frame, so within about a frame of the window's
+        // end the arbiter and Rune can count a press differently (#226's review; by hand).
+        now: tx.clock(),
         ..scene(s)
     };
     let verdict = s.gesture.step(input, &scene);
     match verdict {
         Verdict::Nothing => {}
         Verdict::Turn(delta) => turn(s, delta, tx),
-        // A tap on a link with text selected (#181); edge and centre taps give it once the
-        // scene's `selection` is fed (slice 9, see `scene`).
+        // A tap with text selected (rule 4 (a)): it clears it and does nothing else.
         Verdict::ClearSelection => tx.clear_text_selection(),
+        // An edge tap's turn waits for Rune's double-press window (#217): a wake, never a frame.
+        Verdict::WakeAt(due) => {
+            tx.wake_at_key(HELD_TAP, due);
+            s.held_wake = true;
+        }
+        // The held turn goes first; then this input means what it means after it.
+        Verdict::Fire { turn: pages, land } => {
+            if land {
+                s.strip.land_next();
+            }
+            turn(s, pages, tx);
+            arbitrate(s, input, true, tx);
+        }
         Verdict::FollowLink(at) => follow_link(s, at, tx),
         Verdict::Declined => {}
-        // A finger drags the strip: only its live offset moves, so the view doesn't run again.
+        // A finger drags the strip: only its live offset moves, so the view doesn't run again,
+        // unless the drag fired a held turn, whose pages move.
         Verdict::Strip { offset } => {
             s.strip.drag_to(offset);
-            tx.live_only();
+            if !fired {
+                tx.live_only();
+            }
         }
         Verdict::Settle { turn: pages, velocity } => {
             let moved = s.strip.release(velocity, s.reduced_motion.get(), tx);
@@ -778,6 +826,25 @@ fn step(s: &mut State, input: Input, tx: &mut Tx) -> Verdict {
         }
     }
     verdict
+}
+
+/// Cancels the held tap's wake once no turn is held (it fired, or a double tap, a surface or Close
+/// dropped it), so nothing wakes the view for it. From `poll`, which runs in every frame with input
+/// after its handlers.
+fn unwake_held(s: &mut State, tx: &mut Tx) {
+    if s.held_wake && !s.gesture.holding() {
+        tx.cancel_wake(HELD_TAP);
+        s.held_wake = false;
+    }
+}
+
+/// Once a poll while a turn is held (#217): the wake at its deadline fires it, and a surface
+/// opened over the page since drops it. Nothing draws meanwhile: the view polls only for input
+/// and for the wake. True when it turned: the view runs again, for the page on screen.
+fn follow_held(s: &mut State, tx: &mut Tx) -> bool {
+    let turned = s.gesture.holding() && matches!(step(s, Input::Tick { t: tx.clock() }, tx), Verdict::Turn(_));
+    unwake_held(s, tx);
+    turned
 }
 
 /// The page strip's drag (#137): Rune gives it a finger that leaves the touch slop mostly
@@ -896,9 +963,12 @@ fn window_at(s: &mut State, origin: [f32; 2]) {
 
 /// A page turn. It's accepted at once: the reading position commits (and saves, in this frame's
 /// `poll`), and the pages remount around the new one at once. Then the strip slides it in
-/// (`follow_strip`, #135).
+/// (`follow_strip`, #135). Whatever asked for it (a tap, a key, the wheel, a swipe), it clears
+/// the selection first (#217, decision 3 on #216): a selection stays on the page in front of the
+/// reader, never on one that slid away.
 fn turn(s: &mut State, delta: isize, tx: &mut Tx) {
     if s.book.as_mut().is_some_and(|b| b.turn(delta)) {
+        tx.clear_text_selection();
         s.strip.turned(delta);
         tx.instant();
     }

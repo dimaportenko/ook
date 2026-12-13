@@ -21,14 +21,17 @@
 //!    Rune's selection drag and is never a tap, even where Rune still runs the page's press on its
 //!    release (beyond a line's end, where it selects nothing). Rune decides the long press; a
 //!    sequence it took never reaches the release here.
+//!    From slice 9 a double tap or double click is a selection too (#217): the second press of
+//!    one, by Rune's count, never becomes a tap (see [`Held`]).
 //! 4. **A tap goes to the first that applies:** (a) an existing selection, which it clears;
 //!    (b) a link region, which it follows (#181); (c) an edge zone, which turns the page that
 //!    way; (d) the centre, which means nothing (#198: the header is always shown, so there's
 //!    no chrome to toggle; ADR-0005's addendum). Rune hit-tests a link's glyph boxes and
 //!    tells the page of a tap on one ([`Input::Link`]), in place of the page's own release: a tap
-//!    off them is an edge or centre tap. Only the link row reads (a), from whether text was
-//!    selected when the sequence went down ([`Scene::text_selected`]); edge and centre taps leave
-//!    it unfed until slice 9.
+//!    off them is an edge or centre tap. Every row reads (a) from whether text was selected when
+//!    the sequence went down ([`Scene::selection`]). An edge tap's turn (c) waits for Rune's
+//!    double-press window first (#217, [`EDGE_TAPS_WAIT`]): it's [`Held`], and fires on the
+//!    [`Input::Tick`] at its deadline unless a second press makes it a double tap.
 //! 5. **A swipe beats a tap** (#137). A finger sequence the page strip's drag hears past the
 //!    touch slop ([`Input::Drag`]: Rune's `claims_drag_axis` took it), mostly horizontal, with no
 //!    text selected when it went down, is a swipe: the strip follows it ([`Verdict::Strip`],
@@ -51,6 +54,19 @@ const MOUSE_SLOP: f32 = 4.0;
 /// Rune's touch slop (`TOUCH_SLOP`, 8 pt in any direction at `2e4cf2c`,
 /// `runtime/input/touch_machine.rs`). Change it with Rune's.
 const TOUCH_SLOP: f32 = 8.0;
+/// How far apart two finger taps' lifts can be and still be a double tap, by Rune's count
+/// (`TOUCH_MULTI_TAP_SLOP`, 40 pt in any direction at `4007e61`, `runtime/input/pointer/mod.rs`;
+/// `press_run::within_slop`). A mouse's is [`MOUSE_SLOP`] along each axis between the presses.
+/// Change it with Rune's.
+const TOUCH_MULTI_TAP_SLOP: f32 = 40.0;
+/// **The switch for the edge tap's wait (#217, decision 1 on #216).** `true`: an edge tap's turn
+/// is [`Held`] for Rune's double-press window, so a double tap or double click in an edge zone
+/// selects a word and never turns. `false` is the fallback the walk may pick (#224): an edge tap
+/// turns at once, as before slice 9, and a double tap selects a word only in the page's centre
+/// (the first tap of one in an edge zone has turned the page, so the second lands on the next
+/// page, a new element Rune doesn't count it with). Nothing else reads it: the rows that fire or
+/// drop a held turn never see one.
+const EDGE_TAPS_WAIT: bool = true;
 /// The share of the page's width at either edge where a tap turns the page (ook-reader's turn
 /// zones). A tap in the centre between them means nothing (#198).
 const EDGE_ZONE: f32 = 0.2;
@@ -128,6 +144,9 @@ pub(crate) enum Input {
         momentum: bool,
         t: f64,
     },
+    /// The frame's clock at `t` (the view's `poll`, while a turn is [`Held`]): a held turn whose
+    /// deadline has come fires; one a surface now covers is dropped.
+    Tick { t: f64 },
 }
 
 /// Where a trackpad gesture is.
@@ -147,13 +166,20 @@ pub(crate) enum Phase {
 pub(crate) struct Scene {
     /// The page's rect, `[x, y, width, height]` in window points (the safe area's).
     pub page: [f32; 4],
-    /// Whether text on the page is selected.
+    /// Whether text on the page was selected as the input arrived. A `Down` keeps it for its
+    /// sequence: rule 4 (a) for every tap (#217), the link row's (#181) and rule 5's swipe veto
+    /// (#137).
     pub selection: bool,
-    /// Whether a surface over the page (the ToC) holds the keyboard.
+    /// Whether a surface over the page (the ToC, the reading settings panel) is open: it holds
+    /// the keyboard, and it drops a held turn (#217).
     pub surface_holds_keys: bool,
-    /// Whether text was selected as the input arrived, for rule 5's swipe veto only (#137): rule
-    /// 4 (a) reads [`Scene::selection`].
-    pub text_selected: bool,
+    /// The frame's clock as the input arrives, in seconds: when a press went down or came up,
+    /// for Rune's double-press count (Rune gives a press no event time; its count reads its own
+    /// clock as the press is dispatched, within the frame).
+    pub now: f64,
+    /// Rune's double-press interval, in seconds: two presses closer than this, and within its
+    /// multi-tap slop, are a double press (`Runtime::double_click_interval`).
+    pub double_press: f64,
     /// Where the page strip draws the page on screen, in points from its rest: a finger catching
     /// a slide drags it from there (#137).
     pub strip_offset: f32,
@@ -186,6 +212,68 @@ pub(crate) enum Verdict {
     /// keyboard): Rune lets it go on, and the wheel handler returns `false`. Every other verdict
     /// takes it.
     Declined,
+    /// An edge tap's turn is [`Held`] until `t` (the clock's seconds): wake the view then, with
+    /// no frame drawn before it, and send an [`Input::Tick`].
+    WakeAt(f64),
+    /// Turn the held turn's `turn` pages now, then step the same input again: it's judged on its
+    /// own, after the turn (#217). `land`: the input can drag the strip (a finger's swipe
+    /// starting, a trackpad or a wheel), so the turn lands at once rather than sliding, and the
+    /// drag moves the new page from its rest instead of catching the slide and finishing it.
+    Fire {
+        turn: isize,
+        land: bool,
+    },
+}
+
+/// A press Rune counts towards a double press (#217), whatever it meant to the page: an edge
+/// tap, a centre tap, a tap that cleared a selection, the second or third of a run. Rune pairs the
+/// next press with it when it comes within its interval and multi-tap slop, and then selects the
+/// word (or, from the third, the paragraph) under it: rule 3, a selection, never a tap. Rune counts
+/// by pointer:
+///
+/// - **A mouse** press to press, as each goes down (`press_run::follows`, `pointer/press.rs`, and
+///   the selection's own count in `selection_down`): `at` and `t` are the press's, and the next
+///   press's `Down` decides it, within [`MOUSE_SLOP`] along each axis.
+/// - **A finger** lift to lift: Rune counts a touch tap as it lifts (`commit_touch_tap`), so `at`
+///   and `t` are the release's, and the next tap's release decides it, within
+///   [`TOUCH_MULTI_TAP_SLOP`].
+///
+/// A press off the page (the chrome, a surface) is on another element, which Rune doesn't pair a
+/// page press with: it forgets the run. Rune also pairs only presses on the same element, which
+/// the arbiter can't see (a word, then the margin beside it): there it may take a pair Rune
+/// doesn't make.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Press {
+    at: [f32; 2],
+    pointer: Pointer,
+    t: f64,
+}
+
+impl Press {
+    /// Whether a press of `pointer` at `at`, at `now`, carries on Rune's run from this one, with
+    /// Rune's double-press `interval`.
+    fn paired_by(&self, pointer: Pointer, [x, y]: [f32; 2], now: f64, interval: f64) -> bool {
+        let (dx, dy) = (x - self.at[0], y - self.at[1]);
+        let near = match pointer {
+            Pointer::Mouse => dx.abs() <= MOUSE_SLOP && dy.abs() <= MOUSE_SLOP,
+            Pointer::Touch => dx.hypot(dy) <= TOUCH_MULTI_TAP_SLOP,
+        };
+        pointer == self.pointer && now - self.t <= interval && near
+    }
+}
+
+/// An edge tap's turn, waiting out Rune's double-press window from its [`Press`] (#217), so a
+/// double tap is a selection and never also a turn. A press that pairs with it drops it. Before it
+/// fires, a press on the page that doesn't pair (a mouse's at its `Down`, a finger's at its
+/// release), a swipe starting, a link tapped, a turn key, or a sideways wheel fires it first
+/// ([`Verdict::Fire`]), then is judged on its own. A surface opening, or Close, drops it. A mouse
+/// press off the page (the chrome) leaves it to those, and a window move leaves it alone: the tap
+/// was whole before the window moved (rule 2 is about the sequence under way).
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Held {
+    turn: isize,
+    /// The end of Rune's window.
+    deadline: f64,
 }
 
 /// The pointer sequence under way, if any, and what it can still become.
@@ -203,6 +291,10 @@ pub(crate) struct Arbiter {
     trackpad: Option<Trackpad>,
     /// The plain wheel's sum and quiet window (#138).
     wheel: Wheel,
+    /// An edge tap's turn waiting for Rune's double-press window (#217).
+    held: Option<Held>,
+    /// The last press Rune counts towards a double press (#217).
+    last: Option<Press>,
 }
 
 /// A trackpad swipe (#138): from `Began` to `Ended`, then its coast.
@@ -294,11 +386,14 @@ pub(crate) fn banded(raw: f32, scene: &Scene) -> f32 {
 struct Pending {
     from: [f32; 2],
     pointer: Pointer,
-    /// Whether text was selected when the sequence started: Rune clears the selection on the
-    /// mouse's press, before the release asks what the tap means.
+    /// When it went down (the frame's clock): a mouse's double-press window runs from here.
+    down: f64,
+    /// Whether text was selected when the sequence started, for rule 4 (a): Rune clears the
+    /// selection on the mouse's press, before the release asks what the tap means.
     selection: bool,
-    /// Whether text was selected as it went down, for the link row's rule 4 (a) (#181).
-    text_selected: bool,
+    /// A mouse press that carries on Rune's run from the last ([`Press`]): Rune decides it as it
+    /// goes down. A finger's is decided at its release.
+    paired: bool,
 }
 
 impl Pending {
@@ -315,17 +410,68 @@ impl Pending {
 impl Arbiter {
     /// One input, what the page looks like now, and what the reader asked for.
     pub(crate) fn step(&mut self, input: Input, scene: &Scene) -> Verdict {
+        let verdict = self.judge(input, scene);
+        // The page under the run changed (a turn, a jump), or a link took the press: the next
+        // press is on another element, which Rune doesn't pair with the last (`Press`).
+        let moved = match verdict {
+            Verdict::Turn(_) | Verdict::FollowLink(_) | Verdict::Fire { .. } => true,
+            Verdict::Settle { turn, .. } => turn != 0,
+            _ => false,
+        };
+        if moved {
+            self.last = None;
+        }
+        verdict
+    }
+
+    /// [`Arbiter::step`]'s verdict, before it forgets Rune's run.
+    fn judge(&mut self, input: Input, scene: &Scene) -> Verdict {
+        // A surface opened over the page (the ToC, the panel): the reader went on to it, and the
+        // tap that was waiting is let go, whatever comes next (#217).
+        if scene.surface_holds_keys {
+            self.held = None;
+        }
         match input {
             Input::Down { at, pointer, .. } => {
+                let [left, top, width, height] = scene.page;
+                let on_page = at[0] >= left && at[0] <= left + width && at[1] >= top && at[1] <= top + height;
+                let mut paired = false;
+                if !on_page {
+                    // Another element (the chrome, a surface): Rune pairs nothing with it, and a held
+                    // turn is left to the surface's drop, Close's or its deadline.
+                    self.last = None;
+                } else if pointer == Pointer::Mouse {
+                    // Rune decides a double click as its second press goes down (`Press`): this
+                    // one either pairs with the last, as a selection (rule 3), or fires a held turn
+                    // first. A finger's is decided at its release, so a swipe or a long press can
+                    // still start.
+                    paired = self
+                        .last
+                        .is_some_and(|last| last.paired_by(pointer, at, scene.now, scene.double_press));
+                    if let Some(held) = self.held.take()
+                        && !paired
+                    {
+                        return Verdict::Fire {
+                            turn: held.turn,
+                            land: false,
+                        };
+                    }
+                    self.last = Some(Press {
+                        at,
+                        pointer,
+                        t: scene.now,
+                    });
+                }
                 self.pending = Some(Pending {
                     from: at,
                     pointer,
+                    down: scene.now,
                     selection: scene.selection,
-                    text_selected: scene.text_selected,
+                    paired,
                 });
                 self.finger = (pointer == Pointer::Touch).then_some(Finger {
                     from: at,
-                    selected: scene.text_selected,
+                    selected: scene.selection,
                 });
                 // A swipe whose end never arrived lets go of the strip.
                 match self.swipe.take() {
@@ -351,7 +497,14 @@ impl Arbiter {
                     return release(dx, dy, velocity, swipe.offset(at[0], scene), scene);
                 }
                 match self.pending.take() {
-                    Some(p) if p.within_slop(at) => tap(at, p.selection, scene),
+                    Some(p) if p.within_slop(at) => match self.counted(&p, at, scene) {
+                        Ok(paired) => self.tap(at, &p, paired, scene),
+                        Err(fire) => {
+                            // Judged again once the held turn has fired: still this tap.
+                            self.pending = Some(p);
+                            fire
+                        }
+                    },
                     _ => Verdict::Nothing,
                 }
             }
@@ -362,6 +515,15 @@ impl Arbiter {
                 }) {
                     let (dx, dy) = (at[0] - finger.from[0], at[1] - finger.from[1]);
                     if !finger.selected && dx.abs() > dy.abs() {
+                        // A swipe starting while a tap waits: the tap's turn first, landed, and
+                        // this drag again, which then moves the new page from its rest (#217).
+                        if let Some(held) = self.held.take() {
+                            self.finger = Some(finger);
+                            return Verdict::Fire {
+                                turn: held.turn,
+                                land: true,
+                            };
+                        }
                         // A swipe's release is never a tap.
                         self.pending = None;
                         self.swipe = Some(Swipe {
@@ -386,11 +548,26 @@ impl Arbiter {
             // down, else follows the link. A sequence that's no longer a tap (cancelled, the window
             // moved, a swipe) follows nothing.
             Input::Link { region } => {
+                let Some(p) = self.pending.take() else {
+                    self.finger = None;
+                    return Verdict::Nothing;
+                };
+                // A link's tap is a tap too: Rune counts it, and the second of a double press
+                // selects there rather than follows; one that doesn't pair fires a held turn first.
+                let paired = match self.counted(&p, p.from, scene) {
+                    Ok(paired) => paired,
+                    Err(fire) => {
+                        self.pending = Some(p);
+                        return fire;
+                    }
+                };
                 self.finger = None;
-                match self.pending.take() {
-                    Some(p) if p.text_selected => Verdict::ClearSelection,
-                    Some(_) => Verdict::FollowLink(region),
-                    None => Verdict::Nothing,
+                if p.selection {
+                    Verdict::ClearSelection
+                } else if paired {
+                    Verdict::Nothing
+                } else {
+                    Verdict::FollowLink(region)
                 }
             }
             Input::Cancel => {
@@ -406,8 +583,22 @@ impl Arbiter {
                 }
                 Verdict::Nothing
             }
+            // A turn key while a tap waits: the tap's turn first (a surface open has dropped it).
+            Input::TurnKey(_) if let Some(held) = self.held.take() => Verdict::Fire {
+                turn: held.turn,
+                land: false,
+            },
             Input::TurnKey(delta) if !scene.surface_holds_keys => Verdict::Turn(delta),
             Input::TurnKey(_) => Verdict::Nothing,
+            // A sideways wheel or trackpad while a tap waits: the tap's turn first, landed, as the
+            // swipe may drag the strip (a vertical one or a coast isn't a turn, and leaves it).
+            Input::Wheel { dx, dy, momentum, .. } if !momentum && dx.abs() > dy.abs() && self.held.is_some() => {
+                let held = self.held.take().expect("held");
+                Verdict::Fire {
+                    turn: held.turn,
+                    land: true,
+                }
+            }
             Input::Wheel {
                 dx,
                 dy,
@@ -415,7 +606,75 @@ impl Arbiter {
                 momentum,
                 t,
             } => self.wheel(dx, dy, phase, momentum, t, scene),
+            Input::Tick { t } => match self.held.take_if(|held| t >= held.deadline) {
+                Some(held) => Verdict::Turn(held.turn),
+                None => Verdict::Nothing,
+            },
         }
+    }
+
+    /// Whether a turn is [`Held`], waiting for Rune's double-press window.
+    pub(crate) fn holding(&self) -> bool {
+        self.held.is_some()
+    }
+
+    /// A tap `p` released at `at`, as Rune counts it (`Press`): whether it pairs with the last
+    /// press (a mouse's was decided at its `Down`; a finger's is decided here, and its release is
+    /// the run's last press from now). A held turn it doesn't pair with fires first: `Err`, and the
+    /// tap is stepped again. One it pairs with is dropped.
+    fn counted(&mut self, p: &Pending, at: [f32; 2], scene: &Scene) -> Result<bool, Verdict> {
+        let paired = match p.pointer {
+            Pointer::Mouse => p.paired,
+            Pointer::Touch => self
+                .last
+                .is_some_and(|last| last.paired_by(Pointer::Touch, at, scene.now, scene.double_press)),
+        };
+        if let Some(held) = self.held.take()
+            && !paired
+        {
+            return Err(Verdict::Fire {
+                turn: held.turn,
+                land: false,
+            });
+        }
+        if p.pointer == Pointer::Touch {
+            self.last = Some(Press {
+                at,
+                pointer: Pointer::Touch,
+                t: scene.now,
+            });
+        }
+        Ok(paired)
+    }
+
+    /// Rule 4: what a tap `p`, released at `at`, means, with no turn held. `paired`: it carries on
+    /// Rune's run from the last press, so Rune selects under it (rule 3): it never turns.
+    fn tap(&mut self, released: [f32; 2], p: &Pending, paired: bool, scene: &Scene) -> Verdict {
+        let [left, _, width, _] = scene.page;
+        let x = released[0];
+        let turn = if p.selection {
+            return Verdict::ClearSelection;
+        } else if paired {
+            return Verdict::Nothing;
+        } else if x < left + width * EDGE_ZONE {
+            -1
+        } else if x > left + width * (1.0 - EDGE_ZONE) {
+            1
+        } else {
+            // The centre (#198): the header is always shown, so there's nothing to toggle.
+            return Verdict::Nothing;
+        };
+        // Rule 4 (c): the turn waits out Rune's window, from where Rune counts it (`Held`).
+        let deadline = match p.pointer {
+            Pointer::Mouse => p.down + scene.double_press,
+            Pointer::Touch => scene.now + scene.double_press,
+        };
+        // A click held down past the window can't pair with a second one: no wait.
+        if !EDGE_TAPS_WAIT || deadline <= scene.now {
+            return Verdict::Turn(turn);
+        }
+        self.held = Some(Held { turn, deadline });
+        Verdict::WakeAt(deadline)
     }
     /// Rule 6, wheel and trackpad. `Declined` is a delta that isn't the page's; every other
     /// verdict takes it (the adapter returns `true`, which also keeps a phased gesture's coast).
@@ -544,21 +803,6 @@ fn release(dx: f32, dy: f32, velocity: f32, offset: f32, scene: &Scene) -> Verdi
     Verdict::Settle { turn, velocity }
 }
 
-/// Rule 4: what a tap at `at` means.
-fn tap([x, _]: [f32; 2], selection: bool, scene: &Scene) -> Verdict {
-    let [left, _, width, _] = scene.page;
-    if selection {
-        Verdict::ClearSelection
-    } else if x < left + width * EDGE_ZONE {
-        Verdict::Turn(-1)
-    } else if x > left + width * (1.0 - EDGE_ZONE) {
-        Verdict::Turn(1)
-    } else {
-        // The centre (#198): the header is always shown, so there's nothing to toggle.
-        Verdict::Nothing
-    }
-}
-
 /// The swipe commit rule (#135), one rule for the finger swipe (#137) and the trackpad (#138):
 /// what letting go after travelling `dx`, `dy` points, moving at `v` points per second along x,
 /// asks for. A turn forward (1, a swipe to the left), back (-1), or none (0).
@@ -580,22 +824,39 @@ mod tests {
     use super::{Arbiter, Input, LinkAt, Phase, Pointer, Scene, Verdict, commit};
     use ook_core::Spot;
 
-    /// An 800 × 600 page at the window's origin: the edge zones are its outer 160 pt.
+    /// An 800 × 600 page at the window's origin: the edge zones are its outer 160 pt. At clock 0,
+    /// with Rune's default double-press interval, 0.5 s.
     fn scene() -> Scene {
         Scene {
             page: [0.0, 0.0, 800.0, 600.0],
+            double_press: 0.5,
             ..Scene::default()
         }
     }
 
-    /// The verdict of the last of `inputs`, after the others. Every other one gives nothing.
+    /// The verdict of the last of `inputs`, after the others. Every other one gives nothing. A
+    /// held edge tap's is the turn at its deadline (`edge_tap_waits_for_the_double_tap_window`).
     fn verdict(inputs: &[Input], scene: &Scene) -> Verdict {
         let mut arbiter = Arbiter::default();
         let (last, before) = inputs.split_last().expect("an input");
         for &input in before {
             assert_eq!(arbiter.step(input, scene), Verdict::Nothing, "{input:?}");
         }
-        arbiter.step(*last, scene)
+        match arbiter.step(*last, scene) {
+            Verdict::WakeAt(t) => arbiter.step(Input::Tick { t }, scene),
+            verdict => verdict,
+        }
+    }
+
+    /// Every verdict `input` gives at `now`, a held turn [`Verdict::Fire`]d first and the input
+    /// stepped again, as the page's adapter does.
+    fn at(arbiter: &mut Arbiter, input: Input, now: f64, scene: &Scene) -> Vec<Verdict> {
+        let scene = Scene { now, ..*scene };
+        let mut got = vec![arbiter.step(input, &scene)];
+        if let Some(Verdict::Fire { .. }) = got.last() {
+            got.push(arbiter.step(input, &scene));
+        }
+        got
     }
 
     fn tap(pointer: Pointer, x: f32, y: f32) -> [Input; 2] {
@@ -939,7 +1200,7 @@ mod tests {
         // The zones are the page's, inset by the safe area: 20 % of its width from its edges.
         let inset = Scene {
             page: [50.0, 0.0, 300.0, 600.0],
-            ..Scene::default()
+            ..scene()
         };
         assert_eq!(verdict(&tap(Pointer::Touch, 105.0, 300.0), &inset), Verdict::Turn(-1));
         assert_eq!(verdict(&tap(Pointer::Touch, 115.0, 300.0), &inset), Verdict::Nothing);
@@ -998,8 +1259,13 @@ mod tests {
         let [down, up] = tap(Pointer::Mouse, 790.0, 12.0);
         let (here, there) = (Input::WindowAt([400.0, 200.0]), Input::WindowAt([700.0, 360.0]));
         assert_eq!(verdict(&[here, down, there, up], &scene()), Verdict::Nothing);
-        let again = [here, down, there, up, down, up];
-        assert_eq!(verdict(&again, &scene()), Verdict::Turn(1));
+        // A second later: the click after isn't Rune's double click of the cancelled one.
+        let mut arbiter = Arbiter::default();
+        for input in [here, down, there, up] {
+            assert_eq!(arbiter.step(input, &scene()), Verdict::Nothing);
+        }
+        assert_eq!(at(&mut arbiter, down, 1.0, &scene()), [Verdict::Nothing]);
+        assert_eq!(at(&mut arbiter, up, 1.1, &scene()), [Verdict::WakeAt(1.5)]);
         assert_eq!(verdict(&[here, there, down, up], &scene()), Verdict::Turn(1));
         assert_eq!(verdict(&[down, here, up], &scene()), Verdict::Turn(1), "first report");
         assert_eq!(
@@ -1029,7 +1295,7 @@ mod tests {
         // One release, one verdict.
         let mut arbiter = Arbiter::default();
         arbiter.step(down, &scene());
-        assert_eq!(arbiter.step(up, &scene()), Verdict::Turn(-1));
+        assert_eq!(arbiter.step(up, &scene()), Verdict::WakeAt(0.5));
         assert_eq!(arbiter.step(up, &scene()), Verdict::Nothing);
     }
 
@@ -1045,20 +1311,328 @@ mod tests {
         assert_eq!(verdict(&[Input::TurnKey(-1)], &scene()), Verdict::Turn(-1));
     }
 
-    /// Rule 4 (a): with text selected, a tap anywhere on the page clears it and does nothing else,
-    /// though the selection is gone by the release (Rune clears it on the mouse's press).
+    /// Rule 4 (a), fed for every tap since #217: with text selected as the sequence went down, a
+    /// tap or click anywhere on the page (an edge zone, the centre) clears it at once and does
+    /// nothing else: no turn, and no wait for one. The selection is gone by the release (Rune
+    /// clears it on the mouse's press); the `Down` is what counts.
     #[test]
     fn selection_clears_before_turn() {
         let selected = Scene {
             selection: true,
             ..scene()
         };
-        for (x, y) in [(10.0, 300.0), (790.0, 300.0), (400.0, 300.0)] {
-            let [down, up] = tap(Pointer::Mouse, x, y);
-            let mut arbiter = Arbiter::default();
-            assert_eq!(arbiter.step(down, &selected), Verdict::Nothing);
-            assert_eq!(arbiter.step(up, &scene()), Verdict::ClearSelection, "a tap at x = {x}");
+        for pointer in [Pointer::Mouse, Pointer::Touch] {
+            for (x, y) in [(10.0, 300.0), (790.0, 300.0), (400.0, 300.0)] {
+                let [down, up] = tap(pointer, x, y);
+                let mut arbiter = Arbiter::default();
+                assert_eq!(arbiter.step(down, &selected), Verdict::Nothing);
+                let got = arbiter.step(up, &scene());
+                assert_eq!(got, Verdict::ClearSelection, "{pointer:?} at x = {x}");
+                assert!(!arbiter.holding(), "{pointer:?} at x = {x}: a turn waits");
+            }
         }
+    }
+
+    /// The first tap of `pointer` at (`x`, 300), down at 0 and up at `up`: what it said, and the
+    /// arbiter holding it.
+    fn first_tap(pointer: Pointer, x: f32, up: f64) -> (Verdict, Arbiter) {
+        let mut arbiter = Arbiter::default();
+        let [d, u] = tap(pointer, x, 300.0);
+        assert_eq!(at(&mut arbiter, d, 0.0, &scene()), [Verdict::Nothing]);
+        let [got] = at(&mut arbiter, u, up, &scene())[..] else {
+            panic!()
+        };
+        (got, arbiter)
+    }
+
+    /// Rule 4 (c) since #217: an edge tap's turn waits for Rune's double-press window, then fires
+    /// on the `Tick` at its deadline, and not a moment before. The window runs from where Rune
+    /// counts a double press: a finger's release, a mouse's press. A click held down past the
+    /// window can't be the first of a double click: it turns at once.
+    #[test]
+    fn edge_tap_waits_for_the_double_tap_window() {
+        for (pointer, deadline) in [(Pointer::Touch, 0.6), (Pointer::Mouse, 0.5)] {
+            let (got, mut arbiter) = first_tap(pointer, 790.0, 0.1);
+            assert_eq!(got, Verdict::WakeAt(deadline), "{pointer:?}");
+            let tick = |t| Input::Tick { t };
+            assert_eq!(arbiter.step(tick(deadline - 0.001), &scene()), Verdict::Nothing);
+            assert_eq!(arbiter.step(tick(deadline), &scene()), Verdict::Turn(1), "{pointer:?}");
+            assert_eq!(
+                arbiter.step(tick(deadline + 1.0), &scene()),
+                Verdict::Nothing,
+                "fired once"
+            );
+        }
+        // The window is the scene's, Rune's.
+        let mut arbiter = Arbiter::default();
+        let long = Scene {
+            double_press: 0.8,
+            ..scene()
+        };
+        let [d, u] = tap(Pointer::Touch, 10.0, 300.0);
+        arbiter.step(d, &long);
+        assert_eq!(arbiter.step(u, &long), Verdict::WakeAt(0.8));
+        let (got, _) = first_tap(Pointer::Mouse, 790.0, 0.5);
+        assert_eq!(got, Verdict::Turn(1), "a click held 0.5 s");
+    }
+
+    /// Rule 3 since #217: a second tap within Rune's window and multi-tap slop of the held one is
+    /// a double tap: the held turn is dropped and the second tap means nothing (Rune selects the
+    /// word under it). A finger's slop is 40 pt between the lifts, and the second lift decides
+    /// it; a mouse's is 4 pt along each axis between the presses, and the second press decides it.
+    #[test]
+    fn second_tap_in_window_drops_held_turn() {
+        // A finger: 0.5 s after the first lift, 39 pt away, the second lift pairs.
+        let (_, mut arbiter) = first_tap(Pointer::Touch, 790.0, 0.1);
+        assert_eq!(
+            at(&mut arbiter, down(Pointer::Touch, 762.0, 326.0), 0.45, &scene()),
+            [Verdict::Nothing]
+        );
+        assert_eq!(at(&mut arbiter, up(762.0, 326.0), 0.6, &scene()), [Verdict::Nothing]);
+        assert!(!arbiter.holding());
+        assert_eq!(arbiter.step(Input::Tick { t: 1.0 }, &scene()), Verdict::Nothing);
+        // Rune measures from where the first finger lifted, not where it went down: a first tap
+        // that drifted 8 pt left pairs with a second 37 pt from its lift (45 from its press).
+        let mut arbiter = Arbiter::default();
+        arbiter.step(down(Pointer::Touch, 790.0, 300.0), &scene());
+        assert_eq!(
+            at(&mut arbiter, up(782.0, 300.0), 0.1, &scene()),
+            [Verdict::WakeAt(0.6)]
+        );
+        arbiter.step(down(Pointer::Touch, 745.0, 300.0), &scene());
+        assert_eq!(at(&mut arbiter, up(745.0, 300.0), 0.3, &scene()), [Verdict::Nothing]);
+        // A mouse: the second press 0.5 s after the first, 4 pt off along each axis, pairs.
+        let (_, mut arbiter) = first_tap(Pointer::Mouse, 790.0, 0.1);
+        let second = at(&mut arbiter, down(Pointer::Mouse, 786.0, 304.0), 0.5, &scene());
+        assert_eq!(second, [Verdict::Nothing]);
+        assert!(!arbiter.holding());
+        // Its release is no tap: a selection (Rune's word), not a second turn.
+        assert_eq!(at(&mut arbiter, up(786.0, 304.0), 0.55, &scene()), [Verdict::Nothing]);
+        assert_eq!(arbiter.step(Input::Tick { t: 1.0 }, &scene()), Verdict::Nothing);
+    }
+
+    /// A second tap outside Rune's slop, or after its window, isn't a double tap: the held turn
+    /// fires first, and the second tap is judged on its own (an edge tap waits in turn).
+    #[test]
+    fn second_tap_outside_slop_fires_held_turn() {
+        let fire = Verdict::Fire { turn: 1, land: false };
+        // A finger 41 pt away, and one in the same place lifting just after the window.
+        for (x, lift) in [(749.0, 0.3), (790.0, 0.61)] {
+            let (_, mut arbiter) = first_tap(Pointer::Touch, 790.0, 0.1);
+            assert_eq!(
+                at(&mut arbiter, down(Pointer::Touch, x, 300.0), 0.2, &scene()),
+                [Verdict::Nothing]
+            );
+            let got = at(&mut arbiter, up(x, 300.0), lift, &scene());
+            assert_eq!(got, [fire, Verdict::WakeAt(lift + 0.5)], "{x} at {lift}");
+        }
+        // A mouse 4.5 pt away, and one in the same place just after the window.
+        for (x, press) in [(785.5, 0.2), (790.0, 0.51)] {
+            let (_, mut arbiter) = first_tap(Pointer::Mouse, 790.0, 0.1);
+            let got = at(&mut arbiter, down(Pointer::Mouse, x, 300.0), press, &scene());
+            assert_eq!(got, [fire, Verdict::Nothing], "{x} at {press}");
+            let release = at(&mut arbiter, up(x, 300.0), press + 0.05, &scene());
+            assert_eq!(release, [Verdict::WakeAt(press + 0.5)], "{x} at {press}");
+        }
+        // A tap in the centre fires it too, and is nothing itself; one at the other edge turns back.
+        let (_, mut arbiter) = first_tap(Pointer::Touch, 790.0, 0.1);
+        arbiter.step(down(Pointer::Touch, 400.0, 300.0), &scene());
+        assert_eq!(
+            at(&mut arbiter, up(400.0, 300.0), 0.2, &scene()),
+            [fire, Verdict::Nothing]
+        );
+    }
+
+    /// Rule 4 (b): a link tap follows at once, never waiting, and holds nothing.
+    #[test]
+    fn link_tap_does_not_wait() {
+        for pointer in [Pointer::Mouse, Pointer::Touch] {
+            let mut arbiter = Arbiter::default();
+            arbiter.step(down(pointer, 790.0, 300.0), &scene());
+            assert_eq!(arbiter.step(on_link(), &scene()), Verdict::FollowLink(LINK));
+            assert!(!arbiter.holding(), "{pointer:?}");
+        }
+        // A link tapped while an edge tap waits fires the edge tap's turn first, then follows.
+        let (_, mut arbiter) = first_tap(Pointer::Touch, 790.0, 0.1);
+        arbiter.step(down(Pointer::Touch, 400.0, 100.0), &scene());
+        let got = at(&mut arbiter, on_link(), 0.2, &scene());
+        assert_eq!(got, [Verdict::Fire { turn: 1, land: false }, Verdict::FollowLink(LINK)]);
+        // A finger's second tap of a double tap, landing on a link near the first, is the double
+        // tap's (Rune selects there): nothing follows, nothing turns.
+        let (_, mut arbiter) = first_tap(Pointer::Touch, 790.0, 0.1);
+        arbiter.step(down(Pointer::Touch, 780.0, 310.0), &scene());
+        assert_eq!(at(&mut arbiter, on_link(), 0.3, &scene()), [Verdict::Nothing]);
+        assert!(!arbiter.holding());
+    }
+
+    /// Rule 4 (d): a centre tap means nothing, at once: it holds nothing, and nothing fires later.
+    #[test]
+    fn centre_tap_does_not_wait() {
+        for pointer in [Pointer::Mouse, Pointer::Touch] {
+            let (got, mut arbiter) = first_tap(pointer, 400.0, 0.1);
+            assert_eq!(got, Verdict::Nothing);
+            assert!(!arbiter.holding(), "{pointer:?}");
+            assert_eq!(arbiter.step(Input::Tick { t: 1.0 }, &scene()), Verdict::Nothing);
+        }
+    }
+
+    /// A turn key while a tap waits: the tap's turn fires first, sliding (a key never drags the
+    /// strip), then the key turns. A sideways wheel the same, but landed: it may drag the strip.
+    /// A vertical wheel leaves the tap waiting.
+    #[test]
+    fn turn_key_fires_held_tap_first() {
+        let (_, mut arbiter) = first_tap(Pointer::Mouse, 10.0, 0.1);
+        let got = at(&mut arbiter, Input::TurnKey(1), 0.2, &scene());
+        assert_eq!(got, [Verdict::Fire { turn: -1, land: false }, Verdict::Turn(1)]);
+        assert_eq!(arbiter.step(Input::Tick { t: 1.0 }, &scene()), Verdict::Nothing);
+
+        let (_, mut arbiter) = first_tap(Pointer::Mouse, 790.0, 0.1);
+        let vertical = wheel(0.0, -50.0, Phase::Moved, false, 0.2);
+        assert_eq!(at(&mut arbiter, vertical, 0.2, &scene()), [Verdict::Declined]);
+        assert!(arbiter.holding());
+        let sideways = wheel(-50.0, 0.0, Phase::Moved, false, 0.3);
+        let got = at(&mut arbiter, sideways, 0.3, &scene());
+        assert_eq!(got, [Verdict::Fire { turn: 1, land: true }, Verdict::Turn(1)]);
+    }
+
+    /// A finger swipe starting while a tap waits: the tap's turn first, landed, then the swipe
+    /// moves the new page from its rest (`swipe_during_wait_turns_twice`).
+    #[test]
+    fn swipe_fires_held_tap_landed() {
+        let (_, mut arbiter) = first_tap(Pointer::Touch, 790.0, 0.1);
+        arbiter.step(down(Pointer::Touch, 600.0, 300.0), &scene());
+        assert!(arbiter.holding(), "a finger's press decides nothing yet");
+        let got = at(&mut arbiter, drag(590.0, 300.0, 0.2), 0.2, &scene());
+        assert_eq!(
+            got,
+            [Verdict::Fire { turn: 1, land: true }, Verdict::Strip { offset: 0.0 }]
+        );
+    }
+
+    /// A tap of `pointer` at (`x`, 300): pressed at `t`, released 0.05 s later. Every verdict.
+    fn tap_at(arbiter: &mut Arbiter, pointer: Pointer, x: f32, t: f64, scene: &Scene) -> Vec<Verdict> {
+        let mut got = at(arbiter, down(pointer, x, 300.0), t, scene);
+        got.extend(at(arbiter, up(x, 300.0), t + 0.05, scene));
+        got
+    }
+
+    /// Rune counts every press towards a double press, not only an edge tap's (#226's review): a
+    /// centre tap then an edge tap across the zone's line within the slop is Rune's double press
+    /// (it selects the word), so the edge tap never turns.
+    #[test]
+    fn centre_then_edge_tap_is_a_double_tap() {
+        // The centre ends at x = 640. A finger 30 pt apart; a mouse 4 pt.
+        for (pointer, from, to) in [(Pointer::Touch, 625.0, 655.0), (Pointer::Mouse, 638.0, 642.0)] {
+            let mut arbiter = Arbiter::default();
+            assert_eq!(
+                tap_at(&mut arbiter, pointer, from, 0.0, &scene()),
+                [Verdict::Nothing, Verdict::Nothing]
+            );
+            let second = tap_at(&mut arbiter, pointer, to, 0.2, &scene());
+            assert_eq!(second, [Verdict::Nothing, Verdict::Nothing], "{pointer:?}");
+            assert!(!arbiter.holding(), "{pointer:?}");
+            // After the window, the same edge tap is a first press again, and waits.
+            let later = tap_at(&mut arbiter, pointer, to, 2.0, &scene());
+            assert!(
+                matches!(later[..], [Verdict::Nothing, Verdict::WakeAt(_)]),
+                "{pointer:?}: {later:?}"
+            );
+        }
+    }
+
+    /// With text selected, a quick pair of taps on an edge word: the first clears the selection,
+    /// and the second pairs with it, as Rune counts it (it selects the word): no turn, now or later.
+    #[test]
+    fn tap_that_cleared_counts_for_a_double_tap() {
+        let selected = Scene {
+            selection: true,
+            ..scene()
+        };
+        for pointer in [Pointer::Touch, Pointer::Mouse] {
+            let mut arbiter = Arbiter::default();
+            let first = tap_at(&mut arbiter, pointer, 790.0, 0.0, &selected);
+            assert_eq!(first[1], Verdict::ClearSelection, "{pointer:?}");
+            assert_eq!(tap_at(&mut arbiter, pointer, 790.0, 0.2, &scene())[1], Verdict::Nothing);
+            assert!(!arbiter.holding(), "{pointer:?}");
+            assert_eq!(arbiter.step(Input::Tick { t: 2.0 }, &scene()), Verdict::Nothing);
+        }
+    }
+
+    /// Four quick taps on an edge word, as Rune runs them: the first waits, the second pairs (the
+    /// word), the third clears it (rule 4 (a), the word was selected as it went down; Rune selects
+    /// the paragraph under it, which the clear takes), the fourth carries on the run (Rune's
+    /// paragraph again): never a turn.
+    #[test]
+    fn four_quick_taps_never_turn() {
+        let selected = Scene {
+            selection: true,
+            ..scene()
+        };
+        for pointer in [Pointer::Touch, Pointer::Mouse] {
+            let mut arbiter = Arbiter::default();
+            let got: Vec<Verdict> = [(0.0, scene()), (0.15, scene()), (0.3, selected), (0.45, scene())]
+                .into_iter()
+                .flat_map(|(t, sc)| tap_at(&mut arbiter, pointer, 790.0, t, &sc))
+                .collect();
+            let wait = Verdict::WakeAt(if pointer == Pointer::Touch { 0.55 } else { 0.5 });
+            let nothing = Verdict::Nothing;
+            assert_eq!(
+                got,
+                [
+                    nothing,
+                    wait,
+                    nothing,
+                    nothing,
+                    nothing,
+                    Verdict::ClearSelection,
+                    nothing,
+                    nothing
+                ],
+                "{pointer:?}"
+            );
+            assert!(!arbiter.holding(), "{pointer:?}");
+        }
+    }
+
+    /// A mouse press off the page (the chrome's Close, the ToC button) can't be Rune's second
+    /// click of a page click, and it doesn't fire a held turn either (#226's review: Close would
+    /// close the book a page on). It leaves the turn to the surface's drop, Close's, or its
+    /// deadline; and the next page click isn't paired with the click before it.
+    #[test]
+    fn press_off_the_page_leaves_held_turn() {
+        let (_, mut arbiter) = first_tap(Pointer::Mouse, 790.0, 0.1);
+        assert_eq!(
+            at(&mut arbiter, down(Pointer::Mouse, 790.0, -20.0), 0.2, &scene()),
+            [Verdict::Nothing]
+        );
+        assert!(arbiter.holding());
+        assert_eq!(arbiter.step(Input::Tick { t: 0.5 }, &scene()), Verdict::Turn(1));
+        // A click back on the same edge spot right after a press off the page isn't Rune's double
+        // click (the press between ended the run): the held turn fires, and this one waits.
+        let (_, mut arbiter) = first_tap(Pointer::Mouse, 790.0, 0.1);
+        at(&mut arbiter, down(Pointer::Mouse, 790.0, -20.0), 0.15, &scene());
+        let fire = Verdict::Fire { turn: 1, land: false };
+        let got = tap_at(&mut arbiter, Pointer::Mouse, 790.0, 0.2, &scene());
+        assert_eq!(got, [fire, Verdict::Nothing, Verdict::WakeAt(0.7)]);
+    }
+
+    /// A surface opening over the page (the ToC, the panel) drops a held turn: the next input or
+    /// tick, with the surface open, lets it go, and it never fires, even once the surface closes.
+    #[test]
+    fn surface_drops_held_tap() {
+        let toc = Scene {
+            surface_holds_keys: true,
+            ..scene()
+        };
+        let (_, mut arbiter) = first_tap(Pointer::Touch, 790.0, 0.1);
+        assert_eq!(arbiter.step(Input::Tick { t: 0.2 }, &toc), Verdict::Nothing);
+        assert!(!arbiter.holding());
+        assert_eq!(arbiter.step(Input::Tick { t: 1.0 }, &scene()), Verdict::Nothing);
+        // A window move doesn't: the tap was whole before it.
+        let (_, mut arbiter) = first_tap(Pointer::Mouse, 790.0, 0.1);
+        arbiter.step(Input::WindowAt([0.0, 0.0]), &scene());
+        arbiter.step(Input::WindowAt([300.0, 100.0]), &scene());
+        assert_eq!(arbiter.step(Input::Tick { t: 0.5 }, &scene()), Verdict::Turn(1));
     }
 
     /// Link region 2 of the first page of spine item 1.
@@ -1100,7 +1674,7 @@ mod tests {
     #[test]
     fn link_tap_with_selection_clears() {
         let selected = Scene {
-            text_selected: true,
+            selection: true,
             ..scene()
         };
         for pointer in [Pointer::Mouse, Pointer::Touch] {
@@ -1111,10 +1685,14 @@ mod tests {
                 Verdict::ClearSelection,
                 "{pointer:?}"
             );
-            assert_eq!(arbiter.step(down(pointer, 400.0, 300.0), &scene()), Verdict::Nothing);
+            // A second later, so it isn't the second press of a double press.
             assert_eq!(
-                arbiter.step(on_link(), &scene()),
-                Verdict::FollowLink(LINK),
+                at(&mut arbiter, down(pointer, 400.0, 300.0), 1.0, &scene()),
+                [Verdict::Nothing]
+            );
+            assert_eq!(
+                at(&mut arbiter, on_link(), 1.1, &scene()),
+                [Verdict::FollowLink(LINK)],
                 "{pointer:?}"
             );
         }
@@ -1348,7 +1926,7 @@ mod tests {
     #[test]
     fn selection_vetoes_swipe() {
         let selected = Scene {
-            text_selected: true,
+            selection: true,
             ..scene()
         };
         let mut arbiter = Arbiter::default();

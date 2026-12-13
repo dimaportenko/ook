@@ -58,9 +58,23 @@ fn key(rt: &mut Rt, key: Key) {
     });
 }
 
-/// A finger down and up at (`x`, `y`), a frame apart. The release is heard on the next frame.
-/// A tap's times aren't read.
+/// A finger down and up at (`x`, `y`), a frame apart, then 120 Hz frames until an edge tap's
+/// turn has waited out the double-press window (#217): the last frame run is the one that
+/// accepts the turn, as the release's frame did before the wait. A tap's times aren't read.
 fn touch_tap(rt: &mut Rt, x: f32, y: f32) {
+    quick_tap(rt, x, y);
+    rt.frame(FRAME);
+    for _ in 0..120 {
+        if !testing::tap_waiting(rt) {
+            return;
+        }
+        rt.frame(FRAME);
+    }
+    panic!("the tap's turn waited a virtual second");
+}
+
+/// A finger down and up at (`x`, `y`), a frame apart. The release is heard on the next frame.
+fn quick_tap(rt: &mut Rt, x: f32, y: f32) {
     rt.touch(1, TouchPhase::Started, x, y, 0.0);
     rt.frame(FRAME);
     rt.touch(1, TouchPhase::Ended, x, y, 0.0);
@@ -313,28 +327,32 @@ fn slide_frame(rt: &mut Rt) {
     settle_workers(rt);
 }
 
-/// Three quick edge taps glide three pages on, each retargeting the slide in flight, and no frame
-/// on the way shows a blank page: the strip never slides more than a page from the page on
-/// screen, and the pages either side are mounted.
+/// Quick edge taps glide pages on, each retargeting the slide in flight, and no frame on the way
+/// shows a blank page: the strip never slides more than a page from the page on screen, and the
+/// pages either side are mounted. Since #217 each tap's turn waits for the double-press window
+/// until the next tap fires it, so the taps land more than a double tap's slop apart (40 pt), or
+/// they'd be a double tap: four taps, of which the first three turn mid-flight, each as the next
+/// lands, and the fourth after its wait.
 #[test]
 fn retarget_mid_flight() {
     let mut rt = phone();
     let mut frame = 0;
-    for _ in 0..3 {
-        touch_tap(&mut rt, 380.0, 400.0);
+    for y in [250.0, 350.0, 450.0, 550.0] {
+        quick_tap(&mut rt, 380.0, y);
         for _ in 0..3 {
             slide_frame(&mut rt);
             assert_no_blank(&rt, [0.0, PHONE.0], frame);
             frame += 1;
         }
     }
-    while sliding(&rt) {
-        assert!(frame < 72, "it glided for {frame} frames");
+    assert_eq!(rt.state.book().unwrap().current(), 3, "the fourth tap waits");
+    while sliding(&rt) || testing::tap_waiting(&rt) {
+        assert!(frame < 144, "it glided for {frame} frames");
         slide_frame(&mut rt);
         assert_no_blank(&rt, [0.0, PHONE.0], frame);
         frame += 1;
     }
-    assert_eq!(rt.state.book().unwrap().current(), 3);
+    assert_eq!(rt.state.book().unwrap().current(), 4);
     assert_eq!(current_edge(&rt).1, 0.0);
 }
 

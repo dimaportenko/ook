@@ -197,6 +197,8 @@ pub(crate) fn show(s: &mut State) {
     // the worker commits only in `Book::poll`, so it was never the position and isn't lost.
     save_position(s);
     s.book = None;
+    // A tap's turn still waiting is the closed book's (#217): the next poll unwakes it.
+    s.gesture = crate::gesture::Arbiter::default();
     s.reading = None;
     s.launch = None;
     open_store(s);
