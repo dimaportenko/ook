@@ -22,9 +22,14 @@ device's dylib).
 
 A parse that reads every frame as 0 would pass, so it fails instead if no prologue matched at all,
 if no prologue matched the probe loop (frames over a page probe the stack, and the attach path has
-frames of 89 and 123 KB: without the pattern it reads 61 KB), or if the attach root's own frame is
-under `MIN_ROOT_FRAME` (5.8 KB at Rune 8aff10c, under 4 KB when the plain `sub sp` pattern stops
-matching: a format change in `llvm-objdump` shows up as a small frame).
+frames of 89 and 123 KB: without the pattern it reads 61 KB), if any frame whose prologue
+probes by pages (a `sub x9, sp, #n, lsl #12`) reads under a page (4096 bytes: a probing frame is at
+least that big, so a smaller read means the pattern's shift group broke, which alone would pass at
+57 KB), or if the attach root's own frame is
+under `MIN_ROOT_FRAME` (5.8 KB at Rune 8aff10c, only 1.8 KB above the 4 KB floor: a Rune change
+that shrinks it further trips the floor loudly, not silently, and the floor then wants a look;
+under 4 KB also when the plain `sub sp` pattern stops matching: a format change in `llvm-objdump`
+shows up as a small frame).
 
 Usage: scripts/ios-stack-frames.py [libook_ios.a]
 Default: the simulator Debug build `just check` makes; its frames match the device's (same arch,
@@ -38,6 +43,7 @@ import sys
 import tempfile
 
 KB = 1024
+PAGE = 4096
 # Per root, the deepest chain's sum. Half the 1 MB main thread: UIKit and the scene delegate sit
 # under the root, Rune's view step between, and Rune's own frames (uncounted) above.
 BUDGET = 512 * KB
@@ -84,9 +90,10 @@ def disassemble(lib):
 
 def frames_and_calls(asm):
     """Each function's prologue reservation in bytes, the functions it calls, and whether any
-    prologue probed the stack."""
+    prologue probed the stack, and which functions probed."""
     frame, calls = {}, {}
     any_probe = False
+    probing = set()
     name, insns, probed = None, 0, False
     symbols = {}
     for line in asm.splitlines():
@@ -119,12 +126,16 @@ def frames_and_calls(asm):
         if m := PROBE.search(line):
             frame[name] += int(m.group(1), 16) * (4096 if m.group(2) else 1)
             probed = any_probe = True
+            # A probe with no shift (`sub x9, sp, #0x40`) is a stack realignment, not a page probe
+            # (the simd masks in ook-core have them): only a shifted one is a probing frame.
+            if "lsl" in line:
+                probing.add(name)
         elif m := SUB_SP.search(line):
             if not (probed and m.group(2)):
                 frame[name] += int(m.group(1), 16) * (4096 if m.group(2) else 1)
         elif m := PUSH.search(line):
             frame[name] += int(m.group(1), 16)
-    return frame, calls, any_probe
+    return frame, calls, any_probe, probing
 
 
 def deepest(root, frame, calls):
@@ -149,13 +160,21 @@ def main():
     lib = sys.argv[1] if len(sys.argv) > 1 else "target/aarch64-apple-ios-sim/debug/libook_ios.a"
     if not os.path.isfile(lib):
         sys.exit(f"ios-stack-frames: no {lib}; build it with cargo build -p ook-ios --target aarch64-apple-ios-sim")
-    frame, calls, any_probe = frames_and_calls(disassemble(os.path.abspath(lib)))
+    frame, calls, any_probe, probing = frames_and_calls(disassemble(os.path.abspath(lib)))
     failed = False
     if not any(frame.values()):
         print("ios-stack-frames: no function prologue matched: has llvm-objdump's output format changed?", file=sys.stderr)
         sys.exit(1)
     if not any_probe:
         print("ios-stack-frames: no prologue probed the stack: has llvm-objdump's output format changed?", file=sys.stderr)
+        sys.exit(1)
+    small = sorted(f for f in probing if frame[f] < PAGE)
+    if small:
+        print(
+            f"ios-stack-frames: {len(small)} frames probed the stack but read under {PAGE} bytes "
+            f"(a probing frame is at least a page: has the probe pattern's shift group broken?), first {small[0]}: {frame[small[0]]} bytes",
+            file=sys.stderr,
+        )
         sys.exit(1)
     for label, (pattern, floor) in ROOTS.items():
         found = [f for f in frame if pattern.search(f)]

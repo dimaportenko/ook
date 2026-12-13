@@ -1028,9 +1028,9 @@ fn jumps_after_an_assistive_turn_let_go_of_its_focus() {
 }
 
 /// A right-click on the page (its release is never the page's), then VoiceOver's activation of a
-/// link: it follows, with text selected at the right-click too. Rune says a mouse pressed a link
-/// (`Tx::press_activation`), so a mouse press left open doesn't make the activation its tap
-/// (#230's review).
+/// link: it follows, with text selected at the right-click too. Rune gives a link press from a
+/// pointer its point (`Tx::press_point`), so a mouse press left open doesn't make the activation
+/// its tap (#230's review).
 #[test]
 fn activation_after_a_right_click_follows() {
     let mut rt = fixture_at("links.epub", LINKS_CHAPTER_1);
