@@ -483,6 +483,16 @@ pub fn tap_waiting(rt: &Runtime<State>) -> bool {
     rt.state.gesture.holding()
 }
 
+/// Whether the page on screen's paragraphs and headings carry VoiceOver's "Next page" and
+/// "Previous page" as well as its document (#220; on in the apps): `just perf` times the tree with
+/// and without them. The next view takes it.
+pub fn paragraph_turn_actions(rt: &mut Runtime<State>, on: bool) {
+    rt.update(|s, tx| {
+        s.paragraph_turns = on;
+        tx.instant();
+    });
+}
+
 /// Whether the page strip is sliding (#135): springing, or about to.
 pub fn sliding(rt: &Runtime<State>) -> bool {
     rt.state.strip.sliding()

@@ -39,7 +39,8 @@
 //!    cancel, settles the strip ([`Verdict::Settle`]) by [`commit`]. A finger held still for
 //!    Rune's long press is a selection, and Rune never gives the strip its drag after that (its
 //!    touch machine sends the rest of the sequence nowhere): rule 3.
-//! 6. **Turn keys turn** unless a surface holds the keyboard.
+//! 6. **Turn keys turn** unless a surface holds the keyboard, and so do **assistive turns**
+//!    ([`Input::A11yTurn`], #220: VoiceOver's "Next page" and "Previous page").
 //!
 //!    **Wheel and trackpad (macOS, #138)** are rule 6's other rows: a phased two-finger swipe
 //!    drags the strip and its release is decided by [`commit`] too; its momentum is nothing; a
@@ -69,7 +70,7 @@ const TOUCH_MULTI_TAP_SLOP: f32 = 40.0;
 const EDGE_TAPS_WAIT: bool = true;
 /// The share of the page's width at either edge where a tap turns the page (ook-reader's turn
 /// zones). A tap in the centre between them means nothing (#198).
-const EDGE_ZONE: f32 = 0.2;
+pub(crate) const EDGE_ZONE: f32 = 0.2;
 /// How far a swipe has to go sideways to turn when it's let go (ook-reader's `SWIPE_MIN_PX`).
 const SWIPE_MIN: f32 = 40.0;
 /// How fast a release has to move sideways, in points per second, to turn however short the
@@ -133,6 +134,12 @@ pub(crate) enum Input {
     WindowAt([f32; 2]),
     /// A page-turn key: a page forward (1) or back (-1).
     TurnKey(isize),
+    /// An assistive turn (#220): a page forward (1) or back (-1) from the page's "Next page" and
+    /// "Previous page" accessibility actions, or a turn button's. Rule 6 as a turn key: it fires a
+    /// held tap first, turns unless a surface holds the keyboard, and is no tap (no wait, no
+    /// selection rule). The adapter tells it from a key's turn only after the verdict: it moves
+    /// the focus to the new page.
+    A11yTurn(isize),
     /// A wheel or trackpad delta (macOS, #138), in points, positive moving the content right and
     /// down (the fingers' direction). A trackpad gives phases (`Began`, `Moved`, `Ended`, then
     /// `momentum` events for the coast); a mouse wheel gives only `Moved`, with no `Began` first.
@@ -583,13 +590,14 @@ impl Arbiter {
                 }
                 Verdict::Nothing
             }
-            // A turn key while a tap waits: the tap's turn first (a surface open has dropped it).
-            Input::TurnKey(_) if let Some(held) = self.held.take() => Verdict::Fire {
+            // A turn key or an assistive turn while a tap waits: the tap's turn first (a surface
+            // open has dropped it).
+            Input::TurnKey(_) | Input::A11yTurn(_) if let Some(held) = self.held.take() => Verdict::Fire {
                 turn: held.turn,
                 land: false,
             },
-            Input::TurnKey(delta) if !scene.surface_holds_keys => Verdict::Turn(delta),
-            Input::TurnKey(_) => Verdict::Nothing,
+            Input::TurnKey(delta) | Input::A11yTurn(delta) if !scene.surface_holds_keys => Verdict::Turn(delta),
+            Input::TurnKey(_) | Input::A11yTurn(_) => Verdict::Nothing,
             // A sideways wheel or trackpad while a tap waits: the tap's turn first, landed, as the
             // swipe may drag the strip (a vertical one or a coast isn't a turn, and leaves it).
             Input::Wheel { dx, dy, momentum, .. } if !momentum && dx.abs() > dy.abs() && self.held.is_some() => {
@@ -1493,6 +1501,30 @@ mod tests {
         let sideways = wheel(-50.0, 0.0, Phase::Moved, false, 0.3);
         let got = at(&mut arbiter, sideways, 0.3, &scene());
         assert_eq!(got, [Verdict::Fire { turn: 1, land: true }, Verdict::Turn(1)]);
+    }
+
+    /// An assistive turn (#220: a page's "Next page" action, a turn button) is rule 6's, as a turn
+    /// key is: it fires a held tap first, then turns at once (it's no tap: no wait), and does
+    /// nothing while a surface holds the keyboard. Text selected doesn't stop it (rule 4 (a) is a
+    /// tap's; the turn clears the selection).
+    #[test]
+    fn assistive_turn_is_rule_six() {
+        let (_, mut arbiter) = first_tap(Pointer::Touch, 790.0, 0.1);
+        let got = at(&mut arbiter, Input::A11yTurn(-1), 0.2, &scene());
+        assert_eq!(got, [Verdict::Fire { turn: 1, land: false }, Verdict::Turn(-1)]);
+        assert_eq!(arbiter.step(Input::Tick { t: 1.0 }, &scene()), Verdict::Nothing);
+
+        let toc = Scene {
+            surface_holds_keys: true,
+            ..scene()
+        };
+        assert_eq!(verdict(&[Input::A11yTurn(1)], &toc), Verdict::Nothing);
+        let selected = Scene {
+            selection: true,
+            ..scene()
+        };
+        assert_eq!(verdict(&[Input::A11yTurn(1)], &selected), Verdict::Turn(1));
+        assert_eq!(verdict(&[Input::A11yTurn(-1)], &scene()), Verdict::Turn(-1));
     }
 
     /// A finger swipe starting while a tap waits: the tap's turn first, landed, then the swipe

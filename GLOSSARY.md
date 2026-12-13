@@ -71,11 +71,11 @@ What a **pointer sequence** on the **page** means to the reader: a **tap**, a **
 _Avoid_: Interaction, input
 
 **Tap**:
-A **pointer sequence** that ends close to where it started, before it would become a long press. A mouse click is a tap. It goes to the first of: clearing a selection, a **link region**, an **edge zone**, the centre.
+A **pointer sequence** that ends close to where it started, before it would become a long press. A mouse click is a tap. It goes to the first of: clearing a **selection**, a **link region**, an **edge zone**, the centre. A tap in an edge zone waits for the double-tap window before it turns, in case it's the first of a double tap (#217).
 _Avoid_: Click (a click is the mouse's tap), press
 
 **Edge zone**:
-The outer ~20% of the **page**'s width on each side, where a **tap** asks for a **page turn** that way. A tap in the centre between them does nothing (#198).
+The outer ~20% of the **page**'s width on each side, where a **tap** asks for a **page turn** that way, once the double-tap window has passed with no second tap (#217). A tap in the centre between them does nothing (#198). A **turn button** sits over each for VoiceOver.
 _Avoid_: Turn zone, hotspot
 
 **Swipe**:
@@ -89,6 +89,14 @@ _Avoid_: Animation, transition, scroll
 **Selection gesture**:
 A **gesture** that selects text: a long press, a mouse drag, a double tap or double click, or dragging a selection handle. Once a sequence is one, it never becomes a **tap** or a **swipe**.
 _Avoid_: Selection drag
+
+**Selection**:
+The text marked on the **page** on screen, made by a **selection gesture** (or VoiceOver's caret), cleared by a **tap** or a **page turn**, and always on one page. What a **passage** is taken from.
+_Avoid_: Highlight, range
+
+**Turn button**:
+One of the two buttons VoiceOver reads around the **page**'s text, "Previous page" before it and "Next page" after it, that turn the page when activated. They sit over the **edge zones** for accessibility only and take no presses: a tap on one is the page's (#220).
+_Avoid_: Turn zone, hotspot
 
 **Window move**:
 The macOS **gesture** that moves the window from its top band. It is never also a **tap** on the **page** under it.

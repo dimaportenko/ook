@@ -1,0 +1,321 @@
+{
+  "bounds": [
+    0.0,
+    0.0,
+    800.0,
+    600.0
+  ],
+  "children": [
+    {
+      "bounds": [
+        0.0,
+        0.0,
+        800.0,
+        600.0
+      ],
+      "children": [
+        {
+          "actions": [
+            "click"
+          ],
+          "bounds": [
+            0.0,
+            28.0,
+            800.0,
+            44.0
+          ],
+          "children": [
+            {
+              "actions": [
+                "click",
+                "focus"
+              ],
+              "bounds": [
+                4.0,
+                32.0,
+                36.0,
+                36.0
+              ],
+              "key": "chrome-close",
+              "name": "Close book",
+              "role": "button"
+            },
+            {
+              "bounds": [
+                44.0,
+                40.6,
+                628.1,
+                18.8
+              ],
+              "key": "chapter-label",
+              "name": "II. THE RED-HEADED LEAGUE",
+              "role": "label"
+            },
+            {
+              "bounds": [
+                720.0,
+                32.0,
+                36.0,
+                36.0
+              ],
+              "children": [
+                {
+                  "actions": [
+                    "click",
+                    "focus",
+                    "expand"
+                  ],
+                  "bounds": [
+                    720.0,
+                    32.0,
+                    36.0,
+                    36.0
+                  ],
+                  "key": "chrome-settings",
+                  "name": "Reading settings",
+                  "role": "button",
+                  "states": [
+                    "collapsed"
+                  ]
+                }
+              ],
+              "key": "reading-settings-trigger",
+              "role": "group"
+            },
+            {
+              "bounds": [
+                760.0,
+                32.0,
+                36.0,
+                36.0
+              ],
+              "children": [
+                {
+                  "actions": [
+                    "click",
+                    "focus",
+                    "expand"
+                  ],
+                  "bounds": [
+                    760.0,
+                    32.0,
+                    36.0,
+                    36.0
+                  ],
+                  "key": "chrome-toc",
+                  "name": "Table of contents",
+                  "role": "button",
+                  "states": [
+                    "collapsed"
+                  ]
+                }
+              ],
+              "key": "toc-trigger",
+              "role": "group"
+            }
+          ],
+          "key": "chrome",
+          "role": "toolbar"
+        },
+        {
+          "actions": [
+            "click"
+          ],
+          "bounds": [
+            0.0,
+            72.0,
+            160.0,
+            528.0
+          ],
+          "key": "turn-previous",
+          "name": "Previous page",
+          "role": "button"
+        },
+        {
+          "actions": [
+            "click",
+            "focus",
+            "custom-action",
+            "set-text-selection"
+          ],
+          "bounds": [
+            0.0,
+            72.0,
+            800.0,
+            528.0
+          ],
+          "children": [
+            {
+              "actions": [
+                "custom-action"
+              ],
+              "bounds": [
+                0.0,
+                72.0,
+                800.0,
+                160.4
+              ],
+              "customActions": [
+                {
+                  "description": "Next page",
+                  "id": 1112806980
+                },
+                {
+                  "description": "Previous page",
+                  "id": 50142212
+                }
+              ],
+              "key": "text-1-0",
+              "name": "“Try the settee,” said Holmes, relapsing into his armchair and putting his fingertips together, as was his custom when in judicial moods. “I know, my dear Watson, that you share my love of all that is bizarre and outside the conventions and humdrum routine of everyday life. You have shown your relish for it by the enthusiasm which has prompted you to chronicle, and, if you will excuse my saying so, somewhat to embellish so many of my own little adventures.”",
+              "role": "paragraph"
+            },
+            {
+              "actions": [
+                "custom-action"
+              ],
+              "bounds": [
+                0.0,
+                232.4,
+                800.0,
+                26.4
+              ],
+              "customActions": [
+                {
+                  "description": "Next page",
+                  "id": 1112806980
+                },
+                {
+                  "description": "Previous page",
+                  "id": 50142212
+                }
+              ],
+              "key": "text-1-1",
+              "name": "“Your cases have indeed been of the greatest interest to me,” I observed.",
+              "role": "paragraph"
+            },
+            {
+              "actions": [
+                "custom-action"
+              ],
+              "bounds": [
+                0.0,
+                258.8,
+                800.0,
+                93.6
+              ],
+              "customActions": [
+                {
+                  "description": "Next page",
+                  "id": 1112806980
+                },
+                {
+                  "description": "Previous page",
+                  "id": 50142212
+                }
+              ],
+              "key": "text-1-2",
+              "name": "“You will remember that I remarked the other day, just before we went into the very simple problem presented by Miss Mary Sutherland, that for strange effects and extraordinary combinations we must go to life itself, which is always far more daring than any effort of the imagination.”",
+              "role": "paragraph"
+            },
+            {
+              "actions": [
+                "custom-action"
+              ],
+              "bounds": [
+                0.0,
+                352.4,
+                800.0,
+                26.4
+              ],
+              "customActions": [
+                {
+                  "description": "Next page",
+                  "id": 1112806980
+                },
+                {
+                  "description": "Previous page",
+                  "id": 50142212
+                }
+              ],
+              "key": "text-1-3",
+              "name": "“A proposition which I took the liberty of doubting.”",
+              "role": "paragraph"
+            },
+            {
+              "actions": [
+                "custom-action"
+              ],
+              "bounds": [
+                0.0,
+                378.8,
+                800.0,
+                221.2
+              ],
+              "customActions": [
+                {
+                  "description": "Next page",
+                  "id": 1112806980
+                },
+                {
+                  "description": "Previous page",
+                  "id": 50142212
+                }
+              ],
+              "key": "text-1-4",
+              "name": "“You did, Doctor, but none the less you must come round to my view, for otherwise I shall keep on piling fact upon fact on you until your reason breaks down under them and acknowledges me to be right. Now, Mr. Jabez Wilson here has been good enough to call upon me this morning, and to begin a narrative which promises to be one of the most singular which I have listened to for some time. You have heard me remark that the strangest and most unique things are very often connected not with the larger but with the smaller crimes, and occasionally, indeed, where there is room for doubt whether any positive crime has been committed. As far as I have heard, it is ",
+              "role": "paragraph"
+            }
+          ],
+          "customActions": [
+            {
+              "description": "Next page",
+              "id": 1112806980
+            },
+            {
+              "description": "Previous page",
+              "id": 50142212
+            }
+          ],
+          "key": "page-1",
+          "name": "Page 2 of 37",
+          "role": "document",
+          "states": [
+            "focused",
+            "read-only"
+          ]
+        },
+        {
+          "actions": [
+            "click"
+          ],
+          "bounds": [
+            640.0,
+            72.0,
+            160.0,
+            528.0
+          ],
+          "key": "turn-next",
+          "name": "Next page",
+          "role": "button"
+        }
+      ],
+      "key": "book",
+      "role": "group"
+    },
+    {
+      "bounds": [
+        0.0,
+        0.0,
+        1.0,
+        1.0
+      ],
+      "name": "Page 2 of 37",
+      "role": "status",
+      "states": [
+        "live-polite"
+      ]
+    }
+  ],
+  "name": "Ook",
+  "role": "window"
+}
