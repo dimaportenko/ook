@@ -676,7 +676,7 @@ impl Book {
         let (page, layers) = (self.page(spot)?, self.layers(spot)?);
         let prefix = format!("text-{}-", crate::page_id(spot, spot));
         // Each selected text's layer, by the index in its key, with its selected bytes.
-        let selected = (selection.texts().iter().filter(|t| t.is_selected()))
+        let selected = (selection.texts().iter())
             .map(|t| {
                 let layer = t.key()?.strip_prefix(&prefix)?.parse::<usize>().ok()?;
                 Some((layers.texts.get(layer)?.start, t.range()))

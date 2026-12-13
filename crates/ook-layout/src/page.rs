@@ -128,7 +128,10 @@ impl Page {
 
     /// The last char before byte `at` of the text, as its anchor and its byte.
     fn char_before(&self, at: usize) -> Option<(TextAnchor, usize)> {
-        let s = self.segments.iter().rfind(|s| s.text.start < at && !s.text.is_empty())?;
+        let s = self
+            .segments
+            .iter()
+            .rfind(|s| s.text.start < at && !s.text.is_empty())?;
         let at = at.min(s.text.end);
         // The char's own start: the one before `at`.
         let at = self.text[..at].char_indices().next_back()?.0;
@@ -316,4 +319,3 @@ pub struct Segment {
     /// char here, and neither has the hyphen drawn at a soft-hyphen break, which isn't text.
     pub chars: Vec<usize>,
 }
-

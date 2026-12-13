@@ -428,7 +428,10 @@ fn selection_range_passes_an_image_only_line() {
         page.selection_anchors(wrap, page.text.len()),
         Some((anchor(&[1], 0), anchor(&[1], "After it.".len())))
     );
-    assert_eq!(page.selection_anchors(0, after).map(|(_, end)| end), Some(anchor(&[0], 17)));
+    assert_eq!(
+        page.selection_anchors(0, after).map(|(_, end)| end),
+        Some(anchor(&[0], 17))
+    );
     assert!(page.selection_anchors(0, page.text.len()).is_some());
 }
 

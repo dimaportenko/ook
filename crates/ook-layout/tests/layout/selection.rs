@@ -58,7 +58,10 @@ fn offset_maps_to_anchor_through_segments() {
     assert_eq!(range(page, "beta", "beta"), (anchor(&[1], 8), anchor(&[1], 12)));
     // One char is a range: `b` alone, from its anchor to the next one.
     let b = page.text.find("beta").unwrap();
-    assert_eq!(page.selection_anchors(b, b + 1), Some((anchor(&[1], 8), anchor(&[1], 9))));
+    assert_eq!(
+        page.selection_anchors(b, b + 1),
+        Some((anchor(&[1], 8), anchor(&[1], 9)))
+    );
     // Through the `em`'s collapsed double space (offsets 16 and 17 hold one space): the last `a`
     // is at 19, so the end after `ma` is 20.
     assert_eq!(range(page, "gam", "ma"), (anchor(&[1], 13), anchor(&[1], 20)));
@@ -90,8 +93,16 @@ fn range_skips_soft_breaks_and_drawn_hyphens() {
         let (b_start, _) = page.selection_anchors(b.text.start, b.text.end).unwrap();
         // The soft wrap between them isn't counted, either way round: starting on it starts at
         // the next line, ending after it ends at the line's last char.
-        assert_eq!(page.selection_anchors(a.text.end, b.text.end).unwrap().0, b_start, "line {line}");
-        assert_eq!(page.selection_anchors(a.text.start, b.text.start).unwrap().1, a_end, "line {line}");
+        assert_eq!(
+            page.selection_anchors(a.text.end, b.text.end).unwrap().0,
+            b_start,
+            "line {line}"
+        );
+        assert_eq!(
+            page.selection_anchors(a.text.start, b.text.start).unwrap().1,
+            a_end,
+            "line {line}"
+        );
         // Nothing falls between the lines: a wrap at a space ends after it, and a wrap at a soft
         // hyphen has no source char for its hyphen, drawn or not.
         assert_eq!(a_end, b_start, "line {line}");
