@@ -721,7 +721,10 @@ fn selection_menu_offers_copy() {
     let keyed = copy(&mut rt).expect("⌘C copies the selection");
     let book = rt.state.book().unwrap();
     let page = &book.pages()[book.current()];
-    let (from, to) = (page.text.find("Holmes pulled").unwrap(), page.text.find("Very much").unwrap());
+    let (from, to) = (
+        page.text.find("Holmes pulled").unwrap(),
+        page.text.find("Very much").unwrap(),
+    );
     assert!(
         page.soft_breaks.iter().any(|&b| (from..to).contains(&b)),
         "the selection crosses a line wrap"
