@@ -17,7 +17,12 @@ pub fn app() -> App<State> {
 /// The app over `data`, drawn with Rune's native Metal backend (#24: wgpu's start-up is slow on
 /// iOS).
 fn build(data: Option<ook_core::Config>) -> App<State> {
-    ook_ui::app(Services::library(data)).gpu_backend(GpuBackend::Metal)
+    let services = Services {
+        // The data-protection keychain, in the group the app's entitlement names (ADR-0007).
+        secrets: ook_ui::keychain::store(),
+        ..Services::library(data)
+    };
+    ook_ui::app(services).gpu_backend(GpuBackend::Metal)
 }
 
 #[cfg(target_os = "ios")]

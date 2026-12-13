@@ -1,0 +1,398 @@
+{
+  "bounds": [
+    0.0,
+    0.0,
+    800.0,
+    600.0
+  ],
+  "children": [
+    {
+      "bounds": [
+        0.0,
+        0.0,
+        800.0,
+        600.0
+      ],
+      "children": [
+        {
+          "bounds": [
+            0.0,
+            28.0,
+            800.0,
+            572.0
+          ],
+          "children": [
+            {
+              "bounds": [
+                0.0,
+                28.0,
+                800.0,
+                44.0
+              ],
+              "children": [
+                {
+                  "actions": [
+                    "click",
+                    "focus"
+                  ],
+                  "bounds": [
+                    8.0,
+                    32.0,
+                    36.0,
+                    36.0
+                  ],
+                  "key": "settings-back",
+                  "name": "Back to library",
+                  "role": "button"
+                },
+                {
+                  "bounds": [
+                    52.0,
+                    39.4,
+                    684.1,
+                    21.3
+                  ],
+                  "key": "settings-title",
+                  "level": 1,
+                  "name": "Settings",
+                  "role": "heading"
+                },
+                {
+                  "bounds": [
+                    744.1,
+                    43.8,
+                    39.9,
+                    12.5
+                  ],
+                  "key": "build-stamp",
+                  "name": "abc1234",
+                  "role": "label"
+                }
+              ],
+              "key": "settings-header",
+              "role": "group"
+            },
+            {
+              "bounds": [
+                0.0,
+                72.0,
+                800.0,
+                528.0
+              ],
+              "children": [
+                {
+                  "bounds": [
+                    16.0,
+                    72.0,
+                    224.0,
+                    528.0
+                  ],
+                  "children": [
+                    {
+                      "actions": [
+                        "click",
+                        "focus"
+                      ],
+                      "bounds": [
+                        16.0,
+                        72.0,
+                        224.0,
+                        44.0
+                      ],
+                      "key": "section-reader-theme",
+                      "name": "Reader theme",
+                      "role": "button"
+                    },
+                    {
+                      "actions": [
+                        "click",
+                        "focus"
+                      ],
+                      "bounds": [
+                        16.0,
+                        120.0,
+                        224.0,
+                        44.0
+                      ],
+                      "current": "page",
+                      "key": "section-ai",
+                      "name": "AI",
+                      "role": "button",
+                      "states": [
+                        "focused"
+                      ]
+                    },
+                    {
+                      "actions": [
+                        "click",
+                        "focus"
+                      ],
+                      "bounds": [
+                        16.0,
+                        168.0,
+                        224.0,
+                        44.0
+                      ],
+                      "key": "section-acknowledgements",
+                      "name": "Acknowledgements",
+                      "role": "button"
+                    }
+                  ],
+                  "key": "settings-sidebar",
+                  "name": "Settings sections",
+                  "role": "navigation"
+                },
+                {
+                  "actions": [
+                    "scroll-up",
+                    "scroll-down",
+                    "set-scroll-offset"
+                  ],
+                  "bounds": [
+                    256.0,
+                    72.0,
+                    528.0,
+                    528.0
+                  ],
+                  "children": [
+                    {
+                      "actions": [
+                        "scroll-into-view"
+                      ],
+                      "bounds": [
+                        272.0,
+                        72.0,
+                        420.0,
+                        165.3
+                      ],
+                      "children": [
+                        {
+                          "actions": [
+                            "scroll-into-view"
+                          ],
+                          "bounds": [
+                            272.0,
+                            72.0,
+                            420.0,
+                            41.0
+                          ],
+                          "key": "section-heading",
+                          "level": 2,
+                          "name": "AI",
+                          "role": "heading"
+                        },
+                        {
+                          "actions": [
+                            "scroll-into-view"
+                          ],
+                          "bounds": [
+                            272.0,
+                            121.0,
+                            420.0,
+                            116.3
+                          ],
+                          "children": [
+                            {
+                              "actions": [
+                                "scroll-into-view"
+                              ],
+                              "bounds": [
+                                272.0,
+                                121.0,
+                                420.0,
+                                116.3
+                              ],
+                              "children": [
+                                {
+                                  "actions": [
+                                    "scroll-into-view"
+                                  ],
+                                  "bounds": [
+                                    272.0,
+                                    121.0,
+                                    420.0,
+                                    29.3
+                                  ],
+                                  "key": "openai-heading",
+                                  "level": 3,
+                                  "name": "OpenAI",
+                                  "role": "heading"
+                                },
+                                {
+                                  "actions": [
+                                    "scroll-into-view"
+                                  ],
+                                  "bounds": [
+                                    272.0,
+                                    158.3,
+                                    420.0,
+                                    18.8
+                                  ],
+                                  "children": [
+                                    {
+                                      "actions": [
+                                        "scroll-into-view"
+                                      ],
+                                      "bounds": [
+                                        641.0,
+                                        158.3,
+                                        51.0,
+                                        18.8
+                                      ],
+                                      "key": "openai-key-status",
+                                      "name": "Not set",
+                                      "role": "label"
+                                    }
+                                  ],
+                                  "key": "openai-key-row",
+                                  "role": "group"
+                                },
+                                {
+                                  "actions": [
+                                    "scroll-into-view"
+                                  ],
+                                  "bounds": [
+                                    272.0,
+                                    185.0,
+                                    420.0,
+                                    28.0
+                                  ],
+                                  "children": [
+                                    {
+                                      "actions": [
+                                        "scroll-into-view"
+                                      ],
+                                      "bounds": [
+                                        272.0,
+                                        185.0,
+                                        353.6,
+                                        28.0
+                                      ],
+                                      "children": [
+                                        {
+                                          "actions": [
+                                            "scroll-into-view"
+                                          ],
+                                          "bounds": [
+                                            272.0,
+                                            185.0,
+                                            345.6,
+                                            28.0
+                                          ],
+                                          "children": [
+                                            {
+                                              "actions": [
+                                                "click",
+                                                "focus",
+                                                "set-value",
+                                                "replace-selected-text",
+                                                "scroll-into-view"
+                                              ],
+                                              "bounds": [
+                                                280.0,
+                                                191.0,
+                                                337.6,
+                                                16.0
+                                              ],
+                                              "description": "Not set",
+                                              "key": "input",
+                                              "name": "OpenAI API key",
+                                              "placeholder": "Paste your key",
+                                              "role": "password-input"
+                                            }
+                                          ],
+                                          "key": "value",
+                                          "role": "group"
+                                        }
+                                      ],
+                                      "key": "openai-key-field",
+                                      "role": "group"
+                                    },
+                                    {
+                                      "actions": [
+                                        "scroll-into-view"
+                                      ],
+                                      "bounds": [
+                                        633.6,
+                                        185.0,
+                                        58.4,
+                                        28.0
+                                      ],
+                                      "key": "openai-key-save",
+                                      "name": "Save",
+                                      "role": "button",
+                                      "states": [
+                                        "disabled"
+                                      ]
+                                    }
+                                  ],
+                                  "key": "openai-key-form",
+                                  "role": "group"
+                                },
+                                {
+                                  "actions": [
+                                    "scroll-into-view"
+                                  ],
+                                  "bounds": [
+                                    272.0,
+                                    221.0,
+                                    420.0,
+                                    16.3
+                                  ],
+                                  "key": "openai-note",
+                                  "name": "OpenAI keeps API requests for 30 days by default.",
+                                  "role": "label"
+                                }
+                              ],
+                              "key": "openai-group",
+                              "role": "group"
+                            }
+                          ],
+                          "key": "ai-groups",
+                          "role": "group"
+                        }
+                      ],
+                      "key": "section-content",
+                      "role": "group"
+                    }
+                  ],
+                  "key": "settings-section",
+                  "role": "scroll-view",
+                  "scroll": [
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "states": [
+                    "clips"
+                  ]
+                }
+              ],
+              "key": "settings-body",
+              "role": "group"
+            }
+          ],
+          "key": "settings",
+          "name": "Settings",
+          "role": "main"
+        }
+      ],
+      "key": "settings-screen",
+      "role": "group"
+    },
+    {
+      "bounds": [
+        0.0,
+        0.0,
+        1.0,
+        1.0
+      ],
+      "role": "status",
+      "states": [
+        "live-polite"
+      ]
+    }
+  ],
+  "name": "Ook",
+  "role": "window"
+}

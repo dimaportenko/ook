@@ -5,7 +5,9 @@
 //! Its sections are ook-reader's (`settings_screen.rs`, decision 6 on #201): "Reader theme", the
 //! same controls the "Aa" panel has, as one component ([`panel::controls`](crate::panel)), so a
 //! change applies and is saved exactly as from the panel; and "Acknowledgements" (#170), the
-//! generated third-party notices. Slice 10 adds "AI" between them. On a wide window the sections
+//! generated third-party notices. Slice 10 put "AI" between them (#246, [`ai_settings`]): each
+//! provider's API key, read from the keychain off the UI thread when the section opens. On a wide
+//! window the sections
 //! are a sidebar beside the open one's content. On a narrow one (the iPhone) they're a list that
 //! opens one section, with a back button to the list.
 //!
@@ -20,6 +22,7 @@ use rune::{Align, Cx, El, GrowthSpec, Icon, Key, KeyEvent, ScrollSpec, TextStyle
 use rune_kit::{ControlSize, IconButton, IconButtonVariant, glyphs};
 
 use crate::State;
+use crate::ai_settings;
 use crate::panel;
 use crate::theme::{folio, ink, paper, quiet, toc_current, toc_hover};
 
@@ -34,17 +37,20 @@ pub(crate) enum Section {
     /// The reading settings' controls. The screen opens on it.
     #[default]
     ReaderTheme,
+    /// Each provider's API key (#246).
+    Ai,
     /// The third-party notices (#170).
     Acknowledgements,
 }
 
 impl Section {
-    /// Every section, in order: slice 10 inserts "AI" between the two.
-    pub(crate) const ALL: [Section; 2] = [Section::ReaderTheme, Section::Acknowledgements];
+    /// Every section, in order.
+    pub(crate) const ALL: [Section; 3] = [Section::ReaderTheme, Section::Ai, Section::Acknowledgements];
 
     pub(crate) fn label(self) -> &'static str {
         match self {
             Section::ReaderTheme => "Reader theme",
+            Section::Ai => "AI",
             Section::Acknowledgements => "Acknowledgements",
         }
     }
@@ -53,6 +59,7 @@ impl Section {
     fn stem(self) -> &'static str {
         match self {
             Section::ReaderTheme => "reader-theme",
+            Section::Ai => "ai",
             Section::Acknowledgements => "acknowledgements",
         }
     }
@@ -113,6 +120,20 @@ pub(crate) fn scene(s: &mut State, chosen: Option<Section>) {
         chosen,
         narrow: Cell::new(false),
     });
+    if chosen == Some(Section::Ai) {
+        ai_settings::opened(s);
+    }
+}
+
+/// Opens `section`: the AI section asks the keychain where the key stands as it opens, the only
+/// time anything reads it before chat (decision 9 on #244).
+fn choose(s: &mut State, section: Section) {
+    let Some(screen) = &mut s.settings_screen else { return };
+    let again = screen.chosen == Some(section) && !screen.narrow.get();
+    screen.chosen = Some(section);
+    if section == Section::Ai && !again {
+        ai_settings::opened(s);
+    }
 }
 
 /// Back to the library. The pickers' listboxes need no reset here: while one is open, Rune's modal
@@ -297,9 +318,7 @@ fn entry(section: Section, theme: ook_core::Theme, chevron: bool) -> El {
         .radius(12.0)
         .hover(toc_hover(theme))
         .on_press(move |s: &mut State, tx: &mut Tx| {
-            if let Some(screen) = &mut s.settings_screen {
-                screen.chosen = Some(section);
-            }
+            choose(s, section);
             tx.instant();
         })
         .child(
@@ -340,6 +359,21 @@ fn content(s: &State, section: Section, layer: &mut Vec<El>) -> El {
                     .py(8.0),
             )
             .child(panel::controls(s, "reader", layer)),
+        Section::Ai => col()
+            .key("section-content")
+            .w_full()
+            .max_w(CONTROLS_WIDTH)
+            .gap(8.0)
+            .child(
+                text(section.label())
+                    .key("section-heading")
+                    .role("heading")
+                    .level(2)
+                    .font(TextStyle::new(20.0, 600.0))
+                    .color(ink(theme))
+                    .py(8.0),
+            )
+            .child(ai_settings::section(s)),
         // No heading of its own: the notices' first row, their title, is this section's (a second
         // heading right under it read as two).
         Section::Acknowledgements => col().key("section-content").w_full().child(notices()),
@@ -488,13 +522,6 @@ fn notice_row(s: &State, i: usize) -> El {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// ook-reader's `the_sections_are_reader_theme_then_ai`, now with Acknowledgements where AI
-    /// will go: slice 10 inserts "AI" between the two.
-    #[test]
-    fn the_sections_are_reader_theme_then_acknowledgements() {
-        assert_eq!(Section::ALL.map(Section::label), ["Reader theme", "Acknowledgements"]);
-    }
 
     /// The Acknowledgements section's reflow: prose wraps to the window, a crate list and an
     /// indented block keep their lines, and an all-capitals heading line keeps its own.
