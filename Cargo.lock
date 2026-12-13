@@ -2267,6 +2267,7 @@ dependencies = [
  "ook-layout",
  "ook-testkit",
  "ook-ui",
+ "percent-encoding",
  "rune",
  "rune-kit",
  "rune-mac",

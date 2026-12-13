@@ -18,6 +18,7 @@ ook-layout.workspace = true
 ook-testkit = { workspace = true, optional = true }
 tempfile = { workspace = true, optional = true }
 log.workspace = true
+percent-encoding.workspace = true
 rune.workspace = true
 rune-kit.workspace = true
 rune-motion.workspace = true

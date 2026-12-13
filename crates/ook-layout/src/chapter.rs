@@ -149,6 +149,22 @@ impl Chapter {
         }
     }
 
+    /// The line holding `anchor`'s char, as its page and its index in that page's
+    /// [`Page::segments`] (#230): resolved as [`Chapter::page_of`] resolves it, so an anchor in an
+    /// element with no text of its own (an empty `<a id>` before a note's text) goes to the next
+    /// line. `None` for a path the content document doesn't have, or an anchor past the
+    /// chapter's last text.
+    pub fn line_of(&self, anchor: &TextAnchor) -> Option<(usize, usize)> {
+        let elements = &self.index.elements;
+        let element = elements.get(anchor.path.as_slice())?;
+        let at = element.start + anchor.offset.min(element.len());
+        self.pages.iter().enumerate().find_map(|(p, page)| {
+            (page.segments.iter())
+                .position(|s| elements[&*s.path].start + s.source.end > at)
+                .map(|k| (p, k))
+        })
+    }
+
     /// The page holding `anchor`'s char (#13), or the image its path names (#182). An anchor in
     /// content that isn't rendered (hidden text, collapsed whitespace between blocks, an image
     /// with no file) goes to the next rendered char or replaced block, and one past the end of

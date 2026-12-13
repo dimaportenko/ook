@@ -112,7 +112,7 @@ static DOCUMENTS: LazyLock<Vec<Document>> = LazyLock::new(|| {
         ("se-the-time-machine.epub", 17),
         ("sloppy-epub2.epub", 1),
         ("links.epub", 4),
-        ("images.epub", 5),
+        ("images.epub", 6),
     ] {
         let book = Arc::new(Publication::open(ook_testkit::fixture(fixture)).expect("the fixture opens"));
         let before = documents.len();

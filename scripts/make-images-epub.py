@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Builds fixtures/images.epub (#182): the images fixture. Run from the repo root:
+"""Builds fixtures/images.epub (#182, #218): the images fixture. Run from the repo root:
 
     python3 scripts/make-images-epub.py
 
@@ -115,11 +115,33 @@ BOTTOM = "\n".join(f"<p>{p}</p>" for p in [P2, P4, P2, P4, P2, P4, P2, P3]) + ""
 
 PLATE = """<div class="plate"><img src="../images/plate.svg" alt="A plate"/></div>"""
 
+# #218: a drop cap (a small image that opens its paragraph, read before the paragraph), an image
+# later in a paragraph's lines and one mid-line in a one-line paragraph (read after their
+# paragraphs), an image alone on its paragraph's first line before a `<br/>` (read before the
+# paragraph: #230's review), and an image link with no `alt` to each kind of target, each opening
+# its paragraph (labelled by where it goes: the web site's host, the address, the chapter's title,
+# and anything else as written; a link stays after its paragraph, which would otherwise take its
+# taps).
+LINKS = (
+    """<p><img class="initial" src="../images/initial.png" alt="I"/>t is a truth universally """
+    """acknowledged, that a single man in possession of a good fortune, must be in want of a wife.</p>
+<p>"""
+    + P2
+    + """ <img src="../images/ornament.png" alt="A star"/> The end of the paragraph.</p>
+<p>A short line with an <img src="../images/ornament.png" alt="MID"/> icon.</p>
+<p><img src="../images/ornament.png" alt="LINEONLY"/><br/>A caption under the image.</p>
+<p><a href="https://Example.org/longbourn"><img src="../images/link.png"/></a> a web site.</p>
+<p><a href="mailto:name%40example.org"><img src="../images/link.png" alt=""/></a> an address.</p>
+<p><a href="figures.xhtml"><img src="../images/link.png"/></a> a chapter.</p>
+<p><a href="ftp://example.org/netherfield.txt"><img src="../images/link.png"/></a> anything else.</p>"""
+)
+
 CSS = """p { margin: 0 0 0.5em 0; }
 .centre { text-align: center; }
 .right { text-align: right; }
 .floated { float: right; }
 .half { width: 50%; }
+.initial { height: 2em; }
 """
 
 PLATE_SVG = """<?xml version="1.0" encoding="utf-8"?>
@@ -141,6 +163,7 @@ DOCUMENTS = [
     ("tall", "A tall plate", TALL),
     ("bottom", "At the foot of a page", BOTTOM),
     ("plate", "A plate", PLATE),
+    ("links", "Image links", LINKS),
 ]
 
 
@@ -175,6 +198,8 @@ def opf():
 <item id="plate-svg" href="images/plate.svg" media-type="image/svg+xml"/>
 <item id="plate-jpg" href="images/plate.jpg" media-type="image/jpeg"/>
 <item id="drawing-svg" href="images/drawing.svg" media-type="image/svg+xml"/>
+<item id="initial-png" href="images/initial.png" media-type="image/png"/>
+<item id="link-png" href="images/link.png" media-type="image/png"/>
 </manifest>
 <spine>
 {spine}
@@ -192,6 +217,7 @@ NAV = """<?xml version="1.0" encoding="utf-8"?>
 <li><a href="tall.xhtml">A tall plate</a></li>
 <li><a href="bottom.xhtml">At the foot of a page</a></li>
 <li><a href="plate.xhtml">A plate</a></li>
+<li><a href="links.xhtml">Image links</a></li>
 </ol></nav></body>
 </html>
 """
@@ -221,6 +247,8 @@ def main():
         ("epub/images/plate.svg", PLATE_SVG),
         ("epub/images/plate.jpg", jpeg(400, 300, (0, 128, 128))),
         ("epub/images/drawing.svg", DRAWING_SVG),
+        ("epub/images/initial.png", png(32, 32, (160, 0, 0))),
+        ("epub/images/link.png", png(40, 20, (0, 90, 200))),
     ]
     with zipfile.ZipFile(OUT, "w") as z:
         z.writestr(zipfile.ZipInfo("mimetype", DATE), "application/epub+zip", zipfile.ZIP_STORED)
