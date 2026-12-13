@@ -913,3 +913,120 @@ corpus: 69 books, 4755 content documents (0 skipped) at 2 viewports in 95.2 s on
 **The title bar in a real window under Day and Night: not run.** Real windows were off for this round, so the `screencapture -l` check stays in the walk (#208, step 3).
 
 **The walk's Mac library.** `ook-walk-data` already holds the six walk books (books 11, 5, 12, 13, 14 and 16, from slices 6 and 7). Its `settings` row was Sepia at 150 % with line height 1.60 from earlier use. No `ook-macos` had it open, so it was reset to the defaults: Day, Publisher, 100 %, 1.40, 1.00, 70.
+
+## Slice 9. Selection and VoiceOver
+
+Measured by an agent on 2026-12-13 for [#223](https://github.com/dimaportenko/ook/issues/223), against the budgets in [#216](https://github.com/dimaportenko/ook/issues/216) ("Budgets, each with its reading"). All of it predates the user's walk ([#224](https://github.com/dimaportenko/ook/issues/224)). **One row is over budget: the edge tap's turn**, by 3–37 ms ([#241](https://github.com/dimaportenko/ook/issues/241)). **Real VoiceOver wasn't on for any device row.** The user kept it off on the phone. So the VoiceOver rows were measured two other ways, each labelled: on the simulator for behaviour, and on the phone with Rune's accessibility host forced on. Real VoiceOver on the device is a by-ear item in #224's walk.
+
+### iPhone
+
+- **Device:** iPhone 13 Pro (iPhone14,2), iOS 27.2.1, on USB. The user confirmed at least 5 GB free (noted on #223). Charging state: not read (`devicectl` doesn't report it).
+- **Builds:** Release, Xcode 27.2, built for `generic/platform=iOS`, a dev build (`OOK_DEV_BUILD=1`) with the tap probe (`OOK_PROBE`): `main` @ `3bb9d36` (every slice-9 ticket merged, Rune's second bump #237, and #240's launch-stack fix; stamp `3bb9d36-dirty`). It carries `probe-rust.patch`, the iOS half of `probe-slice7.patch`, `probe-slice8.patch`, and this round's new `docs/agents/probe-slice9.patch`. None of the probe is committed. There's no before build: slice 9's rows are new.
+- **Rune pin:** `54226f6`.
+- **Viewport:** portrait 390 × 763 pt at 3×. The page is 390 × 719 pt below the header, from y 91.
+
+**Method.** One-book libraries seeded on the Mac (pg1661, `fixtures/pg1661.epub`, with a stored position at spine 3), a cover tap at 1.5 s after a cold launch, and one library per run. pg1661's spine 3 is 45 pages on the phone. What's new:
+
+- **No `testing` hook for the held tap.** #216 assumed the arbiter would record a held tap's release and fire instants under `testing`, but `main` has no such hook. So `probe-slice9.patch` prints them as `[PROBE]` lines: each arbiter step, the poll that fires the held turn (with how many polls ran while it was held), the turn's accept, the poll that starts the slide, the selection change, the selection menu being built, the assistive turn and the announcement.
+- **One clock across Rust and Swift.** Every new line carries `abs=`, the host's uptime clock in ms (`mach_absolute_time`). That's the clock of the tap probe's `CACurrentMediaTime()`, so a Rust line and a Swift line subtract directly. The tap probe prints `touch-down` / `touch-up abs=` for each tap.
+- **"The first frame" is the view run that starts the slide**, plus up to 8.3 ms to present, as in slices 7 and 8. Animation Hitches traces give the presented frames.
+- **The VoiceOver action is posted by the probe.** `n@` finds the first element offering "Next page" (the page's first paragraph) and calls the custom action's own target and selector, as UIKit does when VoiceOver runs it. `b@1` calls `accessibilityActivate()` on the "Next page" turn button. Synthetic taps still skip UIKit's gesture handling.
+- **Frames at rest** are counted in-process with the tap probe's `q@` (main-thread run-loop wakeups, slice 8's method) over 16 s from the input. That covers #223's ask for a window about 15 s past the last input, which catches Rune's post-idle glyph-atlas reclaim (anomalyco/rune#6695): one burst is a pass, a repeat would be a bug. The wait's frames and the hitch rows come from traces.
+
+**Tap points** (checked against a `devicectl` screenshot and `a@`'s frames): right edge (375, 422); the word "Sherlock" in the edge zone at (335, 243), for the double tap; the word "deep" in the centre at (180, 287), for the long press. The edge zones are 78 pt wide (20 %), the same strips as the turn buttons (`turn-previous` 0–78, `turn-next` 312–390, y 91–810).
+
+| Row | Reading | Budget |
+|---|---|---|
+| **Edge tap to turn**: release → the first frame with the strip moved (3 launches, 2 taps each) | **511.4 / 515.2 / 518.3 / 511.4 / 528.4 / 521.6 ms** to the view run that starts the slide, then ≤ 8.3 ms to present. In the traces (60 taps): **517.3–544.9 ms** to the first presented slide frame | 0.5 s + 8.3 ms = 508.3 ms: **over** by 3–37 ms ([#241](https://github.com/dimaportenko/ook/issues/241)) |
+| … sub-spans | the release reaches the arbiter 1.3–5.8 ms after the touch-up (`Up -> WakeAt`). **The held turn fires 507.6–524.9 ms after that**: the wake lands 7.6–24.9 ms past its 0.5 s deadline. The accept follows the fire by 0.2–0.3 ms, and the slide starts 0.1–0.2 ms after the accept | record |
+| … 0 frames drawn during the wait (3 Animation Hitches + Points of Interest traces, 20 edge taps 1 s apart each) | **no poll in the wait** in any probe run: `polls_while_held` is 2, the release's own frame and the one that fires. Presents: 1–5 frames in the 40 ms after the release, then **0 frames from 40 ms to 500 ms in 59 of 60 waits** (one frame in one wait in the third trace). A control trace of 10 no-op centre taps (no wait) presents exactly one frame at the touch-down and one 9 ms after the release. The first edge tap of a trace, with no turn before it, does the same. The extra frames in later taps come 40–110 ms after the touch-down, from the previous turn's aftermath | 0 frames: **pass**, read as no frame drawn for the wait itself (the release's frame is any tap's) |
+| … frames stop after the accept | last main-thread wakeup **560–577 ms** after the accept (6 taps). Each turn's slide presents 45–57 frames over 361–493 ms | ≤ ~800 ms: **pass** |
+| … frames at rest after the turn | 0 wakeups after the last one above, to the end of each 16 s window (6 windows) | 0 / 0: **pass** |
+| **Double tap** (on "Sherlock", in the edge zone): the second release → the frame drawing the word's highlight (4 runs; run 4 on a fresh library) | **6.1 / 7.8 / 6.9 / 2.9 ms**, in the second release's own frame (Rune's selection change is heard there), then ≤ 8.3 ms to present. **0 turns** in every run: the second `Up` drops the held turn. Rune shows the edit menu too (the menu is built 7.3–15.1 ms after the release) | record; flag > 100 ms: **not flagged** |
+| Frames at rest after the double tap (the word selected, its edit menu shown) | the input's wakeups end about 1.24 s after the first tap. Then, in runs 1, 2 and 4, **one burst of 2–3 wakeups at 10.31–10.33 s** (the reclaim), then 0. Run 3 instead had a burst of about 130 wakeups from 9.57 to ~9.94 s, with no Ook probe line in it. Not explained; it didn't repeat in run 4 | 0 / 0 apart from one reclaim: **pass** (run 3's burst noted) |
+| Frames at rest with a selection, its handles and the edit menu shown (long press 700 ms on "deep"; Rune selects at about 530 ms) | wakeups end about 1.5 s after the touch-down. Then one reclaim pair at 10.58–10.61 s, then 0 (3 runs) | 0 / 0 apart from one reclaim: **pass** |
+| … the selection kept after the menu is dismissed (`x@`, `UIEditMenuInteraction.dismissMenu()`, no touch on the page) | the selection stays (no selection change heard). Wakeups end 988–999 ms after the dismissal, then 0 to 16 s (3 runs) | 0 / 0: **pass** |
+| **VoiceOver turn: "accessibility host on, VoiceOver off"**, which approximates VoiceOver's tree cost, not VoiceOver itself. An `a@` at 4 s turns Rune's iOS accessibility host on (Traps). Then `n@` posts a paragraph's "Next page" (3 runs), and 17 s later `b@1` activates the turn button (3 runs) | the app takes the action in the next frame: **1.0–8.9 ms** after the post. The turn is accepted, the slide starts and "Page n of 45" is announced in that same view run (+0.3–0.4 ms), then ≤ 8.3 ms to present | 2 frames: **pass** (host on, VoiceOver off; not measured with real VoiceOver) |
+| … frames at rest after it | wakeups end 576–593 ms after the action, then 0 to 16 s (6 windows) | 0 / 0: **pass** (host on, VoiceOver off; the cursor on a paragraph wasn't real VoiceOver's) |
+| **Hitches, 20 tap turns 1 s apart on pg1661 sp 3**, "VoiceOver" off (3 Animation Hitches traces) | **0 hitches** in each (hitch time ratio 0). Ook presented 1124 / 1142 / 1135 frames over 30 s; 45–57 a turn | record |
+| … **"accessibility host on, VoiceOver off"** (`a@` at 3.5 s; 3 traces) | **0 hitches** in each (ratio 0). 1138 / 1133 / 1125 frames; 42–55 a turn | flag > 2× VoiceOver-off or over slice 5: **not flagged** (host on, VoiceOver off; not measured with real VoiceOver) |
+| Memory, pg1661 sp 3 open (`m@` at 8 s; a warning at 9 s; `m@` at 11 s), for #6768's byte-bounded layout pool | 174.6 / 174.8 / 162.5 MB, **148.1–152.3 after a warning**. Drawables (tag 88) 35.3, Metal (tag 100) 39.9–40.8 → 35.9–36.8 | record (slice 8: 150.6–165.7, 143.6–152.4 after a warning) |
+
+**The wait, and why the turn is late.** The arbiter holds an edge tap's turn for Rune's double-press interval and asks Rune for a wake at the release's frame clock + 0.5 s. For a wake more than 2/60 s away, Rune's iOS host pauses its `CADisplayLink` and sets a one-shot timer. When the timer fires, it restarts the link, and the app polls on the link's first tick. Rune's own comment on the threshold says that tick comes "a refresh or two late" (`platform/ios/machine.rs`, `KEEP_LINK_WAKE_THRESHOLD_SECS`). The run-loop counter shows the timer waking the main thread 504–520 ms after the release, and the turn firing on the next tick. That lateness (7.6–24.9 ms), with the release's own frame and the present, is what puts the row over. The wait itself costs nothing: no poll and no drawn frame between the release's frame and the fire. A pair of wakeups about 500 ms after the touch-down is Rune's long-press timer (no poll, no frame). #241 has the options (a Rune issue, drafted and not posted; or Ook asking for the wake two refreshes early) and the re-measure.
+
+**Not measured:**
+- **Real VoiceOver on the device.** The VoiceOver-turn and hitches rows were taken with Rune's accessibility host forced on and VoiceOver off, which approximates the tree's cost but not VoiceOver's own work (speech, its cursor, its gestures). Their budgets stay **"not measured with real VoiceOver"**. The walk (#224) checks them by ear and by eye, along with the announcement heard.
+- A real finger: synthetic taps skip UIKit's gesture handling. The double tap and the long press go straight into Rune's touch machine.
+- Dragging a handle to the page edge: the walk (#224).
+
+**Traces.** Seven traces: 6 Animation Hitches + Points of Interest at 30 s (194–211 MB each on the Mac) and one 18 s control (74 MB). One at a time, each deleted after export.
+
+### Simulator: VoiceOver behaviour (not timing)
+
+`Ook iPhone 16 Pro`, iOS 27.2, a Debug build of `3bb9d36` with #229's throwaway walk hooks: a loose book with no data folder, a Swift probe that runs a custom action or `accessibilityActivate()` by label and then counts main-thread wakeups for 16 s, and a `DYLD_INSERT_LIBRARIES` interposer that logs every `UIAccessibilityPostNotification` with a timestamp. The simulator's existing dev library wasn't touched, and the simulator was left on a clean build of `3bb9d36`. **Simulator timings are not a budget reading.**
+
+| Check (3 runs) | Result |
+|---|---|
+| A paragraph's "Next page" custom action (pg1661 sp 3, page 1) | turns once, to "Page 2 of 42". Announced, with `LayoutChanged` naming the new page's first paragraph ("“Try the settee,” said Holmes…"). **Pass** |
+| The "Next page" turn button | turns once, to "Page 3 of 42", with `LayoutChanged` naming that page's first paragraph. **Pass** |
+| Link activation: noteref "1" (`links.epub` ch. I) | jumps to the endnotes; announced "Endnotes, page 1 of 2". **Pass.** Its `LayoutChanged` names no element: on iOS the note's paragraph, which holds the "↩︎" link, is replaced by its link in Rune's tree (#220's Rune draft, unchanged), so there's no paragraph element to move to. Where VoiceOver lands after a footnote jump is a by-ear item in #224 |
+| Main-thread wakeups at rest over 16 s after each action | the action's wakeups end about 0.6 s after it. Then 0 in 5 of 9 windows. The other 4 had late wakeups, not explained: 5 at 7.0–7.2 s; 1 at 10.9 s; 2 at 12.3 s; and in one window 25 from 5.7 to 13.4 s. On the phone every such window read 0 (above), so this is recorded, not flagged |
+| Simulator, not a budget reading: action → announcement | 9–30 ms (turns), 49–74 ms (the footnote jump) |
+
+### macOS
+
+- **Machine:** Apple M1 Pro, macOS 26.6.2.
+- **Build:** `main` @ `3bb9d36` in a clean worktree: release for `just perf`, debug for `--snap`. `just corpus` ran at `407f4ae`, #240's parent; #240 touches neither `ook-layout` nor the corpus code. Load average 3–17.
+- **Rune pin:** `54226f6`.
+
+`just perf`, three runs:
+
+| Measurement | Value | Slice 8 | Budget |
+|---|---|---|---|
+| `a11y_tree_after_turn`, pg1661 sp 3 page 1 (38 nodes), paragraph actions on (new) | median **100.5 / 98.3 / 107.5 µs**, max 137–246 µs | — | flag > 4 ms: **not flagged** |
+| … paragraph actions off | median 90.4 / 92.8 / 98.6 µs | — | — |
+| `a11y_tree_after_turn`, Eliot `poetry.xhtml` page 10 (53 nodes), on (new) | median **65.4 / 66.1 / 65.4 µs**, max 84–88 µs | — | **not flagged** |
+| … off | median 56.2 / 55.1 / 53.5 µs | — | — |
+| Red-Headed League, layout first run / next runs | 31.0 / 20.3 / 20.7 ms; 17.6–19.5 ms | 35.8 / 19.0 / 19.9; 17.8–24.4 ms | 200 ms |
+| The Time Machine ch. 5, layout first run / next runs | 27.2 / 17.8 / 17.5 ms; 14.7–17.0 ms | 30.7 / 16.1 / 16.3; 14.9–22.1 ms | 200 ms |
+| Raster per page @2x, Red-Headed League | median 9.6 ms | 9.6 ms | — |
+| Restyle saving: Time Machine / pg1661 sp 3 | 19 / 18 / 17 % and 10 / 9 / 10 % | 17–18 % and 10 % | — |
+| `settings_save_timing` (500 saves) | p99 26 / 28 / 28 µs | 30–115 µs | — |
+| `theme_change_timing`, → Night / → Sepia | 5.3–9.0 / 5.5–7.0 ms | 5.6–6.7 / 5.5–6.0 ms | — |
+| `typography_change_timing`, up / down | 35.4–42.9 / 36.0–43.1 ms | 34.0–46.4 / 34.7–40.0 ms | — |
+| `first_open_pg1661_spine_3` | 46.1–60.4 ms | 45.8–51.4 ms | 300 ms |
+| `first_open_pg1661_spine_3_humanist_150` | 44.7–59.1 ms | 44.1–49.9 ms | 300 ms |
+| `first_open_eliot_poetry_humanist_150` | 73.7–98.6 ms | 72.5–86.2 ms | 300 ms |
+| `first_open_pgimg_1342_illustration` / `_fresh` | 71.0–89.3 / 91.4–101.7 ms | 70.0–78.5 / 88.8–96.8 ms | 300 ms |
+| `first_open_wasteland_otf_obf` | 25.2–37.8 ms | 25.2–28.2 ms | 300 ms |
+
+Everything is within budget and within a few ms of slice 8; the first runs are slower, as before. The accessibility tree after a turn costs about a tenth of a millisecond, 2.5 % of the 4 ms flag. The paragraphs' turn actions add 5–15 %.
+
+**Frames at rest, headless** (`--snap OUT --scene book --script S --at T --settle`, pg1661 sp 3 at 900 × 1100, the same script snapped at 4 s and at 19 s). The animating-frame count is the same at both times, so 0 frames over the last 15 s:
+
+| Scene | Animating frames (at 4 s / at 19 s) | Checked |
+|---|---|---|
+| A drag selection (two paragraphs) | 0 / 0 | the highlight in the snap |
+| After a double-click on a word | 0 / 0 | the word ("a") highlighted |
+| The selection menu open (a double-click, then a right-click) | 0 / 0 | the tree holds the menu: Copy, Look Up, Search Web |
+| After an edge click's turn (click at x 880) | 30 / 30 (the slide) | "Page 2 of 18" |
+| After an assistive turn | no `--script` event exists for an accessibility action, so the headless tests stand in: the 14 `not_animating_*` tests pass, `not_animating_after_assistive_turn` and `not_animating_while_a_tap_waits` among them | — |
+
+`just corpus` (at `407f4ae`): 0 failures, no panics, and the missing-glyph baseline holds. The same two Standard Ebooks titles are missing as in every run.
+
+```text
+corpus covers: 69 books, 6 without a cover, 126 decodes, 0 errors, 0 panics or oversize, the slowest 88.3 ms, in 4.0 s
+missing glyphs: 5508780 placeholders for 2368 code points in 15 of 69 books
+corpus kept blocks (#204): the largest window of three is 8.77 MB: idpf-epub30-spec spine 4–6
+corpus: 69 books, 4755 content documents (0 skipped) at 2 viewports in 83.0 s on 10 threads: 0 failures
+```
+
+**The real-window checks: not run (needs a real window).** #216 asks for two `--window-script` checks: a double-click selects a word and ⌘C copies it (read with `pbpaste`), and an edge click turns after the wait. `--window-script` always opens a real window on the Mac's desktop (`running-the-app.md`), and real windows were off for this round, as in slices 7 and 8. The same behaviour is covered headless above and by the named tests (`double_click_selects_word`, `copy_of_hyphenated_word_is_whole`, `double_tap_defers_single_tap`). The real-window pass is #224's macOS steps 1 and 2.
+
+### The walk's setup
+
+- **The phone:** the probe libraries (`com.dimaportenko.ook.dev/probe`: #207's and this round's) were removed with an `OOK_PROBE_CLEAN` launch. Then a clean **Debug** build of `3bb9d36` was installed over the app. It prints `ook: 3bb9d36` (no `-dirty`), and Ook was left not running.
+  - **The dev library** already held four of the walk's books from slices 6 and 7. `fixtures/images.epub` was added through a probe launch with `OOK_PROBE_IMPORT` (`import start 1`).
+  - **Its settings row** was Sepia, 150 %, line height 1.50. A probe launch with the new `OOK_PROBE_DEFAULT_SETTINGS` saved the defaults through the app (Day, Publisher, 100 %, 1.40, 1.00, 70). No database was copied over the dev library's.
+  - `com.dimaportenko.ook/`, the user's real library, wasn't touched.
+- **The Mac (`ook-walk-data`): not touched**, as #208 hasn't run yet. For #224 it needs `fixtures/images.epub` imported (the other four are books 11, 5, 12 and 16) and its settings reset to the defaults if #208 changed them.
