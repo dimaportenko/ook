@@ -736,10 +736,11 @@ fn scene(s: &State) -> gesture::Scene {
 /// (`NSEvent.doubleClickInterval` on macOS, 0.5 s by default; 0.5 s on iOS and headless) into
 /// `Runtime::double_click_interval`, but gives the app no reader of it (no `Cx` or `Tx` path at
 /// `4007e61`; `window/chrome/mac.rs`'s reader is crate-private). **Workaround for a Rune gap:**
-/// Rune's default until Rune gives the app its value (the issue drafted on #217, not yet posted:
-/// `Cx::double_click_interval`). Remove it for that reader, which fixes
-/// `rune_gap_wait_follows_a_changed_double_click_interval`. Until then a Mac with the setting
-/// changed waits 0.5 s while Rune counts by its own: by hand, in #224's walk.
+/// Rune's default until Rune gives the app its value: the issue drafted on #217 for the user's
+/// OK, not yet posted (`Cx::double_click_interval`,
+/// https://github.com/dimaportenko/ook/issues/217#issuecomment-7661994642). Remove it for that
+/// reader, which fixes `rune_gap_wait_follows_a_changed_double_click_interval`. Until then a Mac
+/// with the setting changed waits 0.5 s while Rune counts by its own: by hand, in #224's walk.
 const DOUBLE_PRESS: f64 = 0.5;
 
 /// The wake for an edge tap's held turn (#217): the end of Rune's double-press window.
@@ -821,12 +822,12 @@ fn arbitrate(s: &mut State, input: Input, fired: bool, tx: &mut Tx) -> Verdict {
             }
         }
     }
-    unwake_held(s, tx);
     verdict
 }
 
-/// Cancels the held tap's wake once no turn is held (it fired, or a double tap or a surface
-/// dropped it), so nothing wakes the view for it.
+/// Cancels the held tap's wake once no turn is held (it fired, or a double tap, a surface or Close
+/// dropped it), so nothing wakes the view for it. From `poll`, which runs in every frame with input
+/// after its handlers.
 fn unwake_held(s: &mut State, tx: &mut Tx) {
     if s.held_wake && !s.gesture.holding() {
         tx.cancel_wake(HELD_TAP);
