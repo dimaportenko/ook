@@ -666,3 +666,147 @@ fn selection_does_not_cross_page() {
     settle(&mut rt);
     assert_eq!((current(&rt), range(&mut rt)), (1, None));
 }
+
+// The selection menu (#222, #179).
+
+/// A right-click at `at`, as the Mac sends it: the secondary button down and up, heard by the
+/// frame after. Rune opens the selectable text's menu on it.
+fn right_click(rt: &mut Rt, (x, y): (f32, f32)) {
+    rt.pointer_move(x, y);
+    rt.secondary_down(x, y);
+    rt.frame(FRAME);
+    rt.secondary_up(x, y);
+    rt.frame(FRAME);
+}
+
+/// A finger held on `at` for Rune's long press (0.5 s), then lifted: the word under it selected
+/// and, on the iPhone, the edit menu up.
+fn long_press(rt: &mut Rt, (x, y): (f32, f32)) {
+    rt.touch(1, TouchPhase::Started, x, y, 0.0);
+    frames(rt, 72);
+    rt.touch(1, TouchPhase::Ended, x, y, 0.0);
+    rt.frame(FRAME);
+}
+
+/// The open menu's Copy, picked: what Rune is asked to copy. Panics with the menu's items if it
+/// has no enabled Copy.
+fn pick_copy(rt: &mut Rt) -> Option<String> {
+    let menu = rt.popup_menu().expect("a menu is open");
+    let copy = menu.find("copy").unwrap_or_else(|| panic!("no Copy in {menu:?}"));
+    assert!(copy.is_enabled(), "Copy is disabled");
+    rt.copy_request = None;
+    rt.resolve_popup(Some("copy")).expect("Copy picked");
+    rt.frame(FRAME);
+    rt.copy_request.as_ref().map(|w| w.content().text().to_owned())
+}
+
+/// The page on screen's text.
+fn page_text(rt: &Rt) -> &str {
+    let book = rt.state.book().unwrap();
+    &book.pages()[book.current()].text
+}
+
+/// The selection menu offers Copy, and its Copy is ⌘C's: the book's text, no line wraps (#216's
+/// `copy_omits_soft_breaks`; `drag_selection_across_blocks_reads_source_text` pins it against the
+/// source). It's Rune's menu until Rune lets a selectable text's menu take app items and gives a
+/// Look Up call (the issue drafted on #222, not yet posted): so the page's text layers take no
+/// `on_secondary_press`, which would replace it, and on the iPhone the long press's edit menu too.
+/// The Mac's right-click inside a selection across wraps and paragraphs; the iPhone's long press
+/// on a word, then its edit menu. Look Up and Search Web wait for that feature
+/// (`rune_gap_selection_menu_offers_look_up_and_search_web`).
+#[test]
+fn selection_menu_offers_copy() {
+    let mut rt = mac();
+    drag_words(&mut rt, "Holmes pulled", "Very much");
+    let keyed = copy(&mut rt).expect("⌘C copies the selection");
+    let book = rt.state.book().unwrap();
+    let page = &book.pages()[book.current()];
+    let (from, to) = (page.text.find("Holmes pulled").unwrap(), page.text.find("Very much").unwrap());
+    assert!(
+        page.soft_breaks.iter().any(|&b| (from..to).contains(&b)),
+        "the selection crosses a line wrap"
+    );
+    let inside = char_centre(&rt, page_text(&rt).find("pulled").unwrap() + 2);
+    right_click(&mut rt, inside);
+    assert_eq!(pick_copy(&mut rt), Some(keyed.clone()), "Mac: the menu's Copy");
+    // Four paragraphs: a newline between each, none where a line wrapped.
+    assert_eq!(keyed.matches('\n').count(), 3, "{keyed:?}");
+
+    let mut rt = phone();
+    let (word, at) = edge_word(&rt, false);
+    long_press(&mut rt, at);
+    assert_eq!(
+        pick_copy(&mut rt).as_deref().map(str::trim_end),
+        Some(word.as_str()),
+        "iPhone: the edit menu's Copy"
+    );
+    assert_eq!(current(&rt), 0);
+}
+
+/// The engine Search Web opens (#216 decision 4, provisional): Google. DuckDuckGo would be
+/// `https://duckduckgo.com/?q=`.
+const SEARCH: &str = "https://www.google.com/search?q=";
+
+/// **Rune gap (#222):** the menu offers Look Up and Search Web beside Copy, on the Mac's
+/// right-click and the iPhone's edit menu. Rune's selectable text has no app items on its menu
+/// (`queue_selection_copy_menu` builds Copy only; on iOS `edit_menu/uikit.rs` builds from it and
+/// drops UIKit's `suggestedActions`), and `on_secondary_press` would replace the touch long press's
+/// menu too. Passes once the page's text layers set the menu (the issue drafted on #222,
+/// `El::selection_menu`). The ids are this test's choice for that change.
+#[test]
+#[ignore = "rune gap: no app items on a selectable text's menu, no Tx::look_up (drafted on #222)"]
+fn rune_gap_selection_menu_offers_look_up_and_search_web() {
+    let mut rt = mac();
+    let (_, at) = edge_word(&rt, false);
+    right_click(&mut rt, at);
+    let mut phone = phone();
+    let (_, touched) = edge_word(&phone, false);
+    long_press(&mut phone, touched);
+    for (rt, platform) in [(&rt, "Mac"), (&phone, "iPhone")] {
+        let menu = rt.popup_menu().expect("a menu is open");
+        for id in ["copy", "look-up", "search-web"] {
+            assert!(
+                menu.find(id).is_some_and(|i| i.is_enabled()),
+                "{platform}: no {id} in {menu:?}"
+            );
+        }
+    }
+}
+
+/// **Rune gap (#222):** Search Web opens the engine's query for the selection, through
+/// `Tx::open_url`: trimmed, capped at 200 chars, percent-encoded (#216, ticket 5). A short
+/// selection with punctuation and a paragraph break, then a long one past the cap. Passes with
+/// `rune_gap_selection_menu_offers_look_up_and_search_web`.
+#[test]
+#[ignore = "rune gap: no app items on a selectable text's menu (drafted on #222)"]
+fn rune_gap_search_web_opens_engine_query() {
+    /// RFC 3986's unreserved chars as they are, every other byte as `%XX`.
+    fn encoded(q: &str) -> String {
+        q.bytes()
+            .map(|b| match b {
+                b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => (b as char).to_string(),
+                _ => format!("%{b:02X}"),
+            })
+            .collect()
+    }
+    let mut rt = mac();
+    drag_words(&mut rt, "Sherlock", "autumn");
+    let inside = char_centre(&rt, page_text(&rt).find("Holmes").unwrap());
+    right_click(&mut rt, inside);
+    rt.resolve_popup(Some("search-web")).expect("Search Web picked");
+    settle(&mut rt);
+    assert_eq!(
+        rt.take_url_requests(),
+        [format!("{SEARCH}Sherlock%20Holmes%2C%20one%20day%20in%20the%20autumn")]
+    );
+
+    drag_words(&mut rt, "Holmes pulled", "Very much");
+    let selected = copy(&mut rt).expect("a selection");
+    assert!(selected.chars().count() > 200 && selected.contains('\n'));
+    let inside = char_centre(&rt, page_text(&rt).find("pulled").unwrap());
+    right_click(&mut rt, inside);
+    rt.resolve_popup(Some("search-web")).expect("Search Web picked");
+    settle(&mut rt);
+    let capped: String = selected.trim().chars().take(200).collect();
+    assert_eq!(rt.take_url_requests(), [format!("{SEARCH}{}", encoded(&capped))]);
+}
