@@ -326,6 +326,63 @@ fn external_link_opens_via_platform() {
     assert_eq!((shown(&rt), chrome_shown(&rt)), (spot(CHAPTER_1, 0), true));
 }
 
+/// A double tap or double click on a web link opens it once (#227): the first press follows, and
+/// since the page stays put Rune still counts the second as a double press, which selects the
+/// word and runs no link.
+#[test]
+fn double_press_on_web_link_opens_once() {
+    let href = "https://www.gutenberg.org/ebooks/1661";
+    for mouse in [false, true] {
+        let mut rt = book_at(CHAPTER_1);
+        let (x, y) = link(&rt, href);
+        for _ in 0..2 {
+            if mouse {
+                rt.pointer_move(x, y);
+                rt.pointer_down(x, y);
+                rt.frame(0.05);
+                rt.pointer_up(x, y);
+            } else {
+                rt.touch(1, TouchPhase::Started, x, y, 0.0);
+                rt.frame(0.05);
+                rt.touch(1, TouchPhase::Ended, x, y, 0.05);
+            }
+            rt.frame(0.1);
+        }
+        settle(&mut rt);
+        assert_eq!(opened(&mut rt), [href], "mouse {mouse}");
+        assert_eq!(shown(&rt), spot(CHAPTER_1, 0), "mouse {mouse}");
+        assert!(
+            rt.selected_text().is_some(),
+            "mouse {mouse}: the double press selected no word"
+        );
+    }
+}
+
+/// A link that jumps moves the page (#227), so a tap right after it is on another element: Rune
+/// pairs nothing with the link's tap, and an edge tap's turn is no double tap's. The link's piece
+/// here sits in the left edge zone, and the page it lands on has no link under the same spot.
+#[test]
+fn edge_tap_right_after_a_jump_still_turns() {
+    let mut rt = book_at(CHAPTER_1);
+    let [x, y, _, h] = piece(&rt, "chapter-2.xhtml", 1);
+    let at = (x + 24.0, y + h * 0.5);
+    for _ in 0..2 {
+        rt.touch(1, TouchPhase::Started, at.0, at.1, 0.0);
+        rt.frame(0.05);
+        rt.touch(1, TouchPhase::Ended, at.0, at.1, 0.05);
+        rt.frame(0.1);
+        if shown(&rt) == spot(CHAPTER_1, 0) {
+            panic!("the link didn't jump");
+        }
+    }
+    settle(&mut rt);
+    assert_ne!(
+        shown(&rt),
+        spot(CHAPTER_2, 0),
+        "the edge tap after the jump was taken as a double tap"
+    );
+}
+
 /// An email link goes to the platform (Mail).
 #[test]
 fn mailto_opens_via_platform() {
@@ -687,6 +744,9 @@ fn image_link_tap_follows() {
             follow(&mut rt, at);
             assert_eq!(opened(&mut rt), [ORNAMENT], "{at:?}");
             assert_eq!((shown(&rt), chrome_shown(&rt)), (spot(CHAPTER_1, 0), true), "{at:?}");
+            // Past Rune's double-press window: the next press is a tap of its own, not a double
+            // tap on a link that left the page in place (#227).
+            rt.frame(1.0);
         }
     }
 }

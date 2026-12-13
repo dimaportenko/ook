@@ -289,7 +289,103 @@ fn image_links_follow_their_own_from_the_page_top() {
             rt.touch(1, TouchPhase::Ended, x + w * 0.5, at, 0.05);
             settle(&mut rt);
             assert_eq!(rt.take_url_requests(), [href], "at {at} on {href}");
+            // Past Rune's double-press window: the next tap on this link is a tap of its own, not
+            // the second of a double tap (#227).
+            rt.frame(1.0);
         }
+    }
+}
+
+/// Links on different Rune elements tapped one right after the other (#236's review): Rune pairs
+/// only presses on the same element (`PressRun`), so the second is no double tap, and opens its
+/// own link, though it lands within the multi-tap slop and window of the first. Two paragraphs'
+/// links are two elements (an image link is a third kind: its own); a paragraph's links share
+/// the paragraph's text, so a quick tap on the second is Rune's double press and opens nothing
+/// (a mouse's too). A second tap on the same link is the double tap's (#227).
+#[test]
+fn links_on_different_elements_tapped_quickly_each_open() {
+    let book = epub(
+        "adjacent-links",
+        &[
+            r#"<p><a href="https://example.com/one">one</a></p><p><a href="https://example.com/two">two</a></p><p><a href="https://example.com/three">three</a><a href="https://example.com/four">four</a></p>"#,
+        ],
+        vec![],
+    );
+    let fresh = || {
+        let mut rt = testing::headless(Services::compiled_in(book), (800.0, 600.0), 2.0);
+        settle(&mut rt);
+        rt
+    };
+    let mut rt = fresh();
+    let links = rt.state.book().expect("a book").pages()[0].links.clone();
+    let [ox, oy] = testing::page_origin(&rt);
+    // Just inside a link's left or right edge, mid-line.
+    let edge = |name: &str, right: bool| {
+        let href = format!("https://example.com/{name}");
+        let [x, y, w, h] = links.iter().find(|r| r.href == href).expect("a link").fragments[0].rect;
+        (ox + x + if right { w - 1.0 } else { 1.0 }, oy + y + h * 0.5)
+    };
+    let press = |rt: &mut Rt, mouse: bool, at: (f32, f32)| {
+        if mouse {
+            rt.pointer_move(at.0, at.1);
+            rt.pointer_down(at.0, at.1);
+            rt.frame(0.05);
+            rt.pointer_up(at.0, at.1);
+        } else {
+            rt.touch(1, TouchPhase::Started, at.0, at.1, 0.0);
+            rt.frame(0.05);
+            rt.touch(1, TouchPhase::Ended, at.0, at.1, 0.05);
+        }
+        rt.frame(0.1);
+        rt.take_url_requests()
+    };
+    let open = |name: &str| vec![format!("https://example.com/{name}")];
+    // A finger: its two taps within the slop (40 pt) of each other, one paragraph apart.
+    let (one, two) = (edge("one", false), edge("two", false));
+    assert!((one.0 - two.0).hypot(one.1 - two.1) <= 40.0, "{one:?} {two:?}");
+    assert_eq!(press(&mut rt, false, one), open("one"));
+    assert_eq!(press(&mut rt, false, two), open("two"));
+    assert_eq!(press(&mut rt, false, two), Vec::<String>::new(), "the same link twice");
+    // Within a paragraph: Rune's double press, whichever pointer. Taps 2 pt apart for both.
+    for mouse in [false, true] {
+        let mut rt = fresh();
+        let (three, four) = (edge("three", true), edge("four", false));
+        assert!((three.0 - four.0).abs() <= 3.0, "{three:?} {four:?}");
+        assert_eq!(press(&mut rt, mouse, three), open("three"), "mouse {mouse}");
+        assert_eq!(press(&mut rt, mouse, four), Vec::<String>::new(), "mouse {mouse}");
+    }
+}
+
+/// Two image links one above the other, 14 pt apart, tapped one right after the other (#236's
+/// review): each image is an element of its own, so the second tap is no double press and opens
+/// its own link. The same link twice is the double tap's: it opens once.
+#[test]
+fn adjacent_image_links_tapped_quickly_each_open() {
+    let book = epub(
+        "image-link-pair",
+        &[
+            r#"<p><a href="https://example.com/one"><img src="strip.png" alt="One"/></a></p><p><a href="https://example.com/two"><img src="strip.png" alt="Two"/></a></p>"#,
+        ],
+        vec![("strip.png", image_png(60, 14, [0, 160, 0]))],
+    );
+    let mut rt = testing::headless(Services::compiled_in(book), (800.0, 600.0), 2.0);
+    settle(&mut rt);
+    let images = rt.state.book().expect("a book").pages()[0].images.clone();
+    assert_eq!(images.len(), 2, "{images:?}");
+    let [ox, oy] = testing::page_origin(&rt);
+    let centres: Vec<(f32, f32)> = images
+        .iter()
+        .map(|i| (ox + i.rect[0] + i.rect[2] * 0.5, oy + i.rect[1] + i.rect[3] * 0.5))
+        .collect();
+    let gap = (centres[1].0 - centres[0].0).hypot(centres[1].1 - centres[0].1);
+    assert!(gap <= 40.0, "the taps are within a finger's multi-tap slop: {gap}");
+    for (at, want) in [(centres[0], Some("one")), (centres[1], Some("two")), (centres[1], None)] {
+        rt.touch(1, TouchPhase::Started, at.0, at.1, 0.0);
+        rt.frame(0.05);
+        rt.touch(1, TouchPhase::Ended, at.0, at.1, 0.05);
+        rt.frame(0.1);
+        let want: Vec<String> = want.map(|n| format!("https://example.com/{n}")).into_iter().collect();
+        assert_eq!(rt.take_url_requests(), want, "at {at:?}");
     }
 }
 

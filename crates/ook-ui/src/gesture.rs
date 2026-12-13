@@ -92,11 +92,27 @@ use ook_core::Spot;
 use rune_motion::{VelocityTracker, rubber_band_clamp};
 
 /// A link region on a page (#181): the page's spot, and the region's index in its
-/// `Page::links`.
+/// `Page::links`, and the Rune element its press lands on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct LinkAt {
     pub spot: Spot,
     pub region: usize,
+    pub element: Element,
+}
+
+/// The Rune element a link's press lands on, which is what Rune pairs presses by (`PressRun`
+/// counts a press only on the same element as the last): a text link's is its paragraph's text,
+/// shared with the paragraph's other links and words, and an image link's is its own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Element {
+    Text { spot: Spot, block: usize },
+    Image { spot: Spot, region: usize },
+}
+
+/// Whether two presses are on one element as far as the arbiter can tell: a press that was on no
+/// link might be on a link's paragraph, so only two links on different elements are told apart.
+fn same_element(a: Option<Element>, b: Option<Element>) -> bool {
+    a.is_none() || b.is_none() || a == b
 }
 
 /// What the primary pointer is.
@@ -265,6 +281,11 @@ struct Press {
     at: [f32; 2],
     pointer: Pointer,
     t: f64,
+    /// The element of the link the press was on, once the arbiter has heard it ([`Input::Link`]):
+    /// Rune pairs only presses on the same element, so links on different elements tapped quickly
+    /// are no double press (#236's review). A mouse's press is stamped at its `Down`, before the
+    /// link is known, and gets it at its `Link`.
+    link: Option<Element>,
 }
 
 impl Press {
@@ -416,6 +437,9 @@ struct Pending {
     /// A mouse press that carries on Rune's run from the last ([`Press`]): Rune decides it as it
     /// goes down. A finger's is decided at its release.
     paired: bool,
+    /// The element of the link the run's last press was on, as this press went down: a mouse's `paired` is
+    /// decided at its `Down`, before it knows its own link, and holds only on that same link.
+    run_link: Option<Element>,
 }
 
 impl Pending {
@@ -433,10 +457,11 @@ impl Arbiter {
     /// One input, what the page looks like now, and what the reader asked for.
     pub(crate) fn step(&mut self, input: Input, scene: &Scene) -> Verdict {
         let verdict = self.judge(input, scene);
-        // The page under the run changed (a turn, a jump), or a link took the press: the next
-        // press is on another element, which Rune doesn't pair with the last (`Press`).
+        // The page under the run changed (a turn, a jump): the next press is on another element,
+        // which Rune doesn't pair with the last (`Press`). A followed link moves the page only if
+        // it jumps, which the adapter reports ([`Arbiter::page_moved`], #227).
         let moved = match verdict {
-            Verdict::Turn(_) | Verdict::FollowLink(_) | Verdict::Fire { .. } => true,
+            Verdict::Turn(_) | Verdict::Fire { .. } => true,
             Verdict::Settle { turn, .. } => turn != 0,
             _ => false,
         };
@@ -444,6 +469,13 @@ impl Arbiter {
             self.last = None;
         }
         verdict
+    }
+
+    /// A followed link jumped: the page under Rune's double-press run changed, so the next press
+    /// pairs with nothing. A link that opens outside the book leaves the page, and the run, in
+    /// place: Rune pairs the second tap of a double tap there (#227).
+    pub(crate) fn page_moved(&mut self) {
+        self.last = None;
     }
 
     /// [`Arbiter::step`]'s verdict, before it forgets Rune's run.
@@ -458,6 +490,7 @@ impl Arbiter {
                 let [left, top, width, height] = scene.page;
                 let on_page = at[0] >= left && at[0] <= left + width && at[1] >= top && at[1] <= top + height;
                 let mut paired = false;
+                let run_link = self.last.and_then(|last| last.link);
                 // A press on a surface over the page or off it (the chrome) ends on that element,
                 // never on the page: its end isn't the page's to hear. A mouse's link press Rune
                 // tells apart itself (`Tx::press_activation`).
@@ -486,6 +519,7 @@ impl Arbiter {
                         at,
                         pointer,
                         t: scene.now,
+                        link: None,
                     });
                 }
                 self.pending = Some(Pending {
@@ -494,6 +528,7 @@ impl Arbiter {
                     down: scene.now,
                     selection: scene.selection,
                     paired,
+                    run_link,
                 });
                 self.finger = (pointer == Pointer::Touch).then_some(Finger {
                     from: at,
@@ -525,7 +560,7 @@ impl Arbiter {
                     return release(dx, dy, velocity, swipe.offset(at[0], scene), scene);
                 }
                 match self.pending.take() {
-                    Some(p) if p.within_slop(at) => match self.counted(&p, at, scene) {
+                    Some(p) if p.within_slop(at) => match self.counted(&p, at, None, scene) {
                         Ok(paired) => self.tap(at, &p, paired, scene),
                         Err(fire) => {
                             // Judged again once the held turn has fired: still this tap.
@@ -583,7 +618,7 @@ impl Arbiter {
                 };
                 // A link's tap is a tap too: Rune counts it, and the second of a double press
                 // selects there rather than follows; one that doesn't pair fires a held turn first.
-                let paired = match self.counted(&p, p.from, scene) {
+                let paired = match self.counted(&p, p.from, Some(region.element), scene) {
                     Ok(paired) => paired,
                     Err(fire) => {
                         self.pending = Some(p);
@@ -672,12 +707,12 @@ impl Arbiter {
     /// press (a mouse's was decided at its `Down`; a finger's is decided here, and its release is
     /// the run's last press from now). A held turn it doesn't pair with fires first: `Err`, and the
     /// tap is stepped again. One it pairs with is dropped.
-    fn counted(&mut self, p: &Pending, at: [f32; 2], scene: &Scene) -> Result<bool, Verdict> {
+    fn counted(&mut self, p: &Pending, at: [f32; 2], link: Option<Element>, scene: &Scene) -> Result<bool, Verdict> {
         let paired = match p.pointer {
-            Pointer::Mouse => p.paired,
-            Pointer::Touch => self
-                .last
-                .is_some_and(|last| last.paired_by(Pointer::Touch, at, scene.now, scene.double_press)),
+            Pointer::Mouse => p.paired && same_element(p.run_link, link),
+            Pointer::Touch => self.last.is_some_and(|last| {
+                same_element(last.link, link) && last.paired_by(Pointer::Touch, at, scene.now, scene.double_press)
+            }),
         };
         if let Some(held) = self.held.take()
             && !paired
@@ -692,7 +727,11 @@ impl Arbiter {
                 at,
                 pointer: Pointer::Touch,
                 t: scene.now,
+                link,
             });
+        } else if let Some(last) = &mut self.last {
+            // The mouse's press, stamped at its `Down`, is on this link.
+            last.link = link;
         }
         Ok(paired)
     }
@@ -1710,17 +1749,98 @@ mod tests {
     }
 
     /// Link region 2 of the first page of spine item 1.
+    const SPOT: Spot = Spot {
+        spine_index: 1,
+        page: 0,
+    };
     const LINK: LinkAt = LinkAt {
-        spot: Spot {
-            spine_index: 1,
-            page: 0,
-        },
+        spot: SPOT,
         region: 2,
+        element: super::Element::Text { spot: SPOT, block: 0 },
     };
 
     /// Rune's tap on link region [`LINK`]: a link's release.
     fn on_link() -> Input {
         Input::Link { region: LINK }
+    }
+
+    /// A followed link keeps Rune's double-press run unless it moved the page (#227): a link that
+    /// opens outside the book leaves the page, so the second press of a double tap on it pairs
+    /// (Rune selects the word, runs no link) and follows nothing. A jump moves the page: its
+    /// adapter says so ([`Arbiter::page_moved`]), and the second press is a fresh tap.
+    #[test]
+    fn double_tap_on_a_link_follows_once_unless_it_jumped() {
+        for pointer in [Pointer::Mouse, Pointer::Touch] {
+            for jumped in [false, true] {
+                let mut arbiter = Arbiter::default();
+                arbiter.step(down(pointer, 790.0, 300.0), &scene());
+                let first = at(&mut arbiter, on_link(), 0.05, &scene());
+                assert_eq!(first, [Verdict::FollowLink(LINK)]);
+                if jumped {
+                    arbiter.page_moved();
+                }
+                at(&mut arbiter, down(pointer, 790.0, 300.0), 0.2, &scene());
+                let second = at(&mut arbiter, on_link(), 0.25, &scene());
+                let want = if jumped {
+                    Verdict::FollowLink(LINK)
+                } else {
+                    Verdict::Nothing
+                };
+                assert_eq!(second, [want], "{pointer:?}, jumped {jumped}");
+            }
+        }
+    }
+
+    /// Rune pairs presses only on the same element (#236's review): a quick tap on a link whose
+    /// press lands on another element than the last link's is no double press, and follows. On the
+    /// same element (a paragraph's other link) it pairs; a press that was on no link might be on
+    /// the link's paragraph, so it pairs by position as before.
+    #[test]
+    fn links_on_different_elements_do_not_pair() {
+        let other = LinkAt {
+            region: 3,
+            element: super::Element::Text { spot: SPOT, block: 1 },
+            ..LINK
+        };
+        let sibling = LinkAt { region: 4, ..LINK };
+        for pointer in [Pointer::Mouse, Pointer::Touch] {
+            for (second, want) in [(other, Verdict::FollowLink(other)), (sibling, Verdict::Nothing)] {
+                let mut arbiter = Arbiter::default();
+                arbiter.step(down(pointer, 400.0, 300.0), &scene());
+                at(&mut arbiter, on_link(), 0.05, &scene());
+                at(&mut arbiter, down(pointer, 400.0, 300.0), 0.2, &scene());
+                let got = at(&mut arbiter, Input::Link { region: second }, 0.25, &scene());
+                assert_eq!(got, [want], "{pointer:?}, region {}", second.region);
+            }
+        }
+        // A tap on no link, then a link's: by position, as before.
+        let mut arbiter = Arbiter::default();
+        tap_at(&mut arbiter, Pointer::Touch, 400.0, 0.0, &scene());
+        at(&mut arbiter, down(Pointer::Touch, 400.0, 300.0), 0.2, &scene());
+        assert_eq!(at(&mut arbiter, on_link(), 0.25, &scene()), [Verdict::Nothing]);
+    }
+
+    /// VoiceOver's activation is no press (#218), so it leaves Rune's run as it was (#236's
+    /// review): a tap that cleared a selection, an activation of a web link, then another tap
+    /// there within the window is still the first tap's double press, and turns nothing.
+    #[test]
+    fn activation_between_taps_leaves_the_run() {
+        let selected = Scene {
+            selection: true,
+            ..scene()
+        };
+        let mut arbiter = Arbiter::default();
+        let first = tap_at(&mut arbiter, Pointer::Touch, 790.0, 0.0, &selected);
+        assert_eq!(first[1], Verdict::ClearSelection);
+        assert_eq!(
+            at(&mut arbiter, Input::Activate { region: LINK }, 0.1, &scene()),
+            [Verdict::FollowLink(LINK)]
+        );
+        assert_eq!(
+            tap_at(&mut arbiter, Pointer::Touch, 790.0, 0.2, &scene())[1],
+            Verdict::Nothing
+        );
+        assert!(!arbiter.holding());
     }
 
     /// Rule 4 (b): a click or tap on a link follows it, wherever it is on the page (Rune hit-tested
