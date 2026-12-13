@@ -816,15 +816,11 @@ fn long_press_on_image_link_follows_nothing() {
     assert_eq!((shown(&rt), chrome_shown(&rt)), (spot(CHAPTER_1, 0), true));
 }
 
-/// **Ignored: a Rune gap.** A mouse click held for the long press (0.5 s) on a text link still
-/// follows it, and should on an image link too. At `4007e61` (as at `f178aae`) Rune arms the long
-/// press for a held mouse or pen press as well as a finger (`arm_mouse_long_press`), so the empty
-/// `on_long_press` that keeps a finger's long press from following the image link also eats a
-/// held click (anomalyco/rune#6618). Run it after a touch-only long press, then drop the ignore
-/// and the handler's workaround.
+/// A mouse click held for the long press (0.5 s) on an image link is still a click, and follows
+/// it, as on a text link: the image's long press is a finger's only
+/// (`long_press_pointer_kinds([PointerKind::Touch])`, anomalyco/rune#6618, since Rune `c849129`).
 #[test]
-#[ignore = "Rune gap: no touch-only long press at 4007e61 (anomalyco/rune#6618)"]
-fn rune_gap_held_click_on_image_link_follows() {
+fn held_click_on_image_link_follows() {
     let mut rt = book_at(CHAPTER_1);
     let (_, (x, y)) = ornament(&rt);
     rt.pointer_move(x, y);
