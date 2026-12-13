@@ -984,8 +984,13 @@ fn follow_link(s: &mut State, at: LinkAt, assistive: bool, tx: &mut Tx) {
 
 /// A pointer went down anywhere in the window, starting a sequence (Rune ignores a button or
 /// finger that joins one under way). A press on a surface starts one too, but the arbiter never
-/// hears its release. Any other button's release never reaches the page's press.
-fn on_pointer_down(s: &mut State, _: PointerButton, p: rune::PointerEvent, tx: &mut Tx) {
+/// hears its release. Any other button's release never reaches the page's press, and its press is
+/// no sequence: a right-click opens Rune's selection menu (`Input::OtherButton`).
+fn on_pointer_down(s: &mut State, button: PointerButton, p: rune::PointerEvent, tx: &mut Tx) {
+    if button != PointerButton::Primary {
+        step(s, Input::OtherButton, tx);
+        return;
+    }
     let pointer = if p.touch() { Pointer::Touch } else { Pointer::Mouse };
     let at = [p.window_x, p.window_y];
     step(s, Input::Down { at, pointer }, tx);

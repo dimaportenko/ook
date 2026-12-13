@@ -769,7 +769,19 @@ fn drag_past(rt: &mut Rt, word: &str) {
 /// `https://duckduckgo.com/?q=`.
 const SEARCH: &str = "https://www.google.com/search?q=";
 
-/// The open menu's items, in order.
+/// The open menu's items, in order, with whether each is enabled.
+fn menu_items(rt: &Rt) -> Vec<(String, bool)> {
+    let menu = rt.popup_menu().expect("a menu is open");
+    menu.entries()
+        .iter()
+        .filter_map(|e| match e {
+            PopupEntry::Item(i) => Some((i.id().to_owned(), i.is_enabled())),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The open menu's enabled items, in order.
 fn menu_ids(rt: &Rt) -> Vec<String> {
     let menu = rt.popup_menu().expect("a menu is open");
     menu.entries()
@@ -815,7 +827,12 @@ fn selection_menu_waits_for_a_selection() {
     };
     rt.key(shift_f10.clone());
     rt.frame(FRAME);
-    assert_eq!(menu_ids(&rt), [""; 0], "nothing to act on");
+    let off = |id: &str| (id.to_owned(), false);
+    assert_eq!(
+        menu_items(&rt),
+        [off("copy"), off("look-up"), off("search-web")],
+        "nothing to act on"
+    );
     rt.resolve_popup(None).expect("dismissed");
     rt.frame(FRAME);
 
@@ -839,12 +856,36 @@ fn selection_menu_waits_for_a_selection() {
     settle(&mut rt);
     rt.key(shift_f10);
     rt.frame(FRAME);
-    assert_eq!(menu_ids(&rt), ["copy"]);
+    let on = |id: &str| (id.to_owned(), true);
+    assert_eq!(menu_items(&rt), [on("copy"), off("look-up"), off("search-web")]);
+}
+
+/// A right-click just after an edge click drops the click's held turn (#238's review): the menu
+/// opens on the page on screen and stays on it, and its items act on the word right-clicked there.
+/// Before, the right-click's press fired the turn, and the menu acted on the outgoing page.
+#[test]
+fn right_click_drops_held_tap() {
+    let mut rt = mac();
+    let (_, edge) = edge_word(&rt, true);
+    click(&mut rt, edge);
+    frames(&mut rt, 3);
+    assert!(testing::tap_waiting(&rt), "the edge click waits");
+    let holmes = char_centre(&rt, page_text(&rt).find("Holmes").unwrap());
+    right_click(&mut rt, holmes);
+    frames(&mut rt, 60);
+    assert_eq!(current(&rt), 0, "the right-click fired the edge click's turn");
+    assert_eq!(menu_ids(&rt), ["copy", "look-up", "search-web"]);
+    rt.resolve_popup(Some("look-up")).expect("Look Up picked");
+    rt.frame(FRAME);
+    let asked = rt.take_look_up_requests();
+    assert_eq!(asked.iter().map(|r| r.term()).collect::<Vec<_>>(), ["Holmes"]);
 }
 
 /// Look Up asks the system's dictionary for the selection (`Tx::look_up`; Rune records it
-/// headless), over the selection: the Mac's right-click inside a selection across a line wrap,
-/// and the word the iPhone's long press selected.
+/// headless), over the selection: the Mac's right-click inside a selection on one line (at
+/// 800×600), and the word the iPhone's long press selected. A selection over several lines is
+/// anchored on its bounding box, which Rune's macOS placement misreads as one line: by hand
+/// (#224), and the Rune issue drafted on #237.
 #[test]
 fn look_up_asks_for_the_selection() {
     let mut rt = mac();
@@ -880,19 +921,22 @@ fn look_up_asks_for_the_selection() {
 /// inside; and a drag that takes the space after its word, so the first trim matters.
 #[test]
 fn search_web_opens_engine_query() {
-    /// The query for `selected`: trim, cap at 200 chars, trim, breaks as spaces, then RFC 3986's
-    /// unreserved chars as they are and every other byte as `%XX`.
-    fn query(selected: &str) -> String {
-        let capped: String = selected.trim().chars().take(200).collect();
-        capped
-            .trim()
-            .replace('\n', " ")
-            .bytes()
-            .map(|b| match b {
-                b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => (b as char).to_string(),
-                _ => format!("%{b:02X}"),
-            })
-            .collect()
+    /// The query a URL carries, `%XX`s decoded: the short case's literal pins the encoding.
+    fn decoded(url: &str) -> String {
+        let query = url
+            .strip_prefix(SEARCH)
+            .unwrap_or_else(|| panic!("not the engine's: {url}"));
+        let (mut bytes, mut rest) = (Vec::new(), query.as_bytes());
+        while let [b, tail @ ..] = rest {
+            if *b == b'%' {
+                bytes.push(u8::from_str_radix(std::str::from_utf8(&tail[..2]).unwrap(), 16).unwrap());
+                rest = &tail[2..];
+            } else {
+                bytes.push(*b);
+                rest = tail;
+            }
+        }
+        String::from_utf8(bytes).unwrap()
     }
     let mut rt = mac();
     drag_words(&mut rt, "Sherlock", "autumn");
@@ -913,8 +957,12 @@ fn search_web_opens_engine_query() {
     rt.resolve_popup(Some("search-web")).expect("Search Web picked");
     settle(&mut rt);
     let url = rt.take_url_requests();
-    assert_eq!(url, [format!("{SEARCH}{}", query(&selected))]);
+    assert_eq!(url.len(), 1);
     assert!(!url[0].contains("%0A"), "a paragraph break is a space");
+    // The selection starts and ends on a letter, so the trims do nothing here, and the cap lands
+    // inside a word.
+    let first: String = selected.chars().take(200).collect();
+    assert_eq!(decoded(&url[0]), first.replace('\n', " "), "the first 200 chars");
 
     // A drag that takes the space after its word: the space isn't in the query.
     drag_past(&mut rt, "Sherlock");

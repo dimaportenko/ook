@@ -30,12 +30,16 @@ pub(crate) fn build(_: &State, ctx: &SelectionMenuContext, menu: PopupMenu) -> P
 /// wraps (`uncopied`), a paragraph break as `\n`.
 pub(crate) fn pick(_: &mut State, id: &str, ctx: &SelectionMenuContext, tx: &mut Tx) {
     match id {
-        // Over the selection (its visible bounds). Rune trims the term and ignores a blank one.
+        // Over the selection's bounding box: Rune trims the term and ignores a blank one. Rune's
+        // macOS placement reads a box up to 72 pt tall as one line, so for a selection of two or
+        // three lines the popover's overlay lands on the second line's left edge, in a font as
+        // tall as the box's 78 %. Rune gives the menu no line boxes (the Rune issue drafted on
+        // #237); the walk (#224) checks it.
         "look-up" => tx.look_up(ctx.text(), ctx),
+        // The browser's URL carries the selected text: the log doesn't.
         "search-web" => {
-            let url = search_url(ctx.text());
-            if let Err(e) = tx.open_url(&url) {
-                log::warn!("search {url:?} not opened: {e}");
+            if let Err(e) = tx.open_url(&search_url(ctx.text())) {
+                log::warn!("Search Web not opened: {e}");
             }
         }
         _ => {}
@@ -44,7 +48,8 @@ pub(crate) fn pick(_: &mut State, id: &str, ctx: &SelectionMenuContext, tx: &mut
 
 /// The engine's query for `selected`: trimmed, capped at 200 chars, trimmed again (the cap can
 /// land after a space), a paragraph break read as a space, then percent-encoded (RFC 3986's
-/// unreserved chars as they are, every other byte as `%XX`).
+/// unreserved chars as they are, every other byte as `%XX`). At most 2,400 bytes of query (200
+/// chars of 4 UTF-8 bytes, 3 each encoded), well under Rune's 8,192-byte link limit.
 fn search_url(selected: &str) -> String {
     let capped: String = selected.trim().chars().take(QUERY_CAP).collect();
     let mut url = String::from(SEARCH);
