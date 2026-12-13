@@ -33,7 +33,8 @@
 //!    double-press window first (#217, [`EDGE_TAPS_WAIT`]): it's [`Held`], and fires on the
 //!    [`Input::Tick`] at its deadline unless a second press makes it a double tap.
 //!    VoiceOver's activation of a link is no tap ([`Input::Activate`], #218): it follows the link
-//!    whatever is selected, and never waits.
+//!    whatever is selected, and never waits. Nor is a right-click or another button's press
+//!    ([`Input::OtherButton`]): it drops a held turn, as the menu it opens is a surface.
 //! 5. **A swipe beats a tap** (#137). A finger sequence the page strip's drag hears past the
 //!    touch slop ([`Input::Drag`]: Rune's `claims_drag_axis` took it), mostly horizontal, with no
 //!    text selected when it went down, is a swipe: the strip follows it ([`Verdict::Strip`],
@@ -130,6 +131,11 @@ pub(crate) enum Pointer {
 pub(crate) enum Input {
     /// The primary pointer went down: a pointer sequence starts.
     Down { at: [f32; 2], pointer: Pointer },
+    /// Another mouse button went down with no sequence under way (a right-click, a middle
+    /// click; #238's review): no page gesture. A right-click is Rune's selection menu (a surface,
+    /// rule 1, once open), so it drops a held turn, as a surface opening does, and counts no press:
+    /// the menu acts on the page on screen, which a turn fired now would move out from under it.
+    OtherButton,
     /// The pointer moved while down.
     Move { at: [f32; 2] },
     /// The pointer went up on the page, and Rune counted it as a press there (no event time: Rune
@@ -539,6 +545,12 @@ impl Arbiter {
                     Some(_) => Verdict::Settle { turn: 0, velocity: 0.0 },
                     None => Verdict::Nothing,
                 }
+            }
+            // Rune never hears a button that joins a sequence under way, so none is.
+            Input::OtherButton => {
+                self.held = None;
+                self.last = None;
+                Verdict::Nothing
             }
             Input::Move { at, .. } => {
                 if self.pending.as_ref().is_some_and(|p| !p.within_slop(at)) {
@@ -1746,6 +1758,22 @@ mod tests {
         arbiter.step(Input::WindowAt([0.0, 0.0]), &scene());
         arbiter.step(Input::WindowAt([300.0, 100.0]), &scene());
         assert_eq!(arbiter.step(Input::Tick { t: 0.5 }, &scene()), Verdict::Turn(1));
+    }
+
+    /// A right-click (any button but the primary) after an edge click drops its held turn, as the
+    /// selection menu it opens is a surface (#238's review): the turn never fires, and the next
+    /// click isn't paired with the one before the right-click.
+    #[test]
+    fn other_button_drops_held_tap() {
+        let (_, mut arbiter) = first_tap(Pointer::Mouse, 790.0, 0.1);
+        assert_eq!(at(&mut arbiter, Input::OtherButton, 0.15, &scene()), [Verdict::Nothing]);
+        assert!(!arbiter.holding());
+        assert_eq!(arbiter.step(Input::Tick { t: 1.0 }, &scene()), Verdict::Nothing);
+        // A click at the edge spot just after: a first tap of its own, held, not a double click.
+        let (_, mut arbiter) = first_tap(Pointer::Mouse, 790.0, 0.1);
+        at(&mut arbiter, Input::OtherButton, 0.15, &scene());
+        let got = tap_at(&mut arbiter, Pointer::Mouse, 790.0, 0.2, &scene());
+        assert_eq!(got, [Verdict::Nothing, Verdict::WakeAt(0.7)]);
     }
 
     /// Link region 2 of the first page of spine item 1.

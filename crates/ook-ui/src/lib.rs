@@ -49,6 +49,7 @@ mod gesture;
 mod import;
 mod library;
 mod panel;
+mod selection_menu;
 mod settings_screen;
 mod slide;
 mod stepper;
@@ -983,8 +984,13 @@ fn follow_link(s: &mut State, at: LinkAt, assistive: bool, tx: &mut Tx) {
 
 /// A pointer went down anywhere in the window, starting a sequence (Rune ignores a button or
 /// finger that joins one under way). A press on a surface starts one too, but the arbiter never
-/// hears its release. Any other button's release never reaches the page's press.
-fn on_pointer_down(s: &mut State, _: PointerButton, p: rune::PointerEvent, tx: &mut Tx) {
+/// hears its release. Any other button's release never reaches the page's press, and its press is
+/// no sequence: a right-click opens Rune's selection menu (`Input::OtherButton`).
+fn on_pointer_down(s: &mut State, button: PointerButton, p: rune::PointerEvent, tx: &mut Tx) {
+    if button != PointerButton::Primary {
+        step(s, Input::OtherButton, tx);
+        return;
+    }
     let pointer = if p.touch() { Pointer::Touch } else { Pointer::Mouse };
     let at = [p.window_x, p.window_y];
     step(s, Input::Down { at, pointer }, tx);
@@ -1629,6 +1635,10 @@ fn page_el(book: &Book, current: Spot, spot: Spot, dx: f32, theme: Theme, turns:
         .absolute(dx, 0.0)
         .size(page.width, page.height)
         .selection_group(true)
+        // Copy, Look Up and Search Web (#179), for every text layer on the page. Not
+        // `on_secondary_press`, which would replace Rune's menu, and on the iPhone the long
+        // press's word pick and edit menu too (`selection_menu_offers_copy`).
+        .selection_menu(selection_menu::build, selection_menu::pick)
         .caret_browsing(true)
         // Edge clicks land on the page, which sits over the stage. Taking a press would make
         // the page unfocusable, so it's made focusable again: Tab, VoiceOver (which sets the
@@ -1664,11 +1674,8 @@ fn page_el(book: &Book, current: Spot, spot: Spot, dx: f32, theme: Theme, turns:
             .size(w, h)
             // Rune's default, white at 20%, only fades the ink on light paper.
             .selection_color(theme::selection(theme));
-        // No `on_secondary_press`: the selection menu is Rune's Copy (the Mac's right-click and the
-        // iPhone's edit menu), and that handler would replace both (`selection_menu_offers_copy`).
-        // Look Up and Search Web wait for a Rune feature, app items on a selectable text's menu
-        // and a Look Up call (anomalyco/rune#6823); then the menu is set here and
-        // `rune_gap_selection_menu_offers_look_up_and_search_web` passes.
+        // The selection menu is the page's (`selection_menu` above). No `on_secondary_press`
+        // here: it would win over that menu and replace it.
         for wrap in &block.soft_breaks {
             layer = layer.uncopied(wrap.clone());
         }

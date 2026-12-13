@@ -365,7 +365,7 @@ parley follows the version the pinned Rune uses (0.12 with the spike's pin). `oo
   - The selection maps to a `TextAnchor` range through `ook-layout` (`Book::selection_range`, end exclusive; ADR-0003 addendum), read on demand (#219). Also #167: the justified line's trailing-space box.
   - Long press, double tap and the selection veto are rows in the gesture arbiter (ADR-0005). A selection gesture never becomes a tap or a swipe. No `Input::LongPress`: Rune's long press owns its sequence. The double tap reaches the arbiter as a second `Down` within the window and slop of the waiting tap.
   - Feed the arbiter's `Scene::selection` together with the edge-tap deferral (ADR-0005 rule 4 (a), #79), which it now can (#217).
-  - **The selection menu (#179):** Copy, Look Up and Search Web. At the pin Rune's iOS edit menu drops UIKit's suggested actions, and nothing adds items to selectable text's menu or looks a selection up. It needs one Rune feature (an `El::selection_menu` and `Tx::look_up`), **posted as anomalyco/rune#6823**. With it, the items land after the bump; without it the menu stays Copy and #179 moves to slice 10's bump. Search Web is `tx.open_url` with a search URL, Google provisionally (#222).
+  - **The selection menu (#179):** Copy, Look Up and Search Web. At the pin Rune's iOS edit menu drops UIKit's suggested actions, and nothing adds items to selectable text's menu or looks a selection up. It needs one Rune feature (an `El::selection_menu` and `Tx::look_up`), **posted as anomalyco/rune#6823**, which Rune shipped in anomalyco/rune#6830. Slice 9's second bump (#237, Rune `54226f6`) picks it up: the page sets the menu to Copy, Look Up and Search Web on both platforms, and #179 closes. Search Web is `tx.open_url` with a search URL, Google provisionally (#222).
 - **Accessibility**, per #23:
   - VoiceOver/AX activation of a link, text or image, follows it, as `Input::Activate`, not a fake pointer tap (#180, #184; #218).
   - An image on its paragraph's first line (a drop cap) is read before that paragraph; any other inline image after it (#186; #218).
@@ -383,7 +383,7 @@ parley follows the version the pinned Rune uses (0.12 with the spike's pin). `oo
 - a11y goldens: `a11y/book_page.json` (updated), `a11y/book_page_after_turn.json`, `a11y/image_page.json` (updated).
 
 **By hand.** An agent measures on the iPhone (#223, after #207 and #208 close), against the spec's budgets: an edge tap turns no later than the double-tap window plus a frame, with 0 frames drawn during the wait; the double tap (recorded, flagged over 100 ms) and a VoiceOver turn (within 2 frames); frames stopping within ~800 ms of a turn's accept; hitches with VoiceOver on against off (flagged over 2× the VoiceOver-off ratio, or over #147's reading); 0 frames at rest with a selection shown, after a double tap, after a VoiceOver turn and after an edge tap's turn; the accessibility tree after a turn on the Mac (flagged over 4 ms). The user's walk (#224) is the VoiceOver and selection checks deferred by #23 and #24, plus the wait's feel:
-- macOS selection: a right-click on the selection offers Copy (and Look Up and Search Web if Rune's feature landed); Look Up by Force Click and ⌃⌘D works on a word.
+- macOS selection: a right-click on the selection offers Copy, Look Up and Search Web (#237); Look Up by Force Click and ⌃⌘D works on a word.
 - macOS VoiceOver, by ear:
   - the page reads
   - the Headings rotor works
@@ -394,7 +394,7 @@ parley follows the version the pinned Rune uses (0.12 with the spike's pin). `oo
 - iOS VoiceOver, by ear: the word, character and line rotors work, the turn buttons and a paragraph's actions turn, the announcement is heard, a link activates, a drop cap reads first, and slice 8's panel and Settings screen read by ear.
 - iOS selection on a device:
   - native handles appear on page text, and a double tap selects a word
-  - the edit menu on read-only text shows Copy (and Look Up and Search Web if Rune's feature landed); write down what it shows
+  - the edit menu on read-only text shows Copy, Look Up and Search Web (#237); write down what it shows
   - three quick taps in an edge zone leave one word selected and then cleared, with no turn
   - dragging a handle to the edge never turns the page
   - frames at rest hold with a selection shown
