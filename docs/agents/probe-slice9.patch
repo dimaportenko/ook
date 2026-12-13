@@ -1,0 +1,288 @@
+#223's throwaway probes for slice 9 (docs/agents/measuring-on-device.md, step 2), on top of
+probe-rust.patch, the iOS half of probe-slice7.patch and probe-slice8.patch. Apply in a measuring
+worktree only, never commit the result:
+    git apply docs/agents/probe-rust.patch
+    git apply --include='apps/ios/*' docs/agents/probe-slice7.patch
+    git apply docs/agents/probe-slice8.patch
+    git apply docs/agents/probe-slice9.patch
+Made against main @ 3bb9d36 (Rune 54226f6); if it no longer applies, apply by hand and refresh.
+Main has no `testing` hook for the held tap (#217) or the assistive turn (#220), so these are plain
+[PROBE] lines. Each prints `abs=`: the host's uptime clock in ms (`mach_absolute_time`), the same
+clock as the tap probe's `CACurrentMediaTime()`, so a Rust line and a Swift line subtract directly
+(unlike `t=`, which is `probe_ms()`'s, from `app()`).
+- ook-ui:
+  - `[PROBE] step … <Input> -> <Verdict>` per arbiter step (not moves; a Tick only when it decides):
+    the edge tap's release (`Up -> WakeAt(due)`: the wait starts), a second tap (`-> Nothing`, the
+    held turn dropped), `A11yTurn`, `Activate`, a `Fire`.
+  - `[PROBE] held-end … turned <bool> polls_while_held N`: the poll that fired (or dropped) the
+    held turn, and how many polls (frames) ran while it was held: the wait's frames.
+  - `[PROBE] accept … delta assistive moved awaits`: `turn()`, the turn's accept.
+  - `[PROBE] slide-start …`: the strip's spring starts in this poll; the commit that follows is the
+    first slide frame (presented at the next vsync, ≤ 8.3 ms).
+  - `[PROBE] selection … some <bool>`: Rune's selection change, heard in the frame that draws it
+    (the double tap's highlight).
+  - `[PROBE] selection-menu … chars N`: Rune asks for the menu's items as it shows it.
+  - `[PROBE] a11y-turn …` (a "Next/Previous page" action or turn button reached the app) and
+    `[PROBE] announce … "<words>"`.
+- TapProbe.swift:
+  - `t@` and the new `h@ms,x,y,dur` (a touch held `dur` ms: the long press) print
+    `touch-down abs=` / `touch-up abs=`.
+  - `n@ms` / `p@ms` post VoiceOver's "Next page" / "Previous page" custom action on the first
+    element offering it (the page's first paragraph), through the action's own target/selector,
+    as UIKit does: `a11y-post abs=`, `a11y-posted abs= ok`. `b@ms,±1` activates the turn button
+    (`accessibilityActivate`). Reading `accessibilityElements` turns Rune's iOS accessibility
+    host on for the rest of the process, VoiceOver or not: never in a VoiceOver-off run's rest
+    window.
+  - `x@ms` dismisses the edit menu (`UIEditMenuInteraction.dismissMenu()` on RuneView's), leaving
+    the selection.
+  - `q@` also prints `runloop-start abs=`.
+- library.rs: `OOK_PROBE_DEFAULT_SETTINGS=1` saves the default reading settings as the library opens
+  (the walk setup: the dev library on default settings without copying a database over it).
+
+diff --git a/apps/ios/Ook/TapProbe.swift b/apps/ios/Ook/TapProbe.swift
+index 0a3372e..c34737d 100644
+--- a/apps/ios/Ook/TapProbe.swift
++++ b/apps/ios/Ook/TapProbe.swift
+@@ -17,6 +17,9 @@ import os
+ /// - `w@ms` posts a memory warning (`UIApplication.didReceiveMemoryWarningNotification`, which
+ ///   RuneView observes).
+ /// - `m@ms` logs the app's memory footprint.
++/// - [PROBE] slice 9: `h@ms,x,y,dur` holds a touch `dur` ms; `n@ms` / `p@ms` post VoiceOver's
++///   "Next page" / "Previous page" custom action; `b@ms,±1` activates a turn button; `x@ms`
++///   dismisses the edit menu. Taps and posts print `abs=` (`CACurrentMediaTime`, ms).
+ ///
+ /// Each step fires from its own `.strict` dispatch timer (timer slack once merged two taps into a
+ /// drag, #88), logs `ook-probe: <ms> <step> footprint <MB>` to stderr, and is marked with a Points
+@@ -43,14 +46,58 @@ import os
+             let args = Array(numbers.dropFirst())
+             schedule(start, at) {
+                 switch (op, args.count) {
+-                case ("t", 2):
++                case ("t", 2), ("h", 3):
++                    // [PROBE] slice 9: `h@ms,x,y,dur` holds the finger `dur` ms (a long press);
++                    // both print the host clock (`abs=`, `CACurrentMediaTime`) at down and up,
++                    // the clock of the Rust probe's `abs=`.
++                    let hold = args.count == 3 ? args[2] : 80
+                     let touch = ProbeTouch(view, CGPoint(x: args[0], y: args[1]))
+-                    mark("tap \(args[0]),\(args[1])", at)
++                    mark("tap \(args[0]),\(args[1]) hold \(Int(hold))", at)
++                    say(String(format: "touch-down abs=%.3f", CACurrentMediaTime() * 1000))
+                     view.touchesBegan([touch], with: nil)
+-                    schedule(.now(), 80) {
++                    schedule(.now(), hold) {
+                         touch.move(.ended)
++                        say(String(format: "touch-up abs=%.3f", CACurrentMediaTime() * 1000))
+                         view.touchesEnded([touch], with: nil)
+                     }
++                case ("n", 0), ("p", 0):
++                    // [PROBE] slice 9: VoiceOver's "Next page" / "Previous page" custom action (the
++                    // Actions rotor), posted as UIKit would: the first element offering it (the
++                    // page's first paragraph), through the action's own target and selector.
++                    // Reading `accessibilityElements` turns Rune's iOS accessibility host on for
++                    // the rest of the process, VoiceOver or not.
++                    let name = op == "n" ? "Next page" : "Previous page"
++                    let elements = (view.accessibilityElements ?? []).compactMap { $0 as? UIAccessibilityElement }
++                    let found = elements.lazy.compactMap({ e in
++                        e.accessibilityCustomActions?.first(where: { $0.name == name }).map { (e, $0) }
++                    }).first
++                    guard case let (e, action)? = found, let target = action.target as? NSObject else {
++                        mark("custom action \(name) not found in \(elements.count) elements", at)
++                        break
++                    }
++                    mark("custom action \(name) on \(e.accessibilityIdentifier ?? "-")", at)
++                    say(String(format: "a11y-post abs=%.3f", CACurrentMediaTime() * 1000))
++                    let ok = target.perform(action.selector, with: action) != nil
++                    say(String(format: "a11y-posted abs=%.3f ok \(ok)", CACurrentMediaTime() * 1000))
++                case ("b", 1):
++                    // [PROBE] slice 9: a turn button activated (VoiceOver's double tap on it):
++                    // `b@ms,1` is "Next page", `b@ms,-1` "Previous page".
++                    let name = args[0] > 0 ? "Next page" : "Previous page"
++                    let elements = (view.accessibilityElements ?? []).compactMap { $0 as? UIAccessibilityElement }
++                    guard let e = elements.first(where: { $0.accessibilityLabel == name && $0.accessibilityTraits.contains(.button) }) else {
++                        mark("turn button \(name) not found in \(elements.count) elements", at)
++                        break
++                    }
++                    mark("turn button \(name)", at)
++                    say(String(format: "a11y-post abs=%.3f", CACurrentMediaTime() * 1000))
++                    let ok = e.accessibilityActivate()
++                    say(String(format: "a11y-posted abs=%.3f ok \(ok)", CACurrentMediaTime() * 1000))
++                case ("x", 0):
++                    // [PROBE] slice 9: dismiss the edit menu without touching the page (the
++                    // selection stays), as a reader's tap elsewhere in the system UI would.
++                    let menus = view.interactions.compactMap { $0 as? UIEditMenuInteraction }
++                    mark("dismiss edit menu (\(menus.count) interactions)", at)
++                    menus.forEach { $0.dismissMenu() }
+                 case ("d", 5):
+                     drag(view, from: CGPoint(x: args[0], y: args[1]), to: CGPoint(x: args[2], y: args[3]), ms: args[4])
+                     mark("drag \(args[0]),\(args[1]) to \(args[2]),\(args[3]) over \(args[4]) ms", at)
+@@ -100,6 +147,7 @@ import os
+                     // [PROBE] slice 8: main-thread run-loop wakeups (afterWaiting) in [at, at+dur].
+                     mark("runloop window \(Int(args[0])) ms", at)
+                     let t0 = CACurrentMediaTime()
++                    say(String(format: "runloop-start abs=%.3f", t0 * 1000))
+                     var wakes: [Double] = []
+                     let obs = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.afterWaiting.rawValue, true, 0) { _, _ in
+                         wakes.append((CACurrentMediaTime() - t0) * 1000)
+diff --git a/crates/ook-ui/src/lib.rs b/crates/ook-ui/src/lib.rs
+index 6a72d36..e40a7bc 100644
+--- a/crates/ook-ui/src/lib.rs
++++ b/crates/ook-ui/src/lib.rs
+@@ -183,6 +183,30 @@ impl std::fmt::Debug for Services {
+ pub static PROBE_T0: std::sync::LazyLock<std::time::Instant> = std::sync::LazyLock::new(std::time::Instant::now);
+ pub fn probe_ms() -> f64 { PROBE_T0.elapsed().as_secs_f64() * 1000.0 }
+ 
++/// [PROBE] slice 9: the host's uptime clock in ms (`mach_absolute_time`), the same clock as the tap
++/// probe's `CACurrentMediaTime()`, so `abs=` values in Rust and Swift lines subtract directly.
++pub fn probe_abs() -> f64 {
++    #[repr(C)]
++    struct Timebase {
++        numer: u32,
++        denom: u32,
++    }
++    unsafe extern "C" {
++        fn mach_absolute_time() -> u64;
++        fn mach_timebase_info(info: *mut Timebase) -> i32;
++    }
++    let mut tb = Timebase { numer: 0, denom: 0 };
++    // SAFETY: plain Mach calls with a valid out-pointer.
++    let ticks = unsafe {
++        mach_timebase_info(&mut tb);
++        mach_absolute_time()
++    };
++    ticks as f64 * tb.numer as f64 / tb.denom as f64 / 1e6
++}
++
++/// [PROBE] slice 9: frames polled while an edge tap's turn is held (#217): the wait's frames.
++static PROBE_HELD_POLLS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
++
+ /// The short commit this build was made from, `-dirty` if the tree had changes, `unknown`
+ /// outside git (`build.rs`).
+ #[allow(clippy::disallowed_macros, reason = "a build-stamp value from build.rs, not a path")]
+@@ -815,6 +839,18 @@ fn arbitrate(s: &mut State, input: Input, fired: bool, tx: &mut Tx) -> Verdict {
+         ..scene(s)
+     };
+     let verdict = s.gesture.step(input, &scene);
++    // [PROBE] slice 9: every arbiter step but the moves (and a Tick only when it decides).
++    let probe_quiet = matches!(input, Input::Move { .. } | Input::Drag { .. } | Input::WindowAt(_))
++        || (matches!(input, Input::Tick { .. }) && verdict == Verdict::Nothing);
++    if !probe_quiet {
++        eprintln!(
++            "[PROBE] step t={:.1} abs={:.3} clock {:.4} fired {fired} sel {} {input:?} -> {verdict:?}",
++            crate::probe_ms(), crate::probe_abs(), tx.clock(), scene.selection,
++        );
++    }
++    if let Verdict::WakeAt(_) = verdict {
++        PROBE_HELD_POLLS.store(0, std::sync::atomic::Ordering::Relaxed);
++    }
+     match verdict {
+         Verdict::Nothing => {}
+         // An assistive turn moves the focus to the new page too (#220), once it lands.
+@@ -875,7 +911,18 @@ fn unwake_held(s: &mut State, tx: &mut Tx) {
+ /// opened over the page since drops it. Nothing draws meanwhile: the view polls only for input
+ /// and for the wake. True when it turned: the view runs again, for the page on screen.
+ fn follow_held(s: &mut State, tx: &mut Tx) -> bool {
++    let probe_holding = s.gesture.holding();
++    if probe_holding {
++        PROBE_HELD_POLLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
++    }
+     let turned = s.gesture.holding() && matches!(step(s, Input::Tick { t: tx.clock() }, tx), Verdict::Turn(_));
++    if probe_holding && !s.gesture.holding() {
++        // The poll that fired or dropped the held turn is counted too.
++        eprintln!(
++            "[PROBE] held-end t={:.1} abs={:.3} clock {:.4} turned {turned} polls_while_held {}",
++            crate::probe_ms(), crate::probe_abs(), tx.clock(), PROBE_HELD_POLLS.load(std::sync::atomic::Ordering::Relaxed),
++        );
++    }
+     unwake_held(s, tx);
+     turned
+ }
+@@ -906,6 +953,12 @@ fn on_strip_drag(s: &mut State, d: &mut rune::Drag, tx: &mut Tx) {
+ /// a mouse's `Down` reads, as its press has cleared Rune's own by then (see [`step`]).
+ fn on_selection_change(s: &mut State, change: &rune::SelectionChange, tx: &mut Tx) {
+     s.selection_heard = change.selection().is_some();
++    // [PROBE] slice 9: Rune hears the frame's selection change after its presses, in the frame
++    // that draws it (the double tap's highlight, a long press's word).
++    eprintln!(
++        "[PROBE] selection t={:.1} abs={:.3} clock {:.4} some {}",
++        crate::probe_ms(), crate::probe_abs(), tx.clock(), s.selection_heard,
++    );
+     tx.live_only();
+ }
+ 
+@@ -1053,6 +1106,10 @@ fn turn(s: &mut State, delta: isize, assistive: bool, tx: &mut Tx) {
+     let Some(book) = &mut s.book else { return };
+     let from = book.spot();
+     let moved = book.turn(delta);
++    eprintln!(
++        "[PROBE] accept t={:.1} abs={:.3} clock {:.4} delta {delta} assistive {assistive} moved {moved} awaits {}",
++        crate::probe_ms(), crate::probe_abs(), tx.clock(), book.awaits_landing(),
++    );
+     if let Some(from) = from
+         && (moved || book.awaits_landing())
+     {
+@@ -1117,6 +1174,10 @@ fn announce_turn(s: &mut State, tx: &mut Tx) {
+             Some(chapter) if spot.spine_index != turned.from.spine_index => format!("{chapter}, page {page}"),
+             _ => format!("Page {page}"),
+         };
++        eprintln!(
++            "[PROBE] announce t={:.1} abs={:.3} assistive {} {words:?}",
++            crate::probe_ms(), crate::probe_abs(), turned.assistive,
++        );
+         tx.announce(words, LiveRegion::Polite);
+     }
+     if turned.assistive && !surface_open(s) {
+@@ -1156,6 +1217,7 @@ fn follow_read_on(s: &mut State, tx: &mut Tx) {
+ /// A "Next page" (1) or "Previous page" (-1) from VoiceOver (#220): a page's action or a turn
+ /// button's press, as the arbiter's [`Input::A11yTurn`].
+ fn assistive_turn(s: &mut State, delta: isize, tx: &mut Tx) {
++    eprintln!("[PROBE] a11y-turn t={:.1} abs={:.3} clock {:.4} delta {delta}", crate::probe_ms(), crate::probe_abs(), tx.clock());
+     step(s, Input::A11yTurn(delta), tx);
+ }
+ 
+diff --git a/crates/ook-ui/src/library.rs b/crates/ook-ui/src/library.rs
+index 6251d5d..6b6be77 100644
+--- a/crates/ook-ui/src/library.rs
++++ b/crates/ook-ui/src/library.rs
+@@ -225,6 +225,12 @@ pub(crate) fn open_store(s: &mut State) {
+             Err(e) => log::warn!("couldn't read the reading settings: {e}; using the defaults"),
+         }
+     }
++    // [PROBE] slice 9 (#223): put the library on the default reading settings, for the walk.
++    if std::env::var_os("OOK_PROBE_DEFAULT_SETTINGS").is_some() {
++        crate::adopt_settings(s, crate::ReadingSettings::default());
++        save_settings(s);
++        eprintln!("[PROBE] settings reset to {:?}", s.settings);
++    }
+ }
+ 
+ /// Stores the reading settings (#203): one upsert on this thread's connection, as a position
+diff --git a/crates/ook-ui/src/selection_menu.rs b/crates/ook-ui/src/selection_menu.rs
+index b2173db..1c589e7 100644
+--- a/crates/ook-ui/src/selection_menu.rs
++++ b/crates/ook-ui/src/selection_menu.rs
+@@ -22,6 +22,8 @@ const QUERY_CAP: usize = 200;
+ /// nothing.
+ pub(crate) fn build(_: &State, ctx: &SelectionMenuContext, menu: PopupMenu) -> PopupMenu {
+     let selected = !ctx.text().trim().is_empty();
++    // [PROBE] slice 9: Rune asks for the menu as it shows it (iOS edit menu, macOS popup).
++    eprintln!("[PROBE] selection-menu t={:.1} abs={:.3} chars {}", crate::probe_ms(), crate::probe_abs(), ctx.text().chars().count());
+     menu.item(PopupItem::new("look-up", "Look Up").enabled(selected))
+         .item(PopupItem::new("search-web", "Search Web").enabled(selected))
+ }
+diff --git a/crates/ook-ui/src/strip.rs b/crates/ook-ui/src/strip.rs
+index 695229d..db1fb11 100644
+--- a/crates/ook-ui/src/strip.rs
++++ b/crates/ook-ui/src/strip.rs
+@@ -180,6 +180,12 @@ impl Strip {
+     /// The page on screen moved `pages` along the strip, and the spring takes it from `start`.
+     fn slide_by(&mut self, pages: isize, start: f64) -> bool {
+         let rebased = self.slide.rebase(pages, start);
++        // [PROBE] slice 9: the turn's first slide frame is this poll's commit (presented at the
++        // next vsync), drawn one Rune step along the spring.
++        eprintln!(
++            "[PROBE] slide-start t={:.1} abs={:.3} start {start:.4} pages {pages} jump {:.2} velocity {:.1}",
++            crate::probe_ms(), crate::probe_abs(), rebased.jump, rebased.velocity,
++        );
+         if *PROBE_POLL {
+             eprintln!("[PROBE] slide pages {pages} start {start:.5} from {:.2} velocity {:.1}", self.slide.sample(start).0, rebased.velocity);
+         }
