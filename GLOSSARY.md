@@ -177,8 +177,20 @@ The text the reader selected and hands to a **chat**, always from a single **pag
 _Avoid_: Quote, excerpt, highlight
 
 **Prompt template**:
-The wording that turns a **passage** into the first message of a **chat**. It can name the book's title, author and chapter. There is one global template, and a **publication** may override it with its own.
+The wording that turns a **passage** into the first message of a **chat**. It can name the book's title, author and chapter. There is one global template, which starts as ook-reader's Ukrainian default, and a **publication** in the **library** may have its own. A book follows the global template until it gets its own. A blank text, or the text it inherits, means "follow" (#244).
 _Avoid_: Prompt, preset, instruction
+
+**Provider**:
+The AI service a **chat model** belongs to: OpenAI (the default) or Gemini. Each has its own **API key**.
+_Avoid_: Vendor, backend, endpoint
+
+**Chat model**:
+The model a **chat** talks to, picked from a fixed catalogue and saved. It's OpenAI's by default, and a saved pick the catalogue no longer offers falls back to it.
+_Avoid_: AI model, engine, LLM
+
+**API key**:
+The reader's secret for one **provider**. It's kept only in the platform keychain (service `com.dimaportenko.ook`), never in the database, a log or the accessibility tree, and it's never read at launch (ADR-0007).
+_Avoid_: Token, secret, credential (Rune's word for its store's entries)
 
 **Chat**:
 One conversation with a model about one or more **passages**. It lasts only while the chat panel is open. Closing the panel ends it, and there's no chat history.
