@@ -1133,6 +1133,47 @@ fn voiceover_noteref_lands_on_the_note() {
         );
     }
 
+    // A note just below its noteref, on the same page: nothing to announce (the page didn't
+    // change), but the screen reader still goes to the note (#230's review round 2). And a note
+    // whose id is on an empty `<a>` before its text: the note's text, as the layout resolves the
+    // anchor, not the page's first (the heading).
+    let book = crate::images::epub(
+        "notes",
+        &[
+            r##"<p>A noteref to a note on this page<a href="#n1">1</a>, and one to the next chapter<a href="b.xhtml#n3">3</a>.</p><p>Some text between.</p><p id="n1">Note one, just below its noteref.</p>"##,
+            r##"<h2>Notes</h2><p>Some text before the note.</p><p><a id="n3"></a>Note three, after an empty anchor.</p>"##,
+        ],
+        Vec::new(),
+    );
+    let mut rt = testing::headless(Services::compiled_in(book), MAC, 2.0);
+    settle(&mut rt);
+    let before = announced(&rt);
+    assert!(activate(&mut rt, "1"));
+    settle(&mut rt);
+    assert_eq!(
+        spot(&rt),
+        Spot {
+            spine_index: 0,
+            page: 0
+        },
+        "left the page"
+    );
+    assert_eq!(announced(&rt), before, "announced a page that didn't change");
+    assert_eq!(focus(&rt), Some("page-0"));
+    let read = |rt: &Rt| {
+        let native = native_focus(rt).expect("a screen reader focus");
+        let tree = rt.accessibility_tree();
+        node(&tree, &native)
+            .and_then(|n| n.label())
+            .unwrap_or_default()
+            .to_string()
+    };
+    assert!(read(&rt).starts_with("Note one"), "{:?}", read(&rt));
+    assert!(activate(&mut rt, "3"));
+    settle(&mut rt);
+    assert_eq!(spot(&rt).spine_index, 1);
+    assert!(read(&rt).starts_with("Note three"), "{:?}", read(&rt));
+
     // A tap on the noteref.
     let mut rt = links_phone();
     let book = rt.state.book().unwrap();

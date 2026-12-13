@@ -951,8 +951,12 @@ fn follow_link(s: &mut State, at: LinkAt, assistive: bool, tx: &mut Tx) {
     match book.follow_link(at.spot, at.region) {
         Followed::Jumped => {
             if assistive && let Some(from) = from {
-                let turned = s.turned.get_or_insert(Turned { from, assistive });
-                turned.assistive = true;
+                let turned = s.turned.get_or_insert(Turned {
+                    from,
+                    assistive: false,
+                    jumped: false,
+                });
+                (turned.assistive, turned.jumped) = (true, true);
             }
             tx.instant();
         }
@@ -1026,7 +1030,11 @@ fn turn(s: &mut State, delta: isize, assistive: bool, tx: &mut Tx) {
     if let Some(from) = from
         && (moved || book.awaits_landing())
     {
-        let turned = s.turned.get_or_insert(Turned { from, assistive });
+        let turned = s.turned.get_or_insert(Turned {
+            from,
+            assistive,
+            jumped: false,
+        });
         turned.assistive |= assistive;
     }
     if moved {
@@ -1037,11 +1045,13 @@ fn turn(s: &mut State, delta: isize, assistive: bool, tx: &mut Tx) {
 }
 
 /// Turns since the page on screen was last announced (#220), and jumps VoiceOver followed (#218):
-/// the page they left, and whether any was assistive (a VoiceOver action, a turn button, a link).
+/// the page they left, whether any was assistive (a VoiceOver action, a turn button, a link), and
+/// whether VoiceOver followed a link among them.
 #[derive(Clone, Copy, Debug)]
 struct Turned {
     from: Spot,
     assistive: bool,
+    jumped: bool,
 }
 
 /// Once this frame's turns have landed (a turn into a chapter not laid out yet lands later), says
@@ -1067,15 +1077,22 @@ fn announce_turn(s: &mut State, tx: &mut Tx) {
         return;
     }
     s.turned = None;
-    let Some(spot) = book.spot().filter(|&spot| spot != turned.from) else {
+    let Some(spot) = book.spot() else { return };
+    // Turns that came back to the page they left say nothing and move nothing. A link VoiceOver
+    // followed to a note on the same page says nothing either (the page didn't change), but the
+    // screen reader still goes to the note (#230's review round 2).
+    let moved = spot != turned.from;
+    if !moved && !turned.jumped {
         return;
-    };
-    let page = format!("{} of {}", spot.page + 1, book.pages().len());
-    let words = match book.chapter_label() {
-        Some(chapter) if spot.spine_index != turned.from.spine_index => format!("{chapter}, page {page}"),
-        _ => format!("Page {page}"),
-    };
-    tx.announce(words, LiveRegion::Polite);
+    }
+    if moved {
+        let page = format!("{} of {}", spot.page + 1, book.pages().len());
+        let words = match book.chapter_label() {
+            Some(chapter) if spot.spine_index != turned.from.spine_index => format!("{chapter}, page {page}"),
+            _ => format!("Page {page}"),
+        };
+        tx.announce(words, LiveRegion::Polite);
+    }
     if turned.assistive && !surface_open(s) {
         tx.focus(page_key(spot, spot), false);
         // Focus entering the page puts Rune's caret-browsing caret at its start, which blinks at

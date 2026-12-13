@@ -666,19 +666,19 @@ impl Book {
     }
 
     /// The text layer of the page at `spot` the reading position is in (#230's review): after a
-    /// jump to a fragment (a footnote), the fragment's first text on that page; after a turn, the
-    /// page's first layer. `None` when the position isn't in that chapter or no text of its
-    /// element is on the page (an empty `<a id>`).
+    /// jump to a fragment (a footnote), the layer of the fragment's first text, or of the next text
+    /// for an element with none of its own (an empty `<a id>`), as the layout resolves it; after a
+    /// turn, the page's first layer. `None` when the position isn't in that chapter, or its text is
+    /// on another page.
     pub fn position_layer(&self, spot: Spot) -> Option<usize> {
         let position = self.position.as_ref().filter(|p| p.spine_index == spot.spine_index)?;
-        let page = self.page(spot)?;
-        let at = (page.segments.iter()).position(|s| s.path.starts_with(&position.anchor.path))?;
+        let chapter = &self.chapters.get(&spot.spine_index)?.chapter;
+        let (page, at) = chapter
+            .line_of(&position.anchor)
+            .filter(|&(page, _)| page == spot.page)?;
         // Layers are the page's runs of lines from one text block (`page_layers`).
-        let blocks = page.segments[..=at]
-            .windows(2)
-            .filter(|w| w[0].block != w[1].block)
-            .count();
-        Some(blocks)
+        let segments = &chapter.pages()[page].segments[..=at];
+        Some(segments.windows(2).filter(|w| w[0].block != w[1].block).count())
     }
 
     /// The text anchors a selection on the page on screen covers (#219): the first selected

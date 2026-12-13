@@ -125,7 +125,7 @@ fn image_png(width: u32, height: u32, rgb: [u8; 3]) -> Vec<u8> {
 
 /// A book (EPUB 2, `content.opf` at the root) whose spine is `chapters`' bodies, `a.xhtml`,
 /// `b.xhtml` and on, with `files` beside them (PNGs).
-fn epub(id: &str, chapters: &[&str], files: Vec<(&str, Vec<u8>)>) -> &'static [u8] {
+pub(crate) fn epub(id: &str, chapters: &[&str], files: Vec<(&str, Vec<u8>)>) -> &'static [u8] {
     use std::io::Write;
     let name = |k: usize| char::from(b'a' + k as u8);
     let page = |body: &str| {
