@@ -993,6 +993,12 @@ impl Book {
         self.spot() != before
     }
 
+    /// Whether a landing is awaited (a turn or a jump into a chapter not laid out yet): the page on
+    /// screen is still the one left.
+    pub(crate) fn awaits_landing(&self) -> bool {
+        self.nav.as_ref().is_some_and(|nav| nav.awaited().is_some())
+    }
+
     /// Whether a turn that waited for its chapter has landed since this was last asked, so the
     /// view slides it in (#135). Any other landing (a jump, the opening, a re-pagination) is a
     /// jump, which doesn't slide.

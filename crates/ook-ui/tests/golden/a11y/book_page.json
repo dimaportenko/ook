@@ -53,17 +53,6 @@
             },
             {
               "bounds": [
-                676.1,
-                43.8,
-                39.9,
-                12.5
-              ],
-              "key": "build-stamp",
-              "name": "abc1234",
-              "role": "label"
-            },
-            {
-              "bounds": [
                 720.0,
                 32.0,
                 36.0,
@@ -130,8 +119,23 @@
         },
         {
           "actions": [
+            "click"
+          ],
+          "bounds": [
+            0.0,
+            72.0,
+            160.0,
+            528.0
+          ],
+          "key": "turn-previous",
+          "name": "Previous page",
+          "role": "button"
+        },
+        {
+          "actions": [
             "click",
             "focus",
+            "custom-action",
             "set-text-selection"
           ],
           "bounds": [
@@ -142,11 +146,24 @@
           ],
           "children": [
             {
+              "actions": [
+                "custom-action"
+              ],
               "bounds": [
                 0.0,
                 72.0,
                 800.0,
                 127.2
+              ],
+              "customActions": [
+                {
+                  "description": "Next page",
+                  "id": 1112806980
+                },
+                {
+                  "description": "Previous page",
+                  "id": 50142212
+                }
               ],
               "key": "text-0-0",
               "level": 2,
@@ -154,81 +171,182 @@
               "role": "heading"
             },
             {
+              "actions": [
+                "custom-action"
+              ],
               "bounds": [
                 0.0,
                 199.2,
                 800.0,
                 126.0
               ],
+              "customActions": [
+                {
+                  "description": "Next page",
+                  "id": 1112806980
+                },
+                {
+                  "description": "Previous page",
+                  "id": 50142212
+                }
+              ],
               "key": "text-0-1",
               "name": "I had called upon my friend, Mr. Sherlock Holmes, one day in the autumn of last year and found him in deep conversation with a very stout, florid-faced, elderly gentleman with fiery red hair. With an apology for my intrusion, I was about to withdraw when Holmes pulled me abruptly into the room and closed the door behind me.",
               "role": "paragraph"
             },
             {
+              "actions": [
+                "custom-action"
+              ],
               "bounds": [
                 0.0,
                 325.2,
                 800.0,
                 48.8
               ],
+              "customActions": [
+                {
+                  "description": "Next page",
+                  "id": 1112806980
+                },
+                {
+                  "description": "Previous page",
+                  "id": 50142212
+                }
+              ],
               "key": "text-0-2",
               "name": "“You could not possibly have come at a better time, my dear Watson,” he said cordially.",
               "role": "paragraph"
             },
             {
+              "actions": [
+                "custom-action"
+              ],
               "bounds": [
                 0.0,
                 374.0,
                 800.0,
                 26.4
               ],
+              "customActions": [
+                {
+                  "description": "Next page",
+                  "id": 1112806980
+                },
+                {
+                  "description": "Previous page",
+                  "id": 50142212
+                }
+              ],
               "key": "text-0-3",
               "name": "“I was afraid that you were engaged.”",
               "role": "paragraph"
             },
             {
+              "actions": [
+                "custom-action"
+              ],
               "bounds": [
                 0.0,
                 400.4,
                 800.0,
                 26.4
               ],
+              "customActions": [
+                {
+                  "description": "Next page",
+                  "id": 1112806980
+                },
+                {
+                  "description": "Previous page",
+                  "id": 50142212
+                }
+              ],
               "key": "text-0-4",
               "name": "“So I am. Very much so.”",
               "role": "paragraph"
             },
             {
+              "actions": [
+                "custom-action"
+              ],
               "bounds": [
                 0.0,
                 426.8,
                 800.0,
                 26.4
               ],
+              "customActions": [
+                {
+                  "description": "Next page",
+                  "id": 1112806980
+                },
+                {
+                  "description": "Previous page",
+                  "id": 50142212
+                }
+              ],
               "key": "text-0-5",
               "name": "“Then I can wait in the next room.”",
               "role": "paragraph"
             },
             {
+              "actions": [
+                "custom-action"
+              ],
               "bounds": [
                 0.0,
                 453.2,
                 800.0,
                 71.2
               ],
+              "customActions": [
+                {
+                  "description": "Next page",
+                  "id": 1112806980
+                },
+                {
+                  "description": "Previous page",
+                  "id": 50142212
+                }
+              ],
               "key": "text-0-6",
               "name": "“Not at all. This gentleman, Mr. Wilson, has been my partner and helper in many of my most successful cases, and I have no doubt that he will be of the utmost use to me in yours also.”",
               "role": "paragraph"
             },
             {
+              "actions": [
+                "custom-action"
+              ],
               "bounds": [
                 0.0,
                 524.4,
                 800.0,
                 75.6
               ],
+              "customActions": [
+                {
+                  "description": "Next page",
+                  "id": 1112806980
+                },
+                {
+                  "description": "Previous page",
+                  "id": 50142212
+                }
+              ],
               "key": "text-0-7",
               "name": "The stout gentleman half rose from his chair and gave a bob of greeting, with a quick little questioning glance from his small fat-encircled eyes.",
               "role": "paragraph"
+            }
+          ],
+          "customActions": [
+            {
+              "description": "Next page",
+              "id": 1112806980
+            },
+            {
+              "description": "Previous page",
+              "id": 50142212
             }
           ],
           "key": "page-0",
@@ -237,6 +355,20 @@
           "states": [
             "read-only"
           ]
+        },
+        {
+          "actions": [
+            "click"
+          ],
+          "bounds": [
+            640.0,
+            72.0,
+            160.0,
+            528.0
+          ],
+          "key": "turn-next",
+          "name": "Next page",
+          "role": "button"
         }
       ],
       "key": "book",

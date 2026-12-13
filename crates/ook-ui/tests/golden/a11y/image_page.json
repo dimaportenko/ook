@@ -53,17 +53,6 @@
             },
             {
               "bounds": [
-                716.1,
-                43.8,
-                39.9,
-                12.5
-              ],
-              "key": "build-stamp",
-              "name": "abc1234",
-              "role": "label"
-            },
-            {
-              "bounds": [
                 760.0,
                 32.0,
                 36.0,
@@ -101,6 +90,7 @@
           "actions": [
             "click",
             "focus",
+            "custom-action",
             "set-text-selection"
           ],
           "bounds": [
@@ -111,11 +101,20 @@
           ],
           "children": [
             {
+              "actions": [
+                "custom-action"
+              ],
               "bounds": [
                 0.0,
                 72.0,
                 800.0,
                 72.7
+              ],
+              "customActions": [
+                {
+                  "description": "Next page",
+                  "id": 1112806980
+                }
               ],
               "key": "text-0-0",
               "level": 1,
@@ -123,11 +122,20 @@
               "role": "heading"
             },
             {
+              "actions": [
+                "custom-action"
+              ],
               "bounds": [
                 0.0,
                 144.7,
                 800.0,
                 65.2
+              ],
+              "customActions": [
+                {
+                  "description": "Next page",
+                  "id": 1112806980
+                }
               ],
               "key": "text-0-1",
               "name": "Before the plate.",
@@ -145,11 +153,20 @@
               "role": "image"
             },
             {
+              "actions": [
+                "custom-action"
+              ],
               "bounds": [
                 0.0,
                 209.8,
                 800.0,
                 112.4
+              ],
+              "customActions": [
+                {
+                  "description": "Next page",
+                  "id": 1112806980
+                }
               ],
               "key": "text-0-2",
               "name": "A line with an ornament in it, and one with no alt, and a  in it.",
@@ -181,11 +198,20 @@
               "role": "link"
             },
             {
+              "actions": [
+                "custom-action"
+              ],
               "bounds": [
                 0.0,
                 322.3,
                 800.0,
                 277.8
+              ],
+              "customActions": [
+                {
+                  "description": "Next page",
+                  "id": 1112806980
+                }
               ],
               "key": "text-0-3",
               "name": "After the link.",
@@ -203,12 +229,32 @@
               "role": "image"
             }
           ],
+          "customActions": [
+            {
+              "description": "Next page",
+              "id": 1112806980
+            }
+          ],
           "key": "page-0",
           "name": "Page 1 of 1",
           "role": "document",
           "states": [
             "read-only"
           ]
+        },
+        {
+          "actions": [
+            "click"
+          ],
+          "bounds": [
+            640.0,
+            72.0,
+            160.0,
+            528.0
+          ],
+          "key": "turn-next",
+          "name": "Next page",
+          "role": "button"
         }
       ],
       "key": "book",

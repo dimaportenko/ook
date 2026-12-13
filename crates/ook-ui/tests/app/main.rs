@@ -17,4 +17,5 @@ mod settings_screen;
 mod theme;
 mod turns;
 mod typography;
+mod voiceover;
 mod wheel;

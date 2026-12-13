@@ -67,17 +67,6 @@
               ]
             },
             {
-              "bounds": [
-                644.5,
-                43.8,
-                39.9,
-                12.5
-              ],
-              "key": "build-stamp",
-              "name": "abc1234",
-              "role": "label"
-            },
-            {
               "actions": [
                 "click",
                 "focus"

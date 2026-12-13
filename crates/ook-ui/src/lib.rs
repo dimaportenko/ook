@@ -280,6 +280,15 @@ pub struct State {
     selection_heard: bool,
     /// Whether the held tap's wake ([`HELD_TAP`]) is set (#217).
     held_wake: bool,
+    /// The turns since the page on screen was last announced (#220): announced once they land.
+    turned: Option<Turned>,
+    /// The page an assistive turn landed on, while it keeps the keyboard focus (#220): its first
+    /// text layer is the native accessibility focus, where VoiceOver reads on (see `read_on`).
+    read_on: Option<Spot>,
+    /// Whether the page on screen's paragraphs and headings carry the turn actions too, besides its
+    /// document (#220). Always on in the apps; `testing::paragraph_turn_actions` turns it off for
+    /// `just perf`'s with-and-without rows.
+    paragraph_turns: bool,
     /// The page strip's motion (#135).
     strip: strip::Strip,
     /// Whether the system asks for reduced motion, as the view last read it (`Cx` has the reader,
@@ -318,6 +327,9 @@ impl State {
             page_rect: [0.0; 4],
             selection_heard: false,
             held_wake: false,
+            turned: None,
+            read_on: None,
+            paragraph_turns: true,
             strip: strip::Strip::default(),
             reduced_motion: std::cell::Cell::new(false),
             #[cfg(target_os = "macos")]
@@ -632,6 +644,10 @@ fn poll(s: &mut State, clock: f64, tx: &mut rune::Tx) -> bool {
     // Before the strip follows: a held turn that fires here slides in this frame.
     let changed = follow_held(s, tx) || changed;
     let changed = follow_strip(s, tx) || changed;
+    // Before this frame's turn can set it: what the keyboard focus did since the last.
+    follow_read_on(s, tx);
+    // After the strip took in a turn that waited for its chapter.
+    announce_turn(s, tx);
     // After the book's poll, which took in the raster that swaps the theme, if it came.
     let changed = follow_theme(s, tx) || changed;
     // Rune polls once a frame, after the frame's whole action queue and before the view commits,
@@ -787,7 +803,8 @@ fn arbitrate(s: &mut State, input: Input, fired: bool, tx: &mut Tx) -> Verdict {
     let verdict = s.gesture.step(input, &scene);
     match verdict {
         Verdict::Nothing => {}
-        Verdict::Turn(delta) => turn(s, delta, tx),
+        // An assistive turn moves the focus to the new page too (#220), once it lands.
+        Verdict::Turn(delta) => turn(s, delta, matches!(input, Input::A11yTurn(_)), tx),
         // A tap with text selected (rule 4 (a)): it clears it and does nothing else.
         Verdict::ClearSelection => tx.clear_text_selection(),
         // An edge tap's turn waits for Rune's double-press window (#217): a wake, never a frame.
@@ -800,7 +817,7 @@ fn arbitrate(s: &mut State, input: Input, fired: bool, tx: &mut Tx) -> Verdict {
             if land {
                 s.strip.land_next();
             }
-            turn(s, pages, tx);
+            turn(s, pages, false, tx);
             arbitrate(s, input, true, tx);
         }
         Verdict::FollowLink(at) => follow_link(s, at, tx),
@@ -817,7 +834,7 @@ fn arbitrate(s: &mut State, input: Input, fired: bool, tx: &mut Tx) -> Verdict {
             let moved = s.strip.release(velocity, s.reduced_motion.get(), tx);
             if pages != 0 {
                 // The turn rebases the released spring in this frame's `poll`, at its speed.
-                turn(s, pages, tx);
+                turn(s, pages, false, tx);
             } else if moved {
                 tx.instant();
             } else {
@@ -963,15 +980,94 @@ fn window_at(s: &mut State, origin: [f32; 2]) {
 
 /// A page turn. It's accepted at once: the reading position commits (and saves, in this frame's
 /// `poll`), and the pages remount around the new one at once. Then the strip slides it in
-/// (`follow_strip`, #135). Whatever asked for it (a tap, a key, the wheel, a swipe), it clears
-/// the selection first (#217, decision 3 on #216): a selection stays on the page in front of the
-/// reader, never on one that slid away.
-fn turn(s: &mut State, delta: isize, tx: &mut Tx) {
-    if s.book.as_mut().is_some_and(|b| b.turn(delta)) {
+/// (`follow_strip`, #135). Whatever asked for it (a tap, a key, the wheel, a swipe, VoiceOver),
+/// it clears the selection first (#217, decision 3 on #216): a selection stays on the page in
+/// front of the reader, never on one that slid away. Once it lands (at once, or when its chapter
+/// is laid out) [`announce_turn`] says where the reader is; an `assistive` one (#220) also moves
+/// the focus there.
+fn turn(s: &mut State, delta: isize, assistive: bool, tx: &mut Tx) {
+    let Some(book) = &mut s.book else { return };
+    let from = book.spot();
+    let moved = book.turn(delta);
+    if let Some(from) = from
+        && (moved || book.awaits_landing())
+    {
+        let turned = s.turned.get_or_insert(Turned { from, assistive });
+        turned.assistive |= assistive;
+    }
+    if moved {
         tx.clear_text_selection();
         s.strip.turned(delta);
         tx.instant();
     }
+}
+
+/// Turns since the page on screen was last announced (#220): the page they left, and whether any
+/// was assistive (a VoiceOver action or a turn button).
+#[derive(Clone, Copy, Debug)]
+struct Turned {
+    from: Spot,
+    assistive: bool,
+}
+
+/// Once this frame's turns have landed (a turn into a chapter not laid out yet lands later), says
+/// where the reader is (#220, decision 6 on #216): "Page n of m", or with the chapter's label
+/// first when the turns crossed into another chapter, as page numbers restart in each. Politely:
+/// it waits for what the screen reader is saying. After an assistive turn the page on screen's
+/// document takes the keyboard focus and its first text layer the screen reader's ([`read_on`]),
+/// so VoiceOver reads on from the new page and not from the one that slid away (now hidden from
+/// it); a turn by key, tap or wheel moves focus only as [`focus_follows`] does. Not while a
+/// surface is open (the ToC, the panel: it holds the keys, ADR-0005 rule 6): an assistive turn
+/// into a chapter not laid out yet that lands after the ToC opened leaves the focus in the ToC
+/// (#229's review). Turns that came back to the page they left (into a chapter not laid out yet,
+/// and back by key before it landed) say nothing: nothing moved. With the book closed (Close)
+/// there's nothing left to say.
+fn announce_turn(s: &mut State, tx: &mut Tx) {
+    let Some(turned) = s.turned else { return };
+    let Some(book) = &s.book else {
+        s.turned = None;
+        return;
+    };
+    if book.awaits_landing() {
+        return;
+    }
+    s.turned = None;
+    let Some(spot) = book.spot().filter(|&spot| spot != turned.from) else {
+        return;
+    };
+    let page = format!("{} of {}", spot.page + 1, book.pages().len());
+    let words = match book.chapter_label() {
+        Some(chapter) if spot.spine_index != turned.from.spine_index => format!("{chapter}, page {page}"),
+        _ => format!("Page {page}"),
+    };
+    tx.announce(words, LiveRegion::Polite);
+    if turned.assistive && !surface_open(s) {
+        tx.focus(page_key(spot, spot), false);
+        s.read_on = Some(spot);
+    }
+}
+
+/// Whether a surface over the page holds the keys: the ToC or the reading settings panel.
+fn surface_open(s: &State) -> bool {
+    s.toc_open || s.panel_open
+}
+
+/// Lets go of [`State::read_on`] once its page no longer holds the keyboard focus (the reader
+/// tabbed away, the ToC took it, a turn moved it on with `focus_follows`): the mark pins the native
+/// accessibility focus, which otherwise follows the keyboard's. (The view marks only the page on
+/// screen, and none under a surface.)
+fn follow_read_on(s: &mut State, tx: &mut Tx) {
+    let Some(at) = s.read_on else { return };
+    if tx.focused() != Some(page_key(at, at).as_str()) {
+        s.read_on = None;
+        tx.instant();
+    }
+}
+
+/// A "Next page" (1) or "Previous page" (-1) from VoiceOver (#220): a page's action or a turn
+/// button's press, as the arbiter's [`Input::A11yTurn`].
+fn assistive_turn(s: &mut State, delta: isize, tx: &mut Tx) {
+    step(s, Input::A11yTurn(delta), tx);
 }
 
 /// A wheel or trackpad delta over the page strip (macOS): the arbiter's row 6. Returns whether the
@@ -1129,6 +1225,17 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
             // turn never runs the view again to move it.
             let mounted = book.mounted();
             let here = mounted.iter().position(|&s| s == current).unwrap_or_default();
+            // The turns VoiceOver is offered (#220): none past the book's ends.
+            let (at_start, at_end) = book.ends();
+            // While a surface holds the keys they'd turn nothing (rule 6), so they aren't offered:
+            // VoiceOver swiping through the ToC never lands on a dead "Next page" (#229's review).
+            let surface = surface_open(s);
+            let turns = Turns {
+                back: !at_start && !surface,
+                forward: !at_end && !surface,
+                paragraphs: s.paragraph_turns,
+                read_on: s.read_on == Some(current) && !surface,
+            };
             let base = s.strip.base();
             // Unkeyed: a keyed element is a group to accessibility, and the strip is
             // presentational. It's always the safe area's first child.
@@ -1145,9 +1252,17 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
                 .on_wheel(on_wheel);
             for (k, &spot) in mounted.iter().enumerate() {
                 let dx = base + (k as f32 - here as f32) * page.width;
-                strip = strip.child(page_el(book, current, spot, dx, theme));
+                strip = strip.child(page_el(book, current, spot, dx, theme, turns));
             }
-            safe.child(strip).child(
+            // The turn buttons over the edge zones (#220), "Previous page" before the page's text
+            // and "Next page" after it (decision 5 on #216): swiping on through a page ends on Next
+            // page. They take no presses, so a tap or a swipe under them is the page's.
+            let edge = page.width * gesture::EDGE_ZONE;
+            let mut safe = safe;
+            if turns.back {
+                safe = safe.child(turn_button(TurnButton::Previous, [0.0, edge, page.height]));
+            }
+            let safe = safe.child(strip).child(
                 text(page_label(current.page, book.pages().len()))
                     .key("page-label")
                     // The page's document label says it already.
@@ -1157,7 +1272,12 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
                     .absolute(0.0, page.height - LABEL_RISE)
                     .w(page.width)
                     .align(Align::Center),
-            )
+            );
+            if turns.forward {
+                safe.child(turn_button(TurnButton::Next, [page.width - edge, edge, page.height]))
+            } else {
+                safe
+            }
         }
     };
     stage.child(safe).children(layer)
@@ -1241,6 +1361,8 @@ fn chrome_el(s: &State, book: &Book, [left, top, right]: [f32; 3], page_height: 
         bar = bar.child(
             text(stamp)
                 .key("build-stamp")
+                // A dev build's commit is for the eye, not the header's reading (#220's audit).
+                .a11y_hidden()
                 .font(TextStyle::new(10.0, 400.0))
                 .color(theme::folio(theme)),
         );
@@ -1407,7 +1529,7 @@ fn is_page_key(key: &str) -> bool {
 ///
 /// The current chapter's pages keep slice 1's keys (`page-{i}`, `text-{i}-{k}`); a neighbour's
 /// carry its spine index too (`page-{spine}-{i}`).
-fn page_el(book: &Book, current: Spot, spot: Spot, dx: f32, theme: Theme) -> El {
+fn page_el(book: &Book, current: Spot, spot: Spot, dx: f32, theme: Theme, turns: Turns) -> El {
     let Some(page) = book.page(spot) else { return el() };
     let id = page_id(current, spot);
     let mut raster = el().absolute(0.0, 0.0).size(page.width, page.height).a11y_hidden();
@@ -1438,8 +1560,10 @@ fn page_el(book: &Book, current: Spot, spot: Spot, dx: f32, theme: Theme) -> El 
         .on_key_preview(on_key)
         .child(raster);
     el = if spot == current {
-        el.role("document")
-            .label(format!("Page {} of {}", spot.page + 1, book.pages().len()))
+        let document = el
+            .role("document")
+            .label(format!("Page {} of {}", spot.page + 1, book.pages().len()));
+        turns.on(document)
     } else {
         el.a11y_hidden()
     };
@@ -1464,6 +1588,20 @@ fn page_el(book: &Book, current: Spot, spot: Spot, dx: f32, theme: Theme) -> El 
             Some(level) => layer.role("heading").level(level),
             None => layer.role("paragraph"),
         };
+        if turns.paragraphs {
+            // The hidden neighbours' too: they're out of the tree, and the view runs again for
+            // whichever one a turn brings on screen.
+            layer = turns.on(layer);
+        }
+        if k == 0 && spot == current && turns.read_on {
+            // Where VoiceOver reads on after an assistive turn (#220, #229's review). On iOS the
+            // document is no accessibility element (Rune's bridge flattens it into its
+            // paragraphs), so Rune's layout-changed notice would name no element to move to for
+            // the document's keyboard focus: this marks the native focus target without moving
+            // Rune's keyboard focus, which stays on the document. On the Mac VoiceOver starts on
+            // the page's first text, not on the document's label, which the announcement says.
+            layer = layer.a11y_focused();
+        }
         if !block.links.is_empty() {
             // Rune's link spans hit-test the links' glyphs (#181); the arbiter decides (ADR-0005).
             // Not Tab stops (`focusable(false)` before `link`): Space stays a turn key, and a
@@ -1487,6 +1625,77 @@ fn page_el(book: &Book, current: Spot, spot: Spot, dx: f32, theme: Theme) -> El 
         el = el.child(image_el(image, &format!("image-{id}-{n}"), spot));
     }
     el
+}
+
+/// The turns VoiceOver is offered on the page on screen (#220): back and forward, each left out at
+/// the book's end it can't turn past, and whether the page's paragraphs and headings carry them as
+/// well as its document.
+#[derive(Clone, Copy, Debug)]
+struct Turns {
+    back: bool,
+    forward: bool,
+    paragraphs: bool,
+    /// The page on screen is where an assistive turn landed ([`State::read_on`]): its first text
+    /// layer is the native accessibility focus.
+    read_on: bool,
+}
+
+impl Turns {
+    /// `el` with the "Next page" and "Previous page" actions it's offered (VoiceOver's Actions
+    /// rotor on macOS, custom actions on iOS). On the document for the Mac; on each paragraph and
+    /// heading as well, because iOS's VoiceOver never lands on the document: Rune's iOS bridge
+    /// flattens it into its paragraphs and drops its actions with it (the spike, #23; and the
+    /// simulator walk at `4007e61`, #220). An action adds no Tab stop and takes no press.
+    fn on(self, mut el: El) -> El {
+        if self.forward {
+            el = el.a11y_action("next-page", "Next page", |s: &mut State, tx: &mut Tx| {
+                assistive_turn(s, 1, tx)
+            });
+        }
+        if self.back {
+            el = el.a11y_action("previous-page", "Previous page", |s: &mut State, tx: &mut Tx| {
+                assistive_turn(s, -1, tx)
+            });
+        }
+        el
+    }
+}
+
+/// A turn button (#220).
+#[derive(Clone, Copy, Debug)]
+enum TurnButton {
+    Previous,
+    Next,
+}
+
+/// A **turn button**: an accessibility-only button over an edge zone (`x`, `width` and `height` in
+/// the page's viewport), "Previous page" or "Next page", that VoiceOver activates to turn. It has
+/// no press handler, so Rune passes a finger or a click on it to the page under it, and the
+/// arbiter decides that as any edge tap or swipe (`turn_buttons_do_not_take_taps`). Its activation
+/// (VoiceOver's Click, which `a11y_actions` advertises without making it pressable) goes to the
+/// wrapper's `on_a11y_action`: Rune hands a delegated action to an ancestor's handler only.
+fn turn_button(which: TurnButton, [x, width, height]: [f32; 3]) -> El {
+    let (key, label, delta) = match which {
+        TurnButton::Previous => ("turn-previous", "Previous page", -1),
+        TurnButton::Next => ("turn-next", "Next page", 1),
+    };
+    el().absolute(x, 0.0)
+        .size(width, height)
+        .on_a11y_action(move |s: &mut State, _: &str, action, tx: &mut Tx| {
+            let press = action == rune::accesskit::Action::Click;
+            if press {
+                assistive_turn(s, delta, tx);
+            }
+            press
+        })
+        .child(
+            el().key(key)
+                .role("button")
+                .label(label)
+                .w_full()
+                .h_full()
+                .a11y_actions(&[rune::accesskit::Action::Click]),
+        )
 }
 
 /// An image a screen reader reads, `role("image")` labelled with its `alt`, or an image link
