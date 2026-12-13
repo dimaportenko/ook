@@ -409,27 +409,70 @@ The provisional decisions on #216's comment (the wait, mouse clicks, a turn clea
 
 **Platforms:** macOS, iOS. **Depends on:** 4, 8.
 
-**Scope**
-- Create `ook-ai`: port `ai/*` (gemini, completions, prompt, sse), `ai_client`, `chat` (`Conversation`) and `chat/markdown`, with their tests. It's async (reqwest + tokio) and Rune-free.
-- `ook-core`:
-  - port `secrets` (the trait, `Memory`, and `Keychain` behind cfg) for service `com.dimaportenko.ook`; macOS uses the login keychain, and iOS the data-protection keychain with the `keychain-access-groups` entitlement
-  - migrations for `chat_model`, `global_prompt_template` and `book_prompt_templates`
-  - the template fallback book → global → default, with the Ukrainian default carried word for word
-- `ook-ui`:
-  - Settings › AI: key status (Key set / Not set / Secret store unavailable) with Save and Forget, and the global template with **Reset to default**
-  - the reading-settings panel: the per-book template ("Following global" / "Custom", **Use global**)
+**Scope.** Spec: [#244](https://github.com/dimaportenko/ook/issues/244). Its decisions were accepted by the user. Its tickets are #245–#250, #252 and #253, in this order:
+- #245 first;
+- then #246;
+- then #247 and #248 in parallel;
+- then #249, #250 and #252, in sequence.
+
+#253 (Gemini) comes last and blocks nothing: slice 11 doesn't wait for it.
+
+- **Rune bump first (#245):** to `dev`, which picks up rune#6618, #6905 and #6664 (all fixed upstream on 2026-12-13) and the public double-click interval (rune#6859). It drops the #239 workaround and un-ignores the fixed `rune_gap_*` tests. Rule 13's re-checks go to #250 and #252.
+- **The OpenAI-compatible provider first, and the default.** In ook-reader that means OpenAI's own endpoint (`https://api.openai.com/v1/chat/completions`), streaming SSE, a Bearer key, `reasoning_effort: "none"`, and one hard-coded model, `gpt-6-luna`. There's no `/v1/models` call. The OpenCode Zen provider, the one other "compatible" endpoint, was removed from ook-reader on 2026-10-18. The default chat model is Luna (ook-reader's was Gemini Flash Lite). A saved pick the catalogue no longer offers falls back to it. **Gemini is ported last (#253).** The catalogue is then Luna, Gemini Flash Lite, Gemini Flash.
+- **`ook-ai` (#247):**
+  - ports `ai/*` (completions, prompt, sse; gemini in #253), `ai_client` and `chat` (`Conversation`), with their tests, replayed from recorded transcripts;
+  - async (reqwest + tokio) and Rune-free;
+  - **`chat/markdown` isn't ported:** `rune_kit::Markdown` renders replies (#16), and its `safe_href` rule moves to slice 11;
+  - `ook-ui` doesn't depend on `ook-ai` until slice 11, so the apps don't grow in this slice.
+- **`ook-core`:**
+  - `ai`: `Provider`, `ChatModel`, the catalogue, the default, and the Ukrainian default template word for word;
+  - `secrets` (#246): the `SecretStore` trait, `Memory`, the `api_key` entries `openai-api-key` and `gemini-api-key`;
+  - migration 3 (#248): `chat_model`, `global_prompt_template`, and `book_prompt_templates` (with `ON DELETE CASCADE`);
+  - the template fallback book → global → default, where a blank or inherited text means "follow".
+- **The keychain goes through Rune's `rune::credentials`**, not #20's `keyring-core` + `apple-native-keyring-store` (ADR-0007, #246). It keeps the same service (`com.dimaportenko.ook`), accounts and keychains: the login keychain on macOS, and the data-protection keychain on iOS with the `keychain-access-groups` entitlement. Calls run off the UI thread, and the keychain is never read at launch. Headless runs use Rune's memory store. A live `#[ignore]` round trip is the gate, and ook-reader's crates are the fallback.
+- **`ook-ui`:**
+  - Settings › AI, between Reader theme and Acknowledgements: the OpenAI group (key status *Key set* / *Not set* / *Secret store unavailable*, a secure field, Save, Forget, and the 30-day retention note), then Gemini (#253), then the global template with **Reset to default** (#248);
+  - the reading-settings panel's **This book** group: *Following global* / *Custom template*, **Use global** (#249);
+  - templates save 0.5 s after typing stops, on blur and on close;
+  - a focused field in the panel takes the turn keys and Escape-while-composing (an ADR-0005 addendum).
 
 **Tests:**
-- Ported: `ai/*`, `ai_client`, `chat`, `chat/markdown`, `secrets/*`, and the library template tests.
-- Provider tests replay recorded transcripts. Each provider gets an `#[ignore]` live smoke test that reads its key from the environment.
-- Headless (`Memory` store): `save_and_forget_key`, `global_template_reset`, `book_template_follows_global_until_edited`, `use_global_clears_override`.
+- Ported: `ai/*`, `ai_client`, `chat`, `secrets/*`, the chat-model and library template tests. `chat/markdown`'s are dropped, with the reason in the commit.
+- Provider tests replay recorded transcripts and never touch the network. Each provider gets an `#[ignore]` live smoke test that reads its key from the environment (`OPENAI_API_KEY`, `GEMINI_API_KEY`), run by `just smoke`, never in CI.
+- Headless (`Memory` and a failing store): `save_and_forget_key`, `key_status_unavailable_disables_save_and_forget`, `launch_never_reads_the_keychain`, `global_template_reset`, `book_template_follows_global_until_edited`, `use_global_clears_override`, `book_template_keys_never_turn_the_page`, plus the spec's per-ticket sets. a11y goldens: `a11y/settings_ai.json` (new), plus `settings.json` and `reading_settings_panel.json` (updated).
 
-**By hand:**
-- macOS: the keychain item shows up under the new service.
+**By hand.**
+
+An agent (#250) measures on the iPhone, against the spec's budgets:
+- saving a key and showing the key status, each under 250 ms;
+- the template save's p99 under 2 ms;
+- a template keystroke, recorded and flagged over 2 frames;
+- 0 frames at rest on Settings › AI and the panel;
+- a cold launch under 1 s with 0 keychain calls, and no growth in the app binary's size (`ook-ai` isn't linked);
+- rule 13's frames at rest.
+
+The agent also:
+- checks the iOS accessibility tree in the simulator;
+- runs a keychain round trip in the simulator (save, relaunch, *Key set*, Forget);
+- runs `live_keychain_round_trip` on the Mac;
+- makes the `--snap` PNGs for the walk (Settings › AI wide and narrow, the panel in each theme).
+
+The user walks (#252):
+- macOS:
+  - the keychain item shows under the new service, and the key survives a relaunch;
+  - Always Allow on a rebuilt dev binary's prompt;
+  - both templates edited, with Reset to default and Use global;
+  - typing in the panel's editor never turns the page;
+  - VoiceOver by ear over Settings › AI and the panel (on the Mac only, not the phone);
 - iOS device:
-  - **secure entry** in the key fields: no preedit, the secure keyboard, and no autocorrect
-  - the key survives a relaunch
-  - **marked text** (a CJK input method) and dictation in the template editor
+  - **secure entry** in the key field: no preedit, the secure keyboard, no autocorrect, and paste works;
+  - the key survives a relaunch and an install over the old build;
+  - **marked text** (a CJK input method) and dictation in both template editors;
+  - the keyboard never covers the panel's editor, and typing there never turns the page;
+  - rule 13's iOS selection and text-input re-checks after the Rune bump;
+- `just smoke` with their own key;
+- Settings › AI and the drawer side by side with ook-reader (decision 11);
+- the Gemini key row (Save, Forget, its keychain item) and `GEMINI_API_KEY … just smoke`, which move to the next walk if #253 lands after #252.
 
 ---
 
@@ -441,11 +484,12 @@ The provisional decisions on #216's comment (the wait, mouse clicks, a turn clea
 - Start with the canned-SSE frame-count check from #16, which becomes the fake `ChatProvider`.
 - tokio runs on its own threads. Results come back over a channel, then the `Waker`, then `poll`. `ook-ui`'s bridge coalesces wakes to ~30 Hz and wakes only on real deltas.
 - The **Ask AI** chrome button takes the passage (capped at 4,000 chars), clears the selection, opens the sheet and sends. With no selection it opens an empty chat. If the panel is already open, the passage goes in as another turn.
-- `render_prompt` fills `{title}`, `{author}`, `{chapter}` and `{selection}` (block-quoted, and appended if the template doesn't use it).
+- `render` (`ook_ai::prompt::render`, as #244 names it) fills `{title}`, `{author}`, `{chapter}` and `{selection}` (block-quoted, and appended if the template doesn't use it).
 - The sheet:
   - macOS: a right-edge sheet `min(42rem, window)` wide over a dimmed backdrop
   - iOS: full width with safe-area padding; a swipe right closes it, and the input follows `Cx::keyboard_inset()`
 - Streaming: a "Thinking…" placeholder, then `rune_kit::Markdown` (streaming and selectable). **Stop** keeps the partial reply. An error shows as one inline line. Follow-ups send the full history.
+- Links in a reply open only through ook-reader's `safe_href` rule, moved here from `chat/markdown` (not ported in slice 10, #244 decision 8): which schemes a reply's link may open, with its tests, applied to `rune_kit::Markdown`'s link opening.
 - Input: Enter sends, Shift+Enter adds a newline, and Enter during IME composition doesn't send.
 - The model picker, grouped by provider, is saved; if the saved model is gone, it falls back to the first offered one. With a key missing, the panel says "Add your {provider} key in settings to chat."
 - One chat lives in memory, and closing the panel ends it.
@@ -536,6 +580,7 @@ Consolidated from the map's Out of scope section and this ticket. Each is a cand
 **AI**
 - Saved chats, chat history, highlights and annotations, chats tied to anchors.
 - Copy, retry and regenerate on replies. A prompt-template list or picker.
+- A custom OpenAI-compatible endpoint (a base URL and a free-form model id, for OpenRouter or a local server) and fetching a provider's model list. ook-reader's OpenCode Zen provider tried this and was removed (#244, decision 1).
 - An "Ask AI" item in the iOS native edit menu (needs a Rune feature).
 
 **Platforms and accessibility**
