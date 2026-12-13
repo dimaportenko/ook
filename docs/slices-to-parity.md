@@ -409,11 +409,11 @@ The provisional decisions on #216's comment (the wait, mouse clicks, a turn clea
 
 **Platforms:** macOS, iOS. **Depends on:** 4, 8.
 
-**Scope**: Spec: [#244](https://github.com/dimaportenko/ook/issues/244). Its tickets are #245–#250, #252 and #253, in this order:
+**Scope.** Spec: [#244](https://github.com/dimaportenko/ook/issues/244). Its decisions were accepted by the user. Its tickets are #245–#250, #252 and #253, in this order:
 - #245 first;
 - then #246;
 - then #247 and #248 in parallel;
-- then #249, #250 and #252.
+- then #249, #250 and #252, in sequence.
 
 #253 (Gemini) comes last and blocks nothing: slice 11 doesn't wait for it.
 
@@ -446,24 +446,33 @@ The provisional decisions on #216's comment (the wait, mouse clicks, a turn clea
 An agent (#250) measures on the iPhone, against the spec's budgets:
 - saving a key and showing the key status, each under 250 ms;
 - the template save's p99 under 2 ms;
+- a template keystroke, recorded and flagged over 2 frames;
 - 0 frames at rest on Settings › AI and the panel;
-- a cold launch with 0 keychain calls;
+- a cold launch under 1 s with 0 keychain calls, and no growth in the app binary's size (`ook-ai` isn't linked);
 - rule 13's frames at rest.
 
-The agent also checks the iOS accessibility tree in the simulator.
+The agent also:
+- checks the iOS accessibility tree in the simulator;
+- runs a keychain round trip in the simulator (save, relaunch, *Key set*, Forget);
+- runs `live_keychain_round_trip` on the Mac;
+- makes the `--snap` PNGs for the walk (Settings › AI wide and narrow, the panel in each theme).
 
 The user walks (#252):
 - macOS:
   - the keychain item shows under the new service, and the key survives a relaunch;
   - Always Allow on a rebuilt dev binary's prompt;
+  - both templates edited, with Reset to default and Use global;
+  - typing in the panel's editor never turns the page;
   - VoiceOver by ear over Settings › AI and the panel (on the Mac only, not the phone);
 - iOS device:
   - **secure entry** in the key field: no preedit, the secure keyboard, no autocorrect, and paste works;
-  - the key survives a relaunch;
+  - the key survives a relaunch and an install over the old build;
   - **marked text** (a CJK input method) and dictation in both template editors;
-  - the keyboard never covers the panel's editor;
+  - the keyboard never covers the panel's editor, and typing there never turns the page;
+  - rule 13's iOS selection and text-input re-checks after the Rune bump;
 - `just smoke` with their own key;
-- the sign-off on the spec's provisional decisions.
+- Settings › AI and the drawer side by side with ook-reader (decision 11);
+- the Gemini key row (Save, Forget, its keychain item) and `GEMINI_API_KEY … just smoke`, which move to the next walk if #253 lands after #252.
 
 ---
 
@@ -475,11 +484,12 @@ The user walks (#252):
 - Start with the canned-SSE frame-count check from #16, which becomes the fake `ChatProvider`.
 - tokio runs on its own threads. Results come back over a channel, then the `Waker`, then `poll`. `ook-ui`'s bridge coalesces wakes to ~30 Hz and wakes only on real deltas.
 - The **Ask AI** chrome button takes the passage (capped at 4,000 chars), clears the selection, opens the sheet and sends. With no selection it opens an empty chat. If the panel is already open, the passage goes in as another turn.
-- `render_prompt` fills `{title}`, `{author}`, `{chapter}` and `{selection}` (block-quoted, and appended if the template doesn't use it).
+- `render` (`ook_ai::prompt::render`, as #244 names it) fills `{title}`, `{author}`, `{chapter}` and `{selection}` (block-quoted, and appended if the template doesn't use it).
 - The sheet:
   - macOS: a right-edge sheet `min(42rem, window)` wide over a dimmed backdrop
   - iOS: full width with safe-area padding; a swipe right closes it, and the input follows `Cx::keyboard_inset()`
 - Streaming: a "Thinking…" placeholder, then `rune_kit::Markdown` (streaming and selectable). **Stop** keeps the partial reply. An error shows as one inline line. Follow-ups send the full history.
+- Links in a reply open only through ook-reader's `safe_href` rule, moved here from `chat/markdown` (not ported in slice 10, #244 decision 8): which schemes a reply's link may open, with its tests, applied to `rune_kit::Markdown`'s link opening.
 - Input: Enter sends, Shift+Enter adds a newline, and Enter during IME composition doesn't send.
 - The model picker, grouped by provider, is saved; if the saved model is gone, it falls back to the first offered one. With a key missing, the panel says "Add your {provider} key in settings to chat."
 - One chat lives in memory, and closing the panel ends it.
