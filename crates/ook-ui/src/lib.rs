@@ -265,12 +265,10 @@ pub struct State {
     /// The theme the screens are drawn in: the reader's, but for the book view's swap, which
     /// keeps the old one until the page on screen is drawn in the new one ([`Book::shown_theme`]).
     drawn: Theme,
-    /// rune-kit's components in the `drawn` theme ([`theme::kit`]): built when it changes. Boxed,
-    /// as `next_kit` is: each `Kit` is ~4.7 KB, and Rune moves `State` by value on the iOS launch
-    /// path (#239, anomalyco/rune#6905, `scripts/ios-stack-frames.py`).
-    kit: Box<Kit>,
+    /// rune-kit's components in the `drawn` theme ([`theme::kit`]): built when it changes.
+    kit: Kit,
     /// The kit for the reader's theme, built at the change and taken at the swap.
-    next_kit: Option<(Theme, Box<Kit>)>,
+    next_kit: Option<(Theme, Kit)>,
     /// The theme the window's own chrome (the macOS titlebar, the iOS status bar) was last set
     /// for.
     window_theme: Option<Theme>,
@@ -733,8 +731,8 @@ fn turn_delta(ev: &KeyEvent) -> Option<isize> {
 }
 
 /// What the page looks like to the gesture arbiter now, but for what only an input's `Tx` can
-/// read: `selection`, `strip_offset` and `now` are left unset (false, 0) here, and [`step`]
-/// reads them. A window report ([`window_at`]) needs none of them.
+/// read: `selection`, `strip_offset`, `now` and `double_press` are left unset (false, 0) here,
+/// and [`step`] reads them. A window report ([`window_at`]) needs none of them.
 fn scene(s: &State) -> gesture::Scene {
     let (at_start, at_end) = s.book.as_ref().map_or((false, false), Book::ends);
     gesture::Scene {
@@ -749,23 +747,11 @@ fn scene(s: &State) -> gesture::Scene {
         surface_holds_keys: s.toc_open || s.panel_open,
         strip_offset: 0.0,
         now: 0.0,
-        double_press: DOUBLE_PRESS,
+        double_press: 0.0,
         at_start,
         at_end,
     }
 }
-
-/// Rune's double-press interval: two presses closer than this are a double press, and its
-/// selectable text selects the word (#217). Rune reads it from the system as it makes the window
-/// (`NSEvent.doubleClickInterval` on macOS, 0.5 s by default; 0.5 s on iOS and headless) into
-/// `Runtime::double_click_interval`, but gives the app no reader of it (no `Cx` or `Tx` path at
-/// `4007e61`; `window/chrome/mac.rs`'s reader is crate-private). **Workaround for a Rune gap:**
-/// Rune's default until Rune gives the app its value: the issue drafted on #217 for the user's
-/// OK, not yet posted (`Cx::double_click_interval`,
-/// https://github.com/dimaportenko/ook/issues/217#issuecomment-7661994642). Remove it for that
-/// reader, which fixes `rune_gap_wait_follows_a_changed_double_click_interval`. Until then a Mac
-/// with the setting changed waits 0.5 s while Rune counts by its own: by hand, in #224's walk.
-const DOUBLE_PRESS: f64 = 0.5;
 
 /// The wake for an edge tap's held turn (#217): the end of Rune's double-press window.
 const HELD_TAP: WakeKey = WakeKey::new(4);
@@ -806,6 +792,10 @@ fn arbitrate(s: &mut State, input: Input, fired: bool, tx: &mut Tx) -> Verdict {
         // clock on a host): they differ by up to a frame, so within about a frame of the window's
         // end the arbiter and Rune can count a press differently (#226's review; by hand).
         now: tx.clock(),
+        // Rune's double-press interval, the one its selectable text counts a double press by
+        // (#217): the system's on macOS (`NSEvent.doubleClickInterval`), 0.5 s on iOS and
+        // headless (`Tx::double_click_interval`, anomalyco/rune#6859).
+        double_press: tx.double_click_interval(),
         ..scene(s)
     };
     let verdict = s.gesture.step(input, &scene);
@@ -908,18 +898,9 @@ fn on_selection_change(s: &mut State, change: &rune::SelectionChange, tx: &mut T
 /// only it turns a page: Rune calls this for a middle click too (and gives an assistive
 /// activation the primary button).
 ///
-/// What pressed it: a mouse's press is Rune's to say (`Tx::press_activation` is `Some` for a
-/// press from a non-touch pointer, rune#3543, and `None` for a touch and an accessibility action,
-/// at `4007e61`), so a click's is a tap ([`Input::Link`]). For the rest Rune gives no point or
-/// touch flag in `on_link`, so the sequence says: a press that ends a finger's sequence under way
-/// on the page is a tap's, and one with none came from no pointer: assistive technology
-/// ([`Input::Activate`], not a tap). **Workaround for a Rune gap:** `on_link` gives no
-/// `press_point` or `touch_tap` for a touch (the issue drafted on #218 for the user's OK, not yet
-/// posted: https://github.com/dimaportenko/ook/issues/218#issuecomment-7666312681). A finger's
-/// press whose end the page never hears (a long press that selected, a finger still held) leaves
-/// its sequence under way, and an activation right after it is read as its tap:
-/// `rune_gap_activation_after_a_long_press_follows`. Read the touch here, as
-/// [`image_link_pressed`] reads the point, once Rune gives it.
+/// What pressed it: a click or a tap has a point (`Tx::press_point`, in `on_link` since
+/// anomalyco/rune#6859), so it's a tap ([`Input::Link`]); a press with none came from no pointer:
+/// assistive technology ([`Input::Activate`], not a tap), as [`image_link_pressed`] reads it.
 fn on_link(s: &mut State, spot: Spot, block: usize, id: &str, tx: &mut Tx) {
     if tx.button() != PointerButton::Primary {
         return;
@@ -930,10 +911,9 @@ fn on_link(s: &mut State, spot: Spot, block: usize, id: &str, tx: &mut Tx) {
         region,
         element: Element::Text { spot, block },
     };
-    let input = if tx.press_activation().is_some() || s.gesture.finger_under_way() {
-        Input::Link { region }
-    } else {
-        Input::Activate { region }
+    let input = match tx.press_point() {
+        Some(_) => Input::Link { region },
+        None => Input::Activate { region },
     };
     step(s, input, tx);
 }

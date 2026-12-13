@@ -1028,9 +1028,9 @@ fn jumps_after_an_assistive_turn_let_go_of_its_focus() {
 }
 
 /// A right-click on the page (its release is never the page's), then VoiceOver's activation of a
-/// link: it follows, with text selected at the right-click too. Rune says a mouse pressed a link
-/// (`Tx::press_activation`), so a mouse press left open doesn't make the activation its tap
-/// (#230's review).
+/// link: it follows, with text selected at the right-click too. Rune gives a link press from a
+/// pointer its point (`Tx::press_point`), so a mouse press left open doesn't make the activation
+/// its tap (#230's review).
 #[test]
 fn activation_after_a_right_click_follows() {
     let mut rt = fixture_at("links.epub", LINKS_CHAPTER_1);
@@ -1080,16 +1080,12 @@ fn long_press(rt: &mut Rt, key: &str) {
     settle(rt);
 }
 
-/// Rune gap (drafted on #218, not posted:
-/// https://github.com/dimaportenko/ook/issues/218#issuecomment-7666312681): `on_link` gives a
-/// touch no point and no touch flag, so a finger's link press is told from VoiceOver's by the
-/// finger's sequence under way (`Arbiter::finger_under_way`). A long press that selected is a
-/// sequence whose end the page never hears: with text already selected as it went down, VoiceOver's
-/// activation right after it is read as its tap on the link, which clears and doesn't follow.
-/// Un-ignore once `on_link` says a touch pressed it and the translation reads that.
+/// VoiceOver's activation of a link right after a long press that selected (a finger's sequence
+/// whose end the page never hears) follows the link: it's told from a tap by having no press
+/// point (`Tx::press_point`, which `on_link` gives a touch since anomalyco/rune#6859), not by
+/// whether a finger's sequence is under way, so it isn't read as that finger's tap (#218).
 #[test]
-#[ignore = "Rune gap: on_link gives a touch no press_point or touch_tap (drafted on #218)"]
-fn rune_gap_activation_after_a_long_press_follows() {
+fn activation_after_a_long_press_follows() {
     let mut rt = links_phone();
     long_press(&mut rt, "text-0-2");
     long_press(&mut rt, "text-0-3");

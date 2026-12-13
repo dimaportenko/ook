@@ -83,11 +83,10 @@ pub(crate) fn quiet(theme: Theme) -> Color {
 /// rune-kit's components in the theme's colours: the layers, borders, muted text, hover and
 /// press come from the paper, the ink and the accent (`Kit::from_palette`). Its appearance is
 /// dark when the ink is lighter than the paper (Night). Focus rings stay rune-kit's blue (fog).
-/// Boxed: a `Kit` is ~4.7 KB, and `State` holds two (#239).
-pub(crate) fn kit(theme: Theme) -> Box<Kit> {
-    Box::new(Kit::from_palette(PaletteSeed {
+pub(crate) fn kit(theme: Theme) -> Kit {
+    Kit::from_palette(PaletteSeed {
         bg: paper(theme),
         fg: ink(theme),
         accent: rgb(theme.accent()),
-    }))
+    })
 }
