@@ -98,6 +98,17 @@ fn offset_maps_to_anchor_through_segments() {
     let page = &spaced.pages()[0];
     assert_eq!(page.text, "Alpha\u{2003}Beta\n");
     assert_eq!(page.selection_anchors(gap, gap + 4), Some((a(&row, 6), a(&row, 7))));
+    // A literal em space in a paragraph is the book's own char (only a `tr`'s gap is flagged):
+    // it counts, with its own offset, at both ends of a range.
+    let em = self::chapter("", "<p>a&#x2003;b</p>", NARROW);
+    let page = &em.pages()[0];
+    assert_eq!(page.text, "a\u{2003}b\n");
+    let space = "a".len();
+    assert_eq!(page.selection_anchors(space, space + 3), Some((a(&[0], 1), a(&[0], 2))));
+    assert_eq!(
+        page.selection_anchors(0, page.text.len()),
+        Some((a(&[0], 0), a(&[0], 3)))
+    );
 }
 
 #[test]
