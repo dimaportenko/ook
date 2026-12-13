@@ -9,7 +9,7 @@
 use ook_core::{Position, TextAnchor};
 use ook_ui::Services;
 use ook_ui::testing::{self, settle, settle_workers};
-use rune::{GesturePhase, Key, KeyEvent, Mods, Runtime, TouchPhase, WheelEvent};
+use rune::{GesturePhase, Key, KeyEvent, Mods, PopupEntry, Runtime, TouchPhase, WheelEvent};
 
 use crate::settings::{centre_of, open_panel, tap as panel_tap};
 
@@ -708,12 +708,10 @@ fn page_text(rt: &Rt) -> &str {
 
 /// The selection menu offers Copy, and its Copy is ⌘C's: the book's text, no line wraps (#216's
 /// `copy_omits_soft_breaks`; `drag_selection_across_blocks_reads_source_text` pins it against the
-/// source). It's Rune's menu until Rune lets a selectable text's menu take app items and gives a
-/// Look Up call (anomalyco/rune#6823): so the page's text layers take no
-/// `on_secondary_press`, which would replace it, and on the iPhone the long press's edit menu too.
-/// The Mac's right-click inside a selection across wraps and paragraphs; the iPhone's long press
-/// on a word, then its edit menu. Look Up and Search Web wait for that feature
-/// (`rune_gap_selection_menu_offers_look_up_and_search_web`).
+/// source). Rune builds the menu and its Copy; the page adds its items through
+/// `El::selection_menu`, not `on_secondary_press`, which would replace the menu, and on the iPhone
+/// the long press's word pick and edit menu too. The Mac's right-click inside a selection across
+/// wraps and paragraphs; the iPhone's long press on a word, then its edit menu.
 #[test]
 fn selection_menu_offers_copy() {
     let mut rt = mac();
@@ -771,15 +769,23 @@ fn drag_past(rt: &mut Rt, word: &str) {
 /// `https://duckduckgo.com/?q=`.
 const SEARCH: &str = "https://www.google.com/search?q=";
 
-/// **Rune gap (#222):** the menu offers Look Up and Search Web beside Copy, on the Mac's
-/// right-click and the iPhone's edit menu. Rune's selectable text has no app items on its menu
-/// (`queue_selection_copy_menu` builds Copy only; on iOS `edit_menu/uikit.rs` builds from it and
-/// drops UIKit's `suggestedActions`), and `on_secondary_press` would replace the touch long press's
-/// menu too. Passes once the page's text layers set the menu (anomalyco/rune#6823,
-/// `El::selection_menu`). The ids are this test's choice for that change.
+/// The open menu's items, in order.
+fn menu_ids(rt: &Rt) -> Vec<String> {
+    let menu = rt.popup_menu().expect("a menu is open");
+    menu.entries()
+        .iter()
+        .filter_map(|e| match e {
+            PopupEntry::Item(i) if i.is_enabled() => Some(i.id().to_owned()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The menu offers Copy, Look Up and Search Web, in that order, on the Mac's right-click (here
+/// outside any selection: Rune selects the word under it first) and the iPhone's edit menu, which
+/// Rune builds from the same menu (`El::selection_menu`, anomalyco/rune#6830).
 #[test]
-#[ignore = "rune gap: no app items on a selectable text's menu, no Tx::look_up (anomalyco/rune#6823)"]
-fn rune_gap_selection_menu_offers_look_up_and_search_web() {
+fn selection_menu_offers_look_up_and_search_web() {
     let mut rt = mac();
     let (_, at) = edge_word(&rt, false);
     right_click(&mut rt, at);
@@ -787,27 +793,93 @@ fn rune_gap_selection_menu_offers_look_up_and_search_web() {
     let (_, touched) = edge_word(&phone, false);
     long_press(&mut phone, touched);
     for (rt, platform) in [(&rt, "Mac"), (&phone, "iPhone")] {
-        let menu = rt.popup_menu().expect("a menu is open");
-        for id in ["copy", "look-up", "search-web"] {
-            assert!(
-                menu.find(id).is_some_and(|i| i.is_enabled()),
-                "{platform}: no {id} in {menu:?}"
-            );
-        }
+        assert_eq!(menu_ids(rt), ["copy", "look-up", "search-web"], "{platform}");
     }
 }
 
-/// **Rune gap (#222):** Search Web opens the engine's query for the selection, through
-/// `Tx::open_url` (#216, ticket 5). The query is the selection trimmed, capped at 200 chars and
-/// trimmed again (the cap can land after a space), a paragraph break read as a space (never
-/// `%0A`), then percent-encoded. Three selections: a short one with punctuation; a long one
-/// past the cap with paragraph breaks inside; and a drag that takes the space after its word, so
-/// the first trim matters. Passes with
-/// `rune_gap_selection_menu_offers_look_up_and_search_web` once Rune's feature
-/// (anomalyco/rune#6823) lands.
+/// With nothing selected, the menu's items are disabled: Shift+F10 on the focused page opens it
+/// with no selection (Rune's caret browsing, since anomalyco/rune#6830), and Search Web would
+/// search for nothing. With a selection, the same keys offer all three; with a space alone
+/// selected, Copy only.
 #[test]
-#[ignore = "rune gap: no app items on a selectable text's menu (anomalyco/rune#6823)"]
-fn rune_gap_search_web_opens_engine_query() {
+fn selection_menu_waits_for_a_selection() {
+    let mut rt = mac();
+    rt.update(|_, tx| tx.focus("page-0", false));
+    settle(&mut rt);
+    let shift_f10 = KeyEvent {
+        key: Key::Function(10),
+        mods: Mods {
+            shift: true,
+            ..Mods::default()
+        },
+    };
+    rt.key(shift_f10.clone());
+    rt.frame(FRAME);
+    assert_eq!(menu_ids(&rt), [""; 0], "nothing to act on");
+    rt.resolve_popup(None).expect("dismissed");
+    rt.frame(FRAME);
+
+    drag_words(&mut rt, "Sherlock", "autumn");
+    // Keyboard focus has left the page by now (a press never focuses it): give it again, as Tab
+    // would.
+    rt.update(|_, tx| tx.focus("page-0", false));
+    settle(&mut rt);
+    rt.key(shift_f10.clone());
+    rt.frame(FRAME);
+    assert_eq!(menu_ids(&rt), ["copy", "look-up", "search-web"]);
+    rt.resolve_popup(None).expect("dismissed");
+    rt.frame(FRAME);
+
+    // A selection of a space alone: Copy, and nothing to look up or search for.
+    let space = page_text(&rt).find(' ').unwrap();
+    rt.update(|_, tx| tx.select_text("text-0-0", space..space + 1));
+    rt.frame(FRAME);
+    assert_eq!(copy(&mut rt).as_deref(), Some(" "));
+    rt.update(|_, tx| tx.focus("page-0", false));
+    settle(&mut rt);
+    rt.key(shift_f10);
+    rt.frame(FRAME);
+    assert_eq!(menu_ids(&rt), ["copy"]);
+}
+
+/// Look Up asks the system's dictionary for the selection (`Tx::look_up`; Rune records it
+/// headless), over the selection: the Mac's right-click inside a selection across a line wrap,
+/// and the word the iPhone's long press selected.
+#[test]
+fn look_up_asks_for_the_selection() {
+    let mut rt = mac();
+    drag_words(&mut rt, "Sherlock", "autumn");
+    let inside = char_centre(&rt, page_text(&rt).find("Holmes").unwrap());
+    right_click(&mut rt, inside);
+    rt.resolve_popup(Some("look-up")).expect("Look Up picked");
+    rt.frame(FRAME);
+    let asked = rt.take_look_up_requests();
+    assert_eq!(asked.len(), 1, "{asked:?}");
+    assert_eq!(asked[0].term(), "Sherlock Holmes, one day in the autumn");
+    let [x, y, w, h] = asked[0].rect().expect("anchored on the page");
+    assert!(
+        (x..x + w).contains(&inside.0) && (y..y + h).contains(&inside.1),
+        "{:?} isn't over the selection at {inside:?}",
+        asked[0].rect()
+    );
+
+    let mut rt = phone();
+    let (word, at) = edge_word(&rt, false);
+    long_press(&mut rt, at);
+    rt.resolve_popup(Some("look-up")).expect("Look Up picked");
+    rt.frame(FRAME);
+    let asked = rt.take_look_up_requests();
+    assert_eq!(asked.iter().map(|r| r.term()).collect::<Vec<_>>(), [word.as_str()]);
+    assert_eq!(current(&rt), 0, "no turn");
+}
+
+/// Search Web opens the engine's query for the selection, through `Tx::open_url` (#216, ticket
+/// 5). The query is the selection trimmed, capped at 200 chars and trimmed again (the cap can
+/// land after a space), a paragraph break read as a space (never `%0A`), then percent-encoded.
+/// Three selections: a short one with punctuation; a long one past the cap with paragraph breaks
+/// inside; and a drag that takes the space after its word, so the first trim matters.
+#[test]
+fn search_web_opens_engine_query() {
     /// The query for `selected`: trim, cap at 200 chars, trim, breaks as spaces, then RFC 3986's
     /// unreserved chars as they are and every other byte as `%XX`.
     fn query(selected: &str) -> String {
