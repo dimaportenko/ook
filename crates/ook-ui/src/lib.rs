@@ -1646,6 +1646,11 @@ fn page_el(book: &Book, current: Spot, spot: Spot, dx: f32, theme: Theme, turns:
             .size(w, h)
             // Rune's default, white at 20%, only fades the ink on light paper.
             .selection_color(theme::selection(theme));
+        // No `on_secondary_press`: the selection menu is Rune's Copy (the Mac's right-click and the
+        // iPhone's edit menu), and that handler would replace both (`selection_menu_offers_copy`).
+        // Look Up and Search Web wait for a Rune feature, app items on a selectable text's menu
+        // and a Look Up call (anomalyco/rune#6823); then the menu is set here and
+        // `rune_gap_selection_menu_offers_look_up_and_search_web` passes.
         for wrap in &block.soft_breaks {
             layer = layer.uncopied(wrap.clone());
         }
