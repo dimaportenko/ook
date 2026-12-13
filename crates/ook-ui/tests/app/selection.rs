@@ -479,14 +479,12 @@ fn wait_matches_runes_double_click_interval() {
     assert_eq!(current(&rt), 2);
 }
 
-/// **Rune gap (#217):** the arbiter's window is Rune's default (0.5 s), not the interval Rune
-/// counts by: Rune gives the app no reader of `Runtime::double_click_interval` (the issue drafted
-/// on #217, `Cx::double_click_interval`). On a Mac whose double-click speed is slower than the
-/// default, a second click 0.6 s after the first is Rune's double click, but the first click's
-/// turn has fired by then. Passes once `lib.rs`'s `DOUBLE_PRESS` reads Rune's value.
+/// The arbiter waits as long as Rune counts a double press by (#217): on a Mac whose double-click
+/// speed is slower than the default, a second click 0.6 s after the first is Rune's double click,
+/// so the first click's turn is still held and the word is selected, not turned past. Rune's
+/// interval reaches the arbiter through `Tx::double_click_interval` (anomalyco/rune#6859).
 #[test]
-#[ignore = "rune gap: no Cx/Tx reader of the double-click interval (drafted on #217)"]
-fn rune_gap_wait_follows_a_changed_double_click_interval() {
+fn wait_follows_a_changed_double_click_interval() {
     let mut rt = mac();
     rt.double_click_interval = 0.8;
     let (word, at) = edge_word(&rt, true);
