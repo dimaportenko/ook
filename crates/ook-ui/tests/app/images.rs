@@ -222,16 +222,18 @@ fn panicking_image_decode_leaves_its_box_empty() {
 }
 
 /// The accessibility shape of a page with images (#184): each image with an `alt` is an `image`
-/// node labelled with it, an image in a link is a `link` node labelled with its `alt`, an image
-/// with an empty `alt` or none has no node, and each sits among the text layers where it is in
-/// the text, the last after the last layer. The next chapter's image, on a mounted neighbour,
-/// isn't in the tree.
+/// node labelled with it, an image in a link is a `link` node labelled with its `alt` (or, with
+/// none, by where it goes: #218), an image with an empty `alt` or none has no node, and each sits
+/// among the text layers where it is in the text, the last after the last layer: an image in a
+/// paragraph's lines after its paragraph, but one on its first line (a drop cap, and the "star"
+/// on a one-line paragraph) before it (#186, decision 8 on #216). The next chapter's image, on a
+/// mounted neighbour, isn't in the tree.
 #[test]
 fn a11y_image_page() {
     let book = epub(
         "image-labels",
         &[
-            r#"<h1>Plates</h1><p>Before the plate.</p><div><img src="plate.png" alt="A green plate"/></div><p>A line with an ornament<img src="ornament.png" alt=""/> in it, and one with no alt<img src="ornament.png"/>, and a <img src="ornament.png" alt="star"/> in it.</p><p><a href="b.xhtml"><img src="plate.png" alt="To the next chapter"/></a></p><p>After the link.</p><div><img src="ornament.png" alt="A tail-piece"/></div>"#,
+            r#"<h1>Plates</h1><p>Before the plate.</p><div><img src="plate.png" alt="A green plate"/></div><p>A line with an ornament<img src="ornament.png" alt=""/> in it, and one with no alt<img src="ornament.png"/>, and a <img src="ornament.png" alt="star"/> in it.</p><p><a href="b.xhtml"><img src="plate.png" alt="To the next chapter"/></a></p><p>After the link.</p><p><img src="ornament.png" alt="W"/>ith a drop cap, a paragraph long enough to run onto a second line of the page, where it goes on and on for a while longer still.</p><p>A link with no words: <a href="https://example.org/plates"><img src="ornament.png"/></a></p><div><img src="ornament.png" alt="A tail-piece"/></div>"#,
             r#"<p>The next chapter.</p><div><img src="plate.png" alt="On the next page"/></div>"#,
         ],
         vec![
@@ -287,6 +289,53 @@ fn image_links_follow_their_own_from_the_page_top() {
             rt.touch(1, TouchPhase::Ended, x + w * 0.5, at, 0.05);
             settle(&mut rt);
             assert_eq!(rt.take_url_requests(), [href], "at {at} on {href}");
+        }
+    }
+}
+
+/// An image link on its paragraph's first line, after text on that line (#218): a tap on it
+/// follows it. It stays after its paragraph's layer in the page's children, which are Rune's
+/// hit-testing order as well as the accessibility order, so the layer isn't over it (a drop cap
+/// that isn't a link goes before its paragraph: `drop_cap_reads_before_its_paragraph`).
+#[test]
+fn first_line_image_link_takes_its_taps() {
+    let mut rt = testing::headless(
+        Services {
+            spine: Some(5),
+            ..testing::fixture_services("images.epub")
+        },
+        (800.0, 600.0),
+        2.0,
+    );
+    settle(&mut rt);
+    let book = rt.state.book().expect("a book");
+    let page = &book.pages()[book.current()];
+    let [ox, oy] = testing::page_origin(&rt);
+    let links: Vec<_> = (page.images.iter())
+        .filter_map(|i| Some((i.link?, i.rect, i.first_line)))
+        .map(|(region, [x, y, w, h], first)| (page.links[region].href.clone(), [ox + x, oy + y, w, h], first))
+        .collect();
+    assert_eq!(links.len(), 4, "{links:?}");
+    // The link into the book last: it leaves the page. (The `ftp` one opens nothing: Rune
+    // refuses the scheme, `unsupported_scheme_opens_nothing`.)
+    let links = links.into_iter().filter(|(href, ..)| !href.starts_with("ftp:"));
+    let (inside, outside): (Vec<_>, Vec<_>) = links.partition(|(href, ..)| href == "figures.xhtml");
+    for (href, [x, y, w, h], first_line) in outside.into_iter().chain(inside) {
+        assert!(first_line, "{href} isn't on its paragraph's first line");
+        let (x, y) = (x + w * 0.5, y + h * 0.5);
+        rt.touch(1, TouchPhase::Started, x, y, 0.0);
+        rt.frame(0.05);
+        rt.touch(1, TouchPhase::Ended, x, y, 0.05);
+        settle(&mut rt);
+        if href == "figures.xhtml" {
+            let spine = rt.state.book().and_then(|b| b.spine_index());
+            assert_eq!(spine, Some(1), "{href}");
+        } else {
+            assert_eq!(rt.take_url_requests(), [href.as_str()], "{href}");
+        }
+        // Past Rune's double-tap window: each tap is a first tap.
+        for _ in 0..60 {
+            rt.frame(1.0 / 60.0);
         }
     }
 }

@@ -894,26 +894,44 @@ fn on_selection_change(s: &mut State, change: &rune::SelectionChange, tx: &mut T
 }
 
 /// Rune counted a click or tap on link region `id` of the page at `spot` (#181): the sequence's
-/// release. Only the primary button follows a link, as only it turns a page: Rune calls this
-/// for a middle click too.
+/// release; or VoiceOver activated the link (#218). Only the primary button follows a link, as
+/// only it turns a page: Rune calls this for a middle click too (and gives an assistive
+/// activation the primary button).
+///
+/// Rune tells the handler nothing of where the press came from (no point, no event, the primary
+/// button either way, at `4007e61`), so the sequence does: a link press that ends the pointer
+/// sequence under way on the page is a tap's ([`Input::Link`]), and one with no sequence under
+/// way came from no pointer: assistive technology ([`Input::Activate`], not a tap).
+/// **Workaround for a Rune gap:** `on_link` gives no `press_point` (the issue drafted on #218 for
+/// the user's OK, not yet posted:
+/// https://github.com/dimaportenko/ook/issues/218#issuecomment-7666312681). A press whose end the
+/// page never hears (a right-click, a long press that selected) leaves a sequence under way, and
+/// an activation right after it is read as its tap: `rune_gap_activation_after_a_right_click_follows`.
+/// Read the press's point here, as [`image_link_pressed`] does, once Rune gives it.
 fn on_link(s: &mut State, spot: Spot, id: &str, tx: &mut Tx) {
     if tx.button() != PointerButton::Primary {
         return;
     }
     let Ok(region) = id.parse::<usize>() else { return };
-    link_tapped(s, spot, region, tx);
+    let region = LinkAt { spot, region };
+    let input = if s.gesture.under_way() {
+        Input::Link { region }
+    } else {
+        Input::Activate { region }
+    };
+    step(s, input, tx);
 }
 
-/// A press counted on link region `region` of the page at `spot`, a text link's or an image
-/// link's (#184): the sequence's release, as the link row hears it.
-fn link_tapped(s: &mut State, spot: Spot, region: usize, tx: &mut Tx) {
-    step(
-        s,
-        Input::Link {
-            region: LinkAt { spot, region },
-        },
-        tx,
-    );
+/// Rune ran the press on the image link over link region `region` of the page at `spot` (#184):
+/// a click or tap's release, at its point, as the link row hears it ([`Input::Link`]); or, with
+/// no point, VoiceOver's activation of it (#218, [`Input::Activate`]).
+fn image_link_pressed(s: &mut State, spot: Spot, region: usize, tx: &mut Tx) {
+    let region = LinkAt { spot, region };
+    let input = match tx.press_point() {
+        Some(_) => Input::Link { region },
+        None => Input::Activate { region },
+    };
+    step(s, input, tx);
 }
 
 /// Follows a link (#181): a place in the book is a jump, as a ToC entry's; anything else goes to
@@ -1053,12 +1071,17 @@ fn surface_open(s: &State) -> bool {
 }
 
 /// Lets go of [`State::read_on`] once its page no longer holds the keyboard focus (the reader
-/// tabbed away, the ToC took it, a turn moved it on with `focus_follows`): the mark pins the native
-/// accessibility focus, which otherwise follows the keyboard's. (The view marks only the page on
-/// screen, and none under a surface.)
+/// tabbed away, the ToC took it, a turn moved it on with `focus_follows`), or is no longer the
+/// page on screen: the mark pins the native accessibility focus, which otherwise follows the
+/// keyboard's. (The view marks only the page on screen, and none under a surface.) Page keys
+/// repeat across chapters (each chapter's first page is `page-0`), so the key alone doesn't say
+/// it's the same page: a jump to another chapter and back (a link VoiceOver followed, #218, and
+/// the way back) would find the focus on that chapter's `page-0` again and pin the screen
+/// reader's focus there, though the last move wasn't assistive (#229's re-review).
 fn follow_read_on(s: &mut State, tx: &mut Tx) {
     let Some(at) = s.read_on else { return };
-    if tx.focused() != Some(page_key(at, at).as_str()) {
+    let here = s.book.as_ref().and_then(Book::spot);
+    if tx.focused() != Some(page_key(at, at).as_str()) || here != Some(at) {
         s.read_on = None;
         tx.instant();
     }
@@ -1572,7 +1595,7 @@ fn page_el(book: &Book, current: Spot, spot: Spot, dx: f32, theme: Theme, turns:
     for (k, block) in layers.texts.iter().enumerate() {
         // The images before this layer in document order (#184).
         while let Some((n, image)) = images.next_if(|(_, i)| i.before <= k) {
-            el = el.child(image_el(image, &format!("image-{id}-{n}"), spot));
+            el = el.child(image_el(book, image, &format!("image-{id}-{n}"), spot));
         }
         let [x, y, w, h] = block.rect;
         let mut layer = positioned_text(&block.text)
@@ -1622,7 +1645,7 @@ fn page_el(book: &Book, current: Spot, spot: Spot, dx: f32, theme: Theme, turns:
         el = el.child(layer);
     }
     for (n, image) in images {
-        el = el.child(image_el(image, &format!("image-{id}-{n}"), spot));
+        el = el.child(image_el(book, image, &format!("image-{id}-{n}"), spot));
     }
     el
 }
@@ -1699,8 +1722,10 @@ fn turn_button(which: TurnButton, [x, width, height]: [f32; 3]) -> El {
 }
 
 /// An image a screen reader reads, `role("image")` labelled with its `alt`, or an image link
-/// (#184): `role("link")`, labelled with the `alt`, with the hand over it, whose press is the
-/// link row's as a text link's is. It takes the press through `on_background_press`, which is
+/// (#184): `role("link")`, labelled with the `alt` or, with none, by where it goes
+/// ([`Book::link_label`]: a web site's host, an email address, a chapter's title), with the hand
+/// over it, whose press is the link row's as a text link's is, and VoiceOver's activation an
+/// [`Input::Activate`] (#218). It takes the press through `on_background_press`, which is
 /// `focusable(false)`: never a Tab stop, so Space stays a turn key and a press never focuses it
 /// (#84); links aren't Tab stops until slice 9. (At Rune `f178aae` a plain `on_press` would be no
 /// Tab stop either, since Ook doesn't turn on `Cx::web_focus`; `on_background_press` keeps it so
@@ -1709,17 +1734,18 @@ fn turn_button(which: TurnButton, [x, width, height]: [f32; 3]) -> El {
 /// hears that sequence as no longer a tap. A press held for the long press follows nothing (the
 /// empty `on_long_press`, below). No pressed tint: Rune has no pressed look for a bare element,
 /// and the arbiter's sequence state isn't in the view.
-fn image_el(image: &ImageLayer, key: &str, spot: Spot) -> El {
+fn image_el(book: &Book, image: &ImageLayer, key: &str, spot: Spot) -> El {
     let [x, y, w, h] = image.rect;
     let mut el = el().key(key).absolute(x, y).size(w, h);
-    if let Some(alt) = &image.alt {
-        el = el.label(alt.clone());
+    let label = (image.alt.clone()).or_else(|| image.link.and_then(|region| book.link_label(spot, region)));
+    if let Some(label) = label {
+        el = el.label(label);
     }
     match image.link {
         Some(region) => el
             .role("link")
             .cursor(Cursor::Pointer)
-            .on_background_press(move |s: &mut State, tx: &mut Tx| link_tapped(s, spot, region, tx))
+            .on_background_press(move |s: &mut State, tx: &mut Tx| image_link_pressed(s, spot, region, tx))
             // Rule 3: a press held for the long press is no tap. There's no text here for Rune's
             // long press to select, so it's this element's: having a handler is what makes Rune
             // skip the press on the release. WORKAROUND for a Rune gap (anomalyco/rune#6618):

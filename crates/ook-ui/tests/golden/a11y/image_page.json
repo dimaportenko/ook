@@ -153,6 +153,17 @@
               "role": "image"
             },
             {
+              "bounds": [
+                548.8,
+                246.0,
+                12.0,
+                12.0
+              ],
+              "key": "image-0-1",
+              "name": "star",
+              "role": "image"
+            },
+            {
               "actions": [
                 "custom-action"
               ],
@@ -171,17 +182,6 @@
               "key": "text-0-2",
               "name": "A line with an ornament in it, and one with no alt, and a  in it.",
               "role": "paragraph"
-            },
-            {
-              "bounds": [
-                548.8,
-                246.0,
-                12.0,
-                12.0
-              ],
-              "key": "image-0-1",
-              "name": "star",
-              "role": "image"
             },
             {
               "actions": [
@@ -205,7 +205,7 @@
                 0.0,
                 322.3,
                 800.0,
-                277.8
+                22.4
               ],
               "customActions": [
                 {
@@ -219,12 +219,77 @@
             },
             {
               "bounds": [
-                76.3,
-                344.7,
+                100.3,
+                350.8,
                 12.0,
                 12.0
               ],
               "key": "image-0-3",
+              "name": "W",
+              "role": "image"
+            },
+            {
+              "actions": [
+                "custom-action"
+              ],
+              "bounds": [
+                0.0,
+                344.7,
+                800.0,
+                44.8
+              ],
+              "customActions": [
+                {
+                  "description": "Next page",
+                  "id": 1112806980
+                }
+              ],
+              "key": "text-0-4",
+              "name": "ith a drop cap, a paragraph long enough to run onto a second line of the page, where it goes on and on for a while longer still.",
+              "role": "paragraph"
+            },
+            {
+              "actions": [
+                "custom-action"
+              ],
+              "bounds": [
+                0.0,
+                389.4,
+                800.0,
+                210.6
+              ],
+              "customActions": [
+                {
+                  "description": "Next page",
+                  "id": 1112806980
+                }
+              ],
+              "key": "text-0-5",
+              "name": "A link with no words: ",
+              "role": "paragraph"
+            },
+            {
+              "actions": [
+                "click"
+              ],
+              "bounds": [
+                267.2,
+                395.6,
+                12.0,
+                12.0
+              ],
+              "key": "image-0-4",
+              "name": "example.org",
+              "role": "link"
+            },
+            {
+              "bounds": [
+                76.3,
+                411.8,
+                12.0,
+                12.0
+              ],
+              "key": "image-0-5",
               "name": "A tail-piece",
               "role": "image"
             }

@@ -32,6 +32,8 @@
 //!    the sequence went down ([`Scene::selection`]). An edge tap's turn (c) waits for Rune's
 //!    double-press window first (#217, [`EDGE_TAPS_WAIT`]): it's [`Held`], and fires on the
 //!    [`Input::Tick`] at its deadline unless a second press makes it a double tap.
+//!    VoiceOver's activation of a link is no tap ([`Input::Activate`], #218): it follows the link
+//!    whatever is selected, and never waits.
 //! 5. **A swipe beats a tap** (#137). A finger sequence the page strip's drag hears past the
 //!    touch slop ([`Input::Drag`]: Rune's `claims_drag_axis` took it), mostly horizontal, with no
 //!    text selected when it went down, is a swipe: the strip follows it ([`Verdict::Strip`],
@@ -127,6 +129,14 @@ pub(crate) enum Input {
     /// click or tap on the link (#181): the sequence's release, in place of [`Input::Up`]. Rune
     /// hit-tests the link's glyphs and cancels the click past its own slop.
     Link { region: LinkAt },
+    /// A link activated with no pointer sequence (#218): VoiceOver's activation of a text link
+    /// or an image link (and a keyboard's, if links ever take focus). Not a tap: rule 4 doesn't
+    /// apply, so it follows whatever is selected (a VoiceOver user selects through the rotor),
+    /// and never waits. It fires a held tap first, as any other input does, and, as an assistive
+    /// turn, follows nothing while a surface holds the keyboard. The adapter tells it from a
+    /// tap's [`Input::Link`] by the sequence ([`Arbiter::under_way`]) for a text link, and by the
+    /// press having no point for an image link.
+    Activate { region: LinkAt },
     /// The window's content is at this origin on screen (its top-left, in global points), as
     /// the system reports it. A change from the last report is a window move; the first report
     /// isn't. The system reports a position only once it has moved by its own threshold, so any
@@ -302,6 +312,10 @@ pub(crate) struct Arbiter {
     held: Option<Held>,
     /// The last press Rune counts towards a double press (#217).
     last: Option<Press>,
+    /// A pointer sequence went down on the page and the page hasn't heard its end (#218): its
+    /// release, its cancel, or its leaving Rune's click slop (past which Rune runs no link's press
+    /// for it). See [`Arbiter::under_way`].
+    sequence: bool,
 }
 
 /// A trackpad swipe (#138): from `Began` to `Ended`, then its coast.
@@ -443,6 +457,9 @@ impl Arbiter {
                 let [left, top, width, height] = scene.page;
                 let on_page = at[0] >= left && at[0] <= left + width && at[1] >= top && at[1] <= top + height;
                 let mut paired = false;
+                // A press on a surface over the page or off it (the chrome) ends on that element,
+                // never on the page: its end isn't the page's to hear.
+                self.sequence = on_page && !scene.surface_holds_keys;
                 if !on_page {
                     // Another element (the chrome, a surface): Rune pairs nothing with it, and a held
                     // turn is left to the surface's drop, Close's or its deadline.
@@ -489,11 +506,13 @@ impl Arbiter {
             Input::Move { at, .. } => {
                 if self.pending.as_ref().is_some_and(|p| !p.within_slop(at)) {
                     self.pending = None;
+                    self.sequence = false;
                 }
                 Verdict::Nothing
             }
             Input::Up { at, t } => {
                 self.finger = None;
+                self.sequence = false;
                 if let Some(mut swipe) = self.swipe.take() {
                     self.pending = None;
                     if let Some(t) = t {
@@ -555,6 +574,7 @@ impl Arbiter {
             // down, else follows the link. A sequence that's no longer a tap (cancelled, the window
             // moved, a swipe) follows nothing.
             Input::Link { region } => {
+                self.sequence = false;
                 let Some(p) = self.pending.take() else {
                     self.finger = None;
                     return Verdict::Nothing;
@@ -579,11 +599,21 @@ impl Arbiter {
             }
             Input::Cancel => {
                 (self.pending, self.finger) = (None, None);
+                self.sequence = false;
                 match self.swipe.take() {
                     Some(_) => Verdict::Settle { turn: 0, velocity: 0.0 },
                     None => Verdict::Nothing,
                 }
             }
+            // Not a tap (#218): it follows whatever is selected, and never waits. A held tap's turn
+            // goes first, as for a tap on a link that doesn't pair; under a surface, nothing, as
+            // for an assistive turn (the surface holds the keys).
+            Input::Activate { .. } if let Some(held) = self.held.take() => Verdict::Fire {
+                turn: held.turn,
+                land: false,
+            },
+            Input::Activate { region } if !scene.surface_holds_keys => Verdict::FollowLink(region),
+            Input::Activate { .. } => Verdict::Nothing,
             Input::WindowAt(origin) => {
                 if self.window.replace(origin).is_some_and(|was| was != origin) {
                     self.pending = None;
@@ -624,6 +654,16 @@ impl Arbiter {
     /// Whether a turn is [`Held`], waiting for Rune's double-press window.
     pub(crate) fn holding(&self) -> bool {
         self.held.is_some()
+    }
+
+    /// Whether a pointer sequence on the page is under way that a link's press can be the end of
+    /// (#218): one went down on the page, with no surface over it, and the page has heard
+    /// neither its release nor its cancel, nor seen it leave Rune's click slop. A link press with
+    /// none under way came from no pointer: assistive technology ([`Input::Activate`]). A window
+    /// move keeps it under way: Rune still runs the link's press at the release, which is the
+    /// tap's (rule 2: nothing).
+    pub(crate) fn under_way(&self) -> bool {
+        self.sequence
     }
 
     /// A tap `p` released at `at`, as Rune counts it (`Press`): whether it pairs with the last
@@ -1727,6 +1767,79 @@ mod tests {
                 [Verdict::FollowLink(LINK)],
                 "{pointer:?}"
             );
+        }
+    }
+
+    /// VoiceOver activating [`LINK`] (#218).
+    fn activate() -> Input {
+        Input::Activate { region: LINK }
+    }
+
+    /// An assistive link activation (#218) is no tap: it follows the link with and without text
+    /// selected (rule 4 (a) is a tap's), at once, wherever the last tap was; it fires a held tap
+    /// first, as any other input does, and never waits itself. Under a surface that holds the
+    /// keys, it follows nothing, as an assistive turn.
+    #[test]
+    fn activate_follows_and_never_waits() {
+        let follow = Verdict::FollowLink(LINK);
+        let selected = Scene {
+            selection: true,
+            ..scene()
+        };
+        let mut arbiter = Arbiter::default();
+        assert_eq!(arbiter.step(activate(), &scene()), follow);
+        assert_eq!(arbiter.step(activate(), &selected), follow, "with text selected");
+        assert!(!arbiter.holding());
+        // Right after a tap that cleared a selection, as Rune would pair a second tap there: not
+        // a press, so no pair.
+        let mut arbiter = Arbiter::default();
+        tap_at(&mut arbiter, Pointer::Touch, 400.0, 0.0, &selected);
+        assert_eq!(at(&mut arbiter, activate(), 0.1, &selected), [follow]);
+
+        let (_, mut arbiter) = first_tap(Pointer::Touch, 790.0, 0.1);
+        let got = at(&mut arbiter, activate(), 0.2, &scene());
+        assert_eq!(got, [Verdict::Fire { turn: 1, land: false }, follow]);
+        assert_eq!(arbiter.step(Input::Tick { t: 1.0 }, &scene()), Verdict::Nothing);
+
+        let toc = Scene {
+            surface_holds_keys: true,
+            ..scene()
+        };
+        assert_eq!(verdict(&[activate()], &toc), Verdict::Nothing);
+    }
+
+    /// What tells a link's press from no pointer (#218): a sequence that went down on the page and
+    /// whose end the page hasn't heard is under way, and a link press ends it. Its release, its
+    /// cancel, or its leaving the slop ends it too. A window move doesn't: Rune still runs the
+    /// link's press at that click's release. A press on a surface, or off the page, isn't the
+    /// page's to end.
+    #[test]
+    fn link_press_ends_the_sequence_under_way() {
+        let toc = Scene {
+            surface_holds_keys: true,
+            ..scene()
+        };
+        for pointer in [Pointer::Mouse, Pointer::Touch] {
+            let mut arbiter = Arbiter::default();
+            assert!(!arbiter.under_way());
+            for (end, under_way) in [
+                (on_link(), false),
+                (up(400.0, 300.0), false),
+                (Input::Cancel, false),
+                (to(420.0, 300.0), false),
+                (to(401.0, 300.0), true),
+                (Input::WindowAt([50.0, 50.0]), true),
+            ] {
+                arbiter.step(Input::WindowAt([0.0, 0.0]), &scene());
+                at(&mut arbiter, down(pointer, 400.0, 300.0), 5.0, &scene());
+                assert!(arbiter.under_way(), "{pointer:?}");
+                arbiter.step(end, &scene());
+                assert_eq!(arbiter.under_way(), under_way, "{pointer:?} then {end:?}");
+            }
+            arbiter.step(down(pointer, 400.0, -20.0), &scene());
+            assert!(!arbiter.under_way(), "{pointer:?} off the page");
+            arbiter.step(down(pointer, 400.0, 300.0), &toc);
+            assert!(!arbiter.under_way(), "{pointer:?} on a surface");
         }
     }
 

@@ -50,6 +50,10 @@ pub struct PageImage {
     pub source: ImageSource,
     /// A **replaced block**, as opposed to an image inline in a line of text.
     pub block: bool,
+    /// An inline image on its text block's first line (a drop cap or an initial, #186): a screen
+    /// reader reads it before the block (decision 8 on #216), any other inline image after it.
+    /// Always false for a replaced block.
+    pub first_line: bool,
     /// Its description (`alt`), `None` for none or an empty one (#184): a screen reader reads
     /// it. An image in a link is also a piece of that link's region, with no text.
     pub alt: Option<String>,

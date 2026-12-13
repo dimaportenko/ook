@@ -1138,6 +1138,7 @@ impl Paginator<'_, '_> {
             path: r.path.clone(),
             source: r.image.source.clone(),
             block: true,
+            first_line: false,
             alt: r.image.alt.clone(),
             link: None,
         });
@@ -1486,6 +1487,7 @@ impl Paginator<'_, '_> {
                         path: image.path.clone(),
                         source: image.image.source.clone(),
                         block: false,
+                        first_line: range.start == 0,
                         alt: image.image.alt.clone(),
                         link: None,
                     });

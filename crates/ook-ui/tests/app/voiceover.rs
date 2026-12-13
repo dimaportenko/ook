@@ -1,5 +1,7 @@
 //! VoiceOver turns pages (#220, slice 9's ticket 3): the page's "Next page" and "Previous page"
-//! actions, the turn buttons, the announcement and the focus move. VoiceOver is
+//! actions, the turn buttons, the announcement and the focus move. VoiceOver follows links, an
+//! image link with no `alt` is read by where it goes, and a drop cap before its paragraph (#218,
+//! ticket 4). VoiceOver is
 //! `Runtime::accessibility_action`, as assistive technology sends it: a custom action by the id
 //! the tree publishes, a button's activation as `Click`. Announcements are read where a screen
 //! reader hears them, the tree's live region (`Role::Status`).
@@ -685,4 +687,337 @@ fn a11y_tree_after_turn_league_and_eliot() {
             );
         }
     }
+}
+
+/// `fixture` open at spine item `spine` on a Mac-sized runtime, settled.
+fn fixture_at(fixture: &str, spine: usize) -> Rt {
+    let mut rt = testing::headless(
+        Services {
+            spine: Some(spine),
+            ..testing::fixture_services(fixture)
+        },
+        MAC,
+        2.0,
+    );
+    settle(&mut rt);
+    rt
+}
+
+/// `links.epub`'s Chapter I, and its endnotes' spine index.
+const LINKS_CHAPTER_1: usize = 1;
+const LINKS_ENDNOTES: usize = 3;
+/// `images.epub`'s "Image links" (#218), and Chapter I's spine index.
+const IMAGE_LINKS: usize = 5;
+const IMAGES_CHAPTER_1: usize = 1;
+
+/// VoiceOver activates the link named `name` (VO+Space on the Mac, a double tap on the iPhone):
+/// `Click` on its node, as assistive technology sends it. True when Rune took it; it runs in the
+/// next frame.
+fn activate(rt: &mut Rt, name: &str) -> bool {
+    rt.accessibility_action_by_role("link", name, Action::Click, None)
+        .unwrap_or_else(|e| panic!("no link {name:?}: {e:?}"))
+}
+
+/// A mouse drag across the page on screen's second paragraph: text is selected.
+fn select_some_text(rt: &mut Rt) {
+    let [x, y, w, h] = rt.presented("text-0-2").expect("a second paragraph").0;
+    let (y, x0, x1) = (y + h * 0.5, x + w * 0.3, x + w * 0.5);
+    rt.pointer_move(x0, y);
+    rt.pointer_down(x0, y);
+    rt.frame(FRAME);
+    for k in 1..=10 {
+        rt.pointer_move(x0 + (x1 - x0) * k as f32 / 10.0, y);
+        rt.frame(FRAME);
+    }
+    rt.pointer_up(x1, y);
+    settle(rt);
+    // ⌘C, as the Mac sends it: something is there to copy.
+    rt.copy_request = None;
+    rt.key(KeyEvent {
+        key: Key::Command('c'),
+        mods: Mods {
+            cmd: true,
+            ..Mods::default()
+        },
+    });
+    rt.frame(0.0);
+    assert!(
+        rt.copy_request.as_ref().is_some_and(|w| !w.content().text().is_empty()),
+        "nothing selected"
+    );
+}
+
+/// VoiceOver's activation of a text link follows it, as a tap does (#180, #184): a noteref jumps
+/// to its note, a web link opens through the platform. It's no tap (`Input::Activate`): no
+/// pointer went down, and the link row, which follows only the release of a pointer sequence,
+/// would have done nothing.
+#[test]
+fn voiceover_activates_link() {
+    let mut rt = fixture_at("links.epub", LINKS_CHAPTER_1);
+    assert!(activate(&mut rt, "Project Gutenberg"));
+    settle(&mut rt);
+    assert_eq!(rt.take_url_requests(), ["https://www.gutenberg.org/ebooks/1661"]);
+    assert_eq!(spot(&rt).spine_index, LINKS_CHAPTER_1, "the web link moved the page");
+
+    assert!(activate(&mut rt, "1"), "the noteref");
+    settle(&mut rt);
+    assert_eq!(spot(&rt).spine_index, LINKS_ENDNOTES, "the noteref didn't jump");
+    assert!(rt.take_url_requests().is_empty());
+
+    // While an edge click waits out Rune's double-press window (#217): the click's turn goes
+    // first, then the link opens, at once; nothing turns later.
+    let mut rt = fixture_at("links.epub", LINKS_CHAPTER_1);
+    let [x, y, w, h] = rt.presented("turn-next").expect("the Next page button").0;
+    let (cx, cy) = (x + w - 4.0, y + h - 30.0);
+    rt.pointer_move(cx, cy);
+    rt.pointer_down(cx, cy);
+    rt.pointer_up(cx, cy);
+    rt.frame(FRAME);
+    assert!(testing::tap_waiting(&rt), "the edge click isn't waiting");
+    assert!(activate(&mut rt, "Project Gutenberg"));
+    rt.frame(FRAME);
+    assert_eq!(spot(&rt).page, 1, "the waiting click's turn");
+    assert_eq!(rt.take_url_requests(), ["https://www.gutenberg.org/ebooks/1661"]);
+    assert!(!testing::tap_waiting(&rt));
+    settle(&mut rt);
+    assert_eq!(spot(&rt).page, 1, "turned again");
+}
+
+/// VoiceOver's activation of an image link follows it (#184): Rune runs the image's press with no
+/// point, which is how it's told from a click's or a tap's. A web link opens; one into the book
+/// jumps. Not a tap: no double-tap wait, and an edge tap waiting is turned first.
+#[test]
+fn voiceover_activates_image_link() {
+    let mut rt = fixture_at("links.epub", LINKS_CHAPTER_1);
+    assert!(activate(&mut rt, "An ornament"));
+    settle(&mut rt);
+    assert_eq!(rt.take_url_requests(), ["https://www.gutenberg.org/"]);
+
+    let mut rt = fixture_at("images.epub", IMAGE_LINKS);
+    assert!(activate(&mut rt, "Chapter I"));
+    settle(&mut rt);
+    assert_eq!(spot(&rt).spine_index, IMAGES_CHAPTER_1, "didn't jump");
+    assert!(rt.take_url_requests().is_empty());
+}
+
+/// With text selected, VoiceOver's activation still follows (#216's overlap table: it isn't a tap,
+/// so rule 4 (a)'s clear doesn't apply; a VoiceOver user selects through the rotor), a text
+/// link's and an image link's. A tap on a link with text selected still only clears it
+/// (`tap_on_link_with_selection_clears_selection`).
+#[test]
+fn voiceover_activation_with_selection_follows() {
+    let mut rt = fixture_at("links.epub", LINKS_CHAPTER_1);
+    select_some_text(&mut rt);
+    assert!(activate(&mut rt, "Project Gutenberg"));
+    settle(&mut rt);
+    assert_eq!(rt.take_url_requests(), ["https://www.gutenberg.org/ebooks/1661"]);
+
+    select_some_text(&mut rt);
+    assert!(activate(&mut rt, "An ornament"));
+    settle(&mut rt);
+    assert_eq!(rt.take_url_requests(), ["https://www.gutenberg.org/"]);
+}
+
+/// A tap on a link right after VoiceOver followed one is still a tap: it ends its own pointer
+/// sequence, so with text selected it clears the selection and doesn't follow (rule 4 (a)),
+/// and without it follows once. A click the window moved during follows nothing (rule 2), though
+/// Rune runs the link's press at its release.
+#[test]
+fn tap_on_link_after_voiceover_is_still_a_tap() {
+    let mut rt = fixture_at("links.epub", LINKS_CHAPTER_1);
+    assert!(activate(&mut rt, "Project Gutenberg"));
+    settle(&mut rt);
+    rt.take_url_requests();
+    let book = rt.state.book().expect("a book");
+    let page = &book.pages()[book.current()];
+    let region = (page.links.iter())
+        .find(|r| r.href == "https://www.gutenberg.org/ebooks/1661")
+        .expect("the link");
+    let [x, y, w, h] = region.fragments[0].rect;
+    let [ox, oy] = testing::page_origin(&rt);
+    let (x, y) = (ox + x + w * 0.5, oy + y + h * 0.5);
+    let tap = |rt: &mut Rt| {
+        rt.touch(1, TouchPhase::Started, x, y, 0.0);
+        rt.frame(0.05);
+        rt.touch(1, TouchPhase::Ended, x, y, 0.05);
+        settle(rt);
+    };
+    select_some_text(&mut rt);
+    tap(&mut rt);
+    assert!(rt.take_url_requests().is_empty(), "a tap with text selected followed");
+    // Past Rune's double-tap window, so it isn't the second tap of a pair.
+    for _ in 0..60 {
+        rt.frame(FRAME);
+    }
+    tap(&mut rt);
+    assert_eq!(rt.take_url_requests(), ["https://www.gutenberg.org/ebooks/1661"]);
+
+    // A click the window moved during: Rune still runs the link's press.
+    rt.set_window_origin((0.0, 0.0));
+    settle(&mut rt);
+    rt.pointer_move(x, y);
+    rt.pointer_down(x, y);
+    rt.frame(0.05);
+    rt.set_window_origin((200.0, 100.0));
+    rt.frame(0.05);
+    rt.pointer_up(x, y);
+    settle(&mut rt);
+    assert!(
+        rt.take_url_requests().is_empty(),
+        "a click that moved the window followed"
+    );
+}
+
+/// The label of the link node over image link `region`'s image on the page on screen.
+fn link_labels(rt: &Rt) -> Vec<String> {
+    let tree = rt.accessibility_tree();
+    let mut labels: Vec<(String, String)> = (tree.nodes.iter())
+        .filter(|(_, n)| n.role() == Role::Link && n.author_id().is_some_and(|k| k.starts_with("image-")))
+        .map(|(_, n)| {
+            (
+                n.author_id().unwrap().to_string(),
+                n.label().unwrap_or_default().to_string(),
+            )
+        })
+        .collect();
+    labels.sort();
+    labels.into_iter().map(|(_, label)| label).collect()
+}
+
+/// An image link with no `alt` (or `alt=""`) is read by where it goes (#184, #216's ticket 4):
+/// the host of an `http(s)` URL, the address of a `mailto`, the ToC label of an internal link's
+/// chapter, and anything else as the book wrote it. An image link with an `alt` keeps it.
+#[test]
+fn image_link_without_alt_is_labelled_by_target() {
+    let rt = fixture_at("images.epub", IMAGE_LINKS);
+    assert_eq!(
+        link_labels(&rt),
+        [
+            "example.org",
+            "name@example.org",
+            "Chapter I",
+            "ftp://example.org/netherfield.txt"
+        ]
+    );
+    let rt = fixture_at("links.epub", LINKS_CHAPTER_1);
+    assert_eq!(link_labels(&rt), ["An ornament"]);
+}
+
+/// A drop cap, an image on its paragraph's first line, is read before that paragraph: the
+/// paragraph starts where the eye starts (#186, decision 8 on #216). An image further down a
+/// paragraph's lines is read after it, as before (a node can't sit inside a paragraph's text).
+#[test]
+fn drop_cap_reads_before_its_paragraph() {
+    let rt = fixture_at("images.epub", IMAGE_LINKS);
+    let tree = rt.accessibility_tree();
+    let order: Vec<String> = reading_order(&rt)
+        .into_iter()
+        .filter(|k| k.starts_with("image-") || k.starts_with("text-"))
+        .collect();
+    let named = |key: &str| node(&tree, key).and_then(|n| n.label()).unwrap_or_default().to_string();
+    let image = |label: &str| {
+        order
+            .iter()
+            .position(|k| k.starts_with("image-") && named(k) == label)
+            .unwrap_or_else(|| panic!("no image {label:?} in {order:?}"))
+    };
+    let paragraph = |starts: &str| {
+        order
+            .iter()
+            .position(|k| k.starts_with("text-") && named(k).starts_with(starts))
+            .unwrap_or_else(|| panic!("no paragraph {starts:?} in {order:?}"))
+    };
+    let drop_cap = image("I");
+    assert_eq!(drop_cap + 1, paragraph("t is a truth"), "{order:?}");
+    assert_eq!(image("A star"), paragraph("However little known") + 1, "{order:?}");
+}
+
+/// After an assistive turn, a jump to another chapter and back (a link VoiceOver followed, then a
+/// jump back) isn't assistive: the screen reader's focus is no longer pinned to the page's first
+/// text, though the page's key is the same again (`page-0` in both chapters: #229's re-review).
+#[test]
+fn jumps_after_an_assistive_turn_let_go_of_its_focus() {
+    let mut rt = league();
+    key(&mut rt, Key::Right);
+    assert!(act_here(&mut rt, "Previous page"));
+    settle(&mut rt);
+    assert_eq!(
+        spot(&rt),
+        Spot {
+            spine_index: 3,
+            page: 0
+        }
+    );
+    assert_eq!(native_focus(&rt).as_deref(), Some("text-0-0"), "the assistive turn's");
+    testing::jump_to(&mut rt, 5);
+    settle(&mut rt);
+    assert_eq!(spot(&rt).spine_index, 5);
+    testing::jump_to(&mut rt, 3);
+    settle(&mut rt);
+    assert_eq!(
+        spot(&rt),
+        Spot {
+            spine_index: 3,
+            page: 0
+        }
+    );
+    assert_ne!(
+        native_focus(&rt).as_deref(),
+        Some("text-0-0"),
+        "pinned again after two jumps"
+    );
+
+    // The same through VoiceOver: a noteref it followed into the endnotes (their first page,
+    // `page-0` too), then back.
+    let mut rt = fixture_at("links.epub", LINKS_CHAPTER_1);
+    key(&mut rt, Key::Right);
+    assert!(act_here(&mut rt, "Previous page"));
+    settle(&mut rt);
+    assert_eq!(native_focus(&rt).as_deref(), Some("text-0-0"), "the assistive turn's");
+    assert!(activate(&mut rt, "1"), "the noteref");
+    settle(&mut rt);
+    assert_eq!(
+        spot(&rt),
+        Spot {
+            spine_index: LINKS_ENDNOTES,
+            page: 0
+        }
+    );
+    testing::jump_to(&mut rt, LINKS_CHAPTER_1);
+    settle(&mut rt);
+    assert_eq!(spot(&rt).page, 0);
+    assert_ne!(
+        native_focus(&rt).as_deref(),
+        Some("text-0-0"),
+        "pinned again after the noteref and back"
+    );
+}
+
+/// Rune gap (drafted on #218, not posted:
+/// https://github.com/dimaportenko/ook/issues/218#issuecomment-7666312681): `on_link` doesn't say whether a pointer or assistive
+/// technology pressed the link, so the page tells them apart by the pointer sequence under way
+/// (`Arbiter::under_way`). A press whose end the page never hears, here a right-click on the
+/// selected text, leaves one under way, and VoiceOver's activation right after it is read as that
+/// click's tap on the link: with text selected at the click, it clears and doesn't follow.
+/// Un-ignore once `on_link` gives the press's point (or its source) and the translation reads it.
+#[test]
+#[ignore = "Rune gap: on_link gives no press source (drafted on #218)"]
+fn rune_gap_activation_after_a_right_click_follows() {
+    let mut rt = fixture_at("links.epub", LINKS_CHAPTER_1);
+    select_some_text(&mut rt);
+    let [x, y, w, h] = rt.presented("text-0-2").expect("a second paragraph").0;
+    let (x, y) = (x + w * 0.4, y + h * 0.5);
+    rt.pointer_move(x, y);
+    rt.secondary_down(x, y);
+    rt.frame(FRAME);
+    rt.secondary_up(x, y);
+    settle(&mut rt);
+    rt.key(KeyEvent {
+        key: Key::Escape,
+        mods: Mods::default(),
+    });
+    settle(&mut rt);
+    assert!(activate(&mut rt, "Project Gutenberg"));
+    settle(&mut rt);
+    assert_eq!(rt.take_url_requests(), ["https://www.gutenberg.org/ebooks/1661"]);
 }
