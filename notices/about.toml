@@ -21,6 +21,9 @@ accepted = [
     # webpki-roots (#247): Mozilla's root certificates as data, under the Linux Foundation's
     # permissive data licence; its notice carries the licence text.
     "CDLA-Permissive-2.0",
+    # rune-text (Rune c329937, #265): "MIT AND OFL-1.1", the OFL part being the Inter faces it
+    # bundles (clarified below; their notice is also in notices/rune-assets.txt).
+    "OFL-1.1",
 ]
 # Our own crates (publish = false) are read too; notices.py leaves them out.
 private = { ignore = false }
@@ -52,3 +55,13 @@ license = "BSD-3-Clause"
 path = "LICENSE"
 license = "BSD-3-Clause"
 checksum = "c0c56f26d9c051cac4d200c34c84e7ae9aaa853e01a982a1df08b09931e518ae"
+
+# "MIT AND OFL-1.1" (Rune c329937, #265): the crate's code is Rune's MIT (no file in the crate, so
+# notices.py prints Rune's LICENSE), and the OFL part is the Inter faces under its assets/, whose
+# licence file is Inter's.
+[rune-text.clarify]
+license = "MIT AND OFL-1.1"
+[[rune-text.clarify.files]]
+path = "assets/Inter-LICENSE.txt"
+license = "OFL-1.1"
+checksum = "262481e844521b326f5ecd053e59b98c8b2da78c8ee1bdbb6e8174305e54935a"

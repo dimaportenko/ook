@@ -17,19 +17,8 @@ use ook_ui::NOTICES;
 const LOCKED_BUT_NEVER_BUILT: &[(&str, &str)] = &[
     ("euclid", "0.22.14"),
     ("lru-slab", "0.1.3"),
-    ("objc2-cloud-kit", "0.2.2"),
-    ("objc2-contacts", "0.2.2"),
     ("objc2-core-audio", "0.3.2"),
     ("objc2-core-audio-types", "0.3.2"),
-    ("objc2-core-data", "0.2.2"),
-    ("objc2-core-image", "0.2.2"),
-    ("objc2-core-location", "0.2.2"),
-    ("objc2-link-presentation", "0.2.2"),
-    ("objc2-metal", "0.2.2"),
-    ("objc2-quartz-core", "0.2.2"),
-    ("objc2-symbols", "0.2.2"),
-    ("objc2-uniform-type-identifiers", "0.2.2"),
-    ("objc2-user-notifications", "0.2.2"),
     // quinn, its two crates, rand_pcg, lru-slab and tinyvec: reqwest's optional HTTP/3 and what it
     // alone pulls in (#247: ook-ai leaves it off).
     ("quinn", "0.11.12"),

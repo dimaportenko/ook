@@ -571,8 +571,8 @@ Assets bundled in Rune
 Rune (https://github.com/anomalyco/rune, MIT, in the Rust crates part below) builds some assets into every app it runs in. Rune's own third-party notices (THIRD_PARTY_NOTICES.md at the pinned revision) name them; the ones Ook's builds carry are below. Its math fonts and typesetter (the `math` feature of rune-kit) are not enabled in Ook. Rune also embeds IBM Plex Mono for the web (wasm) target only (crates/rune-text/src/fonts/default_fonts.rs), so Ook's native builds carry only Inter of Rune's fonts; Ook's own IBM Plex Mono is under Fonts.
 
 Rune asset: Inter (the user-interface font)
-  Files: Inter-Regular.ttf, Inter-Medium.ttf, Inter-SemiBold.ttf (Rune's crates/rune/assets/)
-  Licence (Inter-LICENSE.txt in Rune, verbatim):
+  Files: Inter-Regular.ttf, Inter-Medium.ttf, Inter-SemiBold.ttf (Rune's crates/rune-text/assets/, compressed into the build)
+  Licence (crates/rune-text/assets/Inter-LICENSE.txt in Rune, verbatim):
 
 Copyright (c) 2016 The Inter Project Authors (https://github.com/rsms/inter)
 
@@ -2418,9 +2418,7 @@ Licence: BSD 3-Clause "New" or "Revised" License (BSD-3-Clause)
 
 Used by:
 * rune-tiny-skia-path 0.11.4
-* tiny-skia 0.11.4
 * tiny-skia 0.12.0
-* tiny-skia-path 0.11.4
 * tiny-skia-path 0.12.0
 
 Copyright (c) 2011 Google Inc. All rights reserved.
@@ -3391,18 +3389,12 @@ Licence: MIT License (MIT)
 Used by:
 * accesskit 0.25.2
   Copyright holder (Cargo.toml authors): The AccessKit contributors. Source: https://github.com/AccessKit/accesskit
-* accesskit_android 0.9.1
+* accesskit_android 0.10.0
   Copyright holder (Cargo.toml authors): The AccessKit contributors. Source: https://github.com/AccessKit/accesskit
-* accesskit_consumer 0.39.2
+* accesskit_consumer 0.39.3
   Copyright holder (Cargo.toml authors): The AccessKit contributors. Source: https://github.com/AccessKit/accesskit
-* block2 0.5.1
-  Copyright holder (Cargo.toml authors): Steven Sheldon; Mads Marquart. Source: https://github.com/madsmtm/objc2
 * block2 0.6.2
   Copyright holder (Cargo.toml authors): Mads Marquart. Source: https://github.com/madsmtm/objc2
-* cesu8 1.1.0
-  Copyright holder (Cargo.toml authors): Eric Kidd. Source: https://github.com/emk/cesu8-rs
-* dispatch 0.2.0
-  Copyright holder (Cargo.toml authors): Steven Sheldon. Source: http://github.com/SSheldon/rust-dispatch
 * dispatch2 0.3.1
   Copyright holder (Cargo.toml authors): Mads Marquart; Mary. Source: https://github.com/madsmtm/objc2
 * dpi 0.1.2
@@ -3419,14 +3411,8 @@ Used by:
   Copyright holder (Cargo.toml authors): The Rust Windowing contributors. Source: https://github.com/rust-windowing/android-ndk-rs
 * ndk-sys 0.6.0+11769913
   Copyright holder (Cargo.toml authors): The Rust Windowing contributors. Source: https://github.com/rust-mobile/ndk
-* objc-sys 0.3.5
-  Copyright holder (Cargo.toml authors): Mads Marquart. Source: https://github.com/madsmtm/objc2
-* objc2 0.5.3
-  Copyright holder (Cargo.toml authors): Steven Sheldon; Mads Marquart. Source: https://github.com/madsmtm/objc2
 * objc2 0.6.5
   Copyright holder (Cargo.toml authors): Mads Marquart. Source: https://github.com/madsmtm/objc2
-* objc2-app-kit 0.2.2
-  Copyright holder (Cargo.toml authors): no authors in Cargo.toml. Source: https://github.com/madsmtm/objc2
 * objc2-app-kit 0.3.2
   Copyright holder (Cargo.toml authors): no authors in Cargo.toml. Source: https://github.com/madsmtm/objc2
 * objc2-av-foundation 0.3.2
@@ -3443,8 +3429,6 @@ Used by:
   Copyright holder (Cargo.toml authors): no authors in Cargo.toml. Source: https://github.com/madsmtm/objc2
 * objc2-encode 4.1.0
   Copyright holder (Cargo.toml authors): Mads Marquart. Source: https://github.com/madsmtm/objc2
-* objc2-foundation 0.2.2
-  Copyright holder (Cargo.toml authors): no authors in Cargo.toml. Source: https://github.com/madsmtm/objc2
 * objc2-foundation 0.3.2
   Copyright holder (Cargo.toml authors): no authors in Cargo.toml. Source: https://github.com/madsmtm/objc2
 * objc2-io-surface 0.3.2
@@ -3453,7 +3437,7 @@ Used by:
   Copyright holder (Cargo.toml authors): no authors in Cargo.toml. Source: https://github.com/madsmtm/objc2
 * objc2-quartz-core 0.3.2
   Copyright holder (Cargo.toml authors): no authors in Cargo.toml. Source: https://github.com/madsmtm/objc2
-* objc2-ui-kit 0.2.2
+* objc2-ui-kit 0.3.2
   Copyright holder (Cargo.toml authors): no authors in Cargo.toml. Source: https://github.com/madsmtm/objc2
 * profiling 1.0.18
   Copyright holder (Cargo.toml authors): Philip Degarmo. Source: https://github.com/aclysma/profiling
@@ -3487,47 +3471,27 @@ Used by:
   Copyright holder (Cargo.toml authors): no authors in Cargo.toml. Source: https://github.com/microsoft/windows-rs
 * windows-sys 0.101.0
   Copyright holder (Cargo.toml authors): no authors in Cargo.toml. Source: https://github.com/microsoft/windows-rs
-* windows-sys 0.45.0
-  Copyright holder (Cargo.toml authors): Microsoft. Source: https://github.com/microsoft/windows-rs
 * windows-sys 0.52.0
-  Copyright holder (Cargo.toml authors): Microsoft. Source: https://github.com/microsoft/windows-rs
-* windows-sys 0.59.0
   Copyright holder (Cargo.toml authors): Microsoft. Source: https://github.com/microsoft/windows-rs
 * windows-sys 0.61.2
   Copyright holder (Cargo.toml authors): no authors in Cargo.toml. Source: https://github.com/microsoft/windows-rs
-* windows-targets 0.42.2
-  Copyright holder (Cargo.toml authors): Microsoft. Source: https://github.com/microsoft/windows-rs
 * windows-targets 0.52.6
   Copyright holder (Cargo.toml authors): Microsoft. Source: https://github.com/microsoft/windows-rs
 * windows-threading 0.2.1
   Copyright holder (Cargo.toml authors): no authors in Cargo.toml. Source: https://github.com/microsoft/windows-rs
-* windows_aarch64_gnullvm 0.42.2
-  Copyright holder (Cargo.toml authors): Microsoft. Source: https://github.com/microsoft/windows-rs
 * windows_aarch64_gnullvm 0.52.6
   Copyright holder (Cargo.toml authors): Microsoft. Source: https://github.com/microsoft/windows-rs
-* windows_aarch64_msvc 0.42.2
-  Copyright holder (Cargo.toml authors): Microsoft. Source: https://github.com/microsoft/windows-rs
 * windows_aarch64_msvc 0.52.6
-  Copyright holder (Cargo.toml authors): Microsoft. Source: https://github.com/microsoft/windows-rs
-* windows_i686_gnu 0.42.2
   Copyright holder (Cargo.toml authors): Microsoft. Source: https://github.com/microsoft/windows-rs
 * windows_i686_gnu 0.52.6
   Copyright holder (Cargo.toml authors): Microsoft. Source: https://github.com/microsoft/windows-rs
 * windows_i686_gnullvm 0.52.6
   Copyright holder (Cargo.toml authors): Microsoft. Source: https://github.com/microsoft/windows-rs
-* windows_i686_msvc 0.42.2
-  Copyright holder (Cargo.toml authors): Microsoft. Source: https://github.com/microsoft/windows-rs
 * windows_i686_msvc 0.52.6
-  Copyright holder (Cargo.toml authors): Microsoft. Source: https://github.com/microsoft/windows-rs
-* windows_x86_64_gnu 0.42.2
   Copyright holder (Cargo.toml authors): Microsoft. Source: https://github.com/microsoft/windows-rs
 * windows_x86_64_gnu 0.52.6
   Copyright holder (Cargo.toml authors): Microsoft. Source: https://github.com/microsoft/windows-rs
-* windows_x86_64_gnullvm 0.42.2
-  Copyright holder (Cargo.toml authors): Microsoft. Source: https://github.com/microsoft/windows-rs
 * windows_x86_64_gnullvm 0.52.6
-  Copyright holder (Cargo.toml authors): Microsoft. Source: https://github.com/microsoft/windows-rs
-* windows_x86_64_msvc 0.42.2
   Copyright holder (Cargo.toml authors): Microsoft. Source: https://github.com/microsoft/windows-rs
 * windows_x86_64_msvc 0.52.6
   Copyright holder (Cargo.toml authors): Microsoft. Source: https://github.com/microsoft/windows-rs
@@ -3556,7 +3520,6 @@ Licence: MIT License (MIT)
 
 Used by:
 * adler2 2.0.1
-* allocator-api2 0.2.22
 * async-channel 2.5.0
 * async-executor 1.14.1
 * async-io 2.6.0
@@ -4137,7 +4100,6 @@ DEALINGS IN THE SOFTWARE.
 Licence: MIT License (MIT)
 
 Used by:
-* bitflags 1.3.2
 * bitflags 2.13.2
 * log 0.4.35
 * num-traits 0.2.19
@@ -4539,40 +4501,6 @@ Used by:
 * console_error_panic_hook 0.1.7
 
 Copyright (c) 2018 Nick Fitzgerald
-
-Permission is hereby granted, free of charge, to any
-person obtaining a copy of this software and associated
-documentation files (the "Software"), to deal in the
-Software without restriction, including without
-limitation the rights to use, copy, modify, merge,
-publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software
-is furnished to do so, subject to the following
-conditions:
-
-The above copyright notice and this permission notice
-shall be included in all copies or substantial portions
-of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
-ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
-TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
-PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
-SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
-IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-DEALINGS IN THE SOFTWARE.
-
-Licence: MIT License (MIT)
-
-Used by:
-* core-foundation 0.9.4
-* core-foundation-sys 0.8.7
-* core-graphics 0.23.2
-* core-graphics-types 0.1.3
-
-Copyright (c) 2012-2013 Mozilla Foundation
 
 Permission is hereby granted, free of charge, to any
 person obtaining a copy of this software and associated
@@ -5088,55 +5016,11 @@ SOFTWARE.
 Licence: MIT License (MIT)
 
 Used by:
-* fax 0.2.7
-
-Copyright © 2021 The pdf-rs contributers.
-
-Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the “Software”), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED “AS IS”, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
-
-Licence: MIT License (MIT)
-
-Used by:
 * fdeflate 0.3.7
 * image 0.25.10
 * image-webp 0.2.5
 
 MIT License
-
-Permission is hereby granted, free of charge, to any
-person obtaining a copy of this software and associated
-documentation files (the "Software"), to deal in the
-Software without restriction, including without
-limitation the rights to use, copy, modify, merge,
-publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software
-is furnished to do so, subject to the following
-conditions:
-
-The above copyright notice and this permission notice
-shall be included in all copies or substantial portions
-of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
-ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
-TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
-PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
-SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
-IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-DEALINGS IN THE SOFTWARE.
-
-Licence: MIT License (MIT)
-
-Used by:
-* fixedbitset 0.5.9
-
-Copyright (c) 2015-2017
 
 Permission is hereby granted, free of charge, to any
 person obtaining a copy of this software and associated
@@ -5281,33 +5165,6 @@ CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
 OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
-
-Licence: MIT License (MIT)
-
-Used by:
-* foreign-types 0.5.0
-* foreign-types-macros 0.2.4
-* foreign-types-shared 0.3.1
-
-Copyright (c) 2017 The foreign-types Developers
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
 
 Licence: MIT License (MIT)
 
@@ -5513,7 +5370,6 @@ Licence: MIT License (MIT)
 
 Used by:
 * hashbrown 0.15.5
-* hashbrown 0.16.1
 * hashbrown 0.17.2
 
 Copyright (c) 2016 Amanieu d'Antras
@@ -5870,64 +5726,10 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 Licence: MIT License (MIT)
 
 Used by:
-* jni 0.21.1
-
-The MIT License (MIT)
-
-Copyright (c) 2016 Prevoty, Inc. and jni-rs contributors
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-
-Licence: MIT License (MIT)
-
-Used by:
 * jni-sys 0.3.1
 * jni-sys 0.4.1
 
 Copyright (c) 2015 The rust-jni-sys Developers
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-
-Licence: MIT License (MIT)
-
-Used by:
-* jpeg-decoder 0.3.2
-
-MIT License
-
-Copyright (c) 2016 The jpeg-decoder Developers
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -6277,33 +6079,6 @@ Copyright notices are retained in src/* files where relevant.
 Licence: MIT License (MIT)
 
 Used by:
-* libredox 0.1.25
-
-MIT License
-
-Copyright (c) 2023 4lDO2
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-
-Licence: MIT License (MIT)
-
-Used by:
 * libsqlite3-sys 0.40.0
 * rusqlite 0.43.0
 
@@ -6542,14 +6317,14 @@ Licence: MIT License (MIT)
 Used by:
 * naga 30.0.1
 * naga-types 30.0.2
-* wgpu 30.0.2
-* wgpu-core 30.0.2
-* wgpu-core-deps-apple 30.0.2
+* wgpu 30.0.1
+* wgpu-core 30.0.1
+* wgpu-core-deps-apple 30.0.1
 * wgpu-core-deps-emscripten 30.0.2
-* wgpu-core-deps-windows-linux-android 30.0.2
+* wgpu-core-deps-windows-linux-android 30.0.1
 * wgpu-hal 30.0.1
-* wgpu-naga-bridge 30.0.2
-* wgpu-types 30.0.2
+* wgpu-naga-bridge 30.0.1
+* wgpu-types 30.0.1
 
 MIT License
 
@@ -6603,32 +6378,6 @@ THE SOFTWARE.
 Licence: MIT License (MIT)
 
 Used by:
-* nom 8.0.0
-
-Copyright (c) 2014-2019 Geoffroy Couprie
-
-Permission is hereby granted, free of charge, to any person obtaining
-a copy of this software and associated documentation files (the
-"Software"), to deal in the Software without restriction, including
-without limitation the rights to use, copy, modify, merge, publish,
-distribute, sublicense, and/or sell copies of the Software, and to
-permit persons to whom the Software is furnished to do so, subject to
-the following conditions:
-
-The above copyright notice and this permission notice shall be
-included in all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
-EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
-MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
-NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE
-LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
-WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
-
-Licence: MIT License (MIT)
-
-Used by:
 * object 0.39.1
 
 Copyright (c) 2015 The Gimli Developers
@@ -6660,33 +6409,6 @@ DEALINGS IN THE SOFTWARE.
 Licence: MIT License (MIT)
 
 Used by:
-* orbclient 0.3.55
-
-The MIT License (MIT)
-
-Copyright (c) 2015-2019 Jeremy Soller
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-
-Licence: MIT License (MIT)
-
-Used by:
 * ordered-float 5.5.1
 
 Copyright (c) 2015 Jonathan Reem
@@ -6714,31 +6436,6 @@ CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
 OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
-
-Licence: MIT License (MIT)
-
-Used by:
-* os_pipe 1.2.4
-
-The MIT License (MIT)
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in
-all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
-THE SOFTWARE.
 
 Licence: MIT License (MIT)
 
@@ -6840,37 +6537,6 @@ DEALINGS IN THE SOFTWARE.
 Licence: MIT License (MIT)
 
 Used by:
-* petgraph 0.8.3
-
-Copyright (c) 2015
-
-Permission is hereby granted, free of charge, to any
-person obtaining a copy of this software and associated
-documentation files (the "Software"), to deal in the
-Software without restriction, including without
-limitation the rights to use, copy, modify, merge,
-publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software
-is furnished to do so, subject to the following
-conditions:
-
-The above copyright notice and this permission notice
-shall be included in all copies or substantial portions
-of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
-ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
-TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
-PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
-SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
-IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-DEALINGS IN THE SOFTWARE.
-
-Licence: MIT License (MIT)
-
-Used by:
 * phf 0.14.0
 * phf_generator 0.14.0
 * phf_macros 0.14.0
@@ -6921,37 +6587,6 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
-
-Licence: MIT License (MIT)
-
-Used by:
-* plain 0.2.3
-
-Copyright (c) 2017 Plain contributors
-
-Permission is hereby granted, free of charge, to any
-person obtaining a copy of this software and associated
-documentation files (the "Software"), to deal in the
-Software without restriction, including without
-limitation the rights to use, copy, modify, merge,
-publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software
-is furnished to do so, subject to the following
-conditions:
-
-The above copyright notice and this permission notice
-shall be included in all copies or substantial portions
-of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
-ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
-TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
-PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
-SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
-IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-DEALINGS IN THE SOFTWARE.
 
 Licence: MIT License (MIT)
 
@@ -7352,9 +6987,7 @@ SOFTWARE.
 Licence: MIT License (MIT)
 
 Used by:
-* redox_syscall 0.4.1
 * redox_syscall 0.5.18
-* redox_syscall 0.9.5
 
 Copyright (c) 2017 Redox OS Developers
 
@@ -7439,6 +7072,8 @@ Licence: MIT License (MIT)
 
 Used by:
 * resvg 0.50.0
+* rune-resvg 0.50.0
+* rune-usvg 0.50.0
 * usvg 0.50.0
 
 Copyright 2017 the Resvg Authors
@@ -8059,33 +7694,6 @@ DEALINGS IN THE SOFTWARE.
 Licence: MIT License (MIT)
 
 Used by:
-* tiff 0.11.3
-
-MIT License
-
-Copyright (c) 2018 PistonDevelopers
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-
-Licence: MIT License (MIT)
-
-Used by:
 * tokio 1.54.1
 
 MIT License
@@ -8302,33 +7910,6 @@ Used by:
 The MIT License (MIT)
 
 Copyright (c) 2014 Mathijs van de Nes
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-
-Licence: MIT License (MIT)
-
-Used by:
-* tree_magic_mini 3.2.2
-
-MIT License
-
-Copyright (c) 2017 Aaron Hancock
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -8777,37 +8358,6 @@ NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE
 LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
 OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
-
-Licence: MIT License (MIT)
-
-Used by:
-* wl-clipboard-rs 0.9.5
-
-Copyright (c) 2019 Ivan Molodetskikh
-
-Permission is hereby granted, free of charge, to any
-person obtaining a copy of this software and associated
-documentation files (the "Software"), to deal in the
-Software without restriction, including without
-limitation the rights to use, copy, modify, merge,
-publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software
-is furnished to do so, subject to the following
-conditions:
-
-The above copyright notice and this permission notice
-shall be included in all copies or substantial portions
-of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
-ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
-TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
-PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
-SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
-IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-DEALINGS IN THE SOFTWARE.
 
 Licence: MIT License (MIT)
 
@@ -9538,6 +9088,104 @@ Exhibit B - "Incompatible With Secondary Licenses" Notice
 
   This Source Code Form is "Incompatible With Secondary Licenses", as
   defined by the Mozilla Public License, v. 2.0.
+
+Licence: SIL Open Font License 1.1 (OFL-1.1)
+
+Used by:
+* rune-text 0.0.1
+
+Copyright (c) 2016 The Inter Project Authors (https://github.com/rsms/inter)
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+This license is copied below, and is also available with a FAQ at:
+http://scripts.sil.org/OFL
+
+-----------------------------------------------------------
+SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007
+-----------------------------------------------------------
+
+PREAMBLE
+The goals of the Open Font License (OFL) are to stimulate worldwide
+development of collaborative font projects, to support the font creation
+efforts of academic and linguistic communities, and to provide a free and
+open framework in which fonts may be shared and improved in partnership
+with others.
+
+The OFL allows the licensed fonts to be used, studied, modified and
+redistributed freely as long as they are not sold by themselves. The
+fonts, including any derivative works, can be bundled, embedded,
+redistributed and/or sold with any software provided that any reserved
+names are not used by derivative works. The fonts and derivatives,
+however, cannot be released under any other type of license. The
+requirement for fonts to remain under this license does not apply
+to any document created using the fonts or their derivatives.
+
+DEFINITIONS
+"Font Software" refers to the set of files released by the Copyright
+Holder(s) under this license and clearly marked as such. This may
+include source files, build scripts and documentation.
+
+"Reserved Font Name" refers to any names specified as such after the
+copyright statement(s).
+
+"Original Version" refers to the collection of Font Software components as
+distributed by the Copyright Holder(s).
+
+"Modified Version" refers to any derivative made by adding to, deleting,
+or substituting -- in part or in whole -- any of the components of the
+Original Version, by changing formats or by porting the Font Software to a
+new environment.
+
+"Author" refers to any designer, engineer, programmer, technical
+writer or other person who contributed to the Font Software.
+
+PERMISSION AND CONDITIONS
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of the Font Software, to use, study, copy, merge, embed, modify,
+redistribute, and sell modified and unmodified copies of the Font
+Software, subject to the following conditions:
+
+1) Neither the Font Software nor any of its individual components,
+in Original or Modified Versions, may be sold by itself.
+
+2) Original or Modified Versions of the Font Software may be bundled,
+redistributed and/or sold with any software, provided that each copy
+contains the above copyright notice and this license. These can be
+included either as stand-alone text files, human-readable headers or
+in the appropriate machine-readable metadata fields within text or
+binary files as long as those fields can be easily viewed by the user.
+
+3) No Modified Version of the Font Software may use the Reserved Font
+Name(s) unless explicit written permission is granted by the corresponding
+Copyright Holder. This restriction only applies to the primary font name as
+presented to the users.
+
+4) The name(s) of the Copyright Holder(s) or the Author(s) of the Font
+Software shall not be used to promote, endorse or advertise any
+Modified Version, except to acknowledge the contribution(s) of the
+Copyright Holder(s) and the Author(s) or with their explicit written
+permission.
+
+5) The Font Software, modified or unmodified, in part or in whole,
+must be distributed entirely under this license, and must not be
+distributed under any other license. The requirement for fonts to
+remain under this license does not apply to any document created
+using the Font Software.
+
+TERMINATION
+This license becomes null and void if any of the above conditions are
+not met.
+
+DISCLAIMER
+THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT
+OF COPYRIGHT, PATENT, TRADEMARK, OR OTHER RIGHT. IN NO EVENT SHALL THE
+COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
+DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
+OTHER DEALINGS IN THE FONT SOFTWARE.
 
 Licence: Unicode License v3 (Unicode-3.0)
 
