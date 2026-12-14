@@ -776,7 +776,14 @@ pub(crate) fn panel(s: &State, cx: &mut Cx<State>, layer: &mut Vec<El>) {
             messages = messages.child(note("chat-thinking", "Thinking…", theme));
         }
         Status::Replying(reply) => {
-            messages = messages.child(bubble("chat-reply".to_owned(), Role::Assistant, reply, true, &style, theme));
+            messages = messages.child(bubble(
+                "chat-reply".to_owned(),
+                Role::Assistant,
+                reply,
+                true,
+                &style,
+                theme,
+            ));
         }
         Status::Idle | Status::Failed(_) => {}
     }
@@ -951,7 +958,10 @@ fn scrim(theme: Theme) -> rune::Color {
 
 /// A quiet line in the list: "No messages yet.", "Thinking…" (static: no spinner, decision 4).
 fn note(key: &'static str, words: &'static str, theme: Theme) -> El {
-    text(words).key(key).font(TextStyle::new(MESSAGE_SIZE, 400.0)).color(quiet(theme))
+    text(words)
+        .key(key)
+        .font(TextStyle::new(MESSAGE_SIZE, 400.0))
+        .color(quiet(theme))
 }
 
 /// One message as Markdown: the reader's on a quiet fill, the model's on the paper. A group named

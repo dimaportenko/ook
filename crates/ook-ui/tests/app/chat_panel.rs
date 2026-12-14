@@ -108,7 +108,10 @@ fn reply_renders_markdown() {
     script.release_all();
     testing::take_reply(&mut rt, &script);
     let roles = roles_in(&rt, "chat-message-1");
-    assert!(roles.contains(&("heading".to_owned(), "The city".to_owned())), "{roles:?}");
+    assert!(
+        roles.contains(&("heading".to_owned(), "The city".to_owned())),
+        "{roles:?}"
+    );
     let said = text_of(&rt, "chat-message-1");
     for words in ["It is ", "old", "loud", "Ankh", "Morpork", "let river = \"thick\";"] {
         assert!(said.contains(words), "{words:?} isn't in the reply: {said:?}");
@@ -124,7 +127,10 @@ fn reply_renders_markdown() {
 /// the app gives Rune no pictures (#264).
 #[test]
 fn a_reply_s_image_is_alt_text() {
-    let script = reply_of(&["See the map:\n\n", "![A map of the old town](https://example.invalid/map.png)\n"]);
+    let script = reply_of(&[
+        "See the map:\n\n",
+        "![A map of the old town](https://example.invalid/map.png)\n",
+    ]);
     let mut rt = mac_with(keyed(), [script.clone()]);
     open_chat(&mut rt);
     ask(&mut rt, "Show me");
@@ -132,7 +138,9 @@ fn a_reply_s_image_is_alt_text() {
     testing::take_reply(&mut rt, &script);
     let roles = roles_in(&rt, "chat-message-1");
     assert!(
-        roles.iter().any(|(role, name)| role == "image" && name == "A map of the old town"),
+        roles
+            .iter()
+            .any(|(role, name)| role == "image" && name == "A map of the old town"),
         "the image's alt text: {roles:?}"
     );
     assert!(
@@ -159,7 +167,10 @@ fn stop_keeps_partial() {
     let mut rt = mac_with(keyed(), [first.clone(), second.clone()]);
     open_chat(&mut rt);
     ask(&mut rt, "Which city?");
-    assert!(on_screen(&rt, "chat-stop") && !on_screen(&rt, "chat-send"), "Send became Stop");
+    assert!(
+        on_screen(&rt, "chat-stop") && !on_screen(&rt, "chat-send"),
+        "Send became Stop"
+    );
     first.release(2);
     testing::take_reply(&mut rt, &first);
 
@@ -174,7 +185,10 @@ fn stop_keeps_partial() {
         [(true, "Which city?".to_owned()), (false, "Ankh-Morpork".to_owned())]
     );
     assert_eq!(reply_shown(&rt), None);
-    assert!(on_screen(&rt, "chat-send") && !on_screen(&rt, "chat-stop"), "Stop became Send");
+    assert!(
+        on_screen(&rt, "chat-send") && !on_screen(&rt, "chat-stop"),
+        "Stop became Send"
+    );
     assert!(!on_screen(&rt, "chat-error"), "a stop isn't an error");
 
     let composer = centre_of(&rt, "chat-composer");
@@ -210,7 +224,11 @@ fn error_shows_inline() {
 fn error_after_text_keeps_the_partial() {
     const ERROR: &[u8] = include_bytes!("../../../ook-ai/tests/transcripts/openai/error.sse");
     let cases = [
-        (plain().fail_after(2), "Ankh-Morpork", "The connection to OpenAI dropped."),
+        (
+            plain().fail_after(2),
+            "Ankh-Morpork",
+            "The connection to OpenAI dropped.",
+        ),
         (
             Script::events(Provider::OpenAi, ERROR),
             "Ankh-",
@@ -304,7 +322,10 @@ fn enter_shift_enter_and_ime() {
     rt.ime(Ime::Preedit("にほん".to_owned(), Some((9, 9)), Vec::new()));
     rt.frame(0.0);
     key_with(&mut rt, Key::Enter, plain_mods);
-    assert!(testing::chat_messages(&rt).is_empty(), "Enter during a composition sent");
+    assert!(
+        testing::chat_messages(&rt).is_empty(),
+        "Enter during a composition sent"
+    );
     rt.ime(Ime::Commit("日本".to_owned()));
     rt.frame(0.0);
     assert!(testing::chat_messages(&rt).is_empty(), "the composition's commit sent");
@@ -364,7 +385,10 @@ fn scrolling_up_stops_following() {
     script.release(300);
     testing::take_reply(&mut rt, &script);
     let (back, end) = list_scroll(&rt);
-    assert!((end - back).abs() < 1.0, "back at the end, it follows again: {back} of {end}");
+    assert!(
+        (end - back).abs() < 1.0,
+        "back at the end, it follows again: {back} of {end}"
+    );
 }
 
 /// A press on the scrim (the dimmed book) closes the chat and does nothing else: by click and by
@@ -429,7 +453,13 @@ fn turn_keys_never_turn_with_chat_open() {
     let mut rt = mac_with(keyed(), []);
     let before = page(&rt);
     open_chat(&mut rt);
-    let keys = [Key::Right, Key::Left, Key::PageDown, Key::PageUp, Key::Text(" ".to_owned())];
+    let keys = [
+        Key::Right,
+        Key::Left,
+        Key::PageDown,
+        Key::PageUp,
+        Key::Text(" ".to_owned()),
+    ];
     for key in keys {
         press(&mut rt, key);
     }
@@ -479,7 +509,11 @@ fn escape_closes_chat_and_stops_the_reply() {
     script.release_all();
     run_out(&mut rt);
     assert_eq!(script.ended(), 0, "the stream was read to its end");
-    assert_eq!(rt.presented_focus_key(), Some("chrome-ask-ai"), "the focus went back to Ask AI");
+    assert_eq!(
+        rt.presented_focus_key(),
+        Some("chrome-ask-ai"),
+        "the focus went back to Ask AI"
+    );
 
     open_chat(&mut rt);
     assert!(testing::chat_messages(&rt).is_empty(), "the chat opened empty");
@@ -584,7 +618,10 @@ fn copy_from_a_reply() {
     rt.pointer_up(at.0, at.1);
     rt.frame(0.0);
     let copied = copy(&mut rt).expect("⌘C copied");
-    assert!(!copied.is_empty() && PLAIN_REPLY.contains(copied.trim()), "copied {copied:?}");
+    assert!(
+        !copied.is_empty() && PLAIN_REPLY.contains(copied.trim()),
+        "copied {copied:?}"
+    );
 }
 
 /// A resize mid-reply re-lays out the panel (to the full width, narrow), and the reply streams on
@@ -740,7 +777,10 @@ fn chat_panel_paints_each_theme() {
         assert!(near(panel, paper, 2), "{theme:?}: the panel's paper is {panel:?}");
         let ([bx, by, _, _], _) = rt.presented("chat-message-0").unwrap();
         let bubble = pixel(&shot, 2.0, (bx + 4.0, by + 4.0));
-        assert!(near(bubble, mixed(0.1), 3), "{theme:?}: the reader's bubble is {bubble:?}");
+        assert!(
+            near(bubble, mixed(0.1), 3),
+            "{theme:?}: the reader's bubble is {bubble:?}"
+        );
     }
 }
 
@@ -761,7 +801,10 @@ fn a11y_chat_panel() {
     assert_eq!(panel["name"], "Chat");
     let roles = roles_in(&rt, "chat-panel");
     for group in ["You", "Reply"] {
-        assert!(roles.contains(&("group".to_owned(), group.to_owned())), "{group}: {roles:?}");
+        assert!(
+            roles.contains(&("group".to_owned(), group.to_owned())),
+            "{group}: {roles:?}"
+        );
     }
     ook_testkit::assert_json_golden("crates/ook-ui/tests/golden/a11y/chat_panel.json", &panel);
 }
