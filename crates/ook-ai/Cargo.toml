@@ -1,0 +1,27 @@
+[package]
+name = "ook-ai"
+description = "The chat's providers (OpenAI's chat/completions), prompt rendering and the conversation. Rune-free."
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+# No doc examples here: rustdoc's doctest pass costs ~1.7 s a crate on every `cargo test`, even with
+# none to run. Turn it back on with the first example.
+[lib]
+doctest = false
+
+[dependencies]
+ook-core.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+# The provider's copy of the API key is wiped when dropped (ADR-0007).
+zeroize.workspace = true
+
+[dev-dependencies]
+pollster.workspace = true
+http.workspace = true
+# The live smoke test only (`just smoke`): reqwest's real I/O needs a tokio runtime.
+tokio.workspace = true
