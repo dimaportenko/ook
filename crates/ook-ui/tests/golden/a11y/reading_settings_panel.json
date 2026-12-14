@@ -637,7 +637,7 @@
                       "role": "group"
                     }
                   ],
-                  "key": "scroll",
+                  "key": "panel-scroll",
                   "role": "scroll-view",
                   "scroll": [
                     0.0,

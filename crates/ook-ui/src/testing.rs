@@ -759,3 +759,8 @@ pub fn book_template_text(rt: &Runtime<State>) -> String {
 pub fn book_template_waiting(rt: &Runtime<State>) -> bool {
     rt.state.book_template.waiting()
 }
+
+/// Whether the reading settings panel's book template editor has the keyboard focus.
+pub fn book_template_focused(rt: &Runtime<State>) -> bool {
+    rt.state.book_template.focused()
+}

@@ -10,7 +10,7 @@
 use ook_core::ai::DEFAULT_PROMPT_TEMPLATE;
 use ook_core::library::PromptTemplateScope;
 use ook_ui::testing::{self, TestLibrary, settle};
-use rune::{Ime, Key, KeyEvent, Mods};
+use rune::{Ime, Key, KeyEvent, Mods, TouchPhase};
 
 use crate::settings::{Rt, at, centre_of, click, league, open_panel, panel_open, press, tap};
 use crate::theme::{assert_still_for, run_out};
@@ -19,6 +19,10 @@ use crate::theme::{assert_still_for, run_out};
 const MAC: (f32, f32) = (800.0, 1100.0);
 const PHONE: (f32, f32) = (390.0, 844.0);
 const PORTRAIT_INSETS: [f32; 4] = [59.0, 0.0, 34.0, 0.0];
+const LANDSCAPE: (f32, f32) = (844.0, 390.0);
+const LANDSCAPE_INSETS: [f32; 4] = [0.0, 59.0, 21.0, 59.0];
+/// The software keyboard in landscape, from the view's bottom edge.
+const LANDSCAPE_KEYBOARD: f32 = 209.0;
 /// An iPhone's software keyboard in portrait, from the view's bottom edge (the home indicator's
 /// 34 pt included), as UIKit reports it to Rune.
 const KEYBOARD: f32 = 336.0;
@@ -464,4 +468,50 @@ fn book_template_editor_clears_the_keyboard() {
         "the editor's top {y} is under the chrome, above the panel's list"
     );
     assert!(panel_open(&rt), "the panel stays open while editing");
+}
+
+/// In landscape (or on a small phone) the room left above the keyboard is shorter than the editor
+/// (#262's review: 88–132 pt against its 208), so the reveal shows the editor's top, where a caret
+/// put on its first line is, rather than its bottom.
+#[test]
+fn a_tall_editor_shows_its_top_above_the_keyboard() {
+    let library = TestLibrary::new();
+    let id = library.seed_fixture("holmes");
+    let mut rt = testing::headless(library.services(), LANDSCAPE, 3.0);
+    rt.set_safe_area(LANDSCAPE_INSETS);
+    rt.set_titlebar_inset(0.0);
+    settle(&mut rt);
+    open_book_panel(&mut rt, id, tap);
+    // The editor starts below the list's bottom: a finger scrolls the list up, then taps the
+    // editor's first line.
+    let (x, _) = centre_of(&rt, "panel-theme");
+    rt.touch(1, TouchPhase::Started, x, 300.0, 0.0);
+    for (i, y) in [280.0, 220.0, 160.0, 100.0, 60.0].into_iter().enumerate() {
+        rt.frame(FRAME);
+        rt.touch(1, TouchPhase::Moved, x, y, (i + 1) as f64 * FRAME);
+    }
+    rt.frame(0.3);
+    rt.touch(1, TouchPhase::Ended, x, 60.0, 0.4);
+    settle(&mut rt);
+    run_out(&mut rt);
+    let ([fx, fy, fw, _], _) = rt.presented("book-template-field").expect("the editor");
+    tap(&mut rt, (fx + fw * 0.5, fy + 16.0));
+    assert!(testing::book_template_focused(&rt), "the tap focused the editor");
+
+    rt.set_keyboard_inset(LANDSCAPE_KEYBOARD);
+    settle(&mut rt);
+    run_out(&mut rt);
+
+    let keyboard_top = LANDSCAPE.1 - LANDSCAPE_KEYBOARD;
+    let ([_, chrome_y, _, chrome_h], _) = rt.presented("chrome").expect("the chrome");
+    let ([_, y, _, h], _) = rt.presented("book-template-field").expect("the editor");
+    assert!(
+        h > keyboard_top - (chrome_y + chrome_h),
+        "the editor ({h} pt) is taller than the room"
+    );
+    assert!(
+        y >= chrome_y + chrome_h && y + 30.0 <= keyboard_top,
+        "the editor's top {y} shows between the chrome's bottom {} and the keyboard's top {keyboard_top}",
+        chrome_y + chrome_h
+    );
 }

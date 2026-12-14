@@ -1,0 +1,637 @@
+{
+  "bounds": [
+    0.0,
+    0.0,
+    800.0,
+    600.0
+  ],
+  "children": [
+    {
+      "bounds": [
+        0.0,
+        0.0,
+        800.0,
+        600.0
+      ],
+      "children": [
+        {
+          "actions": [
+            "click"
+          ],
+          "bounds": [
+            0.0,
+            28.0,
+            800.0,
+            44.0
+          ],
+          "children": [
+            {
+              "actions": [
+                "click",
+                "focus"
+              ],
+              "bounds": [
+                4.0,
+                32.0,
+                36.0,
+                36.0
+              ],
+              "key": "chrome-close",
+              "name": "Close book",
+              "role": "button"
+            },
+            {
+              "bounds": [
+                44.0,
+                40.6,
+                628.1,
+                18.8
+              ],
+              "key": "chapter-label",
+              "name": "II. THE RED-HEADED LEAGUE",
+              "role": "label"
+            },
+            {
+              "bounds": [
+                720.0,
+                32.0,
+                36.0,
+                36.0
+              ],
+              "children": [
+                {
+                  "actions": [
+                    "click",
+                    "focus",
+                    "collapse"
+                  ],
+                  "bounds": [
+                    720.0,
+                    32.0,
+                    36.0,
+                    36.0
+                  ],
+                  "key": "chrome-settings",
+                  "name": "Reading settings",
+                  "role": "button",
+                  "states": [
+                    "focused",
+                    "expanded"
+                  ]
+                }
+              ],
+              "key": "reading-settings-trigger",
+              "role": "group"
+            },
+            {
+              "bounds": [
+                760.0,
+                32.0,
+                36.0,
+                36.0
+              ],
+              "children": [
+                {
+                  "actions": [
+                    "click",
+                    "focus",
+                    "expand"
+                  ],
+                  "bounds": [
+                    760.0,
+                    32.0,
+                    36.0,
+                    36.0
+                  ],
+                  "key": "chrome-toc",
+                  "name": "Table of contents",
+                  "role": "button",
+                  "states": [
+                    "collapsed"
+                  ]
+                }
+              ],
+              "key": "toc-trigger",
+              "role": "group"
+            }
+          ],
+          "key": "chrome",
+          "role": "toolbar"
+        },
+        {
+          "actions": [
+            "click",
+            "focus",
+            "set-text-selection"
+          ],
+          "bounds": [
+            0.0,
+            72.0,
+            800.0,
+            528.0
+          ],
+          "children": [
+            {
+              "bounds": [
+                0.0,
+                72.0,
+                800.0,
+                127.2
+              ],
+              "key": "text-0-0",
+              "level": 2,
+              "name": "II.\nTHE RED-HEADED LEAGUE",
+              "role": "heading"
+            },
+            {
+              "bounds": [
+                0.0,
+                199.2,
+                800.0,
+                126.0
+              ],
+              "key": "text-0-1",
+              "name": "I had called upon my friend, Mr. Sherlock Holmes, one day in the autumn of last year and found him in deep conversation with a very stout, florid-faced, elderly gentleman with fiery red hair. With an apology for my intrusion, I was about to withdraw when Holmes pulled me abruptly into the room and closed the door behind me.",
+              "role": "paragraph"
+            },
+            {
+              "bounds": [
+                0.0,
+                325.2,
+                800.0,
+                48.8
+              ],
+              "key": "text-0-2",
+              "name": "“You could not possibly have come at a better time, my dear Watson,” he said cordially.",
+              "role": "paragraph"
+            },
+            {
+              "bounds": [
+                0.0,
+                374.0,
+                800.0,
+                26.4
+              ],
+              "key": "text-0-3",
+              "name": "“I was afraid that you were engaged.”",
+              "role": "paragraph"
+            },
+            {
+              "bounds": [
+                0.0,
+                400.4,
+                800.0,
+                26.4
+              ],
+              "key": "text-0-4",
+              "name": "“So I am. Very much so.”",
+              "role": "paragraph"
+            },
+            {
+              "bounds": [
+                0.0,
+                426.8,
+                800.0,
+                26.4
+              ],
+              "key": "text-0-5",
+              "name": "“Then I can wait in the next room.”",
+              "role": "paragraph"
+            },
+            {
+              "bounds": [
+                0.0,
+                453.2,
+                800.0,
+                71.2
+              ],
+              "key": "text-0-6",
+              "name": "“Not at all. This gentleman, Mr. Wilson, has been my partner and helper in many of my most successful cases, and I have no doubt that he will be of the utmost use to me in yours also.”",
+              "role": "paragraph"
+            },
+            {
+              "bounds": [
+                0.0,
+                524.4,
+                800.0,
+                75.6
+              ],
+              "key": "text-0-7",
+              "name": "The stout gentleman half rose from his chair and gave a bob of greeting, with a quick little questioning glance from his small fat-encircled eyes.",
+              "role": "paragraph"
+            }
+          ],
+          "key": "page-0",
+          "name": "Page 1 of 37",
+          "role": "document",
+          "states": [
+            "read-only"
+          ]
+        },
+        {
+          "bounds": [
+            456.0,
+            76.0,
+            300.0,
+            264.0
+          ],
+          "children": [
+            {
+              "bounds": [
+                456.0,
+                76.0,
+                300.0,
+                264.0
+              ],
+              "children": [
+                {
+                  "actions": [
+                    "scroll-up",
+                    "scroll-down",
+                    "set-scroll-offset"
+                  ],
+                  "bounds": [
+                    468.0,
+                    88.0,
+                    276.0,
+                    240.0
+                  ],
+                  "children": [
+                    {
+                      "actions": [
+                        "scroll-into-view"
+                      ],
+                      "bounds": [
+                        468.0,
+                        88.0,
+                        276.0,
+                        240.0
+                      ],
+                      "children": [
+                        {
+                          "actions": [
+                            "scroll-into-view"
+                          ],
+                          "bounds": [
+                            468.0,
+                            88.0,
+                            276.0,
+                            28.0
+                          ],
+                          "children": [
+                            {
+                              "actions": [
+                                "click",
+                                "focus",
+                                "expand",
+                                "scroll-into-view"
+                              ],
+                              "bounds": [
+                                576.0,
+                                88.0,
+                                168.0,
+                                28.0
+                              ],
+                              "hasPopup": "listbox",
+                              "key": "theme-trigger",
+                              "name": "Theme",
+                              "role": "combo-box",
+                              "states": [
+                                "collapsed"
+                              ],
+                              "value": "Day"
+                            }
+                          ],
+                          "key": "panel-theme",
+                          "role": "group"
+                        },
+                        {
+                          "actions": [
+                            "scroll-into-view"
+                          ],
+                          "bounds": [
+                            468.0,
+                            124.0,
+                            276.0,
+                            28.0
+                          ],
+                          "children": [
+                            {
+                              "actions": [
+                                "click",
+                                "focus",
+                                "expand",
+                                "scroll-into-view"
+                              ],
+                              "bounds": [
+                                576.0,
+                                124.0,
+                                168.0,
+                                28.0
+                              ],
+                              "hasPopup": "listbox",
+                              "key": "font-trigger",
+                              "name": "Font",
+                              "role": "combo-box",
+                              "states": [
+                                "collapsed"
+                              ],
+                              "value": "Publisher"
+                            }
+                          ],
+                          "key": "panel-font",
+                          "role": "group"
+                        },
+                        {
+                          "actions": [
+                            "scroll-into-view"
+                          ],
+                          "bounds": [
+                            468.0,
+                            160.0,
+                            276.0,
+                            36.0
+                          ],
+                          "children": [
+                            {
+                              "actions": [
+                                "click",
+                                "focus",
+                                "scroll-into-view"
+                              ],
+                              "bounds": [
+                                568.0,
+                                160.0,
+                                36.0,
+                                36.0
+                              ],
+                              "key": "font-size-down",
+                              "name": "Decrease font size",
+                              "role": "button"
+                            },
+                            {
+                              "actions": [
+                                "scroll-into-view"
+                              ],
+                              "bounds": [
+                                608.0,
+                                168.6,
+                                96.0,
+                                18.8
+                              ],
+                              "key": "font-size-value",
+                              "name": "100%",
+                              "role": "label"
+                            },
+                            {
+                              "actions": [
+                                "click",
+                                "focus",
+                                "scroll-into-view"
+                              ],
+                              "bounds": [
+                                708.0,
+                                160.0,
+                                36.0,
+                                36.0
+                              ],
+                              "key": "font-size-up",
+                              "name": "Increase font size",
+                              "role": "button"
+                            }
+                          ],
+                          "key": "stepper-font-size",
+                          "name": "Font size",
+                          "role": "group"
+                        },
+                        {
+                          "actions": [
+                            "scroll-into-view"
+                          ],
+                          "bounds": [
+                            468.0,
+                            204.0,
+                            276.0,
+                            36.0
+                          ],
+                          "children": [
+                            {
+                              "actions": [
+                                "click",
+                                "focus",
+                                "scroll-into-view"
+                              ],
+                              "bounds": [
+                                568.0,
+                                204.0,
+                                36.0,
+                                36.0
+                              ],
+                              "key": "line-height-down",
+                              "name": "Decrease line height",
+                              "role": "button"
+                            },
+                            {
+                              "actions": [
+                                "scroll-into-view"
+                              ],
+                              "bounds": [
+                                608.0,
+                                212.6,
+                                96.0,
+                                18.8
+                              ],
+                              "key": "line-height-value",
+                              "name": "1.40",
+                              "role": "label"
+                            },
+                            {
+                              "actions": [
+                                "click",
+                                "focus",
+                                "scroll-into-view"
+                              ],
+                              "bounds": [
+                                708.0,
+                                204.0,
+                                36.0,
+                                36.0
+                              ],
+                              "key": "line-height-up",
+                              "name": "Increase line height",
+                              "role": "button"
+                            }
+                          ],
+                          "key": "stepper-line-height",
+                          "name": "Line height",
+                          "role": "group"
+                        },
+                        {
+                          "actions": [
+                            "scroll-into-view"
+                          ],
+                          "bounds": [
+                            468.0,
+                            248.0,
+                            276.0,
+                            36.0
+                          ],
+                          "children": [
+                            {
+                              "actions": [
+                                "click",
+                                "focus",
+                                "scroll-into-view"
+                              ],
+                              "bounds": [
+                                568.0,
+                                248.0,
+                                36.0,
+                                36.0
+                              ],
+                              "key": "margins-down",
+                              "name": "Decrease margins",
+                              "role": "button"
+                            },
+                            {
+                              "actions": [
+                                "scroll-into-view"
+                              ],
+                              "bounds": [
+                                608.0,
+                                256.6,
+                                96.0,
+                                18.8
+                              ],
+                              "key": "margins-value",
+                              "name": "1.00",
+                              "role": "label"
+                            },
+                            {
+                              "actions": [
+                                "click",
+                                "focus",
+                                "scroll-into-view"
+                              ],
+                              "bounds": [
+                                708.0,
+                                248.0,
+                                36.0,
+                                36.0
+                              ],
+                              "key": "margins-up",
+                              "name": "Increase margins",
+                              "role": "button"
+                            }
+                          ],
+                          "key": "stepper-margins",
+                          "name": "Margins",
+                          "role": "group"
+                        },
+                        {
+                          "actions": [
+                            "scroll-into-view"
+                          ],
+                          "bounds": [
+                            468.0,
+                            292.0,
+                            276.0,
+                            36.0
+                          ],
+                          "children": [
+                            {
+                              "actions": [
+                                "click",
+                                "focus",
+                                "scroll-into-view"
+                              ],
+                              "bounds": [
+                                568.0,
+                                292.0,
+                                36.0,
+                                36.0
+                              ],
+                              "key": "line-length-down",
+                              "name": "Decrease line length",
+                              "role": "button"
+                            },
+                            {
+                              "actions": [
+                                "scroll-into-view"
+                              ],
+                              "bounds": [
+                                608.0,
+                                300.6,
+                                96.0,
+                                18.8
+                              ],
+                              "key": "line-length-value",
+                              "name": "70",
+                              "role": "label"
+                            },
+                            {
+                              "actions": [
+                                "click",
+                                "focus",
+                                "scroll-into-view"
+                              ],
+                              "bounds": [
+                                708.0,
+                                292.0,
+                                36.0,
+                                36.0
+                              ],
+                              "key": "line-length-up",
+                              "name": "Increase line length",
+                              "role": "button"
+                            }
+                          ],
+                          "key": "stepper-line-length",
+                          "name": "Line length",
+                          "role": "group"
+                        }
+                      ],
+                      "key": "panel-list",
+                      "role": "group"
+                    }
+                  ],
+                  "key": "panel-scroll",
+                  "role": "scroll-view",
+                  "scroll": [
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "states": [
+                    "clips"
+                  ]
+                }
+              ],
+              "key": "body",
+              "role": "group"
+            }
+          ],
+          "key": "reading-settings-content",
+          "name": "Reading settings",
+          "role": "dialog"
+        }
+      ],
+      "key": "book",
+      "role": "group"
+    },
+    {
+      "bounds": [
+        0.0,
+        0.0,
+        1.0,
+        1.0
+      ],
+      "role": "status",
+      "states": [
+        "live-polite"
+      ]
+    }
+  ],
+  "name": "Ook",
+  "role": "window"
+}

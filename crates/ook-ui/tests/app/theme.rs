@@ -745,6 +745,19 @@ fn a11y_reading_settings_panel() {
     );
 }
 
+/// The panel over a loose book's page (#203, #204), which has no This book group (#249): the page
+/// under the panel stays in the golden, The Red-Headed League's first page.
+#[test]
+fn a11y_reading_settings_panel_over_a_loose_book() {
+    let mut rt = league(testing::services());
+    open_panel(&mut rt);
+    run_out(&mut rt);
+    ook_testkit::assert_json_golden(
+        "crates/ook-ui/tests/golden/a11y/reading_settings_panel_loose_book.json",
+        &rt.accessibility_json(),
+    );
+}
+
 /// A theme change's span on the Mac (#203, for #207's device reading): from the Theme option's
 /// release to the first frame that draws the page on screen in the new theme, with each step
 /// from the `testing` hook (`Book::theme_change_timings`). Three runs of Day → Night and Night →
