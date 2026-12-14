@@ -139,6 +139,16 @@ fn a_reply_s_image_is_alt_text() {
         !text_of(&rt, "chat-message-1").contains("example.invalid"),
         "the image's address is drawn"
     );
+    // The alt text alone, at the reply's leading edge: no broken-image glyph before it.
+    fn alt_label_x(v: &serde_json::Value) -> Option<f64> {
+        if v["role"] == "label" && v["name"] == "A map of the old town" {
+            return v["bounds"][0].as_f64();
+        }
+        v.get("children")?.as_array()?.iter().find_map(alt_label_x)
+    }
+    let reply = node(&rt, "chat-message-1").expect("the reply");
+    let left = reply["bounds"][0].as_f64().unwrap();
+    assert_eq!(alt_label_x(&reply), Some(left), "a glyph sits before the alt text");
 }
 
 /// **Stop** ends a reply mid-stream and keeps what came as the reply (decision 6): the stream is
