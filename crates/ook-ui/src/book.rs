@@ -269,6 +269,9 @@ pub struct Book {
     spine: Vec<String>,
     /// The publication's ToC, from the worker, which owns the publication.
     toc: Vec<TocEntry>,
+    /// The publication's title and first author (`Publication::byline`): a loose book's
+    /// `{title}` and `{author}` for Ask AI (#268). Empty until it's open.
+    byline: (String, Option<String>),
     /// The chapter the worker's cache centres on: the awaited landing's, else the current
     /// spot's. Its window (it and its neighbours) is what's laid out.
     focus: usize,
@@ -438,6 +441,7 @@ enum Update {
         /// Where opening lands: the stored position, else the start of the chapter opened.
         start: Position,
         toc: Vec<TocEntry>,
+        byline: (String, Option<String>),
     },
     Laid {
         spine_index: usize,
@@ -545,6 +549,7 @@ impl Book {
             opened_at: 0,
             spine: Vec::new(),
             toc: Vec::new(),
+            byline: (String::new(), None),
             focus: 0,
             chapters: HashMap::new(),
             position: None,
@@ -627,6 +632,17 @@ impl Book {
     /// The publication's ToC entries, flattened in reading order (empty until it's open).
     pub fn toc(&self) -> &[TocEntry] {
         &self.toc
+    }
+
+    /// The ToC's label for the chapter shown, with no "Chapter N of M" fallback: a prompt
+    /// template's `{chapter}` (ook-reader's `toc_chapter`), empty on a page the ToC doesn't name.
+    pub(crate) fn toc_chapter(&self) -> Option<&str> {
+        ook_core::toc::label_for_spine(&self.toc, self.spine_index()?)
+    }
+
+    /// The publication's title and first author, once it's open (empty before).
+    pub(crate) fn byline(&self) -> (&str, Option<&str>) {
+        (&self.byline.0, self.byline.1.as_deref())
     }
 
     /// The index in [`Book::toc`] of the chapter shown's entry: the first naming its content
@@ -1307,10 +1323,16 @@ impl Book {
 
     fn apply(&mut self, update: Update) -> bool {
         match update {
-            Update::Opened { spine, start, toc } => {
+            Update::Opened {
+                spine,
+                start,
+                toc,
+                byline,
+            } => {
                 #[cfg(feature = "testing")]
                 mark(&self.first_open, |t| &mut t.opened_taken);
                 self.toc = toc;
+                self.byline = byline;
                 // Opening the book awaits its stored position, or the start of its first chapter.
                 let at = start.spine_index;
                 self.nav = Some(Navigator::open(spine.len(), Some(start)));
@@ -1640,6 +1662,7 @@ fn run_worker(start: WorkerOpening, jobs: Receiver<Job>, updates: &Sender<Update
         spine: book.spine().to_vec(),
         start,
         toc: book.toc().to_vec(),
+        byline: book.byline(),
     });
     // The book's embedded fonts (#183), before any layout and while the view takes `Opened` in:
     // the faces of every stylesheet in its manifest, so what a chapter can name doesn't depend on

@@ -175,6 +175,12 @@ impl Publication {
         read_metadata(&self.epub)
     }
 
+    /// The title and the first author, as [`Publication::metadata`] reads them, without the cover:
+    /// a loose book's `{title}` and `{author}` for a **prompt template** (#268).
+    pub fn byline(&self) -> (String, Option<String>) {
+        read_byline(&self.epub)
+    }
+
     /// The content documents in reading order, as zip paths (no leading `/`).
     pub fn spine(&self) -> &[String] {
         &self.spine
@@ -366,14 +372,7 @@ fn join(base: &str, path: &str) -> String {
 }
 
 pub fn read_metadata(epub: &Epub) -> BookMeta {
-    let metadata = epub.metadata();
-
-    let title = metadata
-        .title()
-        .map(|t| t.value().to_string())
-        .unwrap_or_else(|| "Untitled".to_string());
-
-    let author = metadata.creators().next().map(|c| c.value().to_string());
+    let (title, author) = read_byline(epub);
 
     let cover = epub.manifest().cover_image().and_then(|entry| {
         let bytes = entry.read_bytes().ok()?;
@@ -384,6 +383,17 @@ pub fn read_metadata(epub: &Epub) -> BookMeta {
     });
 
     BookMeta { title, author, cover }
+}
+
+/// The title ("Untitled" without one) and the first creator.
+fn read_byline(epub: &Epub) -> (String, Option<String>) {
+    let metadata = epub.metadata();
+    let title = metadata
+        .title()
+        .map(|t| t.value().to_string())
+        .unwrap_or_else(|| "Untitled".to_string());
+    let author = metadata.creators().next().map(|c| c.value().to_string());
+    (title, author)
 }
 
 pub fn spine_hrefs(epub: &Epub) -> Result<Vec<String>, Error> {

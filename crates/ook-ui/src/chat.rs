@@ -1,6 +1,12 @@
 //! The chat panel (slice 11's tracer, #266; GLOSSARY **Chat panel**): Ask AI in the chrome opens
 //! it over the book, a composer sends the question, and the reply streams in as plain selectable
-//! text. Markdown, Stop, Reset, the model picker and the passage come in later tickets (#267–#269).
+//! text. Markdown, Stop, Reset and the model picker come in later tickets (#267, #269).
+//!
+//! **The passage (#268).** Ask AI (the chrome's, or the selection menu's) takes the selection:
+//! what Copy copies, trimmed, blank read as none. It renders it into the book's **prompt
+//! template** (`ook_ai::prompt::render`, which caps it at 4,000 chars), clears the selection,
+//! opens the panel and sends it. With no passage it opens an empty chat. Nothing of the passage is
+//! logged.
 //!
 //! **The runtime.** A reply streams on tokio, which reqwest needs: one current-thread runtime on
 //! its own thread (`ook-chat`), built when the first message is sent, never at launch
@@ -28,8 +34,10 @@
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use ook_ai::chat::{Conversation, Status};
+use ook_ai::prompt::{self, Passage};
 use ook_ai::{AnyProvider, ChatError, ChatProvider, Message, Progress, Reply, Role};
-use ook_core::ai::ChatModel;
+use ook_core::ai::{ChatModel, DEFAULT_PROMPT_TEMPLATE};
+use ook_core::library::PromptTemplateScope;
 use ook_core::secrets::{SecretError, SecretStore};
 use rune::{Cx, El, Icon, TextEdit, TextStyle, Tx, WakeKey, Waker, col, el, row, text};
 use rune_kit::{ControlSize, IconButton, IconButtonVariant, TextArea, glyphs};
@@ -225,6 +233,12 @@ impl Chat {
         self.runtime.is_some()
     }
 
+    /// The composer's text, for tests.
+    #[cfg(feature = "testing")]
+    pub(crate) fn draft(&self) -> &str {
+        &self.draft.text
+    }
+
     /// The conversation, for tests.
     #[cfg(feature = "testing")]
     pub(crate) fn conversation(&self) -> &Conversation {
@@ -250,18 +264,103 @@ impl Chat {
     }
 }
 
-/// Ask AI (the chrome's button): closes the ToC or the reading settings panel (one surface at a
-/// time; the panel saves its template edit first) and opens the chat panel. The selection stays as
-/// it is (#268 takes it). On the Mac the composer takes the focus; on the iPhone it doesn't, so the
-/// keyboard doesn't rise over the book (ook-reader's, #264).
+/// Ask AI (the chrome's button): asks about the page's selection, if any ([`ask_about`]).
 pub(crate) fn ask_ai(s: &mut State, tx: &mut Tx) {
+    let selected = tx.text_selection().map(|selection| selection.text().to_owned());
+    ask_about(s, selected.as_deref(), tx);
+}
+
+/// Ask AI with `selected` (the selection as Copy copies it; the chrome's button or the selection
+/// menu's item). The ToC or the reading settings panel closes first (one surface at a time; the
+/// panel saves its template edit first, so the passage gets it). A passage (`selected`, unless
+/// blank) clears the selection, opens the chat panel and is sent in the book's template; with none,
+/// the panel opens empty. On the Mac the composer takes the focus; on the iPhone it doesn't, so the
+/// keyboard doesn't rise over the book (ook-reader's, #264).
+///
+/// **With the panel open** (decision 3 on #264): the passage is the chat's next message, or, while
+/// a reply streams, the composer's draft. No input reaches Ask AI then: the panel is a modal, and
+/// Rune hides the chrome from VoiceOver too (`the_book_under_the_chat_is_out_of_reach`). It's
+/// here in case a later Rune or a non-modal panel lets it through.
+pub(crate) fn ask_about(s: &mut State, selected: Option<&str>, tx: &mut Tx) {
     s.toc_open = false;
     crate::panel::close(s, tx);
-    s.chat.open = true;
-    if !cfg!(target_os = "ios") {
-        tx.focus(COMPOSER, false);
+    let message = selected.and_then(|selected| passage_message(s, selected));
+    if message.is_some() {
+        // Rune drops the page's selection itself as the panel's modal mounts, so no test sees this
+        // line today; a non-modal panel (the cut list) would need it.
+        tx.clear_text_selection();
+    }
+    if !s.chat.open {
+        s.chat.open = true;
+        if !cfg!(target_os = "ios") {
+            tx.focus(COMPOSER, false);
+        }
+    }
+    if let Some(message) = message {
+        let busy = matches!(s.chat.conversation.status(), Status::Thinking | Status::Replying(_));
+        if busy {
+            // Undoable, so what the reader had typed comes back with ⌘Z.
+            s.chat.draft.replace_text_recorded(message);
+        } else {
+            send_text(s, &message, tx);
+        }
     }
     tx.instant();
+}
+
+/// What Ask AI sends for `selected` in the open book: its **prompt template** rendered around the
+/// passage. `None` with no book open, or a blank selection.
+fn passage_message(s: &State, selected: &str) -> Option<String> {
+    let book = s.book.as_ref()?;
+    let library = crate::library::store(s);
+    let reading = crate::library::reading_id(s);
+    let template = template(library, reading);
+    let row = reading.and_then(|id| s.shelf.books().iter().find(|b| b.id == id));
+    let (title, author) = match row {
+        Some(row) => (row.title.as_str(), row.author.as_deref()),
+        None => book.byline(),
+    };
+    ask_message(&template, title, author, book.toc_chapter(), selected)
+}
+
+/// The template a passage goes in: the library book's own (or what it follows: the global one,
+/// else the default); for a loose book, the global one when there's a library, else the default.
+fn template(library: Option<&ook_core::Library>, reading: Option<i64>) -> String {
+    let Some(library) = library else {
+        return DEFAULT_PROMPT_TEMPLATE.to_owned();
+    };
+    let scope = reading.map_or(PromptTemplateScope::Global, PromptTemplateScope::Book);
+    match library.prompt_template(scope) {
+        Ok(view) => view.text,
+        Err(e) => {
+            // The database's error, never the template or the passage.
+            log::warn!("couldn't read the prompt template: {e}; using the default");
+            DEFAULT_PROMPT_TEMPLATE.to_owned()
+        }
+    }
+}
+
+/// The message a passage becomes: `template` rendered around `selected`, trimmed. `None` for a
+/// blank selection, which asks nothing. Ported from ook-reader's `ui/reader.rs` at `549b83d`.
+fn ask_message(
+    template: &str,
+    title: &str,
+    author: Option<&str>,
+    chapter: Option<&str>,
+    selected: &str,
+) -> Option<String> {
+    let text = selected.trim();
+    (!text.is_empty()).then(|| {
+        prompt::render(
+            template,
+            &Passage {
+                title,
+                author,
+                chapter,
+                text,
+            },
+        )
+    })
 }
 
 /// The composer's key.
@@ -284,10 +383,18 @@ pub(crate) fn close(s: &mut State, tx: &mut Tx) {
 /// Enter in the composer: the draft becomes the chat's next message, and its reply starts
 /// streaming. A blank draft, or one sent while a reply streams, does nothing.
 fn send(s: &mut State, tx: &mut Tx) {
-    if !s.chat.conversation.ask(&s.chat.draft.text) {
-        return;
+    let draft = s.chat.draft.text.clone();
+    if send_text(s, &draft, tx) {
+        s.chat.draft.clear();
     }
-    s.chat.draft.clear();
+}
+
+/// `text` becomes the chat's next message, and its reply starts streaming. False (and nothing
+/// sent) when it's blank or a reply streams.
+fn send_text(s: &mut State, text: &str, tx: &mut Tx) -> bool {
+    if !s.chat.conversation.ask(text) {
+        return false;
+    }
     let history = s.chat.conversation.messages().to_vec();
     let model = chat_model(s);
     let store = s.services.secrets.clone();
@@ -297,7 +404,7 @@ fn send(s: &mut State, tx: &mut Tx) {
         // Only before `setup`: a scene that never ran it.
         chat.conversation.fail("The chat isn't ready.");
         tx.instant();
-        return;
+        return true;
     };
     if chat.runtime.is_none() {
         match ChatRuntime::start() {
@@ -307,7 +414,7 @@ fn send(s: &mut State, tx: &mut Tx) {
                 log::error!("the chat's runtime didn't start: {e}");
                 chat.conversation.fail("The chat couldn't start.");
                 tx.instant();
-                return;
+                return true;
             }
         }
     }
@@ -330,6 +437,7 @@ fn send(s: &mut State, tx: &mut Tx) {
         unsettled.mailbox = None;
     }));
     tx.instant();
+    true
 }
 
 /// A reply's task that ends without settling it (a panic in the provider or the store, #277's
@@ -464,7 +572,9 @@ pub(crate) fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     (chat.conversation.messages().len(), chat.conversation.status()) != (before.0, &before.1)
 }
 
-/// The chrome's Ask AI button.
+/// The chrome's Ask AI button. A press on it leaves the page's selection as it is, so Ask AI can
+/// read it: without `keeps_text_selection`, Rune clears it on the press, before `on_press`, as a
+/// click on plain content does.
 pub(crate) fn ask_ai_button(s: &State) -> El {
     IconButton::new(&ASK_AI_ICON)
         .variant(IconButtonVariant::Ghost)
@@ -472,6 +582,7 @@ pub(crate) fn ask_ai_button(s: &State) -> El {
         .label("Ask AI")
         .on_press(ask_ai)
         .build(s.kit())
+        .keeps_text_selection()
         .key("chrome-ask-ai")
 }
 
@@ -629,5 +740,32 @@ fn bubble(key: String, role: Role, body: &str, theme: ook_core::Theme) -> El {
     match role {
         Role::User => bubble.px(12.0).fill(toc_current(theme)),
         Role::Assistant => bubble,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Ported from ook-reader's `ui/reader.rs` (`a_blank_ask_messages_nothing`): a blank selection
+    /// asks nothing, and a real one is trimmed before it's quoted. Its two siblings are elsewhere:
+    /// `a_page_with_no_toc_chapter_leaves_the_chapter_placeholder_empty` is the headless
+    /// `a_loose_book_asks_with_the_default_template`, through the page, and
+    /// `the_chapter_label_prefers_the_toc_entry_over_the_ordinal` is `ook_core::reader`'s.
+    #[test]
+    fn a_blank_ask_messages_nothing() {
+        assert_eq!(
+            ask_message(DEFAULT_PROMPT_TEMPLATE, "Dune", None, Some("Book I"), " \n\t"),
+            None
+        );
+        let message = ask_message(
+            "{title} {author} {chapter}: {selection}",
+            "Dune",
+            Some("Frank Herbert"),
+            Some("Book I"),
+            "  spice\n",
+        )
+        .expect("a real selection makes an ask message");
+        assert_eq!(message, "Dune Frank Herbert Book I: > spice\n");
     }
 }

@@ -501,7 +501,8 @@ The order is sequential from #267 on. The user accepted the spec's 12 decisions 
 - **Ask AI** in the chrome, trailing, after the ToC button.
   - With a selection, it takes the passage (`TextSelection::text()`, capped at 4,000 chars by `render`), clears the selection, opens the panel and sends.
   - With no selection it opens an empty chat.
-  - The panel is modal (decision 3), so it's only reached with the panel open by VoiceOver or keyboard focus: idle, the passage goes in as another message; while a reply streams, as a draft.
+  - The panel is modal (decision 3). With it open, Ask AI sends the passage as another message when idle, or puts it in the composer as a draft while a reply streams. #268 found that no input reaches that branch at the pin: Rune hides the chrome from VoiceOver past the modal, refuses a selection on the page under it, and drops the page's selection as the modal mounts. The branch is kept for a non-modal panel (the cut list).
+  - On the iPhone the chrome's Ask AI takes the word a long press selected, with the edit menu up. The edit menu shows **Copy | Look Up | Search Web | Ask AI** in one row, with no "›" overflow (#268, in the simulator).
   - **Ask AI is also the selection menu's fourth item** on both platforms (decision 1): Rune's `El::selection_menu`, rune#6830, made it possible (#268).
 - `render` (`ook_ai::prompt::render`) fills `{title}`, `{author}`, `{chapter}` (the ToC label) and `{selection}` (block-quoted, and appended if the template doesn't use it), from the book's template through the book → global → default fallback.
 - **The chat panel** is our own surface on both platforms (decision 2), since `rune_kit::Sheet` has no side presentation (a Rune gap is drafted on the spec):

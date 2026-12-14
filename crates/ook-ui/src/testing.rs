@@ -849,6 +849,26 @@ pub fn chat_runtime_started(rt: &Runtime<State>) -> bool {
     rt.state.chat.runtime_started()
 }
 
+/// Ask AI with `selected` as the passage, with the chat panel open: what the chrome's button or
+/// the selection menu's item would do. No input gets there today: the panel is a modal, so a
+/// press, a key or VoiceOver can't reach the chrome or the page past it
+/// (`the_book_under_the_chat_is_out_of_reach`), and a selection can't be made on the page under it
+/// (Rune refuses `Tx::select_text` there). The branch (decision 3 on #264) is kept for a later
+/// Rune or a non-modal panel (the cut list), and this is the one way to it.
+pub fn ask_ai_past_the_panel(rt: &mut Runtime<State>, selected: &str) {
+    assert!(
+        rt.state.chat.is_open(),
+        "the chat panel isn't open: press Ask AI instead"
+    );
+    let selected = selected.to_owned();
+    rt.update(move |s, tx| crate::chat::ask_about(s, Some(&selected), tx));
+}
+
+/// What's in the chat's composer.
+pub fn chat_draft(rt: &Runtime<State>) -> String {
+    rt.state.chat.draft().to_owned()
+}
+
 /// Whether the chat panel is open.
 pub fn chat_open(rt: &Runtime<State>) -> bool {
     rt.state.chat.is_open()

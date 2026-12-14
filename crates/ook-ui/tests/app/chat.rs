@@ -21,20 +21,20 @@ use crate::theme::{assert_still_for, run_out};
 
 const PLAIN: &[u8] = include_bytes!("../../../ook-ai/tests/transcripts/openai/plain.sse");
 const REASONING: &[u8] = include_bytes!("../../../ook-ai/tests/transcripts/openai/reasoning.sse");
-const PLAIN_REPLY: &str = "Ankh-Morpork — Анк-Морпорк.";
+pub(crate) const PLAIN_REPLY: &str = "Ankh-Morpork — Анк-Морпорк.";
 
 const PHONE: (f32, f32) = (390.0, 844.0);
 const PORTRAIT_INSETS: [f32; 4] = [59.0, 0.0, 34.0, 0.0];
 
 /// A store holding a made-up OpenAI key.
-fn keyed() -> Arc<Memory> {
+pub(crate) fn keyed() -> Arc<Memory> {
     let store = Arc::new(Memory::default());
     api_key::save(store.as_ref(), Provider::OpenAi, "sk-test").expect("the memory store saves");
     store
 }
 
 /// The Red-Headed League on the Mac, with `store` as the key store and `scripts` as the replies.
-fn mac_with(store: Secrets, scripts: impl IntoIterator<Item = Script>) -> Rt {
+pub(crate) fn mac_with(store: Secrets, scripts: impl IntoIterator<Item = Script>) -> Rt {
     league(testing::with_replies(
         testing::with_secrets(testing::services(), store),
         scripts,
@@ -42,7 +42,7 @@ fn mac_with(store: Secrets, scripts: impl IntoIterator<Item = Script>) -> Rt {
 }
 
 /// The same on the phone, in portrait.
-fn phone_with(store: Secrets, scripts: impl IntoIterator<Item = Script>) -> Rt {
+pub(crate) fn phone_with(store: Secrets, scripts: impl IntoIterator<Item = Script>) -> Rt {
     let services = testing::with_replies(testing::with_secrets(testing::services(), store), scripts);
     let mut rt = testing::headless(
         Services {
@@ -59,19 +59,19 @@ fn phone_with(store: Secrets, scripts: impl IntoIterator<Item = Script>) -> Rt {
 }
 
 /// OpenAI's plain transcript, one event a chunk, nothing released yet.
-fn plain() -> Script {
+pub(crate) fn plain() -> Script {
     Script::events(Provider::OpenAi, PLAIN)
 }
 
 /// Opens the chat with a click on Ask AI.
-fn open_chat(rt: &mut Rt) {
+pub(crate) fn open_chat(rt: &mut Rt) {
     let ask = centre_of(rt, "chrome-ask-ai");
     click(rt, ask);
     assert!(testing::chat_open(rt), "Ask AI opened the chat");
 }
 
 /// Types `text` into the focused composer and presses Enter.
-fn ask(rt: &mut Rt, text: &str) {
+pub(crate) fn ask(rt: &mut Rt, text: &str) {
     rt.key(KeyEvent {
         key: Key::Text(text.to_owned()),
         mods: Mods::default(),
@@ -84,7 +84,7 @@ fn ask(rt: &mut Rt, text: &str) {
     rt.frame(0.0);
 }
 
-fn on_screen(rt: &Rt, key: &str) -> bool {
+pub(crate) fn on_screen(rt: &Rt, key: &str) -> bool {
     rt.presented(key).is_some()
 }
 
@@ -100,7 +100,7 @@ fn node(rt: &Rt, key: &str) -> Option<serde_json::Value> {
 }
 
 /// All the text a screen reader reads inside the element keyed `key`.
-fn text_of(rt: &Rt, key: &str) -> String {
+pub(crate) fn text_of(rt: &Rt, key: &str) -> String {
     fn gather(v: &serde_json::Value, out: &mut String) {
         if let Some(name) = v.get("name").and_then(|n| n.as_str()) {
             out.push_str(name);
@@ -117,7 +117,7 @@ fn text_of(rt: &Rt, key: &str) -> String {
 }
 
 /// What the panel shows of the reply in progress: "Thinking…", its text, or nothing.
-fn reply_shown(rt: &Rt) -> Option<String> {
+pub(crate) fn reply_shown(rt: &Rt) -> Option<String> {
     if on_screen(rt, "chat-thinking") {
         Some("Thinking…".to_owned())
     } else {
