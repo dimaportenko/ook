@@ -7,8 +7,8 @@ older patches need help (commit after each, so a 3-way apply has its blobs):
     git apply -3 docs/agents/probe-slice8.patch    # two conflicts, below
     patch -p1 -F3 < docs/agents/probe-slice9.patch # git apply refuses; delete the *.orig files
     git apply docs/agents/probe-slice10.patch
-probe-slice8.patch's two conflicts: in `apps/ios/ook-ios/src/lib.rs`, keep main's `Services { secrets:
-ook_ui::keychain::store(), .. }` and wrap its `ook_ui::app(services)` in the patch's
+probe-slice8.patch's two conflicts: in `apps/ios/ook-ios/src/lib.rs`, keep main's `Services { … }` block
+verbatim, including its data-protection keychain comment, and wrap its `ook_ui::app(services)` in the patch's
 `OOK_PROBE_FL1` branch; in `crates/ook-ui/src/panel.rs`, keep main's `close(s, tx)` (it flushes
 the book's template) and add the patch's `PROBE_PANEL_PENDING` static above it.
 Made against main @ 91908fa; if it no longer applies, apply by hand and refresh. Every line

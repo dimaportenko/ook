@@ -1071,10 +1071,10 @@ The keychain calls are a few ms; the time to *Key set* is the wake. After Save t
 
 | Row | Reading | Budget |
 |---|---|---|
-| **A template keystroke**, the global editor (Settings › AI; 3 runs × 100 keys 700 ms apart): `insertText:` → the view run drawing the character | median **4.4 / 5.9 / 3.4 ms**, p95 5.9 / 8.3 / 5.9, max 12.8 / 8.5 / 6.2. Then ≤ 8.3 ms to present | record; flag > 2 frames (16.7 ms) |
-| … the book's editor (the panel; 3 runs × 30 keys) | median **5.7 / 6.9 / 9.4 ms**, max 6.5 / 7.6 / 10.0. Each run sits at its own offset from the display link | record; flag > 2 frames |
-| … Ook's presenting command buffer (Animation Hitches + Points of Interest: the global editor 20 and 15 keys, the panel 20) | **12.7–15.5 ms** (median 14.1), **7.9–11.3 ms** (median 10.3) and **10.3–12.4 ms** (median 11.7) after the key's signpost. Within 2 frames for all 55 | **not flagged** |
-| **The template save**: the row write (`Library::save_prompt_template`), 3 runs × 100 debounced saves in the global editor | median 562 / 579 / 605 µs, p95 634 / 662 / 690, **p99 668 / 677 / 720 µs**. The first save of each run is the slowest, 2.47 / 1.81 / 2.61 ms (the global row's first write after the open); the other 99 are all under 0.8 ms | p99 < 2 ms: **pass** |
+| **A template keystroke**, the global editor (Settings › AI; 3 runs × 100 keys 700 ms apart): `insertText:` → the view run drawing the character | median **4.4 / 5.9 / 3.4 ms**, p95 5.9 / 8.3 / 5.9, max 12.8 / 8.5 / 6.2. Then ≤ 8.3 ms to present | record; flag > 2 frames (16.7 ms): not flagged by Ook's own measure; the system's frame lifetime reaches 46 ms (median 29.6) |
+| … the book's editor (the panel; 3 runs × 30 keys) | median **5.7 / 6.9 / 9.4 ms**, max 6.5 / 7.6 / 10.0. Each run sits at its own offset from the display link | record; flag > 2 frames: not flagged by Ook's own measure; the system's frame lifetime reaches 46 ms (median 29.6) |
+| … Ook's presenting command buffer (Animation Hitches + Points of Interest: the global editor 20 and 15 keys, the panel 20) | **12.7–15.5 ms** (median 14.1), **7.9–11.3 ms** (median 10.3) and **10.3–12.4 ms** (median 11.7) after the key's signpost. Within 2 frames for all 55 | **not flagged by Ook's own measure; the system's frame lifetime reaches 46 ms (median 29.6)** |
+| **The template save**: the row write (`Library::save_prompt_template`), 3 runs × 100 debounced saves in the global editor | median 562 / 579 / 605 µs, p95 634 / 662 / 690, **p99 668 / 677 / 720 µs**. The first save of each run is the slowest, 2.47 / 1.81 / 2.61 ms (the global row's first write after the open); the other 99 are all under 0.8 ms | p99 < 2 ms: **pass (p99); first save 1.8–2.6 ms** |
 | … the book's editor, 3 runs × 30 saves | median 697 / 725 / 714 µs, max 2.29 / 0.84 / 0.91 ms (2.29 is run 1's first save) | p99 < 2 ms: **pass** (30 saves, so their p99 is their max; the 100-save reading is the global editor's) |
 
 **The present, measured another way.** The Animation Hitches trace's frame lifetimes are the system's, compositor included. A key's frame leaves the screen pipeline 25–46 ms after the key (median 29.6 ms, 15 keys). That's not Ook's alone, and earlier slices read the first frame at Ook's own command buffer, as above.
@@ -1107,9 +1107,9 @@ No window showed slice 9's post-idle burst near 10 s (anomalyco/rune#6695). A 16
 |---|---|---|
 | **Cold launch** (App Launch traces: process start → Foreground-Active, a one-book probe library, the probe inert) | **111.2 / 110.7 / 111.3 ms**. `sceneWillConnectTo` 41.6 / 40.1 / 40.9 ms; system interface init 23.0 / 24.7 / 21.0; initial frame rendering 3.7–3.8 | < 1 s: **pass** (slice 8 after: 114.8–125.6 ms) |
 | **Keychain calls at launch** | **0** in three `--console` launches to the library, and 0 in the three rule-13 runs, which open a book, the panel, the library and the Settings screen. The first calls come when Settings › AI opens: one read per provider | 0: **pass** |
-| **The app binary** (clean Release builds, no probe) | `d22a149` (before the slice) 58,326,000 B → `97b3eb4` (the Rune bump) 58,580,544 B (**+248.6 KiB**) → `1db6f54` (keys, templates, the panel) 58,945,232 B (**+356.1 KiB**) → `91908fa` (`ook-ai`'s notices, Gemini) 59,013,152 B (**+66.3 KiB**). The slice: **+687,152 B (+671.0 KiB, +1.18 %)**. The `.app`: 58,468 → 59,208 KB | "shouldn't grow": **over** ([#274](https://github.com/dimaportenko/ook/issues/274)) |
+| **The app binary** (clean Release builds, no probe) | `d22a149` (before the slice) 58,326,000 B → `97b3eb4` (the Rune bump) 58,580,544 B (**+248.6 KiB**) → `1db6f54` (keys, templates, the panel) 58,945,232 B (**+356.1 KiB**) → `91908fa` (`ook-ai`'s notices, Gemini; dominated by the notices, +69,477 B) 59,013,152 B (**+66.3 KiB**). The slice: **+687,152 B (+671.0 KiB, +1.18 %)**. The `.app`: 58,468 → 59,208 KB | "shouldn't grow": **over**, and the verdict follows #274's decision ([#274](https://github.com/dimaportenko/ook/issues/274)) |
 
-**What grew.** `ook-ai` isn't linked, as the spec assumed. In the `91908fa` binary "reqwest" and "rustls" appear only as lines of the notices text, and at `1db6f54` not at all. `__TEXT,__text` (code) grew 409,780 B and the first `__TEXT,__const` 91,168 B. The notices' share: `crates/ook-ui/NOTICES.txt` went from 366,290 to 435,767 B (+69,477 B) in #247, compiled in with `include_str!`. #260 hadn't landed, so it's in the size, and it accounts for nearly all of `1db6f54` → `91908fa` (+67,920 B, Gemini's code included). The rest is Rune's bump and the slice's own code. #274 asks the user to accept them or say what to shrink.
+**What grew.** `ook-ai` isn't linked, as the spec assumed. In the `91908fa` binary "reqwest" and "rustls" appear only as lines of the notices text, and at `1db6f54` not at all. `__TEXT,__text` (code) grew 409,780 B and the first `__TEXT,__const` 91,168 B. The notices' share: `crates/ook-ui/NOTICES.txt` went from 366,290 to 435,767 B (+69,477 B) in #247, compiled in with `include_str!`. #260 hadn't landed, so it's in the size, and it dominates the `1db6f54` → `91908fa` step (+67,920 B, Gemini's code included: the notices alone, +69,477 B, are more than the step). The rest is Rune's bump and the slice's own code. #274 asks the user to accept them or say what to shrink.
 
 **Traces.** Three App Launch traces (25, 31 and 36 MB on the Mac) and three Animation Hitches + Points of Interest traces (97, 113 and 83 MB). One at a time, each deleted after export.
 
@@ -1153,3 +1153,11 @@ No device-style rows for the Mac in #244, and no new `just perf` rows. `--snap` 
 - Real VoiceOver on the phone (#243). The tree rows are labelled with how they were read.
 - A real finger, the secure keyboard, predictions, CJK input and dictation: `insertText:` skips the keyboard. These are #252's steps 8–11.
 - The Mac's keychain and its prompt: #252 steps 2–4.
+
+### Review round 1
+
+The reviewer approved #276 with no must-fixes. Applied:
+- **The +66.3 KiB step** (`1db6f54` → `91908fa`) is dominated by the notices (+69,477 B), which alone are more than the step. Gemini's code is in it too, so the step isn't "the notices". Reworded in "App size", "What grew", #274, #244's comment and the PR body.
+- **The keystroke verdict** reads "not flagged by Ook's own measure; the system's frame lifetime reaches 46 ms (median 29.6)", in all three keystroke rows.
+- **Nits:** the template save reads "pass (p99); first save 1.8–2.6 ms"; the binary-size verdict says it follows #274's decision; the patch header says to keep main's `Services { … }` block verbatim.
+
