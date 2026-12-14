@@ -94,6 +94,18 @@ Wrap every command in `timeout`. The device basics (build, install, launch) are 
    **How to time a VoiceOver turn** (#223): `n@` (or `b@1`), then `a11y-post abs=` → `[PROBE] a11y-turn` (the frame that takes the action) → `accept` / `slide-start` / `announce` in the same run.
    - Real VoiceOver needs a person to turn it on: no host command or probe can. #223 ran without it, so the device rows were labelled "accessibility host on, VoiceOver off" (an `a@` early in the plan, Traps). The behaviour (the announcement, the `LayoutChanged` target, one turn) came from a simulator walk instead: #229's hooks, plus an interposer on `UIAccessibilityPostNotification`.
 
+   **Keys, templates and typing** (#250): `docs/agents/probe-slice10.patch`, applied after the four above. At `91908fa` the older ones need help: `probe-slice8.patch` with `git apply -3` (two conflicts, resolved as its header says) and `probe-slice9.patch` with `patch -p1 -F3`. Commit after each, so a 3-way apply has its blobs.
+   - **Typing without a finger:** the tap probe's `k@ms` calls `insertText:` on the first responder (Rune's hidden `RuneTextInput`) as the keyboard does, after a `t@` on the field. `k@ms,n` types n characters, `K@ms` types the fake key `sk-test-0000` in one call, and `e@ms` deletes. Each prints `key-event abs=`. It skips the keyboard: predictions, the secure keyboard, marked text and dictation stay in the walk.
+   - **The keychain** is wrapped in `ook-ios`. Each call prints `[PROBE] keychain get|set|forget <account> … us=`: launch must print none.
+   - **The lines:** `ai-opened`, `ai-view <slug> status None|Some(…)` (the blank first frame, then the status's), `key-save` / `key-forget`, `key-answer` (the wake), `tpl-edit`, `tpl-view … len N` (a keystroke's frame) and `tpl-save us=` (the row write alone). All print `abs=`.
+   - `a@` also prints each element's `hint=`, where Rune puts a field's description (the key's status).
+
+   **Where things are in Settings › AI and the panel** (390 × 844 pt, at `91908fa`):
+   - **Settings list:** AI (121, 158), between Reader theme (121, 113) and Acknowledgements.
+   - **The AI section:** OpenAI's key field (160, 218) and Save (344, 218). With a key set, Save moves to (268, 218) and Forget is at (340, 218). Gemini's field is (160, 342) and its Save (344, 342). Reset to default is (311, 415), and the global editor's last line is (300, 594).
+   - **The panel's This book group:** Use global (287, 406) and the editor's last line (300, 602). A press at (370, 300) is the scrim.
+   - **The simulator** (`Ook iPhone 16 Pro`, 402 × 874 pt): the gear (368, 84), AI (200, 173), the key field (160, 233), Save (356, 233), Forget (351, 233), the first cover (104, 254) and "Aa" (340, 84).
+
    **Where things are on pg1661's spine 3, page 1** (390 × 844 pt, full screen; the page is 390 × 719 from y 91; `fixtures/pg1661.epub`, 45 pages at the defaults):
    - The page is 390 × 719 pt from y 91. The turn buttons cover the edge zones: `turn-previous` x 0–78 and `turn-next` x 312–390, y 91–810.
    - The word "Sherlock" is in the right edge zone at (335, 243): use it for a double tap that has to drop a held turn.
@@ -153,3 +165,13 @@ Done when every row of the walk's measurement list has three runs (or says why n
 - **Seed folder names are case-insensitive on the Mac.** `V1` and `v1` are the same folder on APFS, so `cp -R` merged two seeds (#223). Use distinct names (`vo1`, `ho1`).
 - **The simulator can't write a launch's `--stdout` into the agent's scratchpad.** `simctl launch --stdout=<path>` under `/private/tmp/claude-…` produced no file. Write under the worktree's `target/` and copy it out (#232 did too).
 - **`devicectl` screenshots lag the probe plan by a few seconds.** A `devicectl … process launch` takes a variable 1–4 s before the view loads, and the plan counts from the load. So a screenshot taken on the host's clock lands on whichever step is showing. Leave about 7 s between the steps you want to capture, and check each screenshot against the step it should show.
+- **A fake key is the app's key, not the library's.** The keychain item `com.dimaportenko.ook` / `openai-api-key` belongs to the app (its access group), so a key saved in a probe library is the one the dev library's Settings › AI shows (#250). Before saving one:
+  - open Settings › AI and check both rows read *Not set* in `key-answer` (a *Key set* there is someone's real key: stop);
+  - use a fake key only (`K@`'s `sk-test-0000`);
+  - Forget it in the same run, and check `Forget -> Not set`;
+  - never print it: the probe prints its length only.
+- **Back up the dev library before a build with a new migration opens it.** The first launch of such a build migrates `com.dimaportenko.ook.dev/library.sqlite3` in place, and an older build can't open it afterwards. With Ook not running, copy `library.sqlite3`, `-wal` and `-shm` off with `xcrun devicectl device copy from --domain-type appDataContainer --domain-identifier com.dimaportenko.ook --source "Library/Application Support/com.dimaportenko.ook.dev/<file>" --destination <scratch>/<file>`, one file at a time (#250, migration 3).
+- **New crash logs:** `xcrun devicectl device info files --device <udid> --domain-type systemCrashLogs | grep Ook-` lists the `Ook-*.ips` files. Count them before and after a launch.
+- **A focused field never rests.** The caret blinks: a burst of about 12 main-thread wakeups over about 85 ms every 500 ms. That's about 24 wakeups a second, but only 1 presented frame per blink (2 frames/s in an Animation Hitches trace; #250). So with a field focused, judge "anything besides the blink" by presents in a trace, or by the bursts' 500 ms cadence. Never compare the wakeups to 0. Take the rest window after the field blurs.
+- **Focusing a text field hitches once.** In #250's traces a tap that focused a template editor was followed, 116–131 ms later, by one 92–100 ms "Potentially expensive app update(s)" hitch as the keyboard rose. Keep the focusing tap out of a hitch count, or name it.
+- **The simulator takes the plan as `SIMCTL_CHILD_OOK_PROBE`** (and `SIMCTL_CHILD_OOK_PROBE_DIR`). Seed a probe library by copying it into `$(xcrun simctl get_app_container "Ook iPhone 16 Pro" com.dimaportenko.ook data)/Library/Application Support/com.dimaportenko.ook.dev/probe/`. For the keychain, build signed (`xcodebuild … -destination 'generic/platform=iOS Simulator' -allowProvisioningUpdates DEVELOPMENT_TEAM=F2MP7G7FM5`, not `just check-ios`'s `CODE_SIGNING_ALLOWED=NO`), so the entitlement is in the app.
