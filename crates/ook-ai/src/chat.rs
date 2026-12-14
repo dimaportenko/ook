@@ -73,6 +73,15 @@ impl Conversation {
         };
     }
 
+    /// Ends the reply in progress with `reason` and no reply, for a failure that isn't the
+    /// provider's (no key to send with, the secret store unavailable: #266). The question stays,
+    /// so it can be asked again.
+    pub fn fail(&mut self, reason: impl Into<String>) {
+        if matches!(self.status, Status::Thinking | Status::Replying(_)) {
+            self.status = Status::Failed(reason.into());
+        }
+    }
+
     pub fn messages(&self) -> &[Message] {
         &self.messages
     }

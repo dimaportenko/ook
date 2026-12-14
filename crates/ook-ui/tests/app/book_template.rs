@@ -352,7 +352,9 @@ fn outside_press_saves_and_closes() {
         }
         let before = at(&rt);
 
-        press_at(&mut rt, (20.0, 300.0));
+        // In an edge zone beside the panel: the left one on the Mac, the right one on the phone,
+        // where the panel reaches the left edge (it hangs from "Aa", left of the ToC and Ask AI).
+        press_at(&mut rt, if how == "a tap" { (380.0, 300.0) } else { (20.0, 300.0) });
 
         assert_eq!(saved(&library, id), Some(text), "{how}");
         assert!(!panel_open(&rt), "{how} closed the panel");

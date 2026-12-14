@@ -44,6 +44,7 @@ use rune_kit::{ControlSize, IconButton, IconButtonVariant, Kit, Placement, Popov
 
 mod ai_settings;
 mod book;
+mod chat;
 mod covers;
 mod gate;
 mod gesture;
@@ -68,6 +69,7 @@ pub use book::{Book, Followed, Opening, Status};
 #[cfg(feature = "testing")]
 pub use book::{FirstOpen, ThemeChange, TypographyChange};
 use book::{ImageLayer, OpeningWatch};
+pub use chat::{Providers, providers};
 #[doc(hidden)]
 pub use gate::Gate;
 use gesture::{Arbiter, Element, Input, LinkAt, Phase, Pointer, Verdict};
@@ -133,6 +135,10 @@ pub struct Services {
     /// test sees the AI section before the store answers. Always `None` in the apps.
     #[doc(hidden)]
     pub secrets_hold: Option<Gate>,
+    /// Builds the provider a chat reply streams from, with its key from [`Services::secrets`]
+    /// (#266): [`providers`] (`ook_ai::provider_for`) in the apps, `testing::with_replies`'
+    /// scripted replies in tests. Only a reply's task calls it, off the UI thread.
+    pub providers: Providers,
 }
 
 impl Services {
@@ -154,6 +160,7 @@ impl Services {
             frame_autosave: None,
             secrets: None,
             secrets_hold: None,
+            providers: providers(),
         }
     }
 
@@ -269,6 +276,8 @@ pub struct State {
     toc_open: bool,
     /// Whether the reading settings panel is open (below the chrome, #203). Never with the ToC.
     panel_open: bool,
+    /// The chat panel and its chat (#266): open over the book, never with the ToC or the panel.
+    chat: chat::Chat,
     /// The Settings screen (#206): `Some` while it's the screen, in place of the library. Never
     /// with a book open.
     settings_screen: Option<settings_screen::Screen>,
@@ -349,6 +358,7 @@ impl State {
             wake: None,
             toc_open: false,
             panel_open: false,
+            chat: chat::Chat::default(),
             settings_screen: None,
             keys: ai_settings::Keys::default(),
             template: prompt_template::Editor::default(),
@@ -528,6 +538,7 @@ fn open(s: &mut State, opening: Result<Opening, String>, tx: &mut Tx) {
     });
     s.toc_open = false;
     panel::close(s, tx);
+    chat::close(s, tx);
     // The old book's page took its selection with it.
     s.selection_heard = false;
     // A press held across Close and the reopen would otherwise end on the new book's page as
@@ -638,6 +649,7 @@ fn setup(s: &mut State, wake: Waker) {
         ));
     }
     s.keys.set_waker(wake.clone());
+    s.chat.set_waker(wake.clone());
     s.wake = Some(wake);
 }
 
@@ -710,6 +722,8 @@ fn poll(s: &mut State, clock: f64, tx: &mut rune::Tx) -> bool {
     let changed = ai_settings::poll(s, tx) || changed;
     // The prompt template's save once typing stops (#248).
     let changed = prompt_template::poll(s, clock, tx) || changed;
+    // A streaming chat reply's pieces, at most every 1/30 s (#266).
+    let changed = chat::poll(s, clock, tx) || changed;
     panel::reveal_above_keyboard(s, tx);
     focus_follows(s, tx);
     changed
@@ -793,7 +807,7 @@ fn scene(s: &State) -> gesture::Scene {
         // panel's Theme listbox open, the listbox (a modal of its own, outside the panel's layer)
         // passes →, ←, PageDown and PageUp on to the window: this is what keeps them from turning
         // then (`turn_keys_do_nothing_while_the_panel_is_open`, #211's review).
-        surface_holds_keys: s.toc_open || s.panel_open,
+        surface_holds_keys: surface_open(s),
         strip_offset: 0.0,
         now: 0.0,
         double_press: 0.0,
@@ -1154,9 +1168,10 @@ fn announce_turn(s: &mut State, tx: &mut Tx) {
     }
 }
 
-/// Whether a surface over the page holds the keys: the ToC or the reading settings panel.
+/// Whether a surface over the page holds the keys: the ToC, the reading settings panel or the chat
+/// panel.
 fn surface_open(s: &State) -> bool {
-    s.toc_open || s.panel_open
+    s.toc_open || s.panel_open || s.chat.is_open()
 }
 
 /// Lets go of [`State::read_on`] once its page no longer holds the keyboard focus (the reader
@@ -1313,6 +1328,8 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     // while the panel is open, so the keyboard re-runs no other view.
     s.keyboard.set(if s.panel_open { cx.keyboard_inset() } else { 0.0 });
     let chrome = chrome_el(s, book, [left, top + band, right], page_height, &mut layer);
+    // The chat panel over everything else (#266).
+    chat::panel(s, cx, &mut layer);
     // The chrome first: a screen reader reads it before the page.
     let stage = stage.child(chrome);
     let safe = match book.status() {
@@ -1437,7 +1454,8 @@ static TOC_ICON: Icon = Icon {
 /// The chrome (#65), always shown (#198): a row above the page, its top-left `left`, `top` from
 /// the view's (the safe area's top below [`top_band`]: clear of the macOS traffic lights) and
 /// `right` short of the view's right edge, on the paper: close (leading), the chapter label (one
-/// line, cut short to fit) and the ToC button (trailing; none when the book has no ToC). A dev
+/// line, cut short to fit), the ToC button (none when the book has no ToC) and Ask AI (trailing,
+/// #266: it opens the chat panel, [`chat`]). A dev
 /// build's `stamp` (#89) sits small and muted between the label and the "Aa" button. The bar
 /// takes presses between its controls, so a near miss of a button never turns the page. The "Aa"
 /// button opens the reading settings panel (#203) and the ToC button the ToC popover (#66), each
@@ -1458,6 +1476,8 @@ fn chrome_el(s: &State, book: &Book, [left, top, right]: [f32; 3], page_height: 
         // scrim, but VoiceOver can (#262's review).
         .on_press(|s: &mut State, tx: &mut Tx| {
             panel::close(s, tx);
+            // Closing the book ends its chat, and stops its reply (#266).
+            chat::close(s, tx);
             library::show(s);
             tx.instant();
         })
@@ -1540,7 +1560,8 @@ fn chrome_el(s: &State, book: &Book, [left, top, right]: [f32; 3], page_height: 
         let popover = popover.build(kit, layer);
         bar = bar.child(popover);
     }
-    bar
+    // Last, trailing (#266, ook-reader's chat button's place).
+    bar.child(chat::ask_ai_button(s))
 }
 
 /// How far the ToC sits below its button, and above the bottom of the page.

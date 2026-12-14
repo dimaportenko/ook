@@ -779,3 +779,135 @@ pub fn book_template_waiting(rt: &Runtime<State>) -> bool {
 pub fn book_template_focused(rt: &Runtime<State>) -> bool {
     rt.state.book_template.focused()
 }
+
+// ── The chat (#266) ──────────────────────────────────────────────────────────────────────────
+
+pub use ook_ai::scripted::Script;
+
+/// The chat's reply tasks alive, and its wakes, for the waits below.
+#[derive(Clone, Default)]
+pub(crate) struct Live {
+    /// Counts the reply tasks' wakes of the app.
+    pub(crate) probe: WakeProbe,
+    alive: Arc<(std::sync::Mutex<usize>, std::sync::Condvar)>,
+}
+
+impl Live {
+    /// A reply task starts: it's alive until the guard drops (it ended, or was aborted).
+    pub(crate) fn start(&self) -> Alive {
+        *self.alive.0.lock().unwrap_or_else(|e| e.into_inner()) += 1;
+        Alive(self.alive.clone())
+    }
+
+    fn count(&self) -> usize {
+        *self.alive.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Waits up to `timeout` for no reply task to be alive.
+    fn wait_none(&self, timeout: Duration) -> bool {
+        let (alive, changed) = &*self.alive;
+        let guard = alive.lock().unwrap_or_else(|e| e.into_inner());
+        let (guard, _) = changed
+            .wait_timeout_while(guard, timeout, |n| *n > 0)
+            .unwrap_or_else(|e| e.into_inner());
+        *guard == 0
+    }
+}
+
+/// A reply task alive (see [`Live::start`]).
+pub(crate) struct Alive(Arc<(std::sync::Mutex<usize>, std::sync::Condvar)>);
+
+impl Drop for Alive {
+    fn drop(&mut self) {
+        *self.0.0.lock().unwrap_or_else(|e| e.into_inner()) -= 1;
+        self.0.1.notify_all();
+    }
+}
+
+/// `services` whose chat replies come from `scripts`, one script per reply in order, each through
+/// the real `read_stream` (`ook_ai::scripted`), never the network. The key is still read from the
+/// store as `ook_ai::provider_for` reads it: with no key for the model's provider there's no
+/// provider, and the reply says so. Past the last script, a reply gets none.
+pub fn with_replies(services: Services, scripts: impl IntoIterator<Item = Script>) -> Services {
+    let scripts = Arc::new(std::sync::Mutex::new(
+        scripts.into_iter().collect::<std::collections::VecDeque<_>>(),
+    ));
+    Services {
+        providers: Arc::new(move |store, model| {
+            let key = ook_core::secrets::api_key::get(store, model.provider)?;
+            Ok(key.and_then(|_| {
+                let next = scripts.lock().unwrap_or_else(|e| e.into_inner()).pop_front();
+                next.map(|script| script.provider())
+            }))
+        }),
+        ..services
+    }
+}
+
+/// Whether the chat's tokio runtime has been built.
+pub fn chat_runtime_started(rt: &Runtime<State>) -> bool {
+    rt.state.chat.runtime_started()
+}
+
+/// Whether the chat panel is open.
+pub fn chat_open(rt: &Runtime<State>) -> bool {
+    rt.state.chat.is_open()
+}
+
+/// The chat's messages so far, as (whether it's the reader's, its text).
+pub fn chat_messages(rt: &Runtime<State>) -> Vec<(bool, String)> {
+    rt.state
+        .chat
+        .conversation()
+        .messages()
+        .iter()
+        .map(|m| (m.role() == ook_ai::Role::User, m.text().to_owned()))
+        .collect()
+}
+
+/// The chat's reply tasks' wakes of the app so far.
+pub fn chat_wakes(rt: &Runtime<State>) -> u64 {
+    rt.state.chat.live.probe.count()
+}
+
+/// How many of the chat's reply tasks are alive (streaming, or waiting for the key).
+pub fn chat_tasks(rt: &Runtime<State>) -> usize {
+    rt.state.chat.live.count()
+}
+
+/// Waits until the reply streaming from `script` has handed the app everything it was released
+/// (its stream waits for more), or its task has ended. Runs no frame: the pieces are in the
+/// chat's inbox, for the next drain. Panics after 30 s with what it saw.
+pub fn reply_waits(rt: &Runtime<State>, script: &Script) {
+    let start = std::time::Instant::now();
+    loop {
+        if rt.state.chat.live.wait_none(Duration::from_millis(2)) {
+            return;
+        }
+        if script.wait_parked(usize::MAX, Duration::from_millis(2)) {
+            return;
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(30),
+            "the chat's reply neither waited nor ended in 30 s: {script:?}, {} task(s) alive",
+            rt.state.chat.live.count()
+        );
+    }
+}
+
+/// Waits until none of the chat's reply tasks is alive: each ended, or was aborted and dropped.
+/// Runs no frame. Panics after 30 s.
+pub fn wait_no_reply(rt: &Runtime<State>) {
+    assert!(
+        rt.state.chat.live.wait_none(Duration::from_secs(30)),
+        "{} chat reply task(s) still alive after 30 s",
+        rt.state.chat.live.count()
+    );
+}
+
+/// [`reply_waits`], then frames past the chat's 1/30 s drain, so what the reply sent is on screen.
+pub fn take_reply(rt: &mut Runtime<State>, script: &Script) {
+    reply_waits(rt, script);
+    rt.frame(1.0 / 30.0);
+    rt.frame(1.0 / 30.0);
+}
