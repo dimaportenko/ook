@@ -123,7 +123,7 @@ pub(crate) fn scene(s: &mut State, chosen: Option<Section>) {
     });
     if chosen == Some(Section::Ai) {
         ai_settings::opened(s);
-        prompt_template::opened(s);
+        prompt_template::opened(s, prompt_template::Which::Global);
     }
 }
 
@@ -132,13 +132,13 @@ pub(crate) fn scene(s: &mut State, chosen: Option<Section>) {
 /// template edit still waiting is saved first: the editor goes with the section it's in, and a
 /// field removed from the view never hears its blur.
 fn choose(s: &mut State, section: Section, tx: &mut Tx) {
-    prompt_template::flush(s, tx);
+    prompt_template::flush(s, prompt_template::Which::Global, tx);
     let Some(screen) = &mut s.settings_screen else { return };
     let again = screen.chosen == Some(section) && !screen.narrow.get();
     screen.chosen = Some(section);
     if section == Section::Ai && !again {
         ai_settings::opened(s);
-        prompt_template::opened(s);
+        prompt_template::opened(s, prompt_template::Which::Global);
     }
 }
 
@@ -156,7 +156,7 @@ pub(crate) fn back(s: &mut State, tx: &mut Tx) {
     // still waiting is saved (decision 5): the editor goes, and a field removed from the view never
     // hears its blur.
     ai_settings::clear_draft(s);
-    prompt_template::flush(s, tx);
+    prompt_template::flush(s, prompt_template::Which::Global, tx);
     let Some(screen) = &mut s.settings_screen else { return };
     if screen.narrow.get() && screen.chosen.is_some() {
         screen.chosen = None;

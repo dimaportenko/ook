@@ -129,7 +129,7 @@ The reader's choices (theme, font, size, line height, margins), which always win
 _Avoid_: User CSS, preferences
 
 **Reading settings panel**:
-The popover the book header's "Aa" button opens below it, holding the **reading settings**' controls, with the page still in view beside and below it so each change shows as it's made. It's a **surface**, and it and the ToC are never open together.
+The popover the book header's "Aa" button opens below it, holding the **reading settings**' controls, with the page still in view beside and below it so each change shows as it's made. For a book in the **library** it also holds the book's **prompt template** (the "This book" group, #249). It's a **surface**, and it and the ToC are never open together.
 _Avoid_: Drawer, sheet, inspector
 
 **Theme**:

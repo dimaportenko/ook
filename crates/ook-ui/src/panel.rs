@@ -11,6 +11,16 @@
 //! the four typography steppers (#204, [`stepper`](crate::stepper)): Font size, Line height,
 //! Margins and Line length. A listbox is a modal of its own over the panel: Escape or a press
 //! outside closes the listbox first, then the panel (`escape_closes_listbox_then_panel`).
+//!
+//! For a library book, a **This book** group follows (#249, decision 6 on #244, as ook-reader's
+//! drawer): the book's **prompt template** editor ([`prompt_template`](crate::prompt_template)),
+//! *Following global* until the reader edits it, with **Use global**. A loose book has no row to keep
+//! one in, so no group. Its editor saves as the global one does (decision 5), and closing the panel,
+//! by Escape, the scrim or the "Aa" button, saves first. While it has the focus it sees its keys
+//! before the panel's key layer: Space, the arrows and Page Up/Down edit or move the caret, or do
+//! nothing, and never turn the page (ADR-0005's #249 addendum). On the iPhone the list ends above
+//! the software keyboard (rune-kit fits it), and the editor is revealed in it
+//! ([`reveal_above_keyboard`]).
 
 use ook_core::{Choice, FontFamily, Theme, Typography};
 use rune::{El, Icon, Key, KeyEvent, TextStyle, Tx, col, row, text};
@@ -19,6 +29,7 @@ use rune_kit::{
     SelectState, popover,
 };
 
+use crate::prompt_template::{self, Which};
 use crate::stepper::{SETTINGS, stepper};
 use crate::theme::{ink, paper};
 use crate::{State, choose_theme, choose_typography, turn_delta};
@@ -38,14 +49,18 @@ const PANEL_GAP: f32 = 8.0;
 /// The width of a row's label column, so the controls line up.
 const LABEL_WIDTH: f32 = 96.0;
 
-/// Closes the panel, and its listboxes with it. No headless test reaches the two listbox
-/// resets: while a listbox is open Rune's modal takes every press, key and screen-reader action
-/// outside it and closes the listbox itself first (#213's review). They're kept so a panel never
-/// reopens on a listbox left open.
-pub(crate) fn close(s: &mut State) {
+/// Closes the panel, and its listboxes with it, saving a book template edit that waits first (the
+/// editor goes with the panel, and Rune calls no blur for a field removed while focused). No
+/// headless test reaches the two listbox resets: while a listbox is open Rune's modal takes every
+/// press, key and screen-reader action outside it and closes the listbox itself first (#213's
+/// review). They're kept so a panel never reopens on a listbox left open.
+pub(crate) fn close(s: &mut State, tx: &mut Tx) {
+    prompt_template::flush(s, Which::Book, tx);
     s.panel_open = false;
     s.theme_select = SelectState::new();
     s.font_select = SelectState::new();
+    // At once, as the ToC closes: by whatever closed it (a key in its editor too).
+    tx.instant();
 }
 
 /// The "Aa" button, and the panel below it into `layer` while it's open, its list capped to
@@ -59,11 +74,13 @@ pub(crate) fn settings_el(s: &State, max_height: f32, layer: &mut Vec<El>) -> El
         .label("Reading settings")
         .on_press(|s: &mut State, tx: &mut Tx| {
             let open = !s.panel_open;
-            close(s);
+            close(s, tx);
             s.panel_open = open;
             // Never both: one surface is in charge of the keys and the taps.
             if open {
                 s.toc_open = false;
+                // The book's template as it is now: the global one may have changed since.
+                prompt_template::opened(s, Which::Book);
             }
             tx.instant();
         })
@@ -81,8 +98,7 @@ pub(crate) fn settings_el(s: &State, max_height: f32, layer: &mut Vec<El>) -> El
         .surface_fill(paper(theme))
         // A press outside (the scrim) closes it. Escape is `panel_key`'s, as the ToC's is.
         .on_close_tx(|s: &mut State, tx: &mut Tx| {
-            close(s);
-            tx.instant();
+            close(s, tx);
         });
     let mut listbox = Vec::new();
     if s.panel_open {
@@ -98,7 +114,11 @@ fn rows(s: &State, max_height: f32, layer: &mut Vec<El>) -> El {
     // With focus elsewhere (nothing in the panel has it as it opens), the key layer hears
     // keys before anything else; with focus on a control, the control has them first (Space
     // and Return open the picker) and the rest come here.
-    let list = controls(s, "panel", layer).key_layer(panel_key).on_key(panel_key);
+    let mut list = controls(s, "panel", layer);
+    if prompt_template::book_has_template(s) {
+        list = list.child(prompt_template::group(s, Which::Book));
+    }
+    let list = list.key_layer(panel_key).on_key(panel_key);
     popover::fit_scroll(list).max_h(max_height)
 }
 
@@ -166,9 +186,24 @@ fn picker_row(s: &State, key: String, label: &'static str, picker: El) -> El {
 /// its own Escape first.
 pub(crate) fn panel_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if ev.key == Key::Escape {
-        close(s);
-        tx.instant();
+        close(s, tx);
         return true;
     }
     turn_delta(ev).is_some()
+}
+
+/// Reveals the panel's focused book template editor in the panel's list when the software keyboard
+/// comes up or changes height (iPhone, #249): rune-kit's popover fits the list above the keyboard
+/// (`popover::fit_scroll`), so the editor may now be under its bottom. UIKit raises the keyboard
+/// after the focus moved, so this, not the focus, is when to reveal. `poll` runs it every frame; it
+/// asks only on a change.
+pub(crate) fn reveal_above_keyboard(s: &mut State, tx: &mut Tx) {
+    let keyboard = s.keyboard.get();
+    if keyboard == s.keyboard_seen {
+        return;
+    }
+    s.keyboard_seen = keyboard;
+    if s.panel_open && keyboard > 0.0 && s.book_template.focused() {
+        tx.scroll_into_view(Which::Book.field_key());
+    }
 }

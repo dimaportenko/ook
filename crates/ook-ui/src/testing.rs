@@ -737,7 +737,7 @@ pub fn key_draft_is_empty(rt: &Runtime<State>) -> bool {
 
 /// Settings › AI's prompt template status: *Default* or *Custom* (#248).
 pub fn template_status(rt: &Runtime<State>) -> &'static str {
-    rt.state.template.status()
+    crate::prompt_template::status(&rt.state, crate::prompt_template::Which::Global)
 }
 
 /// What Settings › AI's prompt template editor holds.
@@ -748,4 +748,14 @@ pub fn template_text(rt: &Runtime<State>) -> String {
 /// Whether a prompt template edit is waiting for its save.
 pub fn template_waiting(rt: &Runtime<State>) -> bool {
     rt.state.template.waiting()
+}
+
+/// What the reading settings panel's book template editor holds (#249).
+pub fn book_template_text(rt: &Runtime<State>) -> String {
+    rt.state.book_template.text().to_owned()
+}
+
+/// Whether a book template edit in the panel is waiting for its save.
+pub fn book_template_waiting(rt: &Runtime<State>) -> bool {
+    rt.state.book_template.waiting()
 }

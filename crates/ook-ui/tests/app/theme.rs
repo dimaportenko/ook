@@ -717,12 +717,19 @@ fn not_animating_after_theme_change() {
     assert_still_for(&mut rt, 10.0, "after a theme change, the panel closed");
 }
 
-/// The reading settings panel to a screen reader (#203, #204): the Theme picker labelled, with
-/// the theme as its value; each stepper a group labelled with its setting, holding its buttons
-/// and its value, the font size's − dimmed at its 75 % limit.
+/// The reading settings panel to a screen reader (#203, #204, #249): the Theme picker labelled,
+/// with the theme as its value; each stepper a group labelled with its setting, holding its buttons
+/// and its value, the font size's − dimmed at its 75 % limit; then, for a library book, the This
+/// book heading, the status, Use global (dimmed: the book follows the global template) and the
+/// editor labelled "Book prompt template", its status as its description, and the placeholders.
 #[test]
 fn a11y_reading_settings_panel() {
-    let mut rt = league(testing::services());
+    let library = TestLibrary::new();
+    let id = library.seed_fixture("holmes");
+    let mut rt = testing::headless(library.services(), (800.0, 600.0), 2.0);
+    settle(&mut rt);
+    let cover = centre_of(&rt, &format!("cover-{id}"));
+    click(&mut rt, cover);
     testing::choose_typography(
         &mut rt,
         ook_core::Typography {
