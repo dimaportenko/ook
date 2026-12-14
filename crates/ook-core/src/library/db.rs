@@ -7,8 +7,9 @@ use std::path::Path;
 
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
-use super::Error;
 use super::files::ManagedFiles;
+use super::{Error, PromptTemplateScope};
+use crate::ai::{ChatModel, Provider};
 use crate::anchor::{Position, TextAnchor};
 use crate::settings::{
     Choice, FONT_SIZE_MAX, FONT_SIZE_MIN, FontFamily, LINE_HEIGHT_MAX, LINE_HEIGHT_MIN, MAX_LINE_LENGTH_MAX,
@@ -55,6 +56,22 @@ const MIGRATIONS: &[&str] = &[
         line_height INTEGER,
         page_margins INTEGER,
         max_line_length INTEGER
+    ) STRICT;",
+    // 3: the chat model and the prompt templates (#248), in ook-reader's shapes so slice 12's
+    // import maps them one to one (#11), STRICT as since migration 1. Only new tables: nothing
+    // already stored is touched. A book's template goes with the book (`ON DELETE CASCADE`).
+    "CREATE TABLE chat_model (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        provider TEXT NOT NULL,
+        model_id TEXT NOT NULL
+    ) STRICT;
+    CREATE TABLE global_prompt_template (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        template TEXT NOT NULL
+    ) STRICT;
+    CREATE TABLE book_prompt_templates (
+        book_id INTEGER PRIMARY KEY REFERENCES books(id) ON DELETE CASCADE,
+        template TEXT NOT NULL
     ) STRICT;",
 ];
 
@@ -292,6 +309,87 @@ impl Db {
     }
 }
 
+/// The chat model (#248), ported from ook-reader's `src/db/chat_model.rs`.
+impl Db {
+    pub(crate) fn save_chat_model(&self, model: &ChatModel) -> Result<(), Error> {
+        self.conn.execute(
+            "INSERT INTO chat_model (id, provider, model_id)
+            VALUES (1, ?1, ?2)
+            ON CONFLICT(id) DO UPDATE SET
+                provider = excluded.provider,
+                model_id = excluded.model_id",
+            params![model.provider.slug(), model.id],
+        )?;
+        Ok(())
+    }
+
+    /// The saved pick, or `None` before the first pick. A provider this build doesn't know (ook-reader's
+    /// removed `opencode-zen`, say) reads as no pick.
+    pub(crate) fn chat_model(&self) -> Result<Option<ChatModel>, Error> {
+        let row = self
+            .conn
+            .query_row("SELECT provider, model_id FROM chat_model WHERE id = 1", [], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })
+            .optional()?;
+        Ok(row.and_then(|(provider, id)| Provider::from_slug(&provider).map(|provider| ChatModel { provider, id })))
+    }
+}
+
+/// The prompt templates' rows (#248), ported from ook-reader's `src/db/prompt_templates.rs`: a
+/// row is a template of its own; no row means the scope follows the one it inherits.
+impl Db {
+    pub(crate) fn save_prompt_template(&self, scope: PromptTemplateScope, template: &str) -> Result<(), Error> {
+        match scope {
+            PromptTemplateScope::Global => self.conn.execute(
+                "INSERT INTO global_prompt_template (id, template)
+                VALUES (1, ?1)
+                ON CONFLICT(id) DO UPDATE SET template = excluded.template",
+                params![template],
+            )?,
+            PromptTemplateScope::Book(book_id) => self.conn.execute(
+                "INSERT INTO book_prompt_templates (book_id, template)
+                VALUES (?1, ?2)
+                ON CONFLICT(book_id) DO UPDATE SET template = excluded.template",
+                params![book_id, template],
+            )?,
+        };
+        Ok(())
+    }
+
+    pub(crate) fn clear_prompt_template(&self, scope: PromptTemplateScope) -> Result<(), Error> {
+        match scope {
+            PromptTemplateScope::Global => self
+                .conn
+                .execute("DELETE FROM global_prompt_template WHERE id = 1", [])?,
+            PromptTemplateScope::Book(book_id) => self
+                .conn
+                .execute("DELETE FROM book_prompt_templates WHERE book_id = ?1", params![book_id])?,
+        };
+        Ok(())
+    }
+
+    /// The scope's own template, or `None` while it follows.
+    pub(crate) fn prompt_template(&self, scope: PromptTemplateScope) -> Result<Option<String>, Error> {
+        Ok(match scope {
+            PromptTemplateScope::Global => self
+                .conn
+                .query_row("SELECT template FROM global_prompt_template WHERE id = 1", [], |row| {
+                    row.get(0)
+                })
+                .optional()?,
+            PromptTemplateScope::Book(book_id) => self
+                .conn
+                .query_row(
+                    "SELECT template FROM book_prompt_templates WHERE book_id = ?1",
+                    params![book_id],
+                    |row| row.get(0),
+                )
+                .optional()?,
+        })
+    }
+}
+
 /// Applies the migrations past the database's `user_version`, each in its own transaction.
 fn migrate(conn: &mut Connection, migrations: &[&str]) -> rusqlite::Result<()> {
     let version: i64 = conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
@@ -394,6 +492,26 @@ mod tests {
         // One row for the whole app.
         db.conn.execute("INSERT INTO settings (id) VALUES (1)", []).unwrap();
         assert!(db.conn.execute("INSERT INTO settings (id) VALUES (2)", []).is_err());
+        // Migration 3 (#248): ook-reader's shapes, one chat model and one global template.
+        assert_eq!(columns(&db.conn, "chat_model"), ["id", "provider", "model_id"]);
+        assert_eq!(columns(&db.conn, "global_prompt_template"), ["id", "template"]);
+        assert_eq!(columns(&db.conn, "book_prompt_templates"), ["book_id", "template"]);
+        for single in [
+            "INSERT INTO chat_model (id, provider, model_id) VALUES (2, 'openai', 'gpt-6-luna')",
+            "INSERT INTO global_prompt_template (id, template) VALUES (2, 'x')",
+        ] {
+            assert!(db.conn.execute(single, []).is_err(), "{single}");
+        }
+        // STRICT, as every table since migration 1.
+        assert!(
+            db.conn
+                .execute(
+                    "INSERT INTO global_prompt_template (id, template) VALUES (1, X'00')",
+                    []
+                )
+                .is_err(),
+            "a template is text, never a blob"
+        );
         let journal: String = db
             .conn
             .pragma_query_value(None, "journal_mode", |row| row.get(0))
@@ -422,6 +540,101 @@ mod tests {
             .query_row("SELECT value FROM meta", [], |row| row.get(0))
             .unwrap();
         assert_eq!(kept, "yes");
+    }
+
+    /// ADR-0006, #248: a library made at version 2 (the Mac's real library and the phone's dev
+    /// library are) opens at the latest version with everything it held as it was (the book, its
+    /// position, the reading settings), and gets the new tables, empty: no template of its own and
+    /// no chat model picked.
+    #[test]
+    fn a_version_2_library_migrates_and_keeps_its_rows() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let mut old = Connection::open(dir.path().join(DB_FILENAME)).unwrap();
+        old.pragma_update(None, "foreign_keys", true).unwrap();
+        migrate(&mut old, &MIGRATIONS[..2]).expect("the schema as version 2 shipped it");
+        old.execute_batch(
+            "INSERT INTO books (id, file_name, source_path, title, added_at)
+                VALUES (1, 'managed.epub', 'source.epub', 'A Book', 0);
+            INSERT INTO positions (book_id, spine_index, anchor, updated_at) VALUES (1, 3, '4/2:7', 5);
+            INSERT INTO settings (id, theme, font_size) VALUES (1, 'night', 125);",
+        )
+        .unwrap();
+        assert_eq!(user_version(&old), 2);
+        drop(old);
+
+        let db = Db::open(dir.path()).expect("a version-2 library opens");
+
+        assert_eq!(user_version(&db.conn), MIGRATIONS.len() as i64);
+        assert_eq!(db.list_books().unwrap().len(), 1);
+        assert_eq!(
+            db.position(1).unwrap(),
+            Some(Position {
+                spine_index: 3,
+                anchor: TextAnchor {
+                    path: vec![4, 2],
+                    offset: 7
+                },
+            })
+        );
+        let settings = db.settings().unwrap().expect("the settings row is kept");
+        assert_eq!((settings.theme, settings.typography.font_size), (Theme::Night, 125));
+        assert_eq!(db.chat_model().unwrap(), None);
+        assert_eq!(db.prompt_template(PromptTemplateScope::Global).unwrap(), None);
+        assert_eq!(db.prompt_template(PromptTemplateScope::Book(1)).unwrap(), None);
+        db.save_prompt_template(PromptTemplateScope::Book(1), "Explain {selection}")
+            .expect("the old book takes a template");
+        assert_eq!(
+            db.prompt_template(PromptTemplateScope::Book(1)).unwrap().as_deref(),
+            Some("Explain {selection}")
+        );
+    }
+
+    /// Ported from ook-reader (`the_chosen_chat_model_round_trips_and_the_latest_pick_wins`), with
+    /// Luna alone until Gemini's models come back in #253.
+    #[test]
+    fn the_chosen_chat_model_round_trips_and_the_latest_pick_wins() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let db = Db::open(dir.path()).expect("db opens");
+        assert_eq!(db.chat_model().unwrap(), None, "nothing chosen yet");
+
+        let other = ChatModel {
+            provider: Provider::OpenAi,
+            id: "gpt-older".to_owned(),
+        };
+        db.save_chat_model(&other).expect("a first pick");
+        assert_eq!(db.chat_model().unwrap(), Some(other));
+
+        db.save_chat_model(&ChatModel::luna()).expect("pick Luna");
+        assert_eq!(db.chat_model().unwrap(), Some(ChatModel::luna()));
+    }
+
+    /// Ported from ook-reader: a provider this build doesn't know reads as no pick.
+    #[test]
+    fn a_pick_from_an_unknown_provider_reads_as_no_pick() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let db = Db::open(dir.path()).expect("db opens");
+        db.save_chat_model(&ChatModel::luna()).expect("seed the row");
+        db.conn
+            .execute("UPDATE chat_model SET provider = 'anthropic' WHERE id = 1", [])
+            .unwrap();
+
+        assert_eq!(db.chat_model().unwrap(), None);
+    }
+
+    /// Ported from ook-reader: a pick from the OpenCode Zen provider it removed on 2026-10-18 (as
+    /// slice 12's import may carry over) reads as no pick.
+    #[test]
+    fn a_saved_pick_from_the_removed_opencode_zen_provider_reads_as_no_pick() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let db = Db::open(dir.path()).expect("db opens");
+        db.conn
+            .execute(
+                "INSERT INTO chat_model (id, provider, model_id) VALUES (1, 'opencode-zen', 'kimi-k2.6')",
+                [],
+            )
+            .unwrap();
+
+        assert_eq!(db.chat_model().unwrap(), None);
     }
 
     /// ADR-0006: a database from a newer Ook is refused with its path and both versions, and

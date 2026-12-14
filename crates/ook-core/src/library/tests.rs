@@ -1,5 +1,5 @@
-//! Ported from ook-reader's `src/library/mod.rs` with their names (#102 "Named tests"). Its
-//! prompt-template tests wait for slice 10.
+//! Ported from ook-reader's `src/library/mod.rs` with their names (#102 "Named tests"), its
+//! prompt-template tests with them (#248).
 
 use std::io::Write;
 use std::path::PathBuf;
@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use super::*;
+use crate::ai::Provider;
 use crate::anchor::TextAnchor;
 
 /// Deterministic managed names: `<prefix>-1`, `<prefix>-2`, … A reopened library gets another
@@ -695,4 +696,176 @@ fn settings_save_timing() {
         at(0.99),
         at(1.0)
     );
+}
+
+/// The scope's own template, or `None` while it follows (ook-reader's `own_template`).
+fn own_template(library: &Library, scope: PromptTemplateScope) -> Option<String> {
+    let view = library.prompt_template(scope).expect("read");
+    view.custom.then_some(view.text)
+}
+
+#[test]
+fn the_effective_prompt_template_is_the_default_when_nothing_is_set() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let (library, source, _) = library_with_source(&dir);
+    let book = library.add_from_path(&source, 1_000).expect("import");
+
+    assert_eq!(own_template(&library, PromptTemplateScope::Global), None);
+    assert_eq!(
+        library
+            .prompt_template(PromptTemplateScope::Book(book.id))
+            .unwrap()
+            .text,
+        DEFAULT_PROMPT_TEMPLATE
+    );
+}
+
+#[test]
+fn a_saved_global_prompt_template_is_effective_and_survives_reopening() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let (library, source, _) = library_with_source(&dir);
+    let book = library.add_from_path(&source, 1_000).expect("import");
+
+    library
+        .save_prompt_template(PromptTemplateScope::Global, "Explain {selection} from {title}")
+        .expect("save the global template");
+    assert_eq!(
+        library
+            .prompt_template(PromptTemplateScope::Book(book.id))
+            .unwrap()
+            .text,
+        "Explain {selection} from {title}"
+    );
+    drop(library);
+
+    let library = open(dir.path(), "b");
+    assert_eq!(
+        own_template(&library, PromptTemplateScope::Global).as_deref(),
+        Some("Explain {selection} from {title}")
+    );
+    assert_eq!(
+        library
+            .prompt_template(PromptTemplateScope::Book(book.id))
+            .unwrap()
+            .text,
+        "Explain {selection} from {title}"
+    );
+}
+
+#[test]
+fn saving_blank_or_default_text_leaves_the_global_prompt_template_not_set() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let (library, _, _) = library_with_source(&dir);
+    // The default with its trailing line break gone, as an editor may leave it: still the default.
+    let trimmed_default = DEFAULT_PROMPT_TEMPLATE.trim();
+
+    for not_a_template in ["", "  \n\t ", DEFAULT_PROMPT_TEMPLATE, trimmed_default] {
+        library
+            .save_prompt_template(PromptTemplateScope::Global, "Explain {selection}")
+            .expect("save a custom template");
+        library
+            .save_prompt_template(PromptTemplateScope::Global, not_a_template)
+            .expect("save text that is not a template");
+
+        assert_eq!(
+            own_template(&library, PromptTemplateScope::Global),
+            None,
+            "{not_a_template:?} should leave the global template not set"
+        );
+        assert_eq!(
+            library.prompt_template(PromptTemplateScope::Global).unwrap().text,
+            DEFAULT_PROMPT_TEMPLATE
+        );
+    }
+}
+
+#[test]
+fn resetting_the_global_prompt_template_returns_to_the_default() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let (library, _, _) = library_with_source(&dir);
+    library
+        .save_prompt_template(PromptTemplateScope::Global, "Explain {selection}")
+        .expect("save a custom template");
+
+    library
+        .reset_prompt_template(PromptTemplateScope::Global)
+        .expect("reset to default");
+
+    assert_eq!(
+        library.prompt_template(PromptTemplateScope::Global).unwrap(),
+        PromptTemplateView::default()
+    );
+}
+
+/// Ported from ook-reader: a book inherits the global template, so the global text (trimmed) or a
+/// blank one saved for the book means "follow", and it then follows later global edits.
+#[test]
+fn saving_blank_or_inherited_text_leaves_the_book_prompt_template_not_set() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let (library, source, _) = library_with_source(&dir);
+    let book = library.add_from_path(&source, 1_000).expect("import");
+    let scope = PromptTemplateScope::Book(book.id);
+
+    for not_a_template in ["", "  \n\t ", DEFAULT_PROMPT_TEMPLATE] {
+        library.save_prompt_template(scope, "Summarise {selection}").unwrap();
+        library.save_prompt_template(scope, not_a_template).unwrap();
+        assert_eq!(own_template(&library, scope), None, "{not_a_template:?}");
+    }
+
+    library
+        .save_prompt_template(PromptTemplateScope::Global, "Explain {selection}")
+        .unwrap();
+    library.save_prompt_template(scope, "Summarise {selection}").unwrap();
+    library.save_prompt_template(scope, "Explain {selection}\n").unwrap();
+    assert_eq!(own_template(&library, scope), None, "the global text again");
+
+    library
+        .save_prompt_template(PromptTemplateScope::Global, "Translate {selection}")
+        .unwrap();
+    assert_eq!(library.prompt_template(scope).unwrap().text, "Translate {selection}");
+}
+
+/// #248: a book's own template goes with the book (`ON DELETE CASCADE`), so nothing is left behind
+/// (#244's story 20), and the global template stays.
+#[test]
+fn deleting_a_book_drops_its_template() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let (library, source, _) = library_with_source(&dir);
+    let book = library.add_from_path(&source, 1_000).expect("import");
+    library
+        .save_prompt_template(PromptTemplateScope::Global, "Explain {selection}")
+        .unwrap();
+    library
+        .save_prompt_template(PromptTemplateScope::Book(book.id), "Summarise {selection}")
+        .unwrap();
+
+    assert!(library.remove(book.id).expect("remove book"));
+
+    assert_eq!(
+        library.db.prompt_template(PromptTemplateScope::Book(book.id)).unwrap(),
+        None
+    );
+    assert_eq!(
+        own_template(&library, PromptTemplateScope::Global).as_deref(),
+        Some("Explain {selection}")
+    );
+}
+
+/// Decision 2 on #244: with nothing picked the chat model is Luna, a pick the catalogue offers is
+/// kept, and one it no longer offers (a model an update removed) falls back to Luna.
+#[test]
+fn a_pick_the_catalogue_no_longer_offers_falls_back_to_the_default() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let library = open(dir.path(), "a");
+    assert_eq!(library.chat_model().unwrap(), ChatModel::luna(), "nothing picked");
+
+    library.save_chat_model(&ChatModel::luna()).unwrap();
+    assert_eq!(library.chat_model().unwrap(), ChatModel::luna(), "an offered pick");
+
+    let gone = ChatModel {
+        provider: Provider::OpenAi,
+        id: "gpt-5-retired".to_owned(),
+    };
+    library.save_chat_model(&gone).unwrap();
+    assert_eq!(library.chat_model().unwrap(), ChatModel::default(), "a removed model");
 }
