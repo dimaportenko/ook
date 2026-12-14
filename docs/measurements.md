@@ -1030,3 +1030,126 @@ corpus: 69 books, 4755 content documents (0 skipped) at 2 viewports in 83.0 s on
   - **Its settings row** was Sepia, 150 %, line height 1.50. A probe launch with the new `OOK_PROBE_DEFAULT_SETTINGS` saved the defaults through the app (Day, Publisher, 100 %, 1.40, 1.00, 70). No database was copied over the dev library's.
   - `com.dimaportenko.ook/`, the user's real library, wasn't touched.
 - **The Mac (`ook-walk-data`): not touched**, as #208 hasn't run yet. For #224 it needs `fixtures/images.epub` imported (the other four are books 11, 5, 12 and 16) and its settings reset to the defaults if #208 changed them.
+
+## Slice 10. AI keys, models and prompt templates
+
+Measured by an agent on 2026-12-14 for [#250](https://github.com/dimaportenko/ook/issues/250), against the budgets in [#244](https://github.com/dimaportenko/ook/issues/244) ("Budgets, each with its reading"). It's also rule 13's device re-measure after the Rune bump ([#245](https://github.com/dimaportenko/ook/issues/245), `54226f6` → `8aff10c`). All of it predates the user's walk ([#252](https://github.com/dimaportenko/ook/issues/252)). **One row is over: the app binary grew 671 KiB** against the spec's "it shouldn't grow" ([#274](https://github.com/dimaportenko/ook/issues/274)). Every timed row is within its budget. **The tree check found one gap:** on iOS a text field carries no text-field or secure role ([#275](https://github.com/dimaportenko/ook/issues/275), with a Rune draft, not posted). Only fake keys (`sk-test-0000`) were used. Each was forgotten in the same run, and none was printed or logged. The Mac's keychain wasn't touched.
+
+### iPhone
+
+- **Device:** iPhone 13 Pro (iPhone14,2), iOS 27.2.1, on USB and charging (the status bar's bolt). The user confirmed at least 5 GB free (noted on #250).
+- **Builds:**
+  - **Numbers:** Release, Xcode 27.2, built for `generic/platform=iOS`, a dev build (`OOK_DEV_BUILD=1`) with the tap probe (`OOK_PROBE`). It's `main` @ `91908fa` (every slice-10 ticket merged: #245–#249 and #253) with `probe-rust.patch`, the iOS half of `probe-slice7.patch`, `probe-slice8.patch`, `probe-slice9.patch` and the new `docs/agents/probe-slice10.patch`. Its stamp is `e60ee04`, the probe's local commit. None of the probe is committed.
+  - **First device check and the walk:** a clean Debug build of `91908fa`, signed with `-allowProvisioningUpdates DEVELOPMENT_TEAM=F2MP7G7FM5` (below).
+- **Rune pin:** `8aff10c`.
+- **Viewport:** portrait 390 × 844 pt at 3×.
+
+**Signing and the first launch without #239's workaround.** The first device build carried #246's entitlements file. It signed with no error and no Xcode repair, since the team profile already allows `F2MP7G7FM5.*`. The signed app holds `keychain-access-groups = [F2MP7G7FM5.com.dimaportenko.ook]` (`codesign -d --entitlements -`). The Debug build launched with `ook: 91908fa` and no crash. The phone's crash logs held six `Ook-*.ips` before it (the latest 2026-12-13 15:26) and six after; none was new. That launch migrated the dev library from v2 to v3 (its 15 books kept, the three new tables there). The database was copied off first (Ook not running) to `dev-library-backup-v2/` in the agent's session scratchpad. It's a copy for this session only, not kept anywhere durable.
+
+**Method.** Slice 9's: one-book probe libraries seeded on the Mac (pg1661, `fixtures/pg1661.epub`, at migration 3; one per run), a cold launch per run, and taps from the tap probe. What's new (`docs/agents/probe-slice10.patch`):
+
+- **Typing without a finger.** The tap probe's `k@ms` calls `insertText:` on the first responder, which is Rune's hidden `RuneTextInput`, as the keyboard does. A tap on a field focuses it first. `K@ms` types the fake key in one call, like a paste. Each prints `key-event abs=`. The key never reaches UIKit's keyboard, so predictions and the secure keyboard stay in the walk.
+- **The keychain is wrapped** in `ook-ios`: each call prints its account, `abs=` and its time on the worker, never a key. That counts launch's keychain calls.
+- **The key rows** print the section opening, each status's first view run (`ai-view … None` is the blank first frame), the Save/Forget handler and the answer being taken (`key-answer`, the wake). **The templates** print each edit, the view run that first holds each new length (the keystroke's frame), and the row write alone (`tpl-save us=`).
+- **"The first frame"** is the view run, then ≤ 8.3 ms to present, as before. For the keystroke, three Animation Hitches + Points of Interest traces also give Ook's presenting command buffer.
+- **Frames at rest** are counted with `q@` (main-thread wakeups), slice 8's method, in windows of 16 s from the input. That's 10 s for the caret blink, which never rests.
+
+**Tap points** (390 × 844 pt, from `devicectl` screenshots): Settings › **AI** (121, 158), below Reader theme (121, 113); in AI, the OpenAI key field (160, 218), its Save (344, 218), and with a key set, Forget (340, 218) (Save moves to (268, 218)); Gemini's field (160, 342) and Save (344, 342); Reset to default (311, 415); the global editor's last line (300, 594). In the panel: This book's Use global (287, 406) and the editor's last line (300, 602). A press to the right of the panel, (370, 300), is the scrim.
+
+#### Keys
+
+| Row (3 runs) | Reading | Budget |
+|---|---|---|
+| **Saving a key**: Save's release → the first view run showing *Key set* | **57.9 / 63.0 / 58.2 ms**: keychain write on the worker 12.0 / 14.6 / 14.7 ms; then the wake (write done → `poll` takes the answer) 44.7 / 47.8 / 42.4 ms; then the view run 0.1–0.3 ms. Present ≤ 8.3 ms later | < 250 ms: **pass** |
+| … **Forget** → *Not set* | **57.1 / 10.0 / 9.8 ms**: the keychain delete 55.6 / 4.4 / 4.9 ms, the wake 0.3 / 4.6 / 3.5 ms | < 250 ms: **pass** |
+| **The key status**: the section's first frame → the first frame showing the status | **24.0 / 24.0 / 24.0 ms**. The read alone (both rows' reads run in parallel): **2.9 / 3.1 / 2.9 ms**. The wake after it: 21.3–21.4 ms | < 250 ms: **pass** |
+| … the section's first frame isn't held back | the blank first frame is drawn 1.6 / 9.3 / 2.6 ms after the AI row's release, **before the read returns** (by 2.5 / 2.6 / 2.4 ms), so the status is blank, never a wrong *Not set* | **pass** |
+
+The keychain calls are a few ms; the time to *Key set* is the wake. After Save the answer waits 42–48 ms to be taken, against 0.3–4.6 ms after Forget. Save also lets go of the key field, so the iPhone's keyboard goes down meanwhile. Nothing else differs between the two, but the cause isn't confirmed. The status's 21 ms wake is just as steady. Neither is near a budget, and neither was investigated.
+
+#### Templates
+
+| Row | Reading | Budget |
+|---|---|---|
+| **A template keystroke**, the global editor (Settings › AI; 3 runs × 100 keys 700 ms apart): `insertText:` → the view run drawing the character | median **4.4 / 5.9 / 3.4 ms**, p95 5.9 / 8.3 / 5.9, max 12.8 / 8.5 / 6.2. Then ≤ 8.3 ms to present | record; flag > 2 frames (16.7 ms) |
+| … the book's editor (the panel; 3 runs × 30 keys) | median **5.7 / 6.9 / 9.4 ms**, max 6.5 / 7.6 / 10.0. Each run sits at its own offset from the display link | record; flag > 2 frames |
+| … Ook's presenting command buffer (Animation Hitches + Points of Interest: the global editor 20 and 15 keys, the panel 20) | **12.7–15.5 ms** (median 14.1), **7.9–11.3 ms** (median 10.3) and **10.3–12.4 ms** (median 11.7) after the key's signpost. Within 2 frames for all 55 | **not flagged** |
+| **The template save**: the row write (`Library::save_prompt_template`), 3 runs × 100 debounced saves in the global editor | median 562 / 579 / 605 µs, p95 634 / 662 / 690, **p99 668 / 677 / 720 µs**. The first save of each run is the slowest, 2.47 / 1.81 / 2.61 ms (the global row's first write after the open); the other 99 are all under 0.8 ms | p99 < 2 ms: **pass** |
+| … the book's editor, 3 runs × 30 saves | median 697 / 725 / 714 µs, max 2.29 / 0.84 / 0.91 ms (2.29 is run 1's first save) | p99 < 2 ms: **pass** (30 saves, so their p99 is their max; the 100-save reading is the global editor's) |
+
+**The present, measured another way.** The Animation Hitches trace's frame lifetimes are the system's, compositor included. A key's frame leaves the screen pipeline 25–46 ms after the key (median 29.6 ms, 15 keys). That's not Ook's alone, and earlier slices read the first frame at Ook's own command buffer, as above.
+
+**A hitch when an editor takes focus.** Each keystroke trace shows one hitch, "Potentially expensive app update(s)", of **91.7 ms** (the global editor) and **100.0 ms** (the panel's), 116–131 ms after the tap that focuses the editor, as the keyboard rises. No other hitch shows (an 8.3 ms one in the panel's trace, and the launch's). No row budgets focusing a field, and the cause wasn't isolated. The candidates are UIKit's keyboard setup in the app's process, Rune's text input becoming first responder, and the keyboard-inset relayout. The walk (#252, steps 8, 10 and 11) judges the keyboard rising by finger.
+
+#### Frames
+
+| Row (3 runs; `q@` windows from the input) | Reading | Budget |
+|---|---|---|
+| Settings › AI, no field focused (from the AI row's tap, status read included) | last wakeup **514.5 / 514.5 / 524.2 ms**, then 0 to 16 s | 0 / 0: **pass** |
+| … after a Save has landed (from Save's tap: the keyboard goes down) | last **610.2 / 609.4 / 602.6 ms**, then 0 | 0 / 0: **pass** |
+| … after Forget | last **219.7 / 168.9 / 179.0 ms**, then 0 | 0 / 0: **pass** |
+| The global editor focused, after its debounced save (the keyboard up, 10 s) | **only the caret's blink**: a burst of 11–14 wakeups over 77–93 ms every 500 ms, 246 / 247 / 254 in 10 s, nothing between. In the trace the blink presents **1 frame per 500 ms (2 frames/s)**; its other wakeups don't draw | record; flag anything besides the blink: **not flagged** |
+| … then a tap outside the editor (it blurs; the keyboard goes down) | last **1015.9 / 1019.3 / 1024.8 ms**, then 0 to 16 s | 0 / 0: **pass** |
+| The panel open with its This book group, no field focused | last **579.5 / 589.0 / 583.4 ms**, then 0 | 0 / 0: **pass** (slice 8: 564.5–580.4) |
+| … its editor focused, after a debounced save | the blink only, as above (261 / 252 / 250 in 10 s; 2 presented frames/s in the trace) | **not flagged** |
+| … then a press on the scrim (the panel closes, the edit saved, the keyboard down) | last **1024.9 / 1034.4 / 1029.4 ms**, then 0. **No turn** in any run | 0 / 0: **pass** |
+| **Rule 13 after the bump** (`8aff10c`): a still page, from the cover tap that opens pg1661 sp 3 | last **510.9 / 524.2 / 523.6 ms**, then 0 | 0 / 0: **pass** |
+| … after an edge tap's turn (375, 422) | last **1182.3 / 1171.7 / 1194.3 ms** (the 0.5 s wait, then the slide), then 0 | 0 / 0: **pass** |
+| … the library (after Close) | last **183.6 / 189.7 / 179.0 ms**, then 0 | 0 / 0: **pass** |
+| … the panel | the row above: 0 after 579–589 ms | 0 / 0: **pass** |
+| … the Settings screen (the list) | last **168.9 / 158.2 / 164.2 ms**, then 0 | 0 / 0: **pass** (slice 8: 157.3–167.5) |
+
+No window showed slice 9's post-idle burst near 10 s (anomalyco/rune#6695). A 16 s window would have caught it.
+
+#### Launch and size
+
+| Row | Reading | Budget |
+|---|---|---|
+| **Cold launch** (App Launch traces: process start → Foreground-Active, a one-book probe library, the probe inert) | **111.2 / 110.7 / 111.3 ms**. `sceneWillConnectTo` 41.6 / 40.1 / 40.9 ms; system interface init 23.0 / 24.7 / 21.0; initial frame rendering 3.7–3.8 | < 1 s: **pass** (slice 8 after: 114.8–125.6 ms) |
+| **Keychain calls at launch** | **0** in three `--console` launches to the library, and 0 in the three rule-13 runs, which open a book, the panel, the library and the Settings screen. The first calls come when Settings › AI opens: one read per provider | 0: **pass** |
+| **The app binary** (clean Release builds, no probe) | `d22a149` (before the slice) 58,326,000 B → `97b3eb4` (the Rune bump) 58,580,544 B (**+248.6 KiB**) → `1db6f54` (keys, templates, the panel) 58,945,232 B (**+356.1 KiB**) → `91908fa` (`ook-ai`'s notices, Gemini) 59,013,152 B (**+66.3 KiB**). The slice: **+687,152 B (+671.0 KiB, +1.18 %)**. The `.app`: 58,468 → 59,208 KB | "shouldn't grow": **over** ([#274](https://github.com/dimaportenko/ook/issues/274)) |
+
+**What grew.** `ook-ai` isn't linked, as the spec assumed. In the `91908fa` binary "reqwest" and "rustls" appear only as lines of the notices text, and at `1db6f54` not at all. `__TEXT,__text` (code) grew 409,780 B and the first `__TEXT,__const` 91,168 B. The notices' share: `crates/ook-ui/NOTICES.txt` went from 366,290 to 435,767 B (+69,477 B) in #247, compiled in with `include_str!`. #260 hadn't landed, so it's in the size, and it accounts for nearly all of `1db6f54` → `91908fa` (+67,920 B, Gemini's code included). The rest is Rune's bump and the slice's own code. #274 asks the user to accept them or say what to shrink.
+
+**Traces.** Three App Launch traces (25, 31 and 36 MB on the Mac) and three Animation Hitches + Points of Interest traces (97, 113 and 83 MB). One at a time, each deleted after export.
+
+### Accessibility: the iOS tree
+
+#244 asked for the tree in the simulator, since the user won't turn VoiceOver on on the phone. It was also read on the phone with Rune's accessibility host forced on. Both come from the tap probe's `a@` (RuneView's `accessibilityElements`; label, value, hint, traits). Traits: 1 button, 257 button + not enabled (VoiceOver's "dimmed"), 64 static text, 65536 header.
+
+- **Simulator:** `Ook iPhone 16 Pro`, iOS 27.2, a signed Debug build of the probe tree (`91908fa` + the patches), on a probe library in its container. The simulator was shut down afterwards.
+- **Phone:** the Release probe build, "accessibility host on, VoiceOver off".
+
+| Check | Result (simulator and phone alike) |
+|---|---|
+| The key field: label, status, no value | label **"OpenAI API key"** ("Gemini API key"); the status in the hint: "Not set. Paste your key", then "Key set. Replace key"; **no value**, also with `sk-test-0000` typed and not yet saved. The status is its own element too ("Not set" / "Key set", static text). **Pass** |
+| … a secure text field | **traits 0**: no text-field role, nothing secure. Rune's iOS bridge gives every text input `UIAccessibilityTraitNone` (`uikit_traits`, `a11y/ios.rs` at `8aff10c`). Whether VoiceOver still announces "text field" wasn't heard. **Gap: [#275](https://github.com/dimaportenko/ook/issues/275)**, with a Rune draft (searched first, not posted) |
+| Each editor: label and status | "Global prompt template", hint "Default" → "Custom"; "Book prompt template", hint "Following global" → "Custom template". The value is the text. The status rows are their own elements. The hint lines are labels. **Pass** (role as above) |
+| Every button labelled; disabled reads as dimmed | Back to settings, Save, Forget, Reset to default, Use global; the panel's steppers and pickers as in slice 8. Save while the field is empty, Save once a key is set, Reset to default while *Default* and Use global while *Following global* all have 257 (not enabled). Save turns to 1 with a key typed, and Forget is 1 (enabled while no call is in flight). Reset to default and Use global once custom weren't read: with the keyboard up their rows were scrolled out of the list (below). **Pass** for what was read |
+| Order | the AI heading, then OpenAI (heading, status, field, Save/Forget, note), Gemini (heading, status, field, Save), Prompt template (heading, status, Reset to default, editor, hint). This book: heading, status, Use global, editor, hint, after Line length. **Pass** |
+
+With the keyboard up in the panel, the editor scrolls into view and the elements scrolled out (the This book status and Use global) leave the list. In the simulator the page's paragraphs stay in the list while the panel is open (slice 8's behaviour, outside this slice).
+
+**The simulator keychain round trip (#244's by-hand split):** with the fake key typed, Save → *Key set* (the write took 3.5 ms in the simulator). Then a cold relaunch → AI reads *Key set*, and Forget → *Not set*. No key text appears anywhere in the run's output (`grep sk-test`: 0). **Pass.** `live_keychain_round_trip` on the Mac wasn't re-run: this round doesn't touch the Mac's keychain. #257 ran it against a throwaway service.
+
+### macOS
+
+No device-style rows for the Mac in #244, and no new `just perf` rows. `--snap` frame stats for the walk's PNGs (a clean debug build of `91908fa`): `at-rest frames 0` for `settings-ai` at 900 × 700 and 390 × 844, and for `library-book-panel` under Day, Sepia, Night and with a custom book template. `just perf` and `just corpus` weren't run: slice 10 touches neither layout nor rasterizing.
+
+### The walk's setup
+
+- **The phone:**
+  - The probe libraries (`com.dimaportenko.ook.dev/probe`) were removed with an `OOK_PROBE_CLEAN` launch.
+  - A clean **Debug** build of `91908fa` was installed over the app. It prints `ook: 91908fa` (no `-dirty`), and Ook was left not running. Nothing was uninstalled.
+  - Both key rows read *Not set*: every fake key was forgotten in its run.
+  - **The dev library** is at v3 and holds the walk's two books already, pg1661 (two copies) and *The Time Machine*, so nothing was imported. Its settings row was Sepia, 150 %, line height 1.50. A probe launch with `OOK_PROBE_DEFAULT_SETTINGS` saved the defaults through the app (Day, Publisher, 100 %, 1.40, 1.00, 70). No book has its own template.
+  - `com.dimaportenko.ook/`, the user's real library, wasn't touched (its files are still dated 2026-12-09).
+- **The Mac (`ook-walk-data`): not touched.** It's at v2. It holds `The Adventures of Sherlock Holmes` (books 1 and 11) and *The Time Machine* (book 4), with its settings at the defaults. For #252 it needs:
+  - the first open by the walk's build (`just walk 91908fa --library`), which migrates it to v3;
+  - then one book's own template, so the walk sees both states. Either the panel (open *The Time Machine*, Aa, type in This book), or with no `ook-macos` running, `sqlite3 ../ook-walk-data/library.sqlite3 "INSERT INTO book_prompt_templates (book_id, template) VALUES (4, 'Explain {selection} from {title} in plain English.')"`.
+- **Snaps** (`assets/issue-250`, at `91908fa`): [Settings › AI, wide](https://github.com/dimaportenko/ook/blob/assets/issue-250/settings-ai-wide.png), [narrow](https://github.com/dimaportenko/ook/blob/assets/issue-250/settings-ai-narrow.png); the panel under [Day](https://github.com/dimaportenko/ook/blob/assets/issue-250/panel-day.png), [Sepia](https://github.com/dimaportenko/ook/blob/assets/issue-250/panel-sepia.png), [Night](https://github.com/dimaportenko/ook/blob/assets/issue-250/panel-night.png), and [with a custom book template](https://github.com/dimaportenko/ook/blob/assets/issue-250/panel-custom.png).
+
+**Not measured:**
+- Real VoiceOver on the phone (#243). The tree rows are labelled with how they were read.
+- A real finger, the secure keyboard, predictions, CJK input and dictation: `insertText:` skips the keyboard. These are #252's steps 8–11.
+- The Mac's keychain and its prompt: #252 steps 2–4.
