@@ -480,45 +480,83 @@ The user walks (#252):
 
 **Platforms:** macOS, iOS. **Depends on:** 9, 10.
 
-**Scope**: the rest of [Decide the selection → chat flow](https://github.com/dimaportenko/ook/issues/19), wired as [Survey async streaming inside Rune's event loop](https://github.com/dimaportenko/ook/issues/16) describes.
-- Start with the canned-SSE frame-count check from #16, which becomes the fake `ChatProvider`.
-- tokio runs on its own threads. Results come back over a channel, then the `Waker`, then `poll`. `ook-ui`'s bridge coalesces wakes to ~30 Hz and wakes only on real deltas.
-- The **Ask AI** chrome button takes the passage (capped at 4,000 chars), clears the selection, opens the sheet and sends. With no selection it opens an empty chat. If the panel is already open, the passage goes in as another turn.
-- `render` (`ook_ai::prompt::render`, as #244 names it) fills `{title}`, `{author}`, `{chapter}` and `{selection}` (block-quoted, and appended if the template doesn't use it).
-- The sheet:
-  - macOS: a right-edge sheet `min(42rem, window)` wide over a dimmed backdrop
-  - iOS: full width with safe-area padding; a swipe right closes it, and the input follows `Cx::keyboard_inset()`
-- Streaming: a "Thinking…" placeholder, then `rune_kit::Markdown` (streaming and selectable). **Stop** keeps the partial reply. An error shows as one inline line. Follow-ups send the full history.
-- Links in a reply open only through ook-reader's `safe_href` rule, moved here from `chat/markdown` (not ported in slice 10, #244 decision 8): which schemes a reply's link may open, with its tests, applied to `rune_kit::Markdown`'s link opening.
+**Scope.** Spec: [#264](https://github.com/dimaportenko/ook/issues/264). It covers the rest of [Decide the selection → chat flow](https://github.com/dimaportenko/ook/issues/19), as amended by #24, wired as [Survey async streaming inside Rune's event loop](https://github.com/dimaportenko/ook/issues/16) describes, with #259 folded in. Its tickets are #265, #266, #259, #267–#272:
+- #266 (the tracer) and #259 start at once;
+- #265 (the Rune bump) starts its code at once, and does its phone step once #250 frees the phone;
+- #268 follows #266;
+- #267 follows #265, #266 and #259;
+- #269 and #270 in parallel after #267;
+- then #271 (after #260 too), then #272.
+
+The order is sequential from #267 on. The user accepted the spec's 12 decisions as recommended; each is marked below.
+
+- **Rune bump (#265):** to `dev`, which picks up rune#6972 (the late iOS `wake_at`, rune#6966, #241) and the Markdown fixes rune#6981 and rune#7070. It re-measures #241's edge tap on the phone, and updates the late-wake docs to say "fixed" or "still open", whichever the re-measurement shows. It doesn't block the tracer, which draws plain text, but it blocks the first ticket that renders Markdown (#267).
+- **The tracer (#266):** a real streamed reply on screen as early as possible.
+  - `ook-ui` links `ook-ai`.
+  - One current-thread tokio runtime on its own thread, built at the first send, never at launch.
+  - One task per reply, aborted by Stop, Reset or closing the panel or the book, with a generation number so late pieces are dropped.
+  - The task wakes the app only when the inbox goes from empty to not empty. `poll` drains it at most every 1/30 s on a keyed wake (Rune's frame clock), and returns `true` only on a change.
+  - The fake is a **scripted provider** (`ook-ai`'s `testing` feature): it replays recorded transcripts through the real `read_stream`, with chunks released by the test.
+  - The key is read in the send's task (`provider_for`), never on the UI thread or at launch.
+- **Ask AI** in the chrome, trailing, after the ToC button.
+  - With a selection, it takes the passage (`TextSelection::text()`, capped at 4,000 chars by `render`), clears the selection, opens the panel and sends.
+  - With no selection it opens an empty chat.
+  - The panel is modal (decision 3), so it's only reached with the panel open by VoiceOver or keyboard focus: idle, the passage goes in as another message; while a reply streams, as a draft.
+  - **Ask AI is also the selection menu's fourth item** on both platforms (decision 1): Rune's `El::selection_menu`, rune#6830, made it possible (#268).
+- `render` (`ook_ai::prompt::render`) fills `{title}`, `{author}`, `{chapter}` (the ToC label) and `{selection}` (block-quoted, and appended if the template doesn't use it), from the book's template through the book → global → default fallback.
+- **The chat panel** is our own surface on both platforms (decision 2), since `rune_kit::Sheet` has no side presentation (a Rune gap is drafted on the spec):
+  - macOS: a right-edge panel `min(42rem, window)` wide over a dimmed scrim;
+  - iOS (and narrow windows): full width inside the safe area, a swipe right closes it, and the composer sits above `Cx::keyboard_inset()`.
+
+  Close, Escape (unless composing) and the scrim close it.
+- **Streaming:**
+  - a static "Thinking…", then `rune_kit::Markdown` (the `markdown` feature only: plain monospace code, decision 5; streaming and selectable; no reveal fade and no spinner, decision 4; images as alt text, never fetched);
+  - the panel follows the end unless you've scrolled up (decision 9);
+  - **Stop** keeps the partial reply, and so does an error after text (#259, decision 6);
+  - an error shows as one short inline line, with the provider's own message, never the raw body (decision 7);
+  - follow-ups send the full history;
+  - **Reset** clears the chat (ook-reader's, decision 11);
+  - a 10 s connect timeout and, if reqwest offers it, a 60 s idle-read timeout, with no total-request timeout (decision 8);
+  - nothing of a chat (messages, passages, replies, `ChatError`) is ever logged (an ADR-0007 addendum).
+- Links in a reply open only through ook-reader's `safe_href` rule (`http`, `https`, `mailto`), moved here from `chat/markdown` (not ported in slice 10, #244 decision 8), including Rune's own Open Link menu item (#270).
 - Input: Enter sends, Shift+Enter adds a newline, and Enter during IME composition doesn't send.
-- The model picker, grouped by provider, is saved; if the saved model is gone, it falls back to the first offered one. With a key missing, the panel says "Add your {provider} key in settings to chat."
-- One chat lives in memory, and closing the panel ends it.
+- **The model picker** (`Select::grouped`, by provider) is saved. If the saved model is gone, it falls back to the default, Luna (#244 decision 2).
+  - With a key missing, the panel says "Add your {provider} key in settings to chat."
+  - The key's status is read off the UI thread when the panel opens and when the model changes, never at launch (ADR-0007, #269).
+- One chat lives in memory, and closing the panel ends it. Its entries are **messages** (a **page turn** is navigation).
 
 **Tests:**
-- Headless (fake `ChatProvider`):
-  - `ask_ai_takes_and_clears_passage`
-  - `ask_ai_without_selection_opens_empty_chat`
-  - `ask_ai_with_open_panel_adds_turn`
-  - `stream_appends_and_settles`
-  - `stop_keeps_partial`
-  - `error_shows_inline`
-  - `follow_up_sends_history`
-  - `enter_shift_enter_and_ime`
-  - `missing_key_message`
-  - `wakes_coalesced_to_30hz`
-  - `no_frames_at_rest_after_stream`
-- Ported: the `ask_message` and prompt-rendering tests.
+- Headless, with the scripted provider:
+  - `ask_ai_takes_and_clears_passage`, `ask_ai_without_selection_opens_empty_chat`, `ask_ai_with_open_panel_adds_message`, `selection_menu_offers_ask_ai`;
+  - `stream_appends_and_settles`, `stop_keeps_partial`, `error_shows_inline`, `error_after_text_keeps_the_partial`, `follow_up_sends_history`;
+  - `enter_shift_enter_and_ime`, `missing_key_message`;
+  - `wakes_coalesced_to_30hz`, `no_frames_at_rest_after_stream`, `launch_starts_no_chat_runtime`, `late_deltas_after_stop_are_dropped`;
+  - `tap_on_scrim_closes_chat_without_turning`, `turn_keys_never_turn_with_chat_open`, `swipe_right_closes_chat`;
+  - `an_unsafe_reply_link_opens_nothing`;
+  - plus the spec's per-ticket sets.
+- `ook-ai`: #259's transcripts (the expected names `openai/error.sse` and `gemini/error.sse`, the latter from #259's comment) and the dropped-connection replay.
+- a11y goldens: `a11y/chat_panel.json` (new), `a11y/book_page.json` (updated).
+- Ported: the `ask_message`, `sends` and `safe_href` tests.
 
-**By hand:**
-- Run the live smoke tests locally for both providers.
-- macOS: a real streamed reply renders code fences.
-- iOS device:
-  - chat streaming presents **≤ 30 fps** (Instruments)
-  - **marked text** (CJK) and dictation in the chat input
-  - the keyboard never covers the input
-  - VoiceOver reads the reply
-  - frames at rest hold after the stream ends
-  - record the Power Profiler figure for a 60 s streamed reply
+**By hand.**
+
+An agent (#271) measures on the iPhone, against the spec's budgets, with a probe build's scripted replies (never the network, never a key):
+- Ask AI to the panel within 2 frames;
+- a piece to the screen within 1/30 s + 1 frame (p95);
+- **≤ 30 fps** while a reply streams;
+- the frame's cost on a long Markdown reply (p95 ≤ 8 ms);
+- 0 frames at rest with the panel idle, after a reply, after Stop and after an error, and none while waiting for the first piece;
+- a cold launch under 1 s with no keychain read and no chat runtime;
+- the Power Profiler figure for a 60 s reply;
+- the binary's growth, after #260;
+- rule 13's frames at rest at the new pin.
+
+The agent also checks the iOS accessibility tree and the panel (swipe, keyboard) in the simulator.
+
+The user walks (#272):
+- macOS: a real streamed reply from a passage; a follow-up, Stop, Reset; Ask AI from the right-click menu; Gemini; a wrong key and no network each give one short error line; VoiceOver by ear over the panel (on the Mac only, not the phone);
+- iOS device: a real reply from the chrome and from the edit menu; the keyboard never covers the composer; **marked text** (CJK) and dictation; the swipe right; a reply across locking the phone;
+- `just smoke` with their own keys, rule 13's re-checks after the bump, and the chat side by side with ook-reader's (decision 12).
 
 ---
 
@@ -581,14 +619,15 @@ Consolidated from the map's Out of scope section and this ticket. Each is a cand
 - Saved chats, chat history, highlights and annotations, chats tied to anchors.
 - Copy, retry and regenerate on replies. A prompt-template list or picker.
 - A custom OpenAI-compatible endpoint (a base URL and a free-form model id, for OpenRouter or a local server) and fetching a provider's model list. ook-reader's OpenCode Zen provider tried this and was removed (#244, decision 1).
-- An "Ask AI" item in the iOS native edit menu (needs a Rune feature).
+- A non-modal chat panel on the Mac, to keep selecting and asking while a chat is open (#264, decision 3).
+- Syntax-coloured code in replies (`rune-kit`'s `syntax` lexers; #264, decision 5).
 
 **Platforms and accessibility**
 - Linux and Android apps. The platform-free crates are tested on Linux in CI; that's all.
 - Dynamic Type in the chrome, iPad multi-window, Mac Catalyst.
 - Tab-focusing links and keyboard-only link following (Tab to a link, Return). VoiceOver follows links (slice 9); links stay out of the Tab order so Space stays a turn key and no caret blinks (#84).
 - Continuous VoiceOver "read all" across page turns (needs a Rune iOS-bridge change or a host wrapper, plus a macOS sentinel).
-- Our own iOS selection handles and a Copy · Ask AI callout (replaced by Rune's).
+- Our own iOS selection handles and ook-reader's Copy · Ask AI callout (replaced by Rune's handles and edit menu).
 - A thermal 60 Hz cap, an 80 Hz ProMotion floor, and host signposts (dropped by #24).
 
 **Testing**

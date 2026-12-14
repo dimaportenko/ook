@@ -103,7 +103,7 @@ The macOS **gesture** that moves the window from its top band. It is never also 
 _Avoid_: Titlebar drag
 
 **Surface**:
-Anything drawn over or beside the **page** that takes every press on its own area: the **chrome**, the ToC popover, the **reading settings panel**, selection handles, and a sheet. (The macOS window move band is not a surface: it stays the native titlebar drag, and a press during which the window moved is cancelled.) A press on a surface is never a page **gesture**.
+Anything drawn over or beside the **page** that takes every press on its own area: the **chrome**, the ToC popover, the **reading settings panel**, selection handles, and the **chat panel**. (The macOS window move band is not a surface: it stays the native titlebar drag, and a press during which the window moved is cancelled.) A press on a surface is never a page **gesture**.
 _Avoid_: Overlay, layer, modal
 
 **Chrome**:
@@ -193,5 +193,13 @@ The reader's secret for one **provider**. It's kept only in the platform keychai
 _Avoid_: Token, secret, credential (Rune's word for its store's entries)
 
 **Chat**:
-One conversation with a model about one or more **passages**. It lasts only while the chat panel is open. Closing the panel ends it, and there's no chat history.
+One conversation with a model about one or more **passages**, made of **messages**. It lasts only while the **chat panel** is open. Closing the panel ends it, and there's no chat history.
 _Avoid_: Thread, session, conversation history
+
+**Chat panel**:
+The **surface** a **chat** lives in, opened by Ask AI: on the Mac a panel on the right over a dimmed book, on the iPhone the full width, closed by a swipe right. It's modal: the book under it takes no input, and closing it ends the chat (#264).
+_Avoid_: Drawer, sheet, sidebar
+
+**Message**:
+One entry of a **chat**: the reader's (a **passage** in its **prompt template**, or a follow-up) or the model's reply. A reply streams in, and Stop or an error keeps what came.
+_Avoid_: Turn (a **page turn** is navigation), bubble, post
