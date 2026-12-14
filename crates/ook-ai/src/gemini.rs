@@ -7,8 +7,8 @@
 //! what reads it (`stream::read_response`, `stream::read_stream`), and [`event`] reads one
 //! payload. Tests replay recorded transcripts (`tests/transcripts/gemini/*.sse`). Gemini sends no
 //! `[DONE]`: the reply ends with the body. The only lines no test reaches are `stream`'s `send()`
-//! and the chunk loop over a live socket: `just smoke gemini` (`live_gemini_streams_through_the_trait`,
-//! with `GEMINI_API_KEY`) covers those by hand.
+//! and the chunk loop over a live socket: `just smoke gemini`
+//! (`live_gemini_streams_through_the_trait`, with `GEMINI_API_KEY`) covers those by hand.
 
 use reqwest::header::HeaderValue;
 use serde::{Deserialize, Serialize};
@@ -118,7 +118,8 @@ fn text_of(response: GenerateResponse) -> String {
 
 /// What one streamGenerateContent payload means: its text, or nothing (a closing chunk with an
 /// empty part, a blocked prompt, a candidate stopped with no content). ook-reader passed an empty
-/// piece on as text; here it's nothing, as `Progress::Text` is never empty.
+/// piece on as text; here it's nothing, as `Progress::Text` is never empty. Thought parts would be
+/// joined as text too, harmless because `includeThoughts` is never sent.
 pub(crate) fn event(payload: &str) -> Result<Event, serde_json::Error> {
     let text = text_of(serde_json::from_str(payload)?);
     Ok(if text.is_empty() {

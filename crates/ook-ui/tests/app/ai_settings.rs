@@ -1,7 +1,7 @@
 //! Settings › AI (#246, slice 10's tracer): the OpenAI key row, and Gemini's after it (#253). The
 //! key goes into the store the app is given (`Services::secrets`: `Memory` here, the keychain in
-//! the apps) off the UI thread, and the status says where it stands without ever showing it. Input goes in as the platform
-//! sends it: typing as key events, ⌘V as `Command('v')` answered from a clipboard, a click on
+//! the apps) off the UI thread, and the status says where it stands without ever showing it.
+//! Input goes in as the platform sends it: typing as key events, ⌘V as `Command('v')` answered from a clipboard, a click on
 //! the Mac and a finger on the phone. What's asserted is what the reader sees (the status, the
 //! field, the tree) and what the store holds.
 
@@ -408,7 +408,7 @@ fn a11y_settings_ai() {
     );
 }
 
-/// A store whose writes wait until [`WriteGated::open`], counting its reads: for "the section
+/// A store whose OpenAI writes wait until [`WriteGated::open`], counting its reads: for "the section
 /// is opened again while a Save is still being written".
 #[derive(Default)]
 struct WriteGated {
@@ -434,9 +434,12 @@ impl SecretStore for WriteGated {
         self.inner.get(name)
     }
 
+    /// Only OpenAI's writes wait: Gemini's go straight through (`the_two_key_rows_…`).
     fn set(&self, name: &str, value: &str) -> Result<(), SecretError> {
-        let open = self.open.lock().unwrap();
-        drop(self.opened.wait_while(open, |open| !*open).unwrap());
+        if name == ACCOUNT {
+            let open = self.open.lock().unwrap();
+            drop(self.opened.wait_while(open, |open| !*open).unwrap());
+        }
         self.inner.set(name, value)
     }
 
@@ -480,6 +483,58 @@ fn reopening_ai_while_saving_waits_for_the_save() {
     assert_eq!(stored(store.as_ref()).as_deref(), Some("sk-test"));
     assert_eq!(testing::key_status(&rt), Some("Key set"));
     assert!(on_screen(&rt, "openai-key-forget"));
+}
+
+/// Runs frames until `done`, for a store call the test's own store is holding the other row's
+/// beside (`settle` would wait on that one). Gives up after 5 s.
+fn frames_until(rt: &mut Rt, what: &str, done: impl Fn(&Rt) -> bool) {
+    let start = std::time::Instant::now();
+    while !done(rt) {
+        assert!(start.elapsed() < std::time::Duration::from_secs(5), "waited for {what}");
+        rt.frame(0.0);
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+}
+
+/// The two key rows are independent while a call is in flight: with OpenAI's Save still being
+/// written, Gemini's Save and Forget stay enabled and go through, its status lands, and OpenAI's
+/// status doesn't move (it isn't *Key set*) until its own write is released.
+#[test]
+fn the_two_key_rows_are_independent_while_a_call_is_in_flight() {
+    let library = TestLibrary::new();
+    let store = Arc::new(WriteGated::default());
+    let mut rt = mac_over(over(&library, store.clone()));
+    open_ai(&mut rt, click);
+    type_key(&mut rt, "sk-test");
+    let field = centre_of(&rt, "gemini-key-field");
+    click(&mut rt, field);
+    typed(&mut rt, "AIza-test");
+    let gemini = |rt: &Rt| testing::provider_key_status(rt, Provider::Gemini);
+    let openai = |rt: &Rt| testing::provider_key_status(rt, Provider::OpenAi);
+
+    let save = centre_of(&rt, "openai-key-save");
+    click_now(&mut rt, save);
+    assert!(disabled(&rt, "openai-key-save"), "OpenAI's Save waits for its write");
+    assert!(!disabled(&rt, "gemini-key-save"), "Gemini's Save stays enabled");
+    let save = centre_of(&rt, "gemini-key-save");
+    click_now(&mut rt, save);
+    frames_until(&mut rt, "Gemini's Save", |rt| gemini(rt) == Some("Key set"));
+    assert_eq!(store.get(GEMINI_ACCOUNT).unwrap().as_deref(), Some("AIza-test"));
+    assert_eq!(stored(store.as_ref()), None, "OpenAI's write is still held");
+    assert_eq!(openai(&rt), Some("Not set"), "OpenAI's status hasn't moved");
+    assert!(disabled(&rt, "openai-key-save"));
+
+    assert!(!disabled(&rt, "gemini-key-forget"), "Gemini's Forget stays enabled");
+    let forget = centre_of(&rt, "gemini-key-forget");
+    click_now(&mut rt, forget);
+    frames_until(&mut rt, "Gemini's Forget", |rt| gemini(rt) == Some("Not set"));
+    assert_eq!(store.get(GEMINI_ACCOUNT).unwrap(), None);
+    assert_eq!(openai(&rt), Some("Not set"), "still waiting on its own write");
+
+    store.open();
+    settle(&mut rt);
+    assert_eq!(stored(store.as_ref()).as_deref(), Some("sk-test"));
+    assert_eq!((openai(&rt), gemini(&rt)), (Some("Key set"), Some("Not set")));
 }
 
 /// A store whose first write fails, as a keychain prompt answered Deny does; the rest work.

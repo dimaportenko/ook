@@ -1,7 +1,7 @@
 //! The chat's side of the AI (slice 10, #247, #253): the wire formats of OpenAI's
-//! chat/completions ([`Completions`]) and Gemini's streamGenerateContent ([`Gemini`]), the [`ChatProvider`] trait every provider streams through, which provider a
-//! chat model needs ([`provider_for`]), the question a passage becomes ([`prompt::render`]) and the
-//! chat's state ([`chat::Conversation`]). Rune-free: `ook-ui` links it in slice 11.
+//! chat/completions ([`Completions`]) and Gemini's streamGenerateContent ([`Gemini`]), the [`ChatProvider`] trait every provider streams
+//! through, which provider a chat model needs ([`provider_for`]), the question a passage becomes
+//! ([`prompt::render`]) and the chat's state ([`chat::Conversation`]). Rune-free: `ook-ui` links it in slice 11.
 //!
 //! The library data these build on (`Provider`, `ChatModel`, the default template) lives in
 //! `ook_core::ai`, and the keys in `ook_core::secrets` (ADR-0007).

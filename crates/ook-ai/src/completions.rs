@@ -5,9 +5,9 @@
 //! The HTTP call ([`Completions::stream`]) is split from what reads it: `stream::read_response`
 //! checks the status, then `stream::read_stream` turns the body's chunks into progress and a
 //! reply, each payload read by [`event`]. Tests replay recorded transcripts
-//! (`tests/transcripts/openai/*.sse`) through both, so no test touches the network. The only lines they can't reach are `stream`'s `send()` and the chunk loop over a live
-//! socket: `just smoke` (`live_openai_streams_through_the_trait`, with `OPENAI_API_KEY`) covers
-//! those by hand.
+//! (`tests/transcripts/openai/*.sse`) through both, so no test touches the network. The only lines
+//! they can't reach are `stream`'s `send()` and the chunk loop over a live socket: `just smoke
+//! openai` (`live_openai_streams_through_the_trait`, with `OPENAI_API_KEY`) covers those by hand.
 
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;

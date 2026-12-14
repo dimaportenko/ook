@@ -39,6 +39,7 @@ stress package target test runs="1000" jobs="16":
 # `check` or CI. `OPENAI_API_KEY=… GEMINI_API_KEY=… just smoke` runs every provider's (a provider
 # whose key isn't set fails its test); `GEMINI_API_KEY=… just smoke gemini` runs one.
 smoke provider="":
+    @case "{{provider}}" in ""|openai|gemini) ;; *) echo "smoke: provider must be openai or gemini, not '{{provider}}'" >&2; exit 1;; esac
     cargo test -p ook-ai -- --ignored live_{{provider}}
 
 # Rewrite every PNG and JSON golden from the current output. Review the diff before committing.
