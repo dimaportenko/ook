@@ -599,6 +599,47 @@ fn composer_stays_above_the_keyboard() {
     assert!((end - at).abs() < 1.0, "the end went out of view: {at} of {end}");
 }
 
+/// On the phone a sideways swipe on a code block wider than the panel scrolls the block, and the
+/// panel stays open (Rune's inner scroll takes its own axis before the panel's claim).
+#[test]
+fn swipe_on_a_wide_code_block_scrolls_it() {
+    let script = reply_of(&[
+        "```\n",
+        "let a_long_line_of_code = [\"wider\", \"than\", \"the\", \"phone\", \"is\", \"wide\", \"by\", \"far\"];\n",
+        "```\n",
+    ]);
+    let mut rt = phone_with(keyed(), [script.clone()]);
+    let ask_ai = centre_of(&rt, "chrome-ask-ai");
+    tap(&mut rt, ask_ai);
+    let composer = centre_of(&rt, "chat-composer");
+    tap(&mut rt, composer);
+    ask(&mut rt, "Some code");
+    script.release_all();
+    testing::take_reply(&mut rt, &script);
+    blur(&mut rt);
+    let code = box_of(&rt, "chat-message-1-text", "code", "");
+    let at = ((code[0] + code[2] / 2.0) as f32, (code[1] + code[3] / 2.0) as f32);
+    let line =
+        "let a_long_line_of_code = [\"wider\", \"than\", \"the\", \"phone\", \"is\", \"wide\", \"by\", \"far\"];";
+    let line_x = |rt: &Rt| box_of(rt, "chat-message-1-text", "label", line)[0];
+    let start = line_x(&rt);
+    // A swipe to the left: the block shows its line's end.
+    swipe(&mut rt, at, -150.0, 0.2);
+    run_out(&mut rt);
+    assert!(testing::chat_open(&rt), "the swipe left closed the chat");
+    let scrolled = line_x(&rt);
+    assert!(scrolled < start - 50.0, "the block didn't scroll: {start} → {scrolled}");
+    // Then right, as a close would be: the block scrolls back, and the panel stays.
+    swipe(&mut rt, at, 150.0, 0.2);
+    run_out(&mut rt);
+    assert!(testing::chat_open(&rt), "the swipe on the code block closed the chat");
+    let back = line_x(&rt);
+    assert!(
+        back > scrolled + 50.0,
+        "the block didn't scroll back: {scrolled} → {back}"
+    );
+}
+
 /// A reply's text is selectable, and ⌘C copies the selection: here a word, by double click.
 #[test]
 fn copy_from_a_reply() {
@@ -849,15 +890,24 @@ fn chat_frame_long_reply() {
 }
 
 /// The chat's PNGs for the PR (#267): the panel wide (800×600 at 2×) and narrow (390×844 at 3×),
-/// in each theme, with the long Markdown reply settled. By hand:
+/// in each theme, with the long Markdown reply settled, and in Sans at 150 % / 180 % (decision 13). By hand:
 /// `OOK_CHAT_SNAPS=DIR cargo test -p ook-ui --test app -- --ignored chat_panel::snap`.
 #[test]
 #[ignore = "writes PNGs for the PR, by hand"]
 fn snap_chat_panel_markdown() {
     const MARKDOWN_SSE: &[u8] = include_bytes!("../../../ook-ai/tests/transcripts/openai/markdown.sse");
     let dir = std::path::PathBuf::from(std::env::var("OOK_CHAT_SNAPS").expect("set OOK_CHAT_SNAPS to a folder"));
-    for theme in Theme::ALL {
-        for (name, phone) in [("wide", false), ("narrow", true)] {
+    let default = ook_core::Typography::default();
+    let runs = Theme::ALL
+        .into_iter()
+        .flat_map(|theme| [("wide", false, theme, default), ("narrow", true, theme, default)])
+        // Decision 13: the reader's own type, large and in a non-default face.
+        .chain([
+            ("wide-sans-150", false, Theme::Day, big_sans()),
+            ("narrow-sans-150", true, Theme::Sepia, big_sans()),
+        ]);
+    for (name, phone, theme, typography) in runs {
+        {
             let script = Script::events(Provider::OpenAi, MARKDOWN_SSE);
             let mut rt = if phone {
                 phone_with(keyed(), [script.clone()])
@@ -865,6 +915,7 @@ fn snap_chat_panel_markdown() {
                 mac_with(keyed(), [script.clone()])
             };
             testing::choose_theme(&mut rt, theme);
+            testing::choose_typography(&mut rt, typography);
             settle(&mut rt);
             let ask_ai = centre_of(&rt, "chrome-ask-ai");
             tap(&mut rt, ask_ai);

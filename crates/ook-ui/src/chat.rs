@@ -9,6 +9,11 @@
 //!   is `streaming(true)` with no motion and no reveal (decision 4): its words appear as they're
 //!   drained, and nothing is drawn between drains. An image draws as its alt text and is never
 //!   fetched (no `images` callback).
+//! - **The reader's own type** (decision 13 on #264): messages and the composer are set in the
+//!   reading settings' family, size and line spacing, the page's ([`reading_type`]); headings
+//!   scale from that size, and code stays monospace at 0.9 × it. The chrome (the title, Close,
+//!   Reset, Send/Stop) and the quiet lines stay in the UI face. The panel reads the settings as
+//!   it opens: a change in the "Aa" panel (never open with it) shows the next time it opens.
 //! - "Thinking…" is a static line, until the reply's first words.
 //! - The list follows the end while a reply streams, unless the reader scrolled up (decision 9):
 //!   Rune's `ScrollSpec::stick_bottom`, which follows only while the list is at its end, so
@@ -1053,6 +1058,9 @@ fn bubble(key: String, role: Role, body: &str, streaming: bool, style: &Markdown
     let markdown = Markdown::new(body)
         .key(format!("{key}-text"))
         .selectable(true)
+        // A wide code block or table scrolls sideways in its own viewport (ook-reader's
+        // `overflow-x: auto`): on the iPhone that sideways swipe is the block's, not the panel's.
+        .scroll_wide(true)
         .missing_image(MissingImage::AltText)
         .streaming(streaming)
         .streaming_motion(false)

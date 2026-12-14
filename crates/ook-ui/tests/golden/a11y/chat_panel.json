@@ -257,16 +257,42 @@
                       "children": [
                         {
                           "actions": [
-                            "scroll-into-view"
+                            "scroll-into-view",
+                            "scroll-up",
+                            "scroll-down",
+                            "set-scroll-offset"
                           ],
                           "bounds": [
-                            156.5,
-                            285.1,
-                            615.0,
-                            20.2
+                            144.5,
+                            273.1,
+                            639.0,
+                            44.2
                           ],
-                          "name": "let river = \"thick\";",
-                          "role": "label"
+                          "children": [
+                            {
+                              "actions": [
+                                "scroll-into-view"
+                              ],
+                              "bounds": [
+                                156.5,
+                                285.1,
+                                615.0,
+                                20.2
+                              ],
+                              "name": "let river = \"thick\";",
+                              "role": "label"
+                            }
+                          ],
+                          "key": "scroll",
+                          "role": "scroll-view",
+                          "scroll": [
+                            0.0,
+                            0.0,
+                            0.0
+                          ],
+                          "states": [
+                            "clips"
+                          ]
                         }
                       ],
                       "key": "b3",
