@@ -707,7 +707,7 @@ fn poll(s: &mut State, clock: f64, tx: &mut rune::Tx) -> bool {
     let changed = follow_held(s, tx) || changed;
     let changed = follow_strip(s, tx) || changed;
     // Before this frame's turn can set it: what the keyboard focus did since the last.
-    follow_read_on(s, tx);
+    let changed = follow_read_on(s, tx) || changed;
     // After the strip took in a turn that waited for its chapter.
     announce_turn(s, tx);
     // After the book's poll, which took in the raster that swaps the theme, if it came.
@@ -1181,14 +1181,17 @@ fn surface_open(s: &State) -> bool {
 /// repeat across chapters (each chapter's first page is `page-0`), so the key alone doesn't say
 /// it's the same page: a jump to another chapter and back (a link VoiceOver followed, #218, and
 /// the way back) would find the focus on that chapter's `page-0` again and pin the screen
-/// reader's focus there, though the last move wasn't assistive (#229's re-review).
-fn follow_read_on(s: &mut State, tx: &mut Tx) {
-    let Some(at) = s.read_on else { return };
+/// reader's focus there, though the last move wasn't assistive (#229's re-review). True when it
+/// let go: the view has to run again to drop the mark (since Rune `c329937` a `tx.instant()` from
+/// `poll` alone no longer runs it, #265).
+fn follow_read_on(s: &mut State, tx: &mut Tx) -> bool {
+    let Some(at) = s.read_on else { return false };
     let here = s.book.as_ref().and_then(Book::spot);
     if tx.focused() != Some(page_key(at, at).as_str()) || here != Some(at) {
         s.read_on = None;
-        tx.instant();
+        return true;
     }
+    false
 }
 
 /// A "Next page" (1) or "Previous page" (-1) from VoiceOver (#220): a page's action or a turn

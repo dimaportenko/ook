@@ -3,8 +3,8 @@ Assets bundled in Rune
 Rune (https://github.com/anomalyco/rune, MIT, in the Rust crates part below) builds some assets into every app it runs in. Rune's own third-party notices (THIRD_PARTY_NOTICES.md at the pinned revision) name them; the ones Ook's builds carry are below. Its math fonts and typesetter (the `math` feature of rune-kit) are not enabled in Ook. Rune also embeds IBM Plex Mono for the web (wasm) target only (crates/rune-text/src/fonts/default_fonts.rs), so Ook's native builds carry only Inter of Rune's fonts; Ook's own IBM Plex Mono is under Fonts.
 
 Rune asset: Inter (the user-interface font)
-  Files: Inter-Regular.ttf, Inter-Medium.ttf, Inter-SemiBold.ttf (Rune's crates/rune/assets/)
-  Licence (Inter-LICENSE.txt in Rune, verbatim):
+  Files: Inter-Regular.ttf, Inter-Medium.ttf, Inter-SemiBold.ttf (Rune's crates/rune-text/assets/, compressed into the build)
+  Licence (crates/rune-text/assets/Inter-LICENSE.txt in Rune, verbatim):
 
 {inter}
 

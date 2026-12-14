@@ -554,10 +554,10 @@ fn a_panicking_reply_settles_as_stopped() {
     assert_eq!(testing::chat_messages(&rt).len(), 2, "the next question was taken");
 }
 
-/// The iPhone's soft keyboard Return reaches a multi-line field as the text "\n" (Rune's iOS text
-/// input): it sends, as Enter does. Shift+Enter doesn't.
+/// Return sends and Shift+Enter keeps a newline. Since Rune `c329937` (rune#7186, for rune#7179)
+/// the iPhone's soft keyboard Return reaches the composer as `Key::Enter` too, so it sends as well.
 #[test]
-fn the_soft_keyboard_s_return_sends() {
+fn shift_enter_doesn_t_send() {
     let mut rt = mac_with(keyed(), [plain()]);
     open_chat(&mut rt);
     let typed = |rt: &mut Rt, key: Key, shift: bool| {
@@ -574,8 +574,8 @@ fn the_soft_keyboard_s_return_sends() {
     typed(&mut rt, Key::Enter, true);
     assert!(testing::chat_messages(&rt).is_empty(), "Shift+Enter sent");
 
-    typed(&mut rt, Key::Text("\n".to_owned()), false);
-    assert_eq!(testing::chat_messages(&rt).len(), 1, "the soft Return didn't send");
+    typed(&mut rt, Key::Enter, false);
+    assert_eq!(testing::chat_messages(&rt).len(), 1, "Return didn't send");
     assert_eq!(testing::chat_messages(&rt)[0].1, "Which city?");
 }
 
