@@ -439,7 +439,8 @@ fn closing_the_panel_ends_the_chat_and_its_stream() {
 }
 
 /// The panel is modal (decision 3 on #264): with it open, the book under it is out of reach.
-/// VoiceOver can't press Close book or the page, and a turn key turns nothing.
+/// VoiceOver can't press Close book, Ask AI (so #268's panel-open branch, which sends or drafts a
+/// passage, has no input) or the page, and a turn key turns nothing.
 #[test]
 fn the_book_under_the_chat_is_out_of_reach() {
     let mut rt = mac_with(keyed(), []);
@@ -449,6 +450,10 @@ fn the_book_under_the_chat_is_out_of_reach() {
     assert!(
         !rt.accessibility_action("chrome-close", rune::accesskit::Action::Click, None),
         "VoiceOver pressed Close book past the chat"
+    );
+    assert!(
+        !rt.accessibility_action("chrome-ask-ai", rune::accesskit::Action::Click, None),
+        "VoiceOver pressed Ask AI past the chat: `ask_about`'s panel-open branch (#268) is reachable"
     );
     blur(&mut rt);
     press(&mut rt, Key::Right);

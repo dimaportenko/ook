@@ -1,6 +1,7 @@
 //! The selection menu (#179, #222, #237, #268): Rune's Copy, then Look Up, Search Web and Ask AI,
-//! on the Mac's right-click and the iPhone's edit menu. Rune builds the menu and its Copy and hands it here
-//! (`El::selection_menu`, anomalyco/rune#6830), on the page, which holds the selection group.
+//! on the Mac's right-click and the iPhone's edit menu. Rune builds the menu and its Copy and hands
+//! it here (`El::selection_menu`, anomalyco/rune#6830), on the page, which holds the selection
+//! group.
 //!
 //! A right-click outside the selection selects the word under it first (Rune's macOS behaviour),
 //! so the items act on that word.

@@ -11,7 +11,7 @@ use ook_core::ai::{DEFAULT_PROMPT_TEMPLATE, MAX_PASSAGE_CHARS};
 use ook_core::library::PromptTemplateScope;
 use ook_ui::Services;
 use ook_ui::testing::{self, Script, TestLibrary, settle};
-use rune::Key;
+use rune::{Key, KeyEvent, Mods};
 
 use crate::chat::{PLAIN_REPLY, ask, keyed, mac_with, on_screen, open_chat, phone_with, plain, reply_shown};
 use crate::selection::{copy, drag_words, edge_word, long_press, page_text, right_click};
@@ -130,11 +130,19 @@ fn ask_ai_without_selection_opens_empty_chat() {
 }
 
 /// A library book's passage goes in the book's own template, with its title, author and chapter
-/// filled in from the library row and the ToC, not the global one beside it.
+/// filled in from the library row and the ToC, not the global one beside it. The row is made to
+/// differ from the EPUB (another title, no author), so reading the byline instead of the row, or
+/// a row with no author, shows.
 #[test]
 fn ask_ai_uses_the_book_s_template() {
     let library = TestLibrary::new();
     let id = library.seed_fixture("league");
+    let db = rusqlite::Connection::open(library.config().app_dir.join("library.sqlite3")).unwrap();
+    db.execute(
+        "UPDATE books SET title = 'On the Shelf', author = NULL WHERE id = ?1",
+        [id],
+    )
+    .unwrap();
     let store = library.library();
     store
         .save_prompt_template(PromptTemplateScope::Global, "Global: {selection}")
@@ -158,7 +166,7 @@ fn ask_ai_uses_the_book_s_template() {
     press_ask_ai(&mut rt);
     assert_eq!(
         the_question(&rt, &script),
-        format!("Book: {TITLE} / {AUTHOR} / {LEAGUE}\n> {AUTUMN}")
+        format!("Book: On the Shelf /  / {LEAGUE}\n> {AUTUMN}")
     );
 }
 
@@ -241,12 +249,40 @@ fn ask_ai_while_replying_drafts_the_passage() {
     first.release(2);
     testing::take_reply(&mut rt, &first);
     assert_eq!(reply_shown(&rt).as_deref(), Some("Ankh-Morpork"));
+    // Something half-typed in the composer, which the passage replaces and ⌘Z brings back.
+    rt.key(KeyEvent {
+        key: Key::Text("And its river".to_owned()),
+        mods: Mods::default(),
+    });
+    rt.frame(0.0);
 
     testing::ask_ai_past_the_panel(&mut rt, "Sherlock");
     settle(&mut rt);
     // Untrimmed: the caret sits on a fresh line under the passage, for a question.
     assert_eq!(testing::chat_draft(&rt), format!("{}\n", default_message("Sherlock")));
     assert_eq!(testing::chat_messages(&rt).len(), 1, "nothing more was sent");
+    rt.key(KeyEvent {
+        key: Key::Command('z'),
+        mods: Mods {
+            cmd: true,
+            ..Mods::default()
+        },
+    });
+    rt.frame(0.0);
+    assert_eq!(
+        testing::chat_draft(&rt),
+        "And its river",
+        "⌘Z brings back what was typed"
+    );
+    rt.key(KeyEvent {
+        key: Key::Command('z'),
+        mods: Mods {
+            cmd: true,
+            shift: true,
+            ..Mods::default()
+        },
+    });
+    rt.frame(0.0);
 
     first.release_all();
     testing::take_reply(&mut rt, &first);

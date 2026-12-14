@@ -791,9 +791,9 @@ pub(crate) fn menu_ids(rt: &Rt) -> Vec<String> {
         .collect()
 }
 
-/// The menu offers Copy, Look Up, Search Web and Ask AI (#268), in that order, on the Mac's right-click (here
-/// outside any selection: Rune selects the word under it first) and the iPhone's edit menu, which
-/// Rune builds from the same menu (`El::selection_menu`, anomalyco/rune#6830).
+/// The menu offers Copy, Look Up, Search Web and Ask AI (#268), in that order, on the Mac's
+/// right-click (here outside any selection: Rune selects the word under it first) and the iPhone's
+/// edit menu, which Rune builds from the same menu (`El::selection_menu`, anomalyco/rune#6830).
 #[test]
 fn selection_menu_offers_look_up_and_search_web() {
     let mut rt = mac();
@@ -807,9 +807,9 @@ fn selection_menu_offers_look_up_and_search_web() {
     }
 }
 
-/// With nothing selected, the menu's items are disabled (Ask AI's too, #268): Shift+F10 on the focused page opens it
-/// with no selection (Rune's caret browsing, since anomalyco/rune#6830), and Search Web would
-/// search for nothing. With a selection, the same keys offer them all; with a space alone
+/// With nothing selected, the menu's items are disabled (Ask AI's too, #268): Shift+F10 on the
+/// focused page opens it with no selection (Rune's caret browsing, since anomalyco/rune#6830), and
+/// Search Web would search for nothing. With a selection, the same keys offer them all; with a space alone
 /// selected, Copy only.
 #[test]
 fn selection_menu_waits_for_a_selection() {
