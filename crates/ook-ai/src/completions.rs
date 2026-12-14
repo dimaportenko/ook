@@ -113,16 +113,34 @@ fn event(payload: &str) -> Result<Event, serde_json::Error> {
     })
 }
 
-/// Reads a streamed reply from its chunks, as they arrive: `next_chunk` yields the body's next
-/// chunk, or `None` at its end. Each piece of text and each reasoning chunk goes to `on_progress`.
-/// The reply ends at `[DONE]`, or with what came if the stream ends first.
-pub(crate) async fn read_stream<C: AsRef<[u8]>>(
-    mut next_chunk: impl AsyncFnMut() -> Result<Option<C>, ChatError>,
+/// Where a reply's body comes from, a chunk at a time: the HTTP response, or a recorded transcript
+/// in tests. A trait rather than a closure so the futures stay `Send` (slice 11 spawns them on
+/// tokio): an `AsyncFnMut` borrowing the response made them "not general enough" (#258).
+pub(crate) trait Chunks {
+    type Chunk: AsRef<[u8]>;
+
+    /// The body's next chunk, or `None` at its end.
+    async fn next_chunk(&mut self) -> Result<Option<Self::Chunk>, ChatError>;
+}
+
+impl Chunks for reqwest::Response {
+    type Chunk = bytes::Bytes;
+
+    async fn next_chunk(&mut self) -> Result<Option<bytes::Bytes>, ChatError> {
+        Ok(self.chunk().await?)
+    }
+}
+
+/// Reads a streamed reply from its chunks, as they arrive. Each piece of text and each reasoning
+/// chunk goes to `on_progress`. The reply ends at `[DONE]`, or with what came if the body ends
+/// first.
+pub(crate) async fn read_stream(
+    chunks: &mut impl Chunks,
     mut on_progress: impl FnMut(Progress<'_>),
 ) -> Result<Reply, ChatError> {
     let mut sse = SseBuffer::default();
     let mut text = String::new();
-    'stream: while let Some(chunk) = next_chunk().await? {
+    'stream: while let Some(chunk) = chunks.next_chunk().await? {
         for payload in sse.push(chunk.as_ref()) {
             match event(&payload)? {
                 Event::Thinking => on_progress(Progress::Thinking),
@@ -150,7 +168,7 @@ async fn read_response(
         return Err(api_error(status, response.text().await?));
     }
 
-    read_stream(async || Ok(response.chunk().await?), on_progress).await
+    read_stream(&mut response, on_progress).await
 }
 
 /// A chat/completions client for one model, with its key.
@@ -254,11 +272,21 @@ mod tests {
     /// A replay's outcome: the reply's text (or the error's message) and the progress.
     type Replayed = (Result<String, String>, Vec<Seen>);
 
+    /// A recorded body, replayed in the chunks it's split into.
+    struct Replay<'a>(std::slice::Iter<'a, &'a [u8]>);
+
+    impl<'a> Chunks for Replay<'a> {
+        type Chunk = &'a [u8];
+
+        async fn next_chunk(&mut self) -> Result<Option<&'a [u8]>, ChatError> {
+            Ok(self.0.next().copied())
+        }
+    }
+
     /// Replays `chunks` through [`read_stream`].
     fn replay(chunks: &[&[u8]]) -> Replayed {
-        let mut chunks = chunks.iter().copied();
         let mut progress = Vec::new();
-        let reply = pollster::block_on(read_stream(async || Ok(chunks.next()), |p| progress.push(seen(p))));
+        let reply = pollster::block_on(read_stream(&mut Replay(chunks.iter()), |p| progress.push(seen(p))));
         (
             reply.map(|reply| reply.text).map_err(|error| error.to_string()),
             progress,
@@ -306,7 +334,8 @@ mod tests {
         }
     }
 
-    /// A connection dropped mid-stream keeps what arrived; the half line it cut is dropped.
+    /// A body that ends without `[DONE]` keeps what arrived; the half line it cut is dropped. (A
+    /// connection that fails mid-body is different: `chunk()` errors, and the reply is that error.)
     #[test]
     fn a_stream_cut_before_done_keeps_its_text() {
         assert_eq!(

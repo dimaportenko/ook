@@ -113,11 +113,14 @@ fn non_empty_reply(text: String) -> Result<Reply, ChatError> {
 }
 
 /// A model service a chat streams its replies from.
-// `async fn` keeps the auto traits of each concrete impl's future, which is how the chat calls it
-// (on `AnyProvider`); slice 11 decides whether the trait itself should promise `Send`.
+// `async fn`: the trait promises no `Send`, but each concrete impl's future is `Send` when its
+// `on_progress` is, so the chat spawns `AnyProvider::stream` on tokio (guarded by
+// `a_provider_s_stream_can_be_spawned`).
 #[allow(async_fn_in_trait)]
 pub trait ChatProvider {
-    /// Sends the conversation and streams the reply, reporting each piece to `on_progress`.
+    /// Sends the conversation and streams the reply, reporting each piece to `on_progress`. The
+    /// HTTP providers must be polled inside a tokio runtime: reqwest panics with "no reactor
+    /// running" outside one.
     async fn stream(&self, messages: &[Message], on_progress: impl FnMut(Progress<'_>)) -> Result<Reply, ChatError>;
 }
 
@@ -194,6 +197,22 @@ mod tests {
         assert_eq!(pieces, ["Ankh-Morpork ", "on ", "the ", "Ankh"]);
         assert_eq!(pieces.concat(), reply.text, "the pieces add up to the reply");
         assert_eq!(fake.seen.borrow().as_slice(), &[question]);
+    }
+
+    /// Slice 11 runs a reply on tokio (`tokio::spawn`) and Stop aborts it, so a provider's stream
+    /// must be a `Send + 'static` task. Checked when the tests compile; nothing runs.
+    #[test]
+    fn a_provider_s_stream_can_be_spawned() {
+        fn spawnable(_: impl Future<Output = Result<Reply, ChatError>> + Send + 'static) {}
+        let openai = Completions::openai("key".to_owned(), "gpt-6-luna");
+        let any = AnyProvider::Completions(openai.clone());
+        let messages = vec![Message::user("Which city?")];
+
+        spawnable({
+            let messages = messages.clone();
+            async move { openai.stream(&messages, |_| {}).await }
+        });
+        spawnable(async move { any.stream(&messages, |_| {}).await });
     }
 
     /// ook-reader's `the_chosen_model_needs_its_own_provider_s_key`, OpenAI's half (#253 restores

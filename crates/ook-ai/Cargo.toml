@@ -14,6 +14,7 @@ doctest = false
 [dependencies]
 ook-core.workspace = true
 reqwest.workspace = true
+bytes.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
