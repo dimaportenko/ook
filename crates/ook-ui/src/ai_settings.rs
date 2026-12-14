@@ -1,5 +1,7 @@
-//! Settings › AI (slice 10, #246): each provider's group, with its API key row, laid out as
-//! ook-reader's (`ui/settings.rs`: `ProviderSettings`, `ApiKeyControl`, `KeyStatus`).
+//! Settings › AI (slice 10, #246, #253): each provider's group (OpenAI's, then Gemini's), with its
+//! API key row, laid out as ook-reader's (`ui/settings.rs`: `ProviderSettings`, `ApiKeyControl`,
+//! `KeyStatus`). Each provider's row is its own: its status, its field, and its store calls, so
+//! saving or forgetting one key never waits on, or touches, the other.
 //!
 //! The key lives only in the keychain (ADR-0007), reached through `Services::secrets`. Every
 //! call to it blocks, so each runs off the UI thread on a [`Latest`], and its answer lands in
@@ -24,9 +26,6 @@ use crate::theme::{ink, quiet};
 
 /// What the app is given to keep keys in: the keychain in the apps, a fake in tests.
 pub type Secrets = Arc<dyn SecretStore + Send + Sync>;
-
-/// The one provider until ticket 8 (#253) adds Gemini's group.
-const PROVIDER: Provider = Provider::OpenAi;
 
 /// Under the OpenAI group, as ook-reader showed it.
 const OPENAI_NOTE: &str = "OpenAI keeps API requests for 30 days by default.";
@@ -64,9 +63,19 @@ struct Answer {
     set: Result<bool, SecretError>,
 }
 
-/// The AI section's state, kept in `State` across screens: the key field's draft, the status,
-/// and the store call in flight.
+/// The AI section's state, kept in `State` across screens: each provider's key row, in
+/// [`Provider::ALL`]'s order.
+#[derive(Default)]
 pub(crate) struct Keys {
+    rows: [KeyRow; Provider::ALL.len()],
+    /// Counts the calls' wakes, every row's, so `testing::settle` waits on the answers the app
+    /// gets.
+    #[cfg(feature = "testing")]
+    probe: crate::testing::WakeProbe,
+}
+
+/// One provider's key row: the key field's draft, the status, and the store call in flight.
+struct KeyRow {
     /// `None` until the first answer since the section opened lands.
     status: Option<KeyStatus>,
     /// Whether the read as the section opened failed: the store can't be used until it's opened
@@ -81,51 +90,75 @@ pub(crate) struct Keys {
     draft: TextEdit,
     /// The store call in flight. A newer call supersedes an older one's answer.
     call: Latest<Answer>,
-    /// Counts the call's wakes, so `testing::settle` waits on the answers the app gets.
-    #[cfg(feature = "testing")]
-    probe: crate::testing::WakeProbe,
 }
 
-impl Default for Keys {
-    fn default() -> Keys {
-        Keys {
+impl Default for KeyRow {
+    fn default() -> KeyRow {
+        KeyRow {
             status: None,
             read_failed: false,
             draft: TextEdit::default().secure(),
             call: Latest::default(),
-            #[cfg(feature = "testing")]
-            probe: crate::testing::WakeProbe::default(),
         }
     }
 }
 
+/// Where `provider`'s row is in [`Keys::rows`].
+fn index(provider: Provider) -> usize {
+    Provider::ALL
+        .iter()
+        .position(|&p| p == provider)
+        .expect("every provider is in Provider::ALL")
+}
+
 impl Keys {
+    fn row(&self, provider: Provider) -> &KeyRow {
+        &self.rows[index(provider)]
+    }
+
+    fn row_mut(&mut self, provider: Provider) -> &mut KeyRow {
+        &mut self.rows[index(provider)]
+    }
+
     /// Takes the app's waker (`setup`), so a landed answer runs `poll`.
     pub(crate) fn set_waker(&self, wake: Waker) {
         #[cfg(feature = "testing")]
         let wake = self.probe.wrap(wake);
-        self.call.set_waker(wake);
+        for row in &self.rows {
+            row.call.set_waker(wake.clone());
+        }
     }
 
-    /// Whether a store call hasn't landed yet, or landed and `poll` hasn't taken it.
+    /// Whether any store call hasn't landed yet, or landed and `poll` hasn't taken it.
     pub(crate) fn busy(&self) -> bool {
-        self.call.is_busy()
+        self.rows.iter().any(|row| row.call.is_busy())
     }
 
-    /// Whether a store call is still running (its answer hasn't landed).
+    /// Whether a store call is owed to the app: one that's landed and not taken, or one still
+    /// running that a test's gate isn't holding back (`held`).
     #[cfg(feature = "testing")]
-    pub(crate) fn pending(&self) -> bool {
-        self.call.is_pending()
+    pub(crate) fn owed(&self, held: bool) -> bool {
+        self.rows
+            .iter()
+            .any(|row| row.call.is_busy() && !(held && row.call.is_pending()))
+    }
+
+    /// Which rows' answers have landed and `poll` hasn't taken them yet.
+    #[cfg(feature = "testing")]
+    pub(crate) fn untaken(&self) -> [bool; Provider::ALL.len()] {
+        self.rows
+            .each_ref()
+            .map(|row| row.call.is_busy() && !row.call.is_pending())
     }
 
     #[cfg(feature = "testing")]
-    pub(crate) fn status(&self) -> Option<KeyStatus> {
-        self.status
+    pub(crate) fn status(&self, provider: Provider) -> Option<KeyStatus> {
+        self.row(provider).status
     }
 
     #[cfg(feature = "testing")]
-    pub(crate) fn draft_is_empty(&self) -> bool {
-        self.draft.text.is_empty()
+    pub(crate) fn draft_is_empty(&self, provider: Provider) -> bool {
+        self.row(provider).draft.text.is_empty()
     }
 
     /// The call's wakes so far.
@@ -143,12 +176,17 @@ impl Keys {
 
 /// Runs `work` against the store off the UI thread. A test's `Services::secrets_hold` holds it
 /// back first (`testing::hold_secrets`); the apps have none.
-fn ask(s: &State, call: Call, work: impl FnOnce(&dyn SecretStore) -> Result<bool, SecretError> + Send + 'static) {
+fn ask(
+    s: &State,
+    provider: Provider,
+    call: Call,
+    work: impl FnOnce(&dyn SecretStore) -> Result<bool, SecretError> + Send + 'static,
+) {
     let Some(store) = s.services.secrets.clone() else {
         return;
     };
     let hold = s.services.secrets_hold.clone();
-    s.keys.call.request(store, move |store| {
+    s.keys.row(provider).call.request(store, move |store| {
         if let Some(hold) = hold {
             hold.wait_open();
         }
@@ -159,51 +197,54 @@ fn ask(s: &State, call: Call, work: impl FnOnce(&dyn SecretStore) -> Result<bool
     });
 }
 
-/// The AI section opened: forget what the last visit showed and ask the store where the key
-/// stands. With no store it's unavailable at once. With a call still in flight (a Save or Forget
-/// made before the section was left), it asks nothing: a read now could finish before that write
-/// and show the wrong status (#257's review), so the status stays blank until the call's own
-/// answer lands.
+/// The AI section opened: forget what the last visit showed and ask the store where each key
+/// stands. With no store they're unavailable at once. With a row's call still in flight (a Save or
+/// Forget made before the section was left), that row asks nothing: a read now could finish
+/// before that write and show the wrong status (#257's review), so its status stays blank until
+/// the call's own answer lands.
 pub(crate) fn opened(s: &mut State) {
     clear_draft(s);
-    s.keys.read_failed = false;
-    s.keys.status = if s.services.secrets.is_some() {
-        None
-    } else {
-        Some(KeyStatus::Unavailable)
-    };
-    if !s.keys.busy() {
-        ask(s, Call::Read, |store| api_key::is_set(store, PROVIDER));
+    let has_store = s.services.secrets.is_some();
+    for provider in Provider::ALL {
+        let row = s.keys.row_mut(provider);
+        row.read_failed = false;
+        row.status = if has_store { None } else { Some(KeyStatus::Unavailable) };
+        if !row.call.is_busy() {
+            ask(s, provider, Call::Read, move |store| api_key::is_set(store, provider));
+        }
     }
 }
 
-/// Drops a typed key that wasn't saved (the section opening, the screen going back).
+/// Drops the typed keys that weren't saved (the section opening, the screen going back).
 pub(crate) fn clear_draft(s: &mut State) {
-    s.keys.draft.clear();
+    for row in &mut s.keys.rows {
+        row.draft.clear();
+    }
 }
 
 /// Whether Save would do anything: a key typed, a store to keep it in, and no call in flight.
-fn can_save(s: &State) -> bool {
-    !s.keys.draft.text.trim().is_empty() && available(s) && !s.keys.busy()
+fn can_save(s: &State, provider: Provider) -> bool {
+    let row = s.keys.row(provider);
+    !row.draft.text.trim().is_empty() && available(s, provider) && !row.call.is_busy()
 }
 
 /// Whether the store can be used: there is one, and its read as the section opened didn't fail.
-fn available(s: &State) -> bool {
-    s.services.secrets.is_some() && !s.keys.read_failed
+fn available(s: &State, provider: Provider) -> bool {
+    s.services.secrets.is_some() && !s.keys.row(provider).read_failed
 }
 
 /// Save (and Enter in the field): keeps the typed key, trimmed, and lets go of the focus (the
 /// phone's keyboard goes down; the caret stops blinking). The field clears when the Save lands;
 /// if it failed, the key stays to be tried again.
-fn save(s: &mut State, tx: &mut Tx) {
-    if !can_save(s) {
+fn save(s: &mut State, provider: Provider, tx: &mut Tx) {
+    if !can_save(s, provider) {
         return;
     }
     // The worker's copy is wiped when the call is done with it.
-    let key = Zeroizing::new(s.keys.draft.text.to_string());
+    let key = Zeroizing::new(s.keys.row(provider).draft.text.to_string());
     tx.blur();
-    ask(s, Call::Save, move |store| {
-        api_key::save(store, PROVIDER, &key).map(|_| true)
+    ask(s, provider, Call::Save, move |store| {
+        api_key::save(store, provider, &key).map(|_| true)
     });
     tx.instant();
 }
@@ -211,50 +252,61 @@ fn save(s: &mut State, tx: &mut Tx) {
 /// Forget: removes the key from the store. No confirm (decision 4, ook-reader's). The button goes
 /// once the answer lands, so it lets go of the focus now: Rune would otherwise hand the focus on
 /// to the key field, whose caret would blink (and on the phone, its keyboard rise).
-fn forget(s: &mut State, tx: &mut Tx) {
-    if !available(s) || s.keys.busy() {
+fn forget(s: &mut State, provider: Provider, tx: &mut Tx) {
+    if !available(s, provider) || s.keys.row(provider).call.is_busy() {
         return;
     }
     tx.blur();
-    ask(s, Call::Forget, |store| {
-        api_key::forget(store, PROVIDER).map(|()| false)
+    ask(s, provider, Call::Forget, move |store| {
+        api_key::forget(store, provider).map(|()| false)
     });
     tx.instant();
 }
 
-/// Takes a landed store answer into the status. True when the view has to run again.
+/// Takes each row's landed store answer into its status. True when the view has to run again.
 pub(crate) fn poll(s: &mut State, tx: &mut Tx) -> bool {
-    let Some(answer) = s.keys.call.take() else { return false };
-    let status = match answer.set {
-        Ok(true) => KeyStatus::Set,
-        Ok(false) => KeyStatus::NotSet,
-        Err(error) => {
-            // The store's message says how it failed, never what a key is (ADR-0007).
-            log::warn!("the {} API key ({:?}): {error}", PROVIDER.label(), answer.call);
-            s.keys.read_failed |= answer.call == Call::Read;
-            KeyStatus::Unavailable
+    let mut changed = false;
+    for provider in Provider::ALL {
+        let row = s.keys.row_mut(provider);
+        let Some(answer) = row.call.take() else { continue };
+        let status = match answer.set {
+            Ok(true) => KeyStatus::Set,
+            Ok(false) => KeyStatus::NotSet,
+            Err(error) => {
+                // The store's message says how it failed, never what a key is (ADR-0007).
+                log::warn!("the {} API key ({:?}): {error}", provider.label(), answer.call);
+                row.read_failed |= answer.call == Call::Read;
+                KeyStatus::Unavailable
+            }
+        };
+        if answer.call == Call::Save && status == KeyStatus::Set {
+            row.draft.clear();
         }
-    };
-    if answer.call == Call::Save && status == KeyStatus::Set {
-        s.keys.draft.clear();
+        row.status = Some(status);
+        // Save and Forget were asked for: say how they went. The read as the section opens is the
+        // row's own text.
+        if answer.call != Call::Read {
+            tx.announce(status.label(), LiveRegion::Polite);
+        }
+        changed = true;
     }
-    s.keys.status = Some(status);
-    // Save and Forget were asked for: say how they went. The read as the section opens is the
-    // row's own text.
-    if answer.call != Call::Read {
-        tx.announce(status.label(), LiveRegion::Polite);
-    }
-    true
+    changed
 }
 
-/// The section's body: the OpenAI group, then the prompt template's (#248).
+/// The section's body: each provider's group (OpenAI's, then Gemini's), then the prompt
+/// template's (#248).
 pub(crate) fn section(s: &State) -> El {
-    col()
-        .key("ai-groups")
-        .w_full()
-        .gap(8.0)
-        .child(provider_group(s, PROVIDER))
+    Provider::ALL
+        .into_iter()
+        .fold(col().key("ai-groups").w_full().gap(8.0), |groups, provider| {
+            groups.child(provider_group(s, provider))
+        })
         .child(crate::prompt_template::group(s, crate::prompt_template::Which::Global))
+}
+
+/// The key field's draft for `provider`, for its `on_edit`.
+fn draft(provider: Provider) -> impl for<'a> Fn(&'a mut State) -> &'a mut TextEdit + 'static {
+    move |s| &mut s.keys.row_mut(provider).draft
 }
 
 /// A provider's group: its heading, the key row, the key form and its note.
@@ -262,7 +314,8 @@ fn provider_group(s: &State, provider: Provider) -> El {
     let (theme, kit) = (s.theme(), s.kit());
     let slug = provider.slug();
     let name = provider.label();
-    let status = s.keys.status;
+    let keys = s.keys.row(provider);
+    let status = keys.status;
     let key_set = status == Some(KeyStatus::Set);
 
     let status_row = row()
@@ -285,14 +338,14 @@ fn provider_group(s: &State, provider: Provider) -> El {
                 .color(quiet(theme)),
         );
 
-    let field = TextInput::new(&s.keys.draft)
+    let field = TextInput::new(&keys.draft)
         .label(format!("{name} API key"))
         .description(status.map_or("", KeyStatus::label))
         .placeholder(if key_set { "Replace key" } else { "Paste your key" })
         .autofill(Autofill::Off)
         .width(None)
-        .on_edit(|s: &mut State| &mut s.keys.draft)
-        .on_submit(save)
+        .on_edit(draft(provider))
+        .on_submit(move |s: &mut State, tx: &mut Tx| save(s, provider, tx))
         .build(kit)
         .key(format!("{slug}-key-field"))
         .grow(1.0)
@@ -300,8 +353,8 @@ fn provider_group(s: &State, provider: Provider) -> El {
     let save_button = Button::new("Save")
         .variant(ButtonVariant::Contrast)
         .control_size(ControlSize::Large)
-        .disabled(!can_save(s))
-        .on_press(save)
+        .disabled(!can_save(s, provider))
+        .on_press(move |s: &mut State, tx: &mut Tx| save(s, provider, tx))
         .build(kit)
         .key(format!("{slug}-key-save"));
     let mut form = row()
@@ -316,8 +369,8 @@ fn provider_group(s: &State, provider: Provider) -> El {
             Button::new("Forget")
                 .variant(ButtonVariant::Danger)
                 .control_size(ControlSize::Large)
-                .disabled(s.keys.busy())
-                .on_press(forget)
+                .disabled(keys.call.is_busy())
+                .on_press(move |s: &mut State, tx: &mut Tx| forget(s, provider, tx))
                 .build(kit)
                 .key(format!("{slug}-key-forget")),
         );

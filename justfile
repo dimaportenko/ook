@@ -35,10 +35,11 @@ soak:
 stress package target test runs="1000" jobs="16":
     scripts/stress.sh {{package}} {{target}} {{test}} {{runs}} {{jobs}}
 
-# The live provider tests (#247): real API calls with your own keys, a few cents. Never in `check` or CI.
-# e.g. `OPENAI_API_KEY=sk-... just smoke`; a provider whose key isn't set fails its test.
-smoke:
-    cargo test -p ook-ai -- --ignored live_
+# The live provider tests (#247, #253): real API calls with your own keys, a few cents. Never in
+# `check` or CI. `OPENAI_API_KEY=… GEMINI_API_KEY=… just smoke` runs every provider's (a provider
+# whose key isn't set fails its test); `GEMINI_API_KEY=… just smoke gemini` runs one.
+smoke provider="":
+    cargo test -p ook-ai -- --ignored live_{{provider}}
 
 # Rewrite every PNG and JSON golden from the current output. Review the diff before committing.
 bless:

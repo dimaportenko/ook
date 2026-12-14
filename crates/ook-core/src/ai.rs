@@ -6,20 +6,22 @@
 //! model ids are ook-reader's, so slice 12's import maps its `chat_model` rows one to one (#11).
 
 /// The AI service a [`ChatModel`] belongs to, each with its own API key (GLOSSARY **Provider**).
-/// Gemini comes back in ticket 8 (#253).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Provider {
     OpenAi,
+    Gemini,
 }
 
 impl Provider {
-    /// Every provider, in the order Settings › AI lists their groups.
-    pub const ALL: [Provider; 1] = [Provider::OpenAi];
+    /// Every provider, in the order Settings › AI lists their groups: OpenAI first, the default's
+    /// (decision 2 on #244; ook-reader listed Gemini first).
+    pub const ALL: [Provider; 2] = [Provider::OpenAi, Provider::Gemini];
 
     /// Its name as the reader sees it.
     pub fn label(self) -> &'static str {
         match self {
             Provider::OpenAi => "OpenAI",
+            Provider::Gemini => "Gemini",
         }
     }
 
@@ -27,6 +29,7 @@ impl Provider {
     pub fn slug(self) -> &'static str {
         match self {
             Provider::OpenAi => "openai",
+            Provider::Gemini => "gemini",
         }
     }
 
@@ -34,6 +37,25 @@ impl Provider {
     /// removed `opencode-zen`, say).
     pub fn from_slug(slug: &str) -> Option<Provider> {
         Provider::ALL.into_iter().find(|provider| provider.slug() == slug)
+    }
+}
+
+/// Gemini's models, in the picker's order (ook-reader's `ai/gemini.rs`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum GeminiModel {
+    FlashLite,
+    Flash,
+}
+
+impl GeminiModel {
+    pub const ALL: [GeminiModel; 2] = [GeminiModel::FlashLite, GeminiModel::Flash];
+
+    /// Its id in Gemini's API and in the `chat_model` row: never changes.
+    pub fn api_name(self) -> &'static str {
+        match self {
+            GeminiModel::FlashLite => "gemini-3.5-flash-lite",
+            GeminiModel::Flash => "gemini-3.5-flash",
+        }
     }
 }
 
@@ -53,6 +75,14 @@ impl ChatModel {
         }
     }
 
+    /// One of Gemini's models.
+    pub fn gemini(model: GeminiModel) -> ChatModel {
+        ChatModel {
+            provider: Provider::Gemini,
+            id: model.api_name().to_owned(),
+        }
+    }
+
     /// `<provider slug>/<id>`: one string naming the model across providers.
     pub fn key(&self) -> String {
         format!("{}/{}", self.provider.slug(), self.id)
@@ -66,9 +96,12 @@ impl Default for ChatModel {
     }
 }
 
-/// The models a chat can pick from, in the picker's order. Ticket 8 adds Gemini's after Luna.
+/// The models a chat can pick from, in the picker's order: Luna, the default, then Gemini's
+/// (decision 2 on #244; ook-reader listed Gemini's first).
 pub fn chat_models() -> Vec<ChatModel> {
-    vec![ChatModel::luna()]
+    std::iter::once(ChatModel::luna())
+        .chain(GeminiModel::ALL.map(ChatModel::gemini))
+        .collect()
 }
 
 /// The longest **passage** a question sends, in characters (ook-reader's).
@@ -94,15 +127,42 @@ mod tests {
     #[test]
     fn each_provider_has_a_stable_storage_slug() {
         assert_eq!(Provider::OpenAi.slug(), "openai");
+        assert_eq!(Provider::Gemini.slug(), "gemini");
         for provider in Provider::ALL {
             assert_eq!(Provider::from_slug(provider.slug()), Some(provider));
         }
         assert_eq!(Provider::from_slug("opencode-zen"), None, "the removed provider");
     }
 
+    /// ook-reader's, with OpenAI first (decision 2 on #244).
+    #[test]
+    fn each_provider_has_a_reader_facing_label() {
+        assert_eq!(Provider::ALL.map(Provider::label), ["OpenAI", "Gemini"]);
+    }
+
     #[test]
     fn a_chat_model_key_names_its_provider_and_id() {
         assert_eq!(ChatModel::luna().key(), "openai/gpt-6-luna");
+        assert_eq!(ChatModel::gemini(GeminiModel::Flash).key(), "gemini/gemini-3.5-flash");
+    }
+
+    /// Ported from ook-reader's `ai/gemini.rs`: the ids are stored, and slice 12 imports them.
+    #[test]
+    fn each_choice_names_its_stable_gemini_model() {
+        assert_eq!(GeminiModel::FlashLite.api_name(), "gemini-3.5-flash-lite");
+        assert_eq!(GeminiModel::Flash.api_name(), "gemini-3.5-flash");
+    }
+
+    /// Ported from ook-reader's `ai/mod.rs`.
+    #[test]
+    fn a_gemini_chat_model_uses_the_api_name() {
+        assert_eq!(
+            ChatModel::gemini(GeminiModel::Flash),
+            ChatModel {
+                provider: Provider::Gemini,
+                id: "gemini-3.5-flash".to_owned(),
+            }
+        );
     }
 
     /// Decision 2: OpenAI's model is the default, and the catalogue offers it.
@@ -112,11 +172,18 @@ mod tests {
         assert!(chat_models().contains(&ChatModel::default()));
     }
 
-    /// ook-reader's `the_chat_offers_every_gemini_model_then_luna`, OpenAI's half (#247): the
-    /// picker's catalogue. #253 adds Gemini's models after Luna.
+    /// ook-reader's `the_chat_offers_every_gemini_model_then_luna`, reordered: the picker's
+    /// catalogue starts with the default (decision 2 on #244, the user's order).
     #[test]
-    fn the_chat_offers_luna() {
-        assert_eq!(chat_models(), [ChatModel::luna()]);
+    fn the_catalogue_offers_luna_then_gemini_flash_lite_then_flash() {
+        assert_eq!(
+            chat_models(),
+            [
+                ChatModel::luna(),
+                ChatModel::gemini(GeminiModel::FlashLite),
+                ChatModel::gemini(GeminiModel::Flash),
+            ]
+        );
     }
 
     /// The default template, against the string copied from ook-reader's `src/ai/prompt.rs` at

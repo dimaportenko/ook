@@ -8,6 +8,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
 use std::time::Duration;
 
+use ook_core::ai::Provider;
 use ook_core::secrets::{Memory, SecretError, SecretStore};
 use rune::Runtime;
 
@@ -477,7 +478,7 @@ pub fn settle(rt: &mut Runtime<State>) {
 /// or landed and not yet taken by `poll`.
 fn keys_owed(rt: &Runtime<State>) -> bool {
     let held = rt.state.services.secrets_hold.as_ref().is_some_and(|g| !g.is_open());
-    rt.state.keys.busy() && !(held && rt.state.keys.pending())
+    rt.state.keys.owed(held)
 }
 
 /// Where the motion model puts the page on screen now, in points from its rest (#135): what a
@@ -534,13 +535,17 @@ pub fn settle_workers(rt: &mut Runtime<State>) {
         if keys_owed(rt) {
             // Read the wakes first: an answer that lands after this is a wake past them.
             let seen = rt.state.keys.wakes();
-            if rt.state.keys.pending() && !rt.state.keys.wait_past(seen, Duration::from_secs(30)) {
+            // Nothing landed yet, so one is running: wait for its wake.
+            if !rt.state.keys.untaken().contains(&true) && !rt.state.keys.wait_past(seen, Duration::from_secs(30)) {
                 panic!("the secret store didn't answer for 30 s");
             }
+            let landed = rt.state.keys.untaken();
             rt.frame(0.0);
-            // The answer has landed (and woken the app), so the frame's poll took it.
+            // Those answers have landed (and woken the app), so the frame's poll took them. (Another
+            // row's may land meanwhile: the next turn of the loop takes it.)
+            let after = rt.state.keys.untaken();
             assert!(
-                rt.state.keys.pending() || !rt.state.keys.busy(),
+                landed.iter().zip(after).all(|(&before, now)| !(before && now)),
                 "the app's poll didn't take in the secret store's answer"
             );
             continue;
@@ -725,14 +730,24 @@ pub fn release_secrets(rt: &mut Runtime<State>) {
     }
 }
 
-/// The key status Settings › AI shows: `None` while it's blank, waiting for the store.
+/// OpenAI's key status in Settings › AI: `None` while it's blank, waiting for the store.
 pub fn key_status(rt: &Runtime<State>) -> Option<&'static str> {
-    rt.state.keys.status().map(crate::ai_settings::KeyStatus::label)
+    provider_key_status(rt, Provider::OpenAi)
 }
 
-/// Whether Settings › AI's key field is empty (never what it holds).
+/// `provider`'s key status in Settings › AI: `None` while it's blank, waiting for the store.
+pub fn provider_key_status(rt: &Runtime<State>, provider: Provider) -> Option<&'static str> {
+    rt.state.keys.status(provider).map(crate::ai_settings::KeyStatus::label)
+}
+
+/// Whether Settings › AI's OpenAI key field is empty (never what it holds).
 pub fn key_draft_is_empty(rt: &Runtime<State>) -> bool {
-    rt.state.keys.draft_is_empty()
+    provider_key_draft_is_empty(rt, Provider::OpenAi)
+}
+
+/// Whether Settings › AI's key field for `provider` is empty (never what it holds).
+pub fn provider_key_draft_is_empty(rt: &Runtime<State>, provider: Provider) -> bool {
+    rt.state.keys.draft_is_empty(provider)
 }
 
 /// Settings › AI's prompt template status: *Default* or *Custom* (#248).
