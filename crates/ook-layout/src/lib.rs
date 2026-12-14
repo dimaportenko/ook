@@ -46,7 +46,7 @@ pub use chapter::Chapter;
 #[cfg(feature = "testing")]
 pub use embedded::PANICS_THE_FONT_LOADER;
 pub use embedded::{BookFonts, MAX_FONT_BYTES};
-pub use fonts::{FontLibrary, FontLoad};
+pub use fonts::{FontLibrary, FontLoad, reading_faces};
 pub use hyphenate::{Dictionary, SOFT_HYPHEN};
 #[cfg(feature = "testing")]
 pub use image::PANICS_THE_DECODER;

@@ -75,6 +75,19 @@ const FIRA_SANS: [&[u8]; 4] = [
     include_bytes!("../fonts/FiraSans-BoldItalic.ttf"),
 ];
 
+/// The bundled faces `choice` sets a book in, for text drawn outside the page in the reader's
+/// faces (the chat panel, decision 13 on #264): the family's name as its fonts declare it, and its
+/// four faces (regular, italic, bold, bold italic). Publisher keeps a book's own stacks, which only
+/// the book has, so outside the page it's the default reading face, Literata.
+pub fn reading_faces(choice: FontFamily) -> (&'static str, [&'static [u8]; 4]) {
+    match choice {
+        FontFamily::Publisher | FontFamily::OldStyle => ("Literata", LITERATA),
+        FontFamily::Modern => ("Charter", CHARTER),
+        FontFamily::Sans => ("Source Sans 3", SOURCE_SANS),
+        FontFamily::Humanist => ("Fira Sans", FIRA_SANS),
+    }
+}
+
 /// One family as parley knows it: its name; whether each of its faces has real small caps (the
 /// OpenType `smcp` feature), else layout synthesizes them (#159), read per face (#205: Source
 /// Sans 3's uprights have `smcp`, its italics don't); and, from its regular face, the advances of

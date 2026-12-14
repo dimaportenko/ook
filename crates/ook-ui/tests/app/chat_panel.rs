@@ -886,3 +886,153 @@ fn snap_chat_panel_markdown() {
         }
     }
 }
+
+/// Every node under the one keyed `key`, depth first: (role, name, [x, y, w, h]).
+fn boxes_in(rt: &Rt, key: &str) -> Vec<(String, String, [f64; 4])> {
+    fn walk(v: &serde_json::Value, out: &mut Vec<(String, String, [f64; 4])>) {
+        let field = |f: &str| v.get(f).and_then(|x| x.as_str()).unwrap_or_default().to_owned();
+        let b = |i: usize| v["bounds"][i].as_f64().unwrap_or_default();
+        out.push((field("role"), field("name"), [b(0), b(1), b(2), b(3)]));
+        for c in v.get("children").and_then(|c| c.as_array()).into_iter().flatten() {
+            walk(c, out);
+        }
+    }
+    let mut out = Vec::new();
+    if let Some(n) = node(rt, key) {
+        walk(&n, &mut out);
+    }
+    out
+}
+
+/// The box of the node under `key` with `role` and `name`.
+fn box_of(rt: &Rt, key: &str, role: &str, name: &str) -> [f64; 4] {
+    let boxes = boxes_in(rt, key);
+    boxes
+        .iter()
+        .find(|(r, n, _)| r == role && n == name)
+        .unwrap_or_else(|| panic!("no {role} {name:?} under {key}: {boxes:?}"))
+        .2
+}
+
+/// The chat, in `typography`, with the Markdown reply settled and the composer holding a word.
+fn chat_in(typography: ook_core::Typography) -> Rt {
+    let script = reply_of(&MARKDOWN);
+    let mut rt = mac_with(keyed(), [script.clone()]);
+    testing::choose_typography(&mut rt, typography);
+    settle(&mut rt);
+    open_chat(&mut rt);
+    ask(&mut rt, "Describe the city");
+    script.release_all();
+    testing::take_reply(&mut rt, &script);
+    rt.key(KeyEvent {
+        key: Key::Text("Ankh".to_owned()),
+        mods: Mods::default(),
+    });
+    run_out(&mut rt);
+    rt
+}
+
+/// The reading settings' (non-default) typography: Sans at 150 %, lines at 180 %.
+fn big_sans() -> ook_core::Typography {
+    ook_core::Typography {
+        font_family: ook_core::FontFamily::Sans,
+        font_size: 150,
+        line_height: 180,
+        ..ook_core::Typography::default()
+    }
+}
+
+/// The chat reads in the reader's own type (decision 13): a message's lines are the reading size
+/// times its line spacing (24 pt × 1.8 at Sans 150 % / 180 %, as the page's), its headings scale
+/// from that size (1.3 × for `#`, ook-reader's), and its code stays monospace at 0.9 × the size.
+#[test]
+fn chat_follows_the_reading_size_and_spacing() {
+    let rt = chat_in(big_sans());
+    let near = |got: f64, want: f64, what: &str| assert!((got - want).abs() < 0.6, "{what}: {got}, not {want}");
+    let [_, _, _, h] = box_of(&rt, "chat-message-0-text", "label", "Describe the city");
+    near(h, 24.0 * 1.8, "the reader's message's line");
+    let [_, _, _, h] = box_of(&rt, "chat-message-1-text", "label", "It is old and loud.");
+    near(h, 24.0 * 1.8, "the reply's line");
+    let [_, _, _, h] = box_of(&rt, "chat-message-1-text", "heading", "The city");
+    near(h, 24.0 * 1.3 * 1.3, "the heading's line");
+    let [_, _, _, h] = box_of(&rt, "chat-message-1-text", "label", "let river = \"thick\";");
+    near(h, 24.0 * 0.9 * 1.4, "the code's line");
+}
+
+/// The chat reads in the reader's own family (decision 13): the same words draw differently in
+/// Sans (Source Sans 3) and Humanist (Fira Sans) at the same size, in the reader's message, the
+/// reply and the composer. Rune knows each family by the name `ook_layout::reading_faces` gives it.
+#[test]
+fn chat_follows_the_reading_family() {
+    let measure = |family| {
+        let mut rt = chat_in(ook_core::Typography {
+            font_family: family,
+            ..big_sans()
+        });
+        let mut drawn = |key: &str| {
+            let pixels = rt.capture_subtree_pixels(key).expect("it draws");
+            pixels.to_rgba().expect("CPU pixels").2
+        };
+        let (message, reply, composer) = (drawn("chat-message-0"), drawn("chat-message-1"), drawn("chat-composer"));
+        // The faces Rune was given are named as `reading_faces` says.
+        let (name, faces) = ook_layout::reading_faces(family);
+        assert!(
+            rt.add_static_font(faces[0]).iter().any(|n| n == name),
+            "{family:?} isn't {name:?} to Rune"
+        );
+        (message, reply, composer)
+    };
+    let (sans, humanist) = (
+        measure(ook_core::FontFamily::Sans),
+        measure(ook_core::FontFamily::Humanist),
+    );
+    assert_ne!(
+        sans.0, humanist.0,
+        "the reader's message is in one family whatever the setting"
+    );
+    assert_ne!(sans.1, humanist.1, "the reply is in one family whatever the setting");
+    assert_ne!(
+        sans.2, humanist.2,
+        "the composer draws its text in one family whatever the setting"
+    );
+}
+
+/// The composer's text is in the reading size and spacing (decision 13): its two lines are
+/// taller at Sans 150 % / 180 % than at the defaults, by two lines' difference.
+#[test]
+fn composer_follows_the_reading_type() {
+    let height = |typography| {
+        let rt = chat_in(typography);
+        rt.presented("chat-composer").expect("the composer").0[3]
+    };
+    let (normal, big) = (height(ook_core::Typography::default()), height(big_sans()));
+    let lines = 2.0 * (24.0 * 1.8 - 16.0 * 1.4);
+    assert!(
+        (big - normal - lines).abs() < 1.0,
+        "the composer grew {} for {lines}",
+        big - normal
+    );
+}
+
+/// A change in the "Aa" panel shows the next time the chat opens (decision 13), and the chrome's
+/// controls stay in the UI face: Close is the same size whatever the reading type.
+#[test]
+fn a_typography_change_shows_when_the_chat_opens_again() {
+    let mut rt = chat_in(ook_core::Typography::default());
+    let close = rt.presented("chat-close").unwrap().0;
+    press(&mut rt, Key::Escape);
+    testing::choose_typography(&mut rt, big_sans());
+    settle(&mut rt);
+    open_chat(&mut rt);
+    let composer = centre_of(&rt, "chat-composer");
+    click(&mut rt, composer);
+    ask(&mut rt, "Describe the city");
+    run_out(&mut rt);
+    let [_, _, _, h] = box_of(&rt, "chat-message-0-text", "label", "Describe the city");
+    assert!((h - 24.0 * 1.8).abs() < 0.6, "the reopened chat's line is {h}");
+    assert_eq!(
+        rt.presented("chat-close").unwrap().0[2..],
+        close[2..],
+        "Close changed with the reading type"
+    );
+}

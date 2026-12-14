@@ -62,15 +62,17 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use ook_ai::chat::{Conversation, Status};
 use ook_ai::prompt::{self, Passage};
 use ook_ai::{AnyProvider, ChatError, ChatProvider, Message, Progress, Reply, Role};
-use ook_core::Theme;
 use ook_core::ai::{ChatModel, DEFAULT_PROMPT_TEMPLATE};
 use ook_core::library::PromptTemplateScope;
 use ook_core::secrets::{SecretError, SecretStore};
-use rune::{Cx, Drag, El, Icon, Live, LiveRegion, Phase, TextEdit, TextStyle, Tx, WakeKey, Waker, col, el, row, text};
+use ook_core::{Theme, Typography};
+use rune::{
+    Cx, Drag, El, Family, Icon, Live, LiveRegion, Phase, TextEdit, TextStyle, Tx, WakeKey, Waker, col, el, row, text,
+};
 use rune_kit::markdown::Rendered;
 use rune_kit::{
     Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Kit, Markdown, MarkdownStyle, MissingImage,
-    TextArea, glyphs,
+    TextArea, TextAreaMetrics, glyphs,
 };
 use rune_motion::VelocityTracker;
 
@@ -112,8 +114,8 @@ const COMPOSER_ROWS: (usize, usize) = (2, 6);
 /// How much of a settled reply VoiceOver is given to read, in characters (fog: #264). The rest
 /// is the reply's, read by moving into it.
 pub(crate) const ANNOUNCE_CAP: usize = 300;
-/// The messages' type: the reading settings' UI size, not the book's.
-const MESSAGE_SIZE: f32 = 15.0;
+/// The quiet lines' type ("No messages yet.", "Thinking…", the error): the UI's, as the chrome's.
+const NOTE_SIZE: f32 = 15.0;
 
 /// Ask AI's glyph (fog): a speech bubble with a spark in it.
 static ASK_AI_ICON: Icon = Icon {
@@ -232,9 +234,12 @@ pub(crate) struct Chat {
     swipe: Live<[f32; 2]>,
     /// The swipe's speed, for its release.
     swipe_speed: VelocityTracker<f32>,
-    /// The messages' Markdown look, for the theme it was made for: made once per theme, not once
-    /// per view run (a drain's frame runs the view).
-    style: RefCell<Option<(Theme, MarkdownStyle)>>,
+    /// The reading settings the chat reads in (decision 13), as they were when the panel opened:
+    /// a change in the "Aa" panel shows the next time it opens (the two are never open together).
+    typography: Typography,
+    /// The messages' and the composer's look, for the theme and typography it was made for: made
+    /// once for each, not once per view run (a drain's frame runs the view).
+    look: RefCell<Option<Look>>,
     /// Counts the reply tasks alive, for `testing`'s waits.
     #[cfg(feature = "testing")]
     pub(crate) live: crate::testing::Live,
@@ -253,7 +258,8 @@ impl Default for Chat {
             due: None,
             swipe: Live::new([0.0; 2]),
             swipe_speed: VelocityTracker::new(),
-            style: RefCell::new(None),
+            typography: Typography::default(),
+            look: RefCell::new(None),
             #[cfg(feature = "testing")]
             live: crate::testing::Live::default(),
         }
@@ -343,6 +349,8 @@ pub(crate) fn ask_about(s: &mut State, selected: Option<&str>, tx: &mut Tx) {
         s.chat.open = true;
         // A swipe that closed it left it where the finger let go.
         s.chat.swipe.snap([0.0; 2]);
+        s.chat.typography = s.settings.typography;
+        reading_faces(s.chat.typography, tx);
         if !cfg!(target_os = "ios") {
             tx.focus(COMPOSER, false);
         }
@@ -754,7 +762,11 @@ pub(crate) fn panel(s: &State, cx: &mut Cx<State>, layer: &mut Vec<El>) {
                 .key("chat-close"),
         );
 
-    let style = markdown_style(chat, theme, kit);
+    let Look {
+        markdown: style,
+        composer: composer_kit,
+        ..
+    } = look(chat, theme, kit);
     let mut messages = col().key("chat-messages").w_full().gap(12.0);
     let status = chat.conversation.status();
     if chat.conversation.messages().is_empty() && matches!(status, Status::Idle) {
@@ -819,7 +831,7 @@ pub(crate) fn panel(s: &State, cx: &mut Cx<State>, layer: &mut Vec<El>) {
         // Return sends; Shift+Return is a newline; the Return that ends an input method's
         // composition only ends it (Rune's composer rule: `enter_shift_enter_and_ime`).
         .on_submit(send)
-        .build(kit)
+        .build(&composer_kit)
         .key(COMPOSER)
         .grow(1.0)
         .min_w(0.0);
@@ -928,27 +940,97 @@ fn swipe(s: &mut State, d: &mut Drag, tx: &mut Tx) {
     tx.live_only();
 }
 
-/// The messages' Markdown look in `theme`: the kit's, in the theme's ink and quiet text, the UI
-/// size, code on a quiet shade of the paper (plain monospace: decision 5), and the page's own
-/// selection colour. Made once per theme (fog: by eye in the walk).
-fn markdown_style(chat: &Chat, theme: Theme, kit: &Kit) -> MarkdownStyle {
-    let mut cached = chat.style.borrow_mut();
-    if let Some((made_for, style)) = cached.as_ref()
-        && *made_for == theme
-    {
-        return style.clone();
+/// The messages' and the composer's look (decision 13): the reader's own font, size and line
+/// spacing, the page's, in the theme's colours. Made once per theme and typography.
+#[derive(Clone)]
+struct Look {
+    theme: Theme,
+    typography: Typography,
+    markdown: MarkdownStyle,
+    /// The kit with the composer's type set to the reading type.
+    composer: Kit,
+}
+
+/// The type a message's body text is set in: the reading settings' family (Publisher's is the
+/// default reading face, Literata: a book's own faces are the page's only), its size, the page
+/// body's (`ook_layout::style::BASE_FONT_SIZE` at its percentage), and its line spacing.
+pub(crate) fn reading_type(typography: Typography) -> TextStyle {
+    let (family, _) = ook_layout::reading_faces(typography.font_family);
+    let size = ook_layout::style::BASE_FONT_SIZE * f32::from(typography.font_size) / 100.0;
+    TextStyle::new(size, 400.0)
+        .family(Family::Named(family))
+        .lh(size * f32::from(typography.line_height) / 100.0)
+}
+
+/// Registers the reading family's four faces with Rune, so text can be set in it by name. Rune
+/// keeps each once: registering it again costs nothing and lays nothing out again.
+fn reading_faces(typography: Typography, tx: &mut Tx) {
+    let (_, faces) = ook_layout::reading_faces(typography.font_family);
+    for face in faces {
+        tx.add_static_font(face);
     }
-    let style = MarkdownStyle::from_kit(kit)
+}
+
+/// Headings' sizes, times the body's: ook-reader's chat (`h1` 1.3em, `h2` 1.18em, `h3` 1.08em,
+/// deeper 1em).
+const HEADING_SCALE: [f32; 4] = [1.3, 1.18, 1.08, 1.0];
+/// Code's size, times the body's, and its line spacing: ook-reader's (`code, pre` at 0.9em).
+const CODE_SCALE: f32 = 0.9;
+const CODE_LINE: f32 = 1.4;
+
+/// The [`Look`] for `theme` and the chat's typography: the kit's Markdown look, in the theme's ink
+/// and quiet text; the body in the reading type; headings in it too, bold, scaled from the body;
+/// code in Rune's monospace, scaled from the body (plain: decision 5), on a quiet shade of the
+/// paper; the page's own selection colour. The composer's text is in the reading type too.
+fn look(chat: &Chat, theme: Theme, kit: &Kit) -> Look {
+    let mut cached = chat.look.borrow_mut();
+    if let Some(look) = cached.as_ref()
+        && look.theme == theme
+        && look.typography == chat.typography
+    {
+        return look.clone();
+    }
+    let body = reading_type(chat.typography);
+    let code_size = body.size * CODE_SCALE;
+    let mut markdown = MarkdownStyle::from_kit(kit)
         .text(ink(theme))
         .muted(quiet(theme))
-        .body_font(TextStyle::new(MESSAGE_SIZE, 400.0))
+        .body_font(body)
+        .code_block_font(
+            TextStyle::new(code_size, 400.0)
+                .family(Family::Mono)
+                .lh(code_size * CODE_LINE),
+        )
         .code_block(toc_hover(theme), toc_current(theme))
         .inline_code_bg(toc_current(theme))
         .quote_rule(toc_current(theme))
         .rule(toc_current(theme))
         .selection(selection(theme));
-    *cached = Some((theme, style.clone()));
-    style
+    for (level, scale) in (1..).zip(HEADING_SCALE) {
+        let size = body.size * scale;
+        markdown = markdown.heading_font(
+            level,
+            TextStyle {
+                weight: 600.0,
+                size,
+                line_height: size * 1.3,
+                ..body
+            },
+        );
+    }
+    let mut composer = kit.clone();
+    composer.metrics.text_area = Some(TextAreaMetrics {
+        style: body,
+        padding: 8.0,
+    });
+    let look = Look {
+        theme,
+        typography: chat.typography,
+        markdown,
+        composer,
+    };
+    *cached = Some(look.clone());
+    look
 }
 
 /// The scrim's colour: the theme's ink at a low alpha over the book (fog).
@@ -960,7 +1042,7 @@ fn scrim(theme: Theme) -> rune::Color {
 fn note(key: &'static str, words: &'static str, theme: Theme) -> El {
     text(words)
         .key(key)
-        .font(TextStyle::new(MESSAGE_SIZE, 400.0))
+        .font(TextStyle::new(NOTE_SIZE, 400.0))
         .color(quiet(theme))
 }
 
