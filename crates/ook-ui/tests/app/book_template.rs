@@ -367,9 +367,9 @@ fn outside_press_saves_and_closes() {
     assert!(panel_open(&rt));
 }
 
-/// VoiceOver can press Close book past the panel (the panel isn't modal, #262's review): the edit
-/// still waiting is saved to the book it was made in, and only that one. Opening another book after
-/// shows that book's own template.
+/// VoiceOver can press Close book past the panel (the panel isn't modal, #262's review): Close
+/// closes the panel first, so the edit still waiting is saved at once, to the book it was made in
+/// and only that one. Opening another book after shows that book's own template.
 #[test]
 fn closing_the_book_by_voiceover_saves_to_its_own_book() {
     let library = TestLibrary::new();
@@ -383,6 +383,9 @@ fn closing_the_book_by_voiceover_saves_to_its_own_book() {
     assert!(rt.accessibility_action("chrome-close", rune::accesskit::Action::Click, None));
     settle(&mut rt);
     assert!(rt.state.book().is_none(), "Close book went back to the library");
+    // Saved as Close went, not by the wake 0.5 s on.
+    assert_eq!(saved(&library, first).as_deref(), Some("First {selection}"));
+    assert!(!testing::book_template_waiting(&rt));
     open_book_panel(&mut rt, second, click);
     wait(&mut rt, 0.6);
 
