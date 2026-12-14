@@ -1,14 +1,14 @@
-//! Settings › AI (#246, slice 10's tracer): the OpenAI key row. The key goes into the store the
-//! app is given (`Services::secrets`: `Memory` here, the keychain in the apps) off the UI thread,
-//! and the status says where it stands without ever showing it. Input goes in as the platform
-//! sends it: typing as key events, ⌘V as `Command('v')` answered from a clipboard, a click on
+//! Settings › AI (#246, slice 10's tracer): the OpenAI key row, and Gemini's after it (#253). The
+//! key goes into the store the app is given (`Services::secrets`: `Memory` here, the keychain in
+//! the apps) off the UI thread, and the status says where it stands without ever showing it.
+//! Input goes in as the platform sends it: typing as key events, ⌘V as `Command('v')` answered from a clipboard, a click on
 //! the Mac and a finger on the phone. What's asserted is what the reader sees (the status, the
 //! field, the tree) and what the store holds.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use ook_core::ai::DEFAULT_PROMPT_TEMPLATE;
+use ook_core::ai::{DEFAULT_PROMPT_TEMPLATE, Provider};
 use ook_core::library::PromptTemplateScope;
 use ook_core::secrets::{Memory, SecretError, SecretStore};
 use ook_ui::testing::{self, CountingStore, TestLibrary, UnavailableStore, settle};
@@ -22,6 +22,10 @@ const PHONE: (f32, f32) = (390.0, 844.0);
 const PORTRAIT_INSETS: [f32; 4] = [59.0, 0.0, 34.0, 0.0];
 /// The store's name for OpenAI's key (ook-reader's keychain account).
 const ACCOUNT: &str = "openai-api-key";
+/// Gemini's (ook-reader's too).
+const GEMINI_ACCOUNT: &str = "gemini-api-key";
+/// The store calls the section makes as it opens: one read per provider.
+const READS: usize = Provider::ALL.len();
 
 fn mac_over(services: Services) -> Rt {
     let mut rt = testing::headless(services, (800.0, 600.0), 2.0);
@@ -91,13 +95,18 @@ fn disabled(rt: &Rt, key: &str) -> bool {
 
 /// The key field's editor: the node a screen reader reads, inside the field's box.
 fn key_editor(rt: &Rt) -> serde_json::Value {
+    editor_in(rt, "openai-key-field")
+}
+
+/// The editor inside the field keyed `field`.
+fn editor_in(rt: &Rt, field: &str) -> serde_json::Value {
     fn find(v: &serde_json::Value) -> Option<serde_json::Value> {
         if v.get("key").and_then(|k| k.as_str()) == Some("input") {
             return Some(v.clone());
         }
         v.get("children")?.as_array()?.iter().find_map(find)
     }
-    find(&node(rt, "openai-key-field")).expect("the key field has an editor")
+    find(&node(rt, field)).expect("the key field has an editor")
 }
 
 fn stored(store: &dyn SecretStore) -> Option<String> {
@@ -235,7 +244,7 @@ fn key_status_unavailable_disables_save_and_forget() {
     let failing = Arc::new(FailingStore::default());
     let mut rt = mac_over(over(&library, failing.clone()));
     open_ai(&mut rt, click);
-    assert_eq!(failing.calls.load(Ordering::SeqCst), 1, "the section's read");
+    assert_eq!(failing.calls.load(Ordering::SeqCst), READS, "the section's reads");
     assert_eq!(testing::key_status(&rt), Some("Secret store unavailable"));
     type_key(&mut rt, "sk-test");
     assert!(disabled(&rt, "openai-key-save"), "Save is disabled with a key typed");
@@ -244,7 +253,7 @@ fn key_status_unavailable_disables_save_and_forget() {
     press(&mut rt, Key::Enter);
     assert_eq!(
         failing.calls.load(Ordering::SeqCst),
-        1,
+        READS,
         "neither Save nor Enter asked the store"
     );
     assert!(!on_screen(&rt, "openai-key-forget"));
@@ -293,7 +302,7 @@ fn launch_never_reads_the_keychain() {
     assert_eq!(store.calls(), 0, "Settings opened on Reader theme without reading it");
     let section = centre_of(&rt, "section-ai");
     click(&mut rt, section);
-    assert_eq!(store.calls(), 1, "the AI section read it once");
+    assert_eq!(store.calls(), READS, "the AI section read each provider's key once");
 }
 
 /// The key field is a secure text field labelled "OpenAI API key", and what's typed into it is
@@ -399,7 +408,7 @@ fn a11y_settings_ai() {
     );
 }
 
-/// A store whose writes wait until [`WriteGated::open`], counting its reads: for "the section
+/// A store whose OpenAI writes wait until [`WriteGated::open`], counting its reads: for "the section
 /// is opened again while a Save is still being written".
 #[derive(Default)]
 struct WriteGated {
@@ -417,14 +426,20 @@ impl WriteGated {
 }
 
 impl SecretStore for WriteGated {
+    /// Counts OpenAI's reads only: Gemini's row has no call in flight, so it reads as it opens.
     fn get(&self, name: &str) -> Result<Option<String>, SecretError> {
-        self.reads.fetch_add(1, Ordering::SeqCst);
+        if name == ACCOUNT {
+            self.reads.fetch_add(1, Ordering::SeqCst);
+        }
         self.inner.get(name)
     }
 
+    /// Only OpenAI's writes wait: Gemini's go straight through (`the_two_key_rows_…`).
     fn set(&self, name: &str, value: &str) -> Result<(), SecretError> {
-        let open = self.open.lock().unwrap();
-        drop(self.opened.wait_while(open, |open| !*open).unwrap());
+        if name == ACCOUNT {
+            let open = self.open.lock().unwrap();
+            drop(self.opened.wait_while(open, |open| !*open).unwrap());
+        }
         self.inner.set(name, value)
     }
 
@@ -468,6 +483,58 @@ fn reopening_ai_while_saving_waits_for_the_save() {
     assert_eq!(stored(store.as_ref()).as_deref(), Some("sk-test"));
     assert_eq!(testing::key_status(&rt), Some("Key set"));
     assert!(on_screen(&rt, "openai-key-forget"));
+}
+
+/// Runs frames until `done`, for a store call the test's own store is holding the other row's
+/// beside (`settle` would wait on that one). Gives up after 5 s.
+fn frames_until(rt: &mut Rt, what: &str, done: impl Fn(&Rt) -> bool) {
+    let start = std::time::Instant::now();
+    while !done(rt) {
+        assert!(start.elapsed() < std::time::Duration::from_secs(5), "waited for {what}");
+        rt.frame(0.0);
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+}
+
+/// The two key rows are independent while a call is in flight: with OpenAI's Save still being
+/// written, Gemini's Save and Forget stay enabled and go through, its status lands, and OpenAI's
+/// status doesn't move (it isn't *Key set*) until its own write is released.
+#[test]
+fn the_two_key_rows_are_independent_while_a_call_is_in_flight() {
+    let library = TestLibrary::new();
+    let store = Arc::new(WriteGated::default());
+    let mut rt = mac_over(over(&library, store.clone()));
+    open_ai(&mut rt, click);
+    type_key(&mut rt, "sk-test");
+    let field = centre_of(&rt, "gemini-key-field");
+    click(&mut rt, field);
+    typed(&mut rt, "AIza-test");
+    let gemini = |rt: &Rt| testing::provider_key_status(rt, Provider::Gemini);
+    let openai = |rt: &Rt| testing::provider_key_status(rt, Provider::OpenAi);
+
+    let save = centre_of(&rt, "openai-key-save");
+    click_now(&mut rt, save);
+    assert!(disabled(&rt, "openai-key-save"), "OpenAI's Save waits for its write");
+    assert!(!disabled(&rt, "gemini-key-save"), "Gemini's Save stays enabled");
+    let save = centre_of(&rt, "gemini-key-save");
+    click_now(&mut rt, save);
+    frames_until(&mut rt, "Gemini's Save", |rt| gemini(rt) == Some("Key set"));
+    assert_eq!(store.get(GEMINI_ACCOUNT).unwrap().as_deref(), Some("AIza-test"));
+    assert_eq!(stored(store.as_ref()), None, "OpenAI's write is still held");
+    assert_eq!(openai(&rt), Some("Not set"), "OpenAI's status hasn't moved");
+    assert!(disabled(&rt, "openai-key-save"));
+
+    assert!(!disabled(&rt, "gemini-key-forget"), "Gemini's Forget stays enabled");
+    let forget = centre_of(&rt, "gemini-key-forget");
+    click_now(&mut rt, forget);
+    frames_until(&mut rt, "Gemini's Forget", |rt| gemini(rt) == Some("Not set"));
+    assert_eq!(store.get(GEMINI_ACCOUNT).unwrap(), None);
+    assert_eq!(openai(&rt), Some("Not set"), "still waiting on its own write");
+
+    store.open();
+    settle(&mut rt);
+    assert_eq!(stored(store.as_ref()).as_deref(), Some("sk-test"));
+    assert_eq!((openai(&rt), gemini(&rt)), (Some("Key set"), Some("Not set")));
 }
 
 /// A store whose first write fails, as a keychain prompt answered Deny does; the rest work.
@@ -535,6 +602,102 @@ fn back_drops_an_unsaved_key() {
     tap(&mut rt, back);
     assert!(testing::key_draft_is_empty(&rt), "back dropped the typed key");
     assert_eq!(stored(store.as_ref()), None);
+}
+
+// ── Gemini's key (#253) ──────────────────────────────────────────────────────────────────────
+
+/// Gemini's group comes after OpenAI's and before the prompt template's, with the same key row:
+/// a heading, a secure field labelled "Gemini API key", Save, and no note. Its key is its own:
+/// saving Gemini's (trimmed) writes only `gemini-api-key`, and forgetting it leaves OpenAI's key
+/// and status alone, as forgetting OpenAI's leaves Gemini's. On the phone by finger and on the Mac
+/// by click.
+#[test]
+fn gemini_key_saves_and_forgets_on_its_own() {
+    let library = TestLibrary::new();
+    for phone in [true, false] {
+        let store = Arc::new(Memory::default());
+        let services = over(&library, store.clone());
+        let (mut rt, press_at) = if phone {
+            (phone_over(services), tap as fn(&mut Rt, (f32, f32)))
+        } else {
+            (mac_over(services), click as fn(&mut Rt, (f32, f32)))
+        };
+        open_ai(&mut rt, press_at);
+        let ys: Vec<f32> = ["openai-group", "gemini-group", "template-group"]
+            .iter()
+            .map(|key| centre_of(&rt, key).1)
+            .collect();
+        assert!(ys[0] < ys[1] && ys[1] < ys[2], "phone {phone}: {ys:?}");
+        assert_eq!(
+            node(&rt, "gemini-heading").get("name").and_then(|n| n.as_str()),
+            Some("Gemini")
+        );
+        assert!(!on_screen(&rt, "gemini-note"), "Gemini's group has no note");
+        let gemini = |rt: &Rt| testing::provider_key_status(rt, Provider::Gemini);
+        let openai = |rt: &Rt| testing::provider_key_status(rt, Provider::OpenAi);
+        assert_eq!((openai(&rt), gemini(&rt)), (Some("Not set"), Some("Not set")));
+
+        let field = centre_of(&rt, "gemini-key-field");
+        press_at(&mut rt, field);
+        typed(&mut rt, " AIza-test\n");
+        assert!(rt.has_secure_focus(), "phone {phone}: Gemini's field is secure");
+        let save = centre_of(&rt, "gemini-key-save");
+        press_at(&mut rt, save);
+        assert_eq!(store.get(GEMINI_ACCOUNT).unwrap().as_deref(), Some("AIza-test"));
+        assert_eq!(stored(store.as_ref()), None, "OpenAI's entry untouched");
+        assert_eq!((openai(&rt), gemini(&rt)), (Some("Not set"), Some("Key set")));
+        assert!(testing::provider_key_draft_is_empty(&rt, Provider::Gemini));
+        assert!(!on_screen(&rt, "openai-key-forget"), "phone {phone}");
+
+        type_key_with(&mut rt, press_at, "sk-test");
+        let save = centre_of(&rt, "openai-key-save");
+        press_at(&mut rt, save);
+        assert_eq!((openai(&rt), gemini(&rt)), (Some("Key set"), Some("Key set")));
+
+        let forget = centre_of(&rt, "gemini-key-forget");
+        press_at(&mut rt, forget);
+        assert_eq!(store.get(GEMINI_ACCOUNT).unwrap(), None, "Forget removed Gemini's key");
+        assert_eq!(stored(store.as_ref()).as_deref(), Some("sk-test"), "OpenAI's kept");
+        assert_eq!((openai(&rt), gemini(&rt)), (Some("Key set"), Some("Not set")));
+        assert!(on_screen(&rt, "openai-key-forget") && !on_screen(&rt, "gemini-key-forget"));
+
+        let forget = centre_of(&rt, "openai-key-forget");
+        press_at(&mut rt, forget);
+        assert_eq!(stored(store.as_ref()), None);
+        assert_eq!((openai(&rt), gemini(&rt)), (Some("Not set"), Some("Not set")));
+    }
+}
+
+/// Gemini's key field reads as "Gemini API key", a secure field, and what's typed in it is never
+/// in the tree.
+#[test]
+fn gemini_key_field_is_secure_and_never_in_the_tree() {
+    let library = TestLibrary::new();
+    let mut rt = mac_over(over(&library, Arc::new(Memory::default())));
+    open_ai(&mut rt, click);
+    let field = centre_of(&rt, "gemini-key-field");
+    click(&mut rt, field);
+    typed(&mut rt, "AIza-test-secret");
+
+    let editor = editor_in(&rt, "gemini-key-field");
+    assert_eq!(
+        editor.get("name").and_then(|n| n.as_str()),
+        Some("Gemini API key"),
+        "{editor}"
+    );
+    assert_eq!(
+        editor.get("role").and_then(|n| n.as_str()),
+        Some("password-input"),
+        "{editor}"
+    );
+    assert!(!tree(&rt).contains("AIza-test-secret"));
+}
+
+/// Focuses OpenAI's key field with `press_at` and types `key` into it.
+fn type_key_with(rt: &mut Rt, press_at: fn(&mut Rt, (f32, f32)), key: &str) {
+    let field = centre_of(rt, "openai-key-field");
+    press_at(rt, field);
+    typed(rt, key);
 }
 
 // ── The prompt template (#248) ────────────────────────────────────────────────────────────────

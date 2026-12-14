@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use super::*;
-use crate::ai::Provider;
+use crate::ai::{GeminiModel, Provider};
 use crate::anchor::TextAnchor;
 
 /// Deterministic managed names: `<prefix>-1`, `<prefix>-2`, … A reopened library gets another
@@ -861,6 +861,9 @@ fn a_pick_the_catalogue_no_longer_offers_falls_back_to_the_default() {
 
     library.save_chat_model(&ChatModel::luna()).unwrap();
     assert_eq!(library.chat_model().unwrap(), ChatModel::luna(), "an offered pick");
+    let flash = ChatModel::gemini(GeminiModel::Flash);
+    library.save_chat_model(&flash).unwrap();
+    assert_eq!(library.chat_model().unwrap(), flash, "an offered Gemini pick");
 
     let gone = ChatModel {
         provider: Provider::OpenAi,

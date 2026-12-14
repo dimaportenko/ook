@@ -7,14 +7,13 @@ use crate::secrets::{SecretError, SecretStore};
 use zeroize::Zeroizing;
 
 const OPENAI_API_KEY: &str = "openai-api-key";
-/// Gemini's entry, kept here for slice 12's import before ticket 8 (#253) adds the provider.
-#[allow(dead_code)]
 const GEMINI_API_KEY: &str = "gemini-api-key";
 
 /// The store's name for `provider`'s key (the keychain item's account).
 pub fn entry(provider: Provider) -> &'static str {
     match provider {
         Provider::OpenAi => OPENAI_API_KEY,
+        Provider::Gemini => GEMINI_API_KEY,
     }
 }
 
@@ -57,18 +56,19 @@ mod tests {
         assert!(is_set(&store, Provider::OpenAi).expect("read the key"));
     }
 
-    /// ook-reader's `each_provider_keeps_its_key_in_its_own_entry`, with one provider until ticket
-    /// 8: forgetting OpenAI's key leaves Gemini's entry (an ook-reader import's) alone.
+    /// Ported from ook-reader: each provider's key is its own entry, and forgetting one leaves
+    /// the other.
     #[test]
     fn each_provider_keeps_its_key_in_its_own_entry() {
         let store = Memory::default();
-        store.set(GEMINI_API_KEY, "gemini").expect("an imported Gemini key");
 
+        save(&store, Provider::Gemini, "gemini").expect("save the Gemini key");
         save(&store, Provider::OpenAi, "openai").expect("save the OpenAI key");
+        assert_eq!(store.get("gemini-api-key").expect("read").as_deref(), Some("gemini"));
         assert_eq!(get(&store, Provider::OpenAi).expect("read").as_deref(), Some("openai"));
-        forget(&store, Provider::OpenAi).expect("forget the OpenAI key");
 
-        assert_eq!(store.get(GEMINI_API_KEY).expect("read").as_deref(), Some("gemini"));
+        forget(&store, Provider::OpenAi).expect("forget the OpenAI key");
+        assert_eq!(get(&store, Provider::Gemini).expect("read").as_deref(), Some("gemini"));
         assert!(!is_set(&store, Provider::OpenAi).expect("read the OpenAI key"));
     }
 }

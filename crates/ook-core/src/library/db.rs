@@ -424,6 +424,7 @@ fn read_managed_files(row: &Row<'_>) -> rusqlite::Result<ManagedFiles> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ai::GeminiModel;
 
     fn user_version(conn: &Connection) -> i64 {
         conn.pragma_query_value(None, "user_version", |row| row.get(0)).unwrap()
@@ -589,20 +590,16 @@ mod tests {
         );
     }
 
-    /// Ported from ook-reader (`the_chosen_chat_model_round_trips_and_the_latest_pick_wins`), with
-    /// Luna alone until Gemini's models come back in #253.
+    /// Ported from ook-reader (`the_chosen_chat_model_round_trips_and_the_latest_pick_wins`).
     #[test]
     fn the_chosen_chat_model_round_trips_and_the_latest_pick_wins() {
         let dir = tempfile::tempdir().expect("temp dir");
         let db = Db::open(dir.path()).expect("db opens");
         assert_eq!(db.chat_model().unwrap(), None, "nothing chosen yet");
 
-        let other = ChatModel {
-            provider: Provider::OpenAi,
-            id: "gpt-older".to_owned(),
-        };
-        db.save_chat_model(&other).expect("a first pick");
-        assert_eq!(db.chat_model().unwrap(), Some(other));
+        let gemini = ChatModel::gemini(GeminiModel::Flash);
+        db.save_chat_model(&gemini).expect("pick a Gemini model");
+        assert_eq!(db.chat_model().unwrap(), Some(gemini));
 
         db.save_chat_model(&ChatModel::luna()).expect("pick Luna");
         assert_eq!(db.chat_model().unwrap(), Some(ChatModel::luna()));

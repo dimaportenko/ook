@@ -1,19 +1,21 @@
-//! The chat's side of the AI (slice 10, #247): the wire format of OpenAI's chat/completions
-//! ([`Completions`]), the [`ChatProvider`] trait every provider streams through, which provider a
-//! chat model needs ([`provider_for`]), the question a passage becomes ([`prompt::render`]) and the
-//! chat's state ([`chat::Conversation`]). Rune-free: `ook-ui` links it in slice 11.
+//! The chat's side of the AI (slice 10, #247, #253): the wire formats of OpenAI's
+//! chat/completions ([`Completions`]) and Gemini's streamGenerateContent ([`Gemini`]), the [`ChatProvider`] trait every provider streams
+//! through, which provider a chat model needs ([`provider_for`]), the question a passage becomes
+//! ([`prompt::render`]) and the chat's state ([`chat::Conversation`]). Rune-free: `ook-ui` links it in slice 11.
 //!
 //! The library data these build on (`Provider`, `ChatModel`, the default template) lives in
 //! `ook_core::ai`, and the keys in `ook_core::secrets` (ADR-0007).
 //!
-//! Ported from ook-reader's `src/ai/{mod,sse,completions,prompt}.rs`, `src/ai_client/mod.rs` and
-//! `src/chat/mod.rs` at `549b83d`. Not ported: `src/chat/markdown.rs` (`rune_kit::Markdown` renders
-//! replies, #244 decision 8) and `src/ai/gemini.rs` (#253).
+//! Ported from ook-reader's `src/ai/{mod,sse,completions,gemini,prompt}.rs`, `src/ai_client/mod.rs`
+//! and `src/chat/mod.rs` at `549b83d`. Not ported: `src/chat/markdown.rs` (`rune_kit::Markdown`
+//! renders replies, #244 decision 8).
 
 pub mod chat;
 mod completions;
+mod gemini;
 pub mod prompt;
 mod sse;
+mod stream;
 
 use std::sync::LazyLock;
 
@@ -23,6 +25,7 @@ use reqwest::StatusCode;
 use zeroize::Zeroizing;
 
 pub use completions::Completions;
+pub use gemini::Gemini;
 
 /// Who said a [`Message`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -124,16 +127,18 @@ pub trait ChatProvider {
     async fn stream(&self, messages: &[Message], on_progress: impl FnMut(Progress<'_>)) -> Result<Reply, ChatError>;
 }
 
-/// Every provider the chat can talk to. Gemini comes back in #253.
+/// Every provider the chat can talk to.
 #[derive(Clone, Debug)]
 pub enum AnyProvider {
     Completions(Completions),
+    Gemini(Gemini),
 }
 
 impl ChatProvider for AnyProvider {
     async fn stream(&self, messages: &[Message], on_progress: impl FnMut(Progress<'_>)) -> Result<Reply, ChatError> {
         match self {
             AnyProvider::Completions(client) => client.stream(messages, on_progress).await,
+            AnyProvider::Gemini(gemini) => gemini.stream(messages, on_progress).await,
         }
     }
 }
@@ -145,6 +150,7 @@ pub fn provider_for(store: &dyn SecretStore, model: &ChatModel) -> Result<Option
         let key = Zeroizing::new(key);
         match model.provider {
             Provider::OpenAi => AnyProvider::Completions(Completions::openai(key, &model.id)),
+            Provider::Gemini => AnyProvider::Gemini(Gemini::new(key, &model.id)),
         }
     }))
 }
@@ -152,6 +158,7 @@ pub fn provider_for(store: &dyn SecretStore, model: &ChatModel) -> Result<Option
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ook_core::ai::GeminiModel;
     use ook_core::secrets::Memory;
     use std::cell::RefCell;
 
@@ -205,31 +212,45 @@ mod tests {
     fn a_provider_s_stream_can_be_spawned() {
         fn spawnable(_: impl Future<Output = Result<Reply, ChatError>> + Send + 'static) {}
         let openai = Completions::openai("key".to_owned(), "gpt-6-luna");
-        let any = AnyProvider::Completions(openai.clone());
+        let gemini = Gemini::new("key".to_owned(), "gemini-3.5-flash-lite");
         let messages = vec![Message::user("Which city?")];
 
         spawnable({
-            let messages = messages.clone();
+            let (openai, messages) = (openai.clone(), messages.clone());
             async move { openai.stream(&messages, |_| {}).await }
         });
-        spawnable(async move { any.stream(&messages, |_| {}).await });
+        spawnable({
+            let (gemini, messages) = (gemini.clone(), messages.clone());
+            async move { gemini.stream(&messages, |_| {}).await }
+        });
+        for any in [AnyProvider::Completions(openai), AnyProvider::Gemini(gemini)] {
+            let messages = messages.clone();
+            spawnable(async move { any.stream(&messages, |_| {}).await });
+        }
     }
 
-    /// ook-reader's `the_chosen_model_needs_its_own_provider_s_key`, OpenAI's half (#253 restores
-    /// Gemini's): no key, no provider; the saved key builds one; forgetting it takes it away.
+    /// Ported whole from ook-reader's `ai_client`: no key, no provider; each provider's saved key
+    /// builds its own, and unlocks only its own; forgetting one leaves the other.
     #[test]
     fn the_chosen_model_needs_its_own_provider_s_key() {
         let store = Memory::default();
+        let gemini = ChatModel::gemini(GeminiModel::Flash);
         let luna = ChatModel::luna();
         let client = |model: &ChatModel| provider_for(&store, model).expect("read the key");
 
+        assert!(client(&gemini).is_none());
         assert!(client(&luna).is_none());
 
         api_key::save(&store, Provider::OpenAi, "openai").expect("save the OpenAI key");
         assert!(matches!(client(&luna), Some(AnyProvider::Completions(_))));
+        assert!(client(&gemini).is_none(), "an OpenAI key doesn't unlock Gemini");
+
+        api_key::save(&store, Provider::Gemini, "gemini").expect("save the Gemini key");
+        assert!(matches!(client(&gemini), Some(AnyProvider::Gemini(_))));
 
         api_key::forget(&store, Provider::OpenAi).expect("forget the OpenAI key");
         assert!(client(&luna).is_none());
+        assert!(client(&gemini).is_some(), "forgetting OpenAI keeps Gemini");
     }
 
     #[test]
@@ -242,10 +263,33 @@ mod tests {
                 .request(&[Message::user("Hi")])
                 .build()
                 .expect("build the request"),
-            None => panic!("Luna builds no chat/completions client"),
+            _ => panic!("Luna builds no chat/completions client"),
         };
 
         assert_eq!(request.url().as_str(), "https://api.openai.com/v1/chat/completions");
         assert_eq!(request.headers()["authorization"], "Bearer openai");
+    }
+
+    /// A Gemini pick builds a Gemini client for that model, with Gemini's own key, trimmed.
+    #[test]
+    fn a_gemini_model_posts_to_gemini_s_host_with_its_key() {
+        let store = Memory::default();
+        api_key::save(&store, Provider::OpenAi, "openai").expect("save the OpenAI key");
+        api_key::save(&store, Provider::Gemini, " gemini\n").expect("save the Gemini key");
+
+        let flash = ChatModel::gemini(GeminiModel::Flash);
+        let request = match provider_for(&store, &flash).expect("read the key") {
+            Some(AnyProvider::Gemini(gemini)) => gemini
+                .request(&[Message::user("Hi")])
+                .build()
+                .expect("build the request"),
+            _ => panic!("Flash builds no Gemini client"),
+        };
+
+        assert_eq!(
+            request.url().as_str(),
+            "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash:streamGenerateContent?alt=sse"
+        );
+        assert_eq!(request.headers()["x-goog-api-key"], "gemini");
     }
 }

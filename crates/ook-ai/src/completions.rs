@@ -2,18 +2,18 @@
 //! Bearer key, `reasoning_effort: "none"` and a streamed reply. Ported from ook-reader's
 //! `src/ai/completions.rs` at `549b83d`.
 //!
-//! The HTTP call ([`Completions::stream`]) is split from what reads it: [`read_response`] checks
-//! the status, then [`read_stream`] turns the body's chunks into progress and a reply. Tests replay
-//! recorded transcripts (`tests/transcripts/openai/*.sse`) through both, so no test touches the
-//! network. The only lines they can't reach are `stream`'s `send()` and the chunk loop over a live
-//! socket: `just smoke` (`live_openai_streams_through_the_trait`, with `OPENAI_API_KEY`) covers
-//! those by hand.
+//! The HTTP call ([`Completions::stream`]) is split from what reads it: `stream::read_response`
+//! checks the status, then `stream::read_stream` turns the body's chunks into progress and a
+//! reply, each payload read by [`event`]. Tests replay recorded transcripts
+//! (`tests/transcripts/openai/*.sse`) through both, so no test touches the network. The only lines
+//! they can't reach are `stream`'s `send()` and the chunk loop over a live socket: `just smoke
+//! openai` (`live_openai_streams_through_the_trait`, with `OPENAI_API_KEY`) covers those by hand.
 
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
-use crate::sse::SseBuffer;
-use crate::{ChatError, ChatProvider, Message, Progress, Reply, Role, api_error, http, non_empty_reply};
+use crate::stream::{Event, read_response};
+use crate::{ChatError, ChatProvider, Message, Progress, Reply, Role, http};
 
 const OPENAI_BASE_URL: &str = "https://api.openai.com/v1";
 
@@ -76,20 +76,10 @@ struct Delta {
     reasoning_content: Option<String>,
 }
 
-/// What one `data:` payload means.
-#[derive(Debug, PartialEq, Eq)]
-enum Event {
-    /// Reasoning with no text yet: "Thinking…".
-    Thinking,
-    /// A piece of the reply (its content, or else its refusal), never empty.
-    Text(String),
-    /// The role-only opener, the closing chunk, a usage chunk: nothing to show.
-    Nothing,
-    /// `[DONE]`: the reply is complete.
-    Done,
-}
-
-fn event(payload: &str) -> Result<Event, serde_json::Error> {
+/// What one chat/completions payload means: its content, or else its refusal, is text; reasoning
+/// with no text is thinking; the role-only opener, the closing chunk and a usage chunk are nothing;
+/// `[DONE]` ends the reply.
+pub(crate) fn event(payload: &str) -> Result<Event, serde_json::Error> {
     if payload == "[DONE]" {
         return Ok(Event::Done);
     }
@@ -111,64 +101,6 @@ fn event(payload: &str) -> Result<Event, serde_json::Error> {
     } else {
         Event::Nothing
     })
-}
-
-/// Where a reply's body comes from, a chunk at a time: the HTTP response, or a recorded transcript
-/// in tests. A trait rather than a closure so the futures stay `Send` (slice 11 spawns them on
-/// tokio): an `AsyncFnMut` borrowing the response made them "not general enough" (#258).
-pub(crate) trait Chunks {
-    type Chunk: AsRef<[u8]>;
-
-    /// The body's next chunk, or `None` at its end.
-    async fn next_chunk(&mut self) -> Result<Option<Self::Chunk>, ChatError>;
-}
-
-impl Chunks for reqwest::Response {
-    type Chunk = bytes::Bytes;
-
-    async fn next_chunk(&mut self) -> Result<Option<bytes::Bytes>, ChatError> {
-        Ok(self.chunk().await?)
-    }
-}
-
-/// Reads a streamed reply from its chunks, as they arrive. Each piece of text and each reasoning
-/// chunk goes to `on_progress`. The reply ends at `[DONE]`, or with what came if the body ends
-/// first.
-pub(crate) async fn read_stream(
-    chunks: &mut impl Chunks,
-    mut on_progress: impl FnMut(Progress<'_>),
-) -> Result<Reply, ChatError> {
-    let mut sse = SseBuffer::default();
-    let mut text = String::new();
-    'stream: while let Some(chunk) = chunks.next_chunk().await? {
-        for payload in sse.push(chunk.as_ref()) {
-            match event(&payload)? {
-                Event::Thinking => on_progress(Progress::Thinking),
-                Event::Text(delta) => {
-                    on_progress(Progress::Text(&delta));
-                    text.push_str(&delta);
-                }
-                Event::Nothing => {}
-                Event::Done => break 'stream,
-            }
-        }
-    }
-
-    non_empty_reply(text)
-}
-
-/// A response's reply: a non-2xx status is an [`ChatError::Api`] with the body the provider sent,
-/// anything else is read as a stream.
-async fn read_response(
-    mut response: reqwest::Response,
-    on_progress: impl FnMut(Progress<'_>),
-) -> Result<Reply, ChatError> {
-    let status = response.status();
-    if !status.is_success() {
-        return Err(api_error(status, response.text().await?));
-    }
-
-    read_stream(&mut response, on_progress).await
 }
 
 /// A chat/completions client for one model, with its key.
@@ -223,7 +155,7 @@ impl Completions {
 impl ChatProvider for Completions {
     async fn stream(&self, messages: &[Message], on_progress: impl FnMut(Progress<'_>)) -> Result<Reply, ChatError> {
         let response = self.request(messages).send().await?;
-        read_response(response, on_progress).await
+        read_response(response, event, on_progress).await
     }
 }
 
@@ -231,25 +163,8 @@ impl ChatProvider for Completions {
 mod tests {
     use super::*;
     use crate::AnyProvider;
+    use crate::stream::replay::{self, Replayed, Seen, response, text};
     use serde_json::json;
-
-    /// What `on_progress` saw, owned.
-    #[derive(Debug, Clone, PartialEq, Eq)]
-    enum Seen {
-        Thinking,
-        Text(String),
-    }
-
-    fn seen(progress: Progress<'_>) -> Seen {
-        match progress {
-            Progress::Thinking => Seen::Thinking,
-            Progress::Text(text) => Seen::Text(text.to_owned()),
-        }
-    }
-
-    fn text(text: &str) -> Seen {
-        Seen::Text(text.to_owned())
-    }
 
     // Recorded streams, written from the chunks ook-reader's tests captured from the real API (its
     // `completions.rs` at `549b83d`). Bodies only: no request, no headers, no key.
@@ -269,28 +184,8 @@ mod tests {
         ("cut", CUT),
     ];
 
-    /// A replay's outcome: the reply's text (or the error's message) and the progress.
-    type Replayed = (Result<String, String>, Vec<Seen>);
-
-    /// A recorded body, replayed in the chunks it's split into.
-    struct Replay<'a>(std::slice::Iter<'a, &'a [u8]>);
-
-    impl<'a> Chunks for Replay<'a> {
-        type Chunk = &'a [u8];
-
-        async fn next_chunk(&mut self) -> Result<Option<&'a [u8]>, ChatError> {
-            Ok(self.0.next().copied())
-        }
-    }
-
-    /// Replays `chunks` through [`read_stream`].
     fn replay(chunks: &[&[u8]]) -> Replayed {
-        let mut progress = Vec::new();
-        let reply = pollster::block_on(read_stream(&mut Replay(chunks.iter()), |p| progress.push(seen(p))));
-        (
-            reply.map(|reply| reply.text).map_err(|error| error.to_string()),
-            progress,
-        )
+        replay::replay(event, chunks)
     }
 
     #[test]
@@ -347,15 +242,7 @@ mod tests {
     /// The network splits a body anywhere: mid-line, and mid-character (the plain reply's Cyrillic).
     #[test]
     fn a_transcript_split_anywhere_gives_the_same_reply() {
-        for (name, transcript) in TRANSCRIPTS {
-            let whole = replay(&[transcript]);
-            for at in 0..=transcript.len() {
-                let (head, tail) = transcript.split_at(at);
-                assert_eq!(replay(&[head, tail]), whole, "{name} split at byte {at}");
-            }
-            let bytes: Vec<&[u8]> = transcript.chunks(1).collect();
-            assert_eq!(replay(&bytes), whole, "{name} a byte at a time");
-        }
+        replay::assert_split_anywhere_gives_the_same(event, &TRANSCRIPTS);
     }
 
     /// `[DONE]` ends the reply: nothing after it is read.
@@ -384,15 +271,11 @@ mod tests {
         assert_eq!(event(payload).unwrap(), Event::Nothing);
     }
 
-    fn response(status: u16, body: &'static [u8]) -> reqwest::Response {
-        http::Response::builder().status(status).body(body).unwrap().into()
-    }
-
     /// The status check: a rejected request shows the provider's own message; only a success is
     /// read as a stream.
     #[test]
     fn only_a_success_status_is_read_as_a_stream() {
-        let read = |response| pollster::block_on(read_response(response, |_| {}));
+        let read = |response| pollster::block_on(read_response(response, event, |_| {}));
 
         let rejected = read(response(401, br#"{"error":{"code":"invalid_api_key"}}"#));
         assert!(

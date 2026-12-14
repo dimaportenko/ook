@@ -163,7 +163,7 @@
                         272.0,
                         72.0,
                         420.0,
-                        444.3
+                        544.3
                       ],
                       "children": [
                         {
@@ -189,7 +189,7 @@
                             272.0,
                             121.0,
                             420.0,
-                            395.3
+                            495.3
                           ],
                           "children": [
                             {
@@ -355,7 +355,7 @@
                                 272.0,
                                 245.3,
                                 420.0,
-                                271.0
+                                92.0
                               ],
                               "children": [
                                 {
@@ -365,6 +365,147 @@
                                   "bounds": [
                                     272.0,
                                     245.3,
+                                    420.0,
+                                    29.3
+                                  ],
+                                  "key": "gemini-heading",
+                                  "level": 3,
+                                  "name": "Gemini",
+                                  "role": "heading"
+                                },
+                                {
+                                  "actions": [
+                                    "scroll-into-view"
+                                  ],
+                                  "bounds": [
+                                    272.0,
+                                    282.5,
+                                    420.0,
+                                    18.8
+                                  ],
+                                  "children": [
+                                    {
+                                      "actions": [
+                                        "scroll-into-view"
+                                      ],
+                                      "bounds": [
+                                        641.0,
+                                        282.5,
+                                        51.0,
+                                        18.8
+                                      ],
+                                      "key": "gemini-key-status",
+                                      "name": "Not set",
+                                      "role": "label"
+                                    }
+                                  ],
+                                  "key": "gemini-key-row",
+                                  "role": "group"
+                                },
+                                {
+                                  "actions": [
+                                    "scroll-into-view"
+                                  ],
+                                  "bounds": [
+                                    272.0,
+                                    309.3,
+                                    420.0,
+                                    28.0
+                                  ],
+                                  "children": [
+                                    {
+                                      "actions": [
+                                        "scroll-into-view"
+                                      ],
+                                      "bounds": [
+                                        272.0,
+                                        309.3,
+                                        353.6,
+                                        28.0
+                                      ],
+                                      "children": [
+                                        {
+                                          "actions": [
+                                            "scroll-into-view"
+                                          ],
+                                          "bounds": [
+                                            272.0,
+                                            309.3,
+                                            345.6,
+                                            28.0
+                                          ],
+                                          "children": [
+                                            {
+                                              "actions": [
+                                                "click",
+                                                "focus",
+                                                "set-value",
+                                                "replace-selected-text",
+                                                "scroll-into-view"
+                                              ],
+                                              "bounds": [
+                                                280.0,
+                                                315.3,
+                                                337.6,
+                                                16.0
+                                              ],
+                                              "description": "Not set",
+                                              "key": "input",
+                                              "name": "Gemini API key",
+                                              "placeholder": "Paste your key",
+                                              "role": "password-input"
+                                            }
+                                          ],
+                                          "key": "value",
+                                          "role": "group"
+                                        }
+                                      ],
+                                      "key": "gemini-key-field",
+                                      "role": "group"
+                                    },
+                                    {
+                                      "actions": [
+                                        "scroll-into-view"
+                                      ],
+                                      "bounds": [
+                                        633.6,
+                                        309.3,
+                                        58.4,
+                                        28.0
+                                      ],
+                                      "key": "gemini-key-save",
+                                      "name": "Save",
+                                      "role": "button",
+                                      "states": [
+                                        "disabled"
+                                      ]
+                                    }
+                                  ],
+                                  "key": "gemini-key-form",
+                                  "role": "group"
+                                }
+                              ],
+                              "key": "gemini-group",
+                              "role": "group"
+                            },
+                            {
+                              "actions": [
+                                "scroll-into-view"
+                              ],
+                              "bounds": [
+                                272.0,
+                                345.3,
+                                420.0,
+                                271.0
+                              ],
+                              "children": [
+                                {
+                                  "actions": [
+                                    "scroll-into-view"
+                                  ],
+                                  "bounds": [
+                                    272.0,
+                                    345.3,
                                     420.0,
                                     29.3
                                   ],
@@ -379,7 +520,7 @@
                                   ],
                                   "bounds": [
                                     272.0,
-                                    282.5,
+                                    382.5,
                                     420.0,
                                     28.0
                                   ],
@@ -390,7 +531,7 @@
                                       ],
                                       "bounds": [
                                         272.0,
-                                        287.1,
+                                        387.1,
                                         282.5,
                                         18.8
                                       ],
@@ -404,7 +545,7 @@
                                       ],
                                       "bounds": [
                                         566.5,
-                                        282.5,
+                                        382.5,
                                         125.5,
                                         28.0
                                       ],
@@ -425,7 +566,7 @@
                                   ],
                                   "bounds": [
                                     272.0,
-                                    318.5,
+                                    418.5,
                                     420.0,
                                     173.5
                                   ],
@@ -441,7 +582,7 @@
                                       ],
                                       "bounds": [
                                         280.0,
-                                        326.5,
+                                        426.5,
                                         404.0,
                                         157.5
                                       ],
@@ -467,7 +608,7 @@
                                   ],
                                   "bounds": [
                                     272.0,
-                                    500.0,
+                                    600.0,
                                     420.0,
                                     16.3
                                   ],
@@ -493,7 +634,7 @@
                   "scroll": [
                     0.0,
                     0.0,
-                    0.0
+                    16.3
                   ],
                   "states": [
                     "clips"

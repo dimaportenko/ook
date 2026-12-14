@@ -1,7 +1,7 @@
 //! The platform keychain as ook-core's [`SecretStore`] (ADR-0007), through Rune's `credentials`:
 //! generic passwords under the service `com.dimaportenko.ook`, one account per entry
-//! (`openai-api-key`). On macOS that's the login keychain, on iOS the data-protection keychain
-//! (the app's `keychain-access-groups` entitlement names its group).
+//! (`openai-api-key`, `gemini-api-key`). On macOS that's the login keychain, on iOS the
+//! data-protection keychain (the app's `keychain-access-groups` entitlement names its group).
 //!
 //! Every call blocks and may show a system prompt, so the app makes them off the UI thread
 //! (`ai_settings`). Headless runs (tests, `--snap`) get Rune's process-wide memory store from
