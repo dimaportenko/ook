@@ -1,6 +1,7 @@
-//! The selection menu (#179, #222, #237): Rune's Copy, then Look Up and Search Web, on the Mac's
-//! right-click and the iPhone's edit menu. Rune builds the menu and its Copy and hands it here
-//! (`El::selection_menu`, anomalyco/rune#6830), on the page, which holds the selection group.
+//! The selection menu (#179, #222, #237, #268): Rune's Copy, then Look Up, Search Web and Ask AI,
+//! on the Mac's right-click and the iPhone's edit menu. Rune builds the menu and its Copy and hands
+//! it here (`El::selection_menu`, anomalyco/rune#6830), on the page, which holds the selection
+//! group.
 //!
 //! A right-click outside the selection selects the word under it first (Rune's macOS behaviour),
 //! so the items act on that word.
@@ -16,19 +17,20 @@ const SEARCH: &str = "https://www.google.com/search?q=";
 /// The longest query Search Web sends, in chars (#216).
 const QUERY_CAP: usize = 200;
 
-/// Rune's menu with Look Up and Search Web after its Copy, for the selected text. With nothing
-/// selected they're disabled, as Rune's Copy is: Shift+F10 or the Menu key on the focused page
-/// opens the menu with no selection (Rune's caret browsing), and Search Web would search for
+/// Rune's menu with Look Up, Search Web and Ask AI after its Copy, for the selected text. With
+/// nothing selected they're disabled, as Rune's Copy is: Shift+F10 or the Menu key on the focused
+/// page opens the menu with no selection (Rune's caret browsing), and Search Web would search for
 /// nothing.
 pub(crate) fn build(_: &State, ctx: &SelectionMenuContext, menu: PopupMenu) -> PopupMenu {
     let selected = !ctx.text().trim().is_empty();
     menu.item(PopupItem::new("look-up", "Look Up").enabled(selected))
         .item(PopupItem::new("search-web", "Search Web").enabled(selected))
+        .item(PopupItem::new("ask-ai", "Ask AI").enabled(selected))
 }
 
 /// Our items, picked. Rune runs its own (Copy) itself. `ctx.text()` is what Copy copies: no line
 /// wraps (`uncopied`), a paragraph break as `\n`.
-pub(crate) fn pick(_: &mut State, id: &str, ctx: &SelectionMenuContext, tx: &mut Tx) {
+pub(crate) fn pick(s: &mut State, id: &str, ctx: &SelectionMenuContext, tx: &mut Tx) {
     match id {
         // Over the selection's bounding box: Rune trims the term and ignores a blank one. Rune's
         // macOS placement reads a box up to 72 pt tall as one line, so for a selection of two or
@@ -42,6 +44,8 @@ pub(crate) fn pick(_: &mut State, id: &str, ctx: &SelectionMenuContext, tx: &mut
                 log::warn!("Search Web not opened: {e}");
             }
         }
+        // What the chrome's Ask AI does (decision 1 on #264), with the menu's text.
+        "ask-ai" => crate::chat::ask_about(s, Some(ctx.text()), tx),
         _ => {}
     }
 }

@@ -5,6 +5,7 @@
 mod ai_settings;
 mod book_template;
 mod chat;
+mod chat_passage;
 mod first_open;
 mod fonts;
 mod headless;

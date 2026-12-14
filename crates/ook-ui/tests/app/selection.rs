@@ -60,7 +60,7 @@ fn clock(rt: &mut Rt) -> f64 {
 
 /// ⌘C, as the Mac sends it: what Rune is asked to copy, if anything. On the phone's runtime too:
 /// it reads Rune's selection the way its edit menu's Copy does.
-fn copy(rt: &mut Rt) -> Option<String> {
+pub(crate) fn copy(rt: &mut Rt) -> Option<String> {
     rt.copy_request = None;
     rt.key(KeyEvent {
         key: Key::Command('c'),
@@ -533,7 +533,7 @@ fn at(spine_index: usize, path: &[u32], offset: usize) -> Position {
 }
 
 /// The window point at the middle of char `at` (a byte of the page on screen's text).
-fn char_centre(rt: &Rt, at: usize) -> (f32, f32) {
+pub(crate) fn char_centre(rt: &Rt, at: usize) -> (f32, f32) {
     let book = rt.state.book().unwrap();
     let page = &book.pages()[book.current()];
     let [x, y, w, h] = page.rects[page.text[..at].chars().count()];
@@ -543,7 +543,7 @@ fn char_centre(rt: &Rt, at: usize) -> (f32, f32) {
 
 /// A mouse drag from `from` to `to` (a hair left of `from`'s first char to a hair right of the
 /// last char of `to`'s word on the page on screen), as the reader drags: a selection.
-fn drag_words(rt: &mut Rt, from: &str, to: &str) {
+pub(crate) fn drag_words(rt: &mut Rt, from: &str, to: &str) {
     let book = rt.state.book().unwrap();
     let text = book.pages()[book.current()].text.clone();
     let start = text.find(from).unwrap_or_else(|| panic!("{from:?} on the page"));
@@ -669,7 +669,7 @@ fn selection_does_not_cross_page() {
 
 /// A right-click at `at`, as the Mac sends it: the secondary button down and up, heard by the
 /// frame after. Rune opens the selectable text's menu on it.
-fn right_click(rt: &mut Rt, (x, y): (f32, f32)) {
+pub(crate) fn right_click(rt: &mut Rt, (x, y): (f32, f32)) {
     rt.pointer_move(x, y);
     rt.secondary_down(x, y);
     rt.frame(FRAME);
@@ -679,7 +679,7 @@ fn right_click(rt: &mut Rt, (x, y): (f32, f32)) {
 
 /// A finger held on `at` for Rune's long press (0.5 s), then lifted: the word under it selected
 /// and, on the iPhone, the edit menu up.
-fn long_press(rt: &mut Rt, (x, y): (f32, f32)) {
+pub(crate) fn long_press(rt: &mut Rt, (x, y): (f32, f32)) {
     rt.touch(1, TouchPhase::Started, x, y, 0.0);
     frames(rt, 72);
     rt.touch(1, TouchPhase::Ended, x, y, 0.0);
@@ -699,7 +699,7 @@ fn pick_copy(rt: &mut Rt) -> Option<String> {
 }
 
 /// The page on screen's text.
-fn page_text(rt: &Rt) -> &str {
+pub(crate) fn page_text(rt: &Rt) -> &str {
     let book = rt.state.book().unwrap();
     &book.pages()[book.current()].text
 }
@@ -780,7 +780,7 @@ fn menu_items(rt: &Rt) -> Vec<(String, bool)> {
 }
 
 /// The open menu's enabled items, in order.
-fn menu_ids(rt: &Rt) -> Vec<String> {
+pub(crate) fn menu_ids(rt: &Rt) -> Vec<String> {
     let menu = rt.popup_menu().expect("a menu is open");
     menu.entries()
         .iter()
@@ -791,9 +791,9 @@ fn menu_ids(rt: &Rt) -> Vec<String> {
         .collect()
 }
 
-/// The menu offers Copy, Look Up and Search Web, in that order, on the Mac's right-click (here
-/// outside any selection: Rune selects the word under it first) and the iPhone's edit menu, which
-/// Rune builds from the same menu (`El::selection_menu`, anomalyco/rune#6830).
+/// The menu offers Copy, Look Up, Search Web and Ask AI (#268), in that order, on the Mac's
+/// right-click (here outside any selection: Rune selects the word under it first) and the iPhone's
+/// edit menu, which Rune builds from the same menu (`El::selection_menu`, anomalyco/rune#6830).
 #[test]
 fn selection_menu_offers_look_up_and_search_web() {
     let mut rt = mac();
@@ -803,13 +803,13 @@ fn selection_menu_offers_look_up_and_search_web() {
     let (_, touched) = edge_word(&phone, false);
     long_press(&mut phone, touched);
     for (rt, platform) in [(&rt, "Mac"), (&phone, "iPhone")] {
-        assert_eq!(menu_ids(rt), ["copy", "look-up", "search-web"], "{platform}");
+        assert_eq!(menu_ids(rt), ["copy", "look-up", "search-web", "ask-ai"], "{platform}");
     }
 }
 
-/// With nothing selected, the menu's items are disabled: Shift+F10 on the focused page opens it
-/// with no selection (Rune's caret browsing, since anomalyco/rune#6830), and Search Web would
-/// search for nothing. With a selection, the same keys offer all three; with a space alone
+/// With nothing selected, the menu's items are disabled (Ask AI's too, #268): Shift+F10 on the
+/// focused page opens it with no selection (Rune's caret browsing, since anomalyco/rune#6830), and
+/// Search Web would search for nothing. With a selection, the same keys offer them all; with a space alone
 /// selected, Copy only.
 #[test]
 fn selection_menu_waits_for_a_selection() {
@@ -828,7 +828,7 @@ fn selection_menu_waits_for_a_selection() {
     let off = |id: &str| (id.to_owned(), false);
     assert_eq!(
         menu_items(&rt),
-        [off("copy"), off("look-up"), off("search-web")],
+        [off("copy"), off("look-up"), off("search-web"), off("ask-ai")],
         "nothing to act on"
     );
     rt.resolve_popup(None).expect("dismissed");
@@ -841,7 +841,7 @@ fn selection_menu_waits_for_a_selection() {
     settle(&mut rt);
     rt.key(shift_f10.clone());
     rt.frame(FRAME);
-    assert_eq!(menu_ids(&rt), ["copy", "look-up", "search-web"]);
+    assert_eq!(menu_ids(&rt), ["copy", "look-up", "search-web", "ask-ai"]);
     rt.resolve_popup(None).expect("dismissed");
     rt.frame(FRAME);
 
@@ -855,7 +855,10 @@ fn selection_menu_waits_for_a_selection() {
     rt.key(shift_f10);
     rt.frame(FRAME);
     let on = |id: &str| (id.to_owned(), true);
-    assert_eq!(menu_items(&rt), [on("copy"), off("look-up"), off("search-web")]);
+    assert_eq!(
+        menu_items(&rt),
+        [on("copy"), off("look-up"), off("search-web"), off("ask-ai")]
+    );
 }
 
 /// A right-click just after an edge click drops the click's held turn (#238's review): the menu
@@ -872,7 +875,7 @@ fn right_click_drops_held_tap() {
     right_click(&mut rt, holmes);
     frames(&mut rt, 60);
     assert_eq!(current(&rt), 0, "the right-click fired the edge click's turn");
-    assert_eq!(menu_ids(&rt), ["copy", "look-up", "search-web"]);
+    assert_eq!(menu_ids(&rt), ["copy", "look-up", "search-web", "ask-ai"]);
     rt.resolve_popup(Some("look-up")).expect("Look Up picked");
     rt.frame(FRAME);
     let asked = rt.take_look_up_requests();
