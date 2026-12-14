@@ -119,10 +119,7 @@ fn rows(s: &State, max_height: f32, layer: &mut Vec<El>) -> El {
         list = list.child(prompt_template::group(s, Which::Book));
     }
     let list = list.key_layer(panel_key).on_key(panel_key);
-    popover::fit_scroll(list)
-        .max_h(max_height)
-        // The viewport, keyed for the editor's reveal above the keyboard to read its room.
-        .key(PANEL_SCROLL)
+    popover::fit_scroll(list).max_h(max_height)
 }
 
 /// The reading settings' controls, one component for the panel and the Settings screen's Reader
@@ -197,10 +194,12 @@ pub(crate) fn panel_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
 
 /// Reveals the panel's focused book template editor in the panel's list when the software keyboard
 /// comes up or changes height (iPhone, #249): rune-kit's popover fits the list above the keyboard
-/// (`popover::fit_scroll`), so the editor may now be under its bottom, or taller than the list's
-/// room, when its top is what's shown. UIKit raises the keyboard
-/// after the focus moved, so this, not the focus, is when to reveal. `poll` runs it every frame; it
-/// asks only on a change.
+/// (`popover::fit_scroll`), so the editor may now be under its bottom. Its top goes just below the
+/// list's fading edge: a whole reveal of an editor taller than the room left (landscape, a small
+/// phone: 88–132 pt against its 208) would show its bottom and hide its first lines (#262's review).
+/// Typing further down, Rune keeps the caret in view. UIKit raises the keyboard after the focus
+/// moved, so this, not the focus, is when to reveal. `poll` runs it every frame; it asks only on a
+/// change.
 pub(crate) fn reveal_above_keyboard(s: &mut State, tx: &mut Tx) {
     let keyboard = s.keyboard.get();
     if keyboard == s.keyboard_seen {
@@ -208,25 +207,10 @@ pub(crate) fn reveal_above_keyboard(s: &mut State, tx: &mut Tx) {
     }
     s.keyboard_seen = keyboard;
     if s.panel_open && keyboard > 0.0 && s.book_template.focused() {
-        // Read the list's room once this frame's layout has it: the keyboard just shrank it.
-        tx.read_layout(PANEL_SCROLL, |s: &mut State, room: Option<[f32; 4]>, tx: &mut Tx| {
-            let field = Which::Book.field_key();
-            let room = room.map_or(0.0, |[_, _, _, h]| h);
-            // Taller than the room (landscape, a small phone: #262's review), revealing it whole
-            // would show its bottom and hide its first lines: show its top instead, just below
-            // the list's fading edge. Typing further down, Rune keeps the caret in view.
-            if s.book_template.height() > room - 2.0 * SCROLL_FADE {
-                tx.scroll_key_to(field, SCROLL_FADE);
-            } else {
-                tx.scroll_into_view(field);
-            }
-        });
+        tx.scroll_key_to(Which::Book.field_key(), SCROLL_FADE);
     }
 }
 
 /// rune-kit's fade at a popover list's scrolling edges (`popover::fit_scroll`'s `FADE`), which a
 /// revealed row stops clear of.
 const SCROLL_FADE: f32 = 16.0;
-
-/// The panel list's scroll viewport (rune-kit keys it `scroll`; ours is unique in the window).
-const PANEL_SCROLL: &str = "panel-scroll";

@@ -108,8 +108,6 @@ pub(crate) struct Editor {
     /// Whether the editor has the keyboard focus (the panel's reveals it above the iPhone's
     /// keyboard).
     focused: bool,
-    /// Its laid-out height, for the panel's reveal above the keyboard.
-    height: f32,
 }
 
 impl Default for Editor {
@@ -126,13 +124,7 @@ impl Editor {
             custom: view.custom,
             due: None,
             focused: false,
-            height: 0.0,
         }
-    }
-
-    /// Its laid-out height.
-    pub(crate) fn height(&self) -> f32 {
-        self.height
     }
 
     /// Whether the editor has the keyboard focus.
@@ -352,8 +344,7 @@ pub(crate) fn group(s: &State, which: Which) -> El {
         .on_focus_change(move |s: &mut State, focused, _: &mut Tx| focus_changed(s, which, focused))
         .on_key(move |s: &mut State, ev: &KeyEvent, tx: &mut Tx| editor_key(s, which, ev, tx))
         .build(kit)
-        .key(which.field_key())
-        .on_layout(move |s: &mut State, [_, _, _, h]| self::editor(s, which).height = h);
+        .key(which.field_key());
     col()
         .key(format!("{stem}-group"))
         .w_full()
