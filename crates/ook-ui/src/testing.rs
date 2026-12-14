@@ -8,6 +8,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
 use std::time::Duration;
 
+use ook_core::secrets::{Memory, SecretError, SecretStore};
 use rune::Runtime;
 
 pub use crate::gate::Gate;
@@ -413,6 +414,11 @@ impl WakeProbe {
         })
     }
 
+    /// The wakes so far.
+    pub(crate) fn count(&self) -> u64 {
+        *self.0.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
     /// Waits up to `timeout` for more than `seen` wakes, and returns how many there have been.
     pub(crate) fn wait_past(&self, seen: u64, timeout: Duration) -> Option<u64> {
         let (wakes, changed) = &*self.0;
@@ -467,6 +473,13 @@ pub fn settle(rt: &mut Runtime<State>) {
     }
 }
 
+/// Whether a secret store call is owed to the app: running and not held (see [`hold_secrets`]),
+/// or landed and not yet taken by `poll`.
+fn keys_owed(rt: &Runtime<State>) -> bool {
+    let held = rt.state.services.secrets_hold.as_ref().is_some_and(|g| !g.is_open());
+    rt.state.keys.busy() && !(held && rt.state.keys.pending())
+}
+
 /// Where the motion model puts the page on screen now, in points from its rest (#135): what a
 /// finger catching the slide starts from (#137). It has to be where Rune draws it.
 pub fn strip_offset(rt: &mut Runtime<State>) -> f32 {
@@ -508,7 +521,7 @@ pub fn settle_workers(rt: &mut Runtime<State>) {
     // that came into the library's grid asks for its art, #110).
     let mut quiet = false;
     loop {
-        let owed = rt.state.shelf.imports_owed() > 0 || rt.state.book().is_some_and(Book::busy);
+        let owed = rt.state.shelf.imports_owed() > 0 || rt.state.book().is_some_and(Book::busy) || keys_owed(rt);
         if !owed {
             if quiet {
                 return;
@@ -518,6 +531,20 @@ pub fn settle_workers(rt: &mut Runtime<State>) {
             continue;
         }
         quiet = false;
+        if keys_owed(rt) {
+            // Read the wakes first: an answer that lands after this is a wake past them.
+            let seen = rt.state.keys.wakes();
+            if rt.state.keys.pending() && !rt.state.keys.wait_past(seen, Duration::from_secs(30)) {
+                panic!("the secret store didn't answer for 30 s");
+            }
+            rt.frame(0.0);
+            // The answer has landed (and woken the app), so the frame's poll took it.
+            assert!(
+                rt.state.keys.pending() || !rt.state.keys.busy(),
+                "the app's poll didn't take in the secret store's answer"
+            );
+            continue;
+        }
         if rt.state.shelf.imports_owed() > 0 {
             let Some(wakes) = rt.state.shelf.wait_imports(Duration::from_secs(30)) else {
                 panic!(
@@ -622,4 +649,88 @@ mod tests {
         assert!(matches!(book.status(), Status::Ready), "{:?}", book.status());
         assert!(book.pixels(book.spot().unwrap()).is_some());
     }
+}
+
+/// A secret store whose every call fails, as a locked or missing keychain does: Settings › AI
+/// says *Secret store unavailable*.
+#[derive(Debug, Default)]
+pub struct UnavailableStore;
+
+impl SecretStore for UnavailableStore {
+    fn get(&self, _: &str) -> Result<Option<String>, SecretError> {
+        Err(SecretError::Unavailable("the test store is unavailable".to_owned()))
+    }
+
+    fn set(&self, _: &str, _: &str) -> Result<(), SecretError> {
+        Err(SecretError::Unavailable("the test store is unavailable".to_owned()))
+    }
+
+    fn forget(&self, _: &str) -> Result<(), SecretError> {
+        Err(SecretError::Unavailable("the test store is unavailable".to_owned()))
+    }
+}
+
+/// A [`Memory`] store that counts every call made to it, for "launch never reads the keychain".
+#[derive(Debug, Default)]
+pub struct CountingStore {
+    inner: Memory,
+    calls: AtomicUsize,
+}
+
+impl CountingStore {
+    /// How many calls (`get`, `set`, `forget`) were made.
+    pub fn calls(&self) -> usize {
+        self.calls.load(Ordering::SeqCst)
+    }
+}
+
+impl SecretStore for CountingStore {
+    fn get(&self, name: &str) -> Result<Option<String>, SecretError> {
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        self.inner.get(name)
+    }
+
+    fn set(&self, name: &str, value: &str) -> Result<(), SecretError> {
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        self.inner.set(name, value)
+    }
+
+    fn forget(&self, name: &str) -> Result<(), SecretError> {
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        self.inner.forget(name)
+    }
+}
+
+/// `services` with `store` as the secret store.
+pub fn with_secrets(services: Services, store: Arc<dyn SecretStore + Send + Sync>) -> Services {
+    Services {
+        secrets: Some(store),
+        ..services
+    }
+}
+
+/// Holds every secret store call back until [`release_secrets`], so a test sees the AI section
+/// before the store answers. [`settle`] doesn't wait for a held call.
+pub fn hold_secrets(services: Services) -> Services {
+    Services {
+        secrets_hold: Some(Gate::closed()),
+        ..services
+    }
+}
+
+/// Lets the held store calls run (see [`hold_secrets`]); [`settle`] then waits for them.
+pub fn release_secrets(rt: &mut Runtime<State>) {
+    if let Some(gate) = &rt.state.services.secrets_hold {
+        gate.open();
+    }
+}
+
+/// The key status Settings › AI shows: `None` while it's blank, waiting for the store.
+pub fn key_status(rt: &Runtime<State>) -> Option<&'static str> {
+    rt.state.keys.status().map(crate::ai_settings::KeyStatus::label)
+}
+
+/// Whether Settings › AI's key field is empty (never what it holds).
+pub fn key_draft_is_empty(rt: &Runtime<State>) -> bool {
+    rt.state.keys.draft_is_empty()
 }

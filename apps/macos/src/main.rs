@@ -81,6 +81,8 @@ fn services(args: Args, home: Option<&std::path::Path>) -> Services {
         publication: args.book.map(ook_ui::Source::Path),
         spine: args.spine,
         frame_autosave: Some(FRAME_AUTOSAVE),
+        // The login keychain (ADR-0007); a headless run (`--snap`) gets Rune's memory store.
+        secrets: ook_ui::keychain::store(),
         ..Services::library(data)
     }
 }
@@ -139,6 +141,8 @@ mod tests {
         assert_eq!(s.data, ook_ui::data_folder(None, Some(home)));
         assert!(s.data.is_some());
         assert_eq!(s.frame_autosave, Some("ook-main"));
+        // The keychain is the app's secret store (ADR-0007). Making it reads nothing.
+        assert!(s.secrets.is_some());
     }
 
     /// A path opens a loose book, and its Close goes to the library in the same folder the

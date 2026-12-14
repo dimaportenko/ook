@@ -57,7 +57,7 @@ The EPUB file the app owns for a book in the **library**, made by **import**. Th
 _Avoid_: Local copy, cached book, the book file
 
 **Screen**:
-What fills the window: the **library**, the book view or the Settings screen, one at a time. The Settings screen (#206) is reached from the gear in the library's header and goes back to it; it holds the Reader theme section (the **reading settings**' controls, as in the **reading settings panel**) and Acknowledgements (the third-party notices, #170), a sidebar beside the open section on a wide window and a list that opens one section on a narrow one. A screen is not a **surface**: nothing is drawn over the other, and input on one never reaches the other.
+What fills the window: the **library**, the book view or the Settings screen, one at a time. The Settings screen (#206) is reached from the gear in the library's header and goes back to it; it holds the Reader theme section (the **reading settings**' controls, as in the **reading settings panel**), AI (each **provider**'s **API key**, #246) and Acknowledgements (the third-party notices, #170), a sidebar beside the open section on a wide window and a list that opens one section on a narrow one. A screen is not a **surface**: nothing is drawn over the other, and input on one never reaches the other.
 _Avoid_: Page (a **page** is laid-out text), view, route
 
 ## Gestures

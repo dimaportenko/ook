@@ -2,6 +2,7 @@
 //! second on its first launch after every rebuild, and `cargo test` runs binaries one at a time.
 //! One module per area; `just stress ook-ui app headless::<test>` runs one of them.
 
+mod ai_settings;
 mod first_open;
 mod fonts;
 mod headless;

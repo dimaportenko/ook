@@ -36,6 +36,11 @@ targets:
         PRODUCT_NAME: Ook
         INFOPLIST_FILE: Ook/Info.plist
         GENERATE_INFOPLIST_FILE: NO
+        # The keychain group API keys live in (ADR-0007, #246). It changes the signed app. The team's
+        # development profile already grants `keychain-access-groups = F2MP7G7FM5.*`, so no repair
+        # should be needed; if a device build reports a mismatch, it may need one profile regeneration
+        # (`-allowProvisioningUpdates`) or a repair in Xcode's Signing & Capabilities.
+        CODE_SIGN_ENTITLEMENTS: Ook/Ook.entitlements
         # ook-reader's icon (#105): its four shipped sizes, plus the rest scaled from icon.png.
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         TARGETED_DEVICE_FAMILY: "1,2"

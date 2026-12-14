@@ -2204,6 +2204,7 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "uuid",
+ "zeroize",
  "zip",
 ]
 
@@ -2275,6 +2276,7 @@ dependencies = [
  "rusqlite",
  "serde_json",
  "tempfile",
+ "zeroize",
  "zip",
 ]
 

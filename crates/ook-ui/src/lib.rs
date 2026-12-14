@@ -42,11 +42,13 @@ use rune::{
 };
 use rune_kit::{ControlSize, IconButton, IconButtonVariant, Kit, Placement, Popover, SelectState, popover};
 
+mod ai_settings;
 mod book;
 mod covers;
 mod gate;
 mod gesture;
 mod import;
+pub mod keychain;
 mod library;
 mod panel;
 mod selection_menu;
@@ -58,6 +60,7 @@ mod strip;
 pub mod testing;
 mod theme;
 
+pub use ai_settings::Secrets;
 #[doc(hidden)]
 pub use book::Holds;
 pub use book::{Book, Followed, Opening, Status};
@@ -121,6 +124,14 @@ pub struct Services {
     /// reopens where and at the size it was left (#105). `Some` only in the macOS binary:
     /// headless tests and iOS leave it `None` and never reach AppKit.
     pub frame_autosave: Option<&'static str>,
+    /// Where API keys are kept (ADR-0007): the keychain in the apps ([`keychain::store`]),
+    /// `ook_core::secrets::Memory` or `testing::UnavailableStore` in tests. `None` means there's
+    /// no store: Settings › AI says *Secret store unavailable*. Nothing reads it at launch.
+    pub secrets: Option<Secrets>,
+    /// Tests only (`testing::hold_secrets`): holds every store call back until released, so a
+    /// test sees the AI section before the store answers. Always `None` in the apps.
+    #[doc(hidden)]
+    pub secrets_hold: Option<Gate>,
 }
 
 impl Services {
@@ -140,6 +151,8 @@ impl Services {
             cover_budget: None,
             build_stamp: dev_stamp(),
             frame_autosave: None,
+            secrets: None,
+            secrets_hold: None,
         }
     }
 
@@ -175,6 +188,9 @@ impl std::fmt::Debug for Services {
             .field("cover_budget", &self.cover_budget)
             .field("build_stamp", &self.build_stamp)
             .field("frame_autosave", &self.frame_autosave)
+            // Whether there's a store, never what it holds (ADR-0007).
+            .field("secrets", &self.secrets.is_some())
+            .field("secrets_hold", &self.secrets_hold)
             .finish_non_exhaustive()
     }
 }
@@ -255,6 +271,8 @@ pub struct State {
     /// The Settings screen (#206): `Some` while it's the screen, in place of the library. Never
     /// with a book open.
     settings_screen: Option<settings_screen::Screen>,
+    /// Settings › AI's key row: its draft, its status and the store call in flight (#246).
+    keys: ai_settings::Keys,
     /// The panel's Theme picker: whether its listbox is open.
     theme_select: SelectState,
     /// The panel's Font picker (#205): whether its listbox is open.
@@ -321,6 +339,7 @@ impl State {
             toc_open: false,
             panel_open: false,
             settings_screen: None,
+            keys: ai_settings::Keys::default(),
             theme_select: SelectState::new(),
             font_select: SelectState::new(),
             settings: ReadingSettings::default(),
@@ -540,6 +559,9 @@ const SCENES: &[Scene] = &[
     ("settings-reader-theme", |s| {
         settings_screen::scene(s, Some(settings_screen::Section::ReaderTheme))
     }),
+    ("settings-ai", |s| {
+        settings_screen::scene(s, Some(settings_screen::Section::Ai))
+    }),
     ("settings-acknowledgements", |s| {
         settings_screen::scene(s, Some(settings_screen::Section::Acknowledgements))
     }),
@@ -578,7 +600,7 @@ pub fn app(services: Services) -> App<State> {
         .init(move || State::new(services))
         // `--snap --settle` waits for the layout worker and the covers' decodes before capturing.
         .settle_ready(std::time::Duration::from_secs(10), |s: &State| {
-            !s.book().is_some_and(Book::busy) && !s.shelf.decoding()
+            !s.book().is_some_and(Book::busy) && !s.shelf.decoding() && !s.keys.busy()
         })
 }
 
@@ -594,6 +616,7 @@ fn setup(s: &mut State, wake: Waker) {
             wake.clone(),
         ));
     }
+    s.keys.set_waker(wake.clone());
     s.wake = Some(wake);
 }
 
@@ -662,6 +685,8 @@ fn poll(s: &mut State, clock: f64, tx: &mut rune::Tx) -> bool {
     library::save_position(s);
     // The library worker's imports go on whichever screen shows.
     let changed = library::poll(s) || changed;
+    // A keychain answer for Settings › AI, on whichever screen shows.
+    let changed = ai_settings::poll(s, tx) || changed;
     focus_follows(s, tx);
     changed
 }
