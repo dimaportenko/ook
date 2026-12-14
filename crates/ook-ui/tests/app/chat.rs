@@ -573,6 +573,11 @@ fn shift_enter_doesn_t_send() {
     typed(&mut rt, Key::Text("Which city?".to_owned()), false);
     typed(&mut rt, Key::Enter, true);
     assert!(testing::chat_messages(&rt).is_empty(), "Shift+Enter sent");
+    assert_eq!(
+        testing::chat_draft(&rt),
+        "Which city?\n",
+        "Shift+Enter dropped the newline"
+    );
 
     typed(&mut rt, Key::Enter, false);
     assert_eq!(testing::chat_messages(&rt).len(), 1, "Return didn't send");
