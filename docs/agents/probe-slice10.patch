@@ -1,0 +1,266 @@
+#250's throwaway probes for slice 10 (docs/agents/measuring-on-device.md, step 2), on top of
+probe-rust.patch, the iOS half of probe-slice7.patch, probe-slice8.patch and probe-slice9.patch.
+Apply in a measuring worktree only, never commit the result. At main @ 91908fa (Rune 8aff10c) the
+older patches need help (commit after each, so a 3-way apply has its blobs):
+    git apply docs/agents/probe-rust.patch
+    git apply --include='apps/ios/*' docs/agents/probe-slice7.patch
+    git apply -3 docs/agents/probe-slice8.patch    # two conflicts, below
+    patch -p1 -F3 < docs/agents/probe-slice9.patch # git apply refuses; delete the *.orig files
+    git apply docs/agents/probe-slice10.patch
+probe-slice8.patch's two conflicts: in `apps/ios/ook-ios/src/lib.rs`, keep main's `Services { … }` block
+verbatim, including its data-protection keychain comment, and wrap its `ook_ui::app(services)` in the patch's
+`OOK_PROBE_FL1` branch; in `crates/ook-ui/src/panel.rs`, keep main's `close(s, tx)` (it flushes
+the book's template) and add the patch's `PROBE_PANEL_PENDING` static above it.
+Made against main @ 91908fa; if it no longer applies, apply by hand and refresh. Every line
+prints `abs=` (slice 9's clock: a Rust line and a Swift line subtract directly). It never prints
+a key.
+- ook-ios: the keychain store is wrapped so each call prints `[PROBE] keychain get|set|forget
+  <account> abs= end= us=`: its time on the worker. Launch must print none (decision 9 on #244).
+- ook-ui, ai_settings.rs: `[PROBE] ai-opened` (the section opens), `ai-view <slug> status
+  None|Some("…")` (the view run that first shows each status: `None` is the blank first frame),
+  `key-save` / `key-forget` (the handler), `key-answer <slug> <call> -> <status>` (`poll` takes the
+  worker's answer: the wake).
+- ook-ui, prompt_template.rs: `[PROBE] tpl-edit <which> len` (the editor's `on_change`), `tpl-view
+  <which> len N status S` (the view run that first holds each length: a keystroke's frame), and
+  `tpl-save <which> us=` (the row write, `Library::save_prompt_template` alone).
+- TapProbe.swift: `k@ms` types "a" through `insertText:` on the first responder (Rune's hidden
+  `RuneTextInput`), as the keyboard does; `k@ms,n` types n of them; `K@ms` types the fake key
+  `sk-test-0000` in one call (a paste); `e@ms` sends `deleteBackward`. Each prints `key-event abs=`.
+  A field must be focused first (tap it). `a@` also prints each element's `hint=` (Rune puts a
+  field's description there).
+
+diff --git a/apps/ios/Ook/TapProbe.swift b/apps/ios/Ook/TapProbe.swift
+index c34737d..9cd7be7 100644
+--- a/apps/ios/Ook/TapProbe.swift
++++ b/apps/ios/Ook/TapProbe.swift
+@@ -92,6 +92,25 @@ import os
+                     say(String(format: "a11y-post abs=%.3f", CACurrentMediaTime() * 1000))
+                     let ok = e.accessibilityActivate()
+                     say(String(format: "a11y-posted abs=%.3f ok \(ok)", CACurrentMediaTime() * 1000))
++                case ("k", 0), ("K", 0), ("k", 1), ("e", 0):
++                    // [PROBE] slice 10: text into the focused field, as the keyboard sends it:
++                    // `insertText:` (or `deleteBackward` for `e@`) on the first responder, Rune's
++                    // hidden `RuneTextInput`. `k@ms` types "a" (`k@ms,n` types n of them, one call
++                    // each); `K@ms` types the fake key `sk-test-0000` in one call (a paste).
++                    guard let input = firstResponder(in: view.window ?? view) else {
++                        mark("no first responder", at)
++                        break
++                    }
++                    let n = op == "k" && args.count == 1 ? Int(args[0]) : 1
++                    mark("text \(op) x\(n) into \(type(of: input))", at)
++                    for _ in 0..<n {
++                        say(String(format: "key-event abs=%.3f", CACurrentMediaTime() * 1000))
++                        if op == "e" {
++                            _ = input.perform(NSSelectorFromString("deleteBackward"))
++                        } else {
++                            _ = input.perform(NSSelectorFromString("insertText:"), with: op == "K" ? "sk-test-0000" : "a")
++                        }
++                    }
+                 case ("x", 0):
+                     // [PROBE] slice 9: dismiss the edit menu without touching the page (the
+                     // selection stays), as a reader's tap elsewhere in the system UI would.
+@@ -168,7 +187,7 @@ import os
+                     for (i, e) in (view.accessibilityElements ?? []).enumerated() {
+                         guard let e = e as? UIAccessibilityElement else { say("a11y \(i) \(e)"); continue }
+                         let f = e.accessibilityFrameInContainerSpace
+-                        say("a11y \(i) id=\(e.accessibilityIdentifier ?? "-") label=\(e.accessibilityLabel ?? "-") value=\(e.accessibilityValue ?? "-") traits=\(e.accessibilityTraits.rawValue) frame=\(Int(f.minX)),\(Int(f.minY)),\(Int(f.width)),\(Int(f.height))")
++                        say("a11y \(i) id=\(e.accessibilityIdentifier ?? "-") label=\(e.accessibilityLabel ?? "-") value=\(e.accessibilityValue ?? "-") hint=\(e.accessibilityHint ?? "-") traits=\(e.accessibilityTraits.rawValue) frame=\(Int(f.minX)),\(Int(f.minY)),\(Int(f.width)),\(Int(f.height))")
+                     }
+                 default:
+                     say("bad step \(step)")
+@@ -177,6 +196,15 @@ import os
+         }
+     }
+ 
++    /// [PROBE] slice 10: the view holding the keyboard focus under `root`.
++    private static func firstResponder(in root: UIView) -> UIView? {
++        if root.isFirstResponder { return root }
++        for sub in root.subviews {
++            if let found = firstResponder(in: sub) { return found }
++        }
++        return nil
++    }
++
+     private static func drag(_ view: UIView, from: CGPoint, to: CGPoint, ms: Double) {
+         let touch = ProbeTouch(view, from)
+         view.touchesBegan([touch], with: nil)
+diff --git a/apps/ios/ook-ios/src/lib.rs b/apps/ios/ook-ios/src/lib.rs
+index aab3ac1..2c0248e 100644
+--- a/apps/ios/ook-ios/src/lib.rs
++++ b/apps/ios/ook-ios/src/lib.rs
+@@ -34,7 +34,9 @@ pub fn app() -> App<State> {
+ fn build(data: Option<ook_core::Config>) -> App<State> {
+     let services = Services {
+         // The data-protection keychain, in the group the app's entitlement names (ADR-0007).
+-        secrets: ook_ui::keychain::store(),
++        secrets: ook_ui::keychain::store().map(|inner| {
++            std::sync::Arc::new(ProbeStore(inner)) as ook_ui::Secrets
++        }),
+         ..Services::library(data)
+     };
+     let app = ook_ui::app(services).gpu_backend(GpuBackend::Metal);
+@@ -89,3 +91,33 @@ mod tests {
+         );
+     }
+ }
++
++/// [PROBE] slice 10: the keychain store, with each call printed (`abs=`, its time on the worker in
++/// µs, never a key). Launch must make none (decision 9 on #244).
++struct ProbeStore(ook_ui::Secrets);
++
++impl ProbeStore {
++    fn timed<T>(&self, op: &str, name: &str, call: impl FnOnce() -> T) -> T {
++        let start = ook_ui::probe_abs();
++        let out = call();
++        let end = ook_ui::probe_abs();
++        eprintln!(
++            "[PROBE] keychain {op} {name} t={:.1} abs={start:.3} end={end:.3} us={:.0}",
++            ook_ui::probe_ms(),
++            (end - start) * 1000.0
++        );
++        out
++    }
++}
++
++impl ook_core::secrets::SecretStore for ProbeStore {
++    fn get(&self, name: &str) -> Result<Option<String>, ook_core::secrets::SecretError> {
++        self.timed("get", name, || self.0.get(name))
++    }
++    fn set(&self, name: &str, value: &str) -> Result<(), ook_core::secrets::SecretError> {
++        self.timed("set", name, || self.0.set(name, value))
++    }
++    fn forget(&self, name: &str) -> Result<(), ook_core::secrets::SecretError> {
++        self.timed("forget", name, || self.0.forget(name))
++    }
++}
+diff --git a/crates/ook-ui/src/ai_settings.rs b/crates/ook-ui/src/ai_settings.rs
+index 04212e2..fb92f36 100644
+--- a/crates/ook-ui/src/ai_settings.rs
++++ b/crates/ook-ui/src/ai_settings.rs
+@@ -27,6 +27,10 @@ use crate::theme::{ink, quiet};
+ /// What the app is given to keep keys in: the keychain in the apps, a fake in tests.
+ pub type Secrets = Arc<dyn SecretStore + Send + Sync>;
+ 
++/// [PROBE] slice 10: what each row's view last showed (`None` before the first view run).
++static PROBE_DRAWN: std::sync::Mutex<[Option<Option<KeyStatus>>; Provider::ALL.len()]> =
++    std::sync::Mutex::new([None; Provider::ALL.len()]);
++
+ /// Under the OpenAI group, as ook-reader showed it.
+ const OPENAI_NOTE: &str = "OpenAI keeps API requests for 30 days by default.";
+ 
+@@ -203,6 +207,8 @@ fn ask(
+ /// before that write and show the wrong status (#257's review), so its status stays blank until
+ /// the call's own answer lands.
+ pub(crate) fn opened(s: &mut State) {
++    eprintln!("[PROBE] ai-opened t={:.1} abs={:.3}", crate::probe_ms(), crate::probe_abs());
++    PROBE_DRAWN.lock().unwrap().iter_mut().for_each(|d| *d = None);
+     clear_draft(s);
+     let has_store = s.services.secrets.is_some();
+     for provider in Provider::ALL {
+@@ -242,6 +248,7 @@ fn save(s: &mut State, provider: Provider, tx: &mut Tx) {
+     }
+     // The worker's copy is wiped when the call is done with it.
+     let key = Zeroizing::new(s.keys.row(provider).draft.text.to_string());
++    eprintln!("[PROBE] key-save {} abs={:.3} len {}", provider.slug(), crate::probe_abs(), key.len());
+     tx.blur();
+     ask(s, provider, Call::Save, move |store| {
+         api_key::save(store, provider, &key).map(|_| true)
+@@ -256,6 +263,7 @@ fn forget(s: &mut State, provider: Provider, tx: &mut Tx) {
+     if !available(s, provider) || s.keys.row(provider).call.is_busy() {
+         return;
+     }
++    eprintln!("[PROBE] key-forget {} abs={:.3}", provider.slug(), crate::probe_abs());
+     tx.blur();
+     ask(s, provider, Call::Forget, move |store| {
+         api_key::forget(store, provider).map(|()| false)
+@@ -283,6 +291,10 @@ pub(crate) fn poll(s: &mut State, tx: &mut Tx) -> bool {
+             row.draft.clear();
+         }
+         row.status = Some(status);
++        eprintln!(
++            "[PROBE] key-answer {} {:?} -> {} abs={:.3}",
++            provider.slug(), answer.call, status.label(), crate::probe_abs()
++        );
+         // Save and Forget were asked for: say how they went. The read as the section opens is the
+         // row's own text.
+         if answer.call != Call::Read {
+@@ -317,6 +329,19 @@ fn provider_group(s: &State, provider: Provider) -> El {
+     let keys = s.keys.row(provider);
+     let status = keys.status;
+     let key_set = status == Some(KeyStatus::Set);
++    {
++        // [PROBE] slice 10: the view run that first shows each status (and the blank one as the
++        // section opens).
++        let mut drawn = PROBE_DRAWN.lock().unwrap();
++        let slot = &mut drawn[index(provider)];
++        if *slot != Some(status) {
++            *slot = Some(status);
++            eprintln!(
++                "[PROBE] ai-view {slug} status {:?} abs={:.3}",
++                status.map(KeyStatus::label), crate::probe_abs()
++            );
++        }
++    }
+ 
+     let status_row = row()
+         .key(format!("{slug}-key-row"))
+diff --git a/crates/ook-ui/src/prompt_template.rs b/crates/ook-ui/src/prompt_template.rs
+index 37e9de9..0920250 100644
+--- a/crates/ook-ui/src/prompt_template.rs
++++ b/crates/ook-ui/src/prompt_template.rs
+@@ -26,6 +26,10 @@ use rune_kit::{Button, ButtonVariant, ControlSize, TextArea};
+ use crate::State;
+ use crate::theme::{ink, quiet};
+ 
++/// [PROBE] slice 10: each editor's last drawn length and status.
++static PROBE_DRAWN: std::sync::Mutex<[Option<(usize, &'static str)>; 2]> =
++    std::sync::Mutex::new([None; 2]);
++
+ /// Under the editor, as ook-reader showed it.
+ const PLACEHOLDER_HINT: &str = "Placeholders: {title} {author} {chapter} {selection}";
+ 
+@@ -213,6 +217,10 @@ pub(crate) fn opened(s: &mut State, which: Which) {
+ 
+ /// An edit (typing, a paste, an input method's committed text): the save waits for typing to stop.
+ fn edited(s: &mut State, which: Which, tx: &mut Tx) {
++    eprintln!(
++        "[PROBE] tpl-edit {which:?} len {} abs={:.3}",
++        editor_ref(s, which).edit.text.len(), crate::probe_abs()
++    );
+     let due = tx.clock() + SAVE_AFTER;
+     editor(s, which).due = Some(due);
+     tx.wake_at_key(which.labels().wake, due);
+@@ -248,7 +256,14 @@ fn save(s: &mut State, which: Which) {
+     let (Some(library), Some(scope)) = (crate::library::store(s), scope(s, which)) else {
+         return;
+     };
+-    match library.save_prompt_template(scope, &editor_ref(s, which).edit.text) {
++    let probe_start = std::time::Instant::now();
++    let saved = library.save_prompt_template(scope, &editor_ref(s, which).edit.text);
++    let probe_us = probe_start.elapsed().as_secs_f64() * 1e6;
++    eprintln!(
++        "[PROBE] tpl-save {which:?} us={probe_us:.0} abs={:.3}",
++        crate::probe_abs()
++    );
++    match saved {
+         Ok(()) => editor(s, which).custom = read(s, which).custom,
+         Err(e) => log::warn!("couldn't save the prompt template: {e}"),
+     }
+@@ -310,6 +325,17 @@ pub(crate) fn group(s: &State, which: Which) -> El {
+     let stem = labels.stem;
+     let editor = editor_ref(s, which);
+     let status = status(s, which);
++    {
++        // [PROBE] slice 10: the view run that first holds each length of the text (a keystroke's
++        // frame), and each status.
++        let len = editor.edit.text.len();
++        let mut drawn = PROBE_DRAWN.lock().unwrap();
++        let slot = &mut drawn[which as usize];
++        if *slot != Some((len, status)) {
++            *slot = Some((len, status));
++            eprintln!("[PROBE] tpl-view {which:?} len {len} status {status} abs={:.3}", crate::probe_abs());
++        }
++    }
+     let status_row = row()
+         .key(format!("{stem}-row"))
+         .w_full()
