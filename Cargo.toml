@@ -65,8 +65,8 @@ bytes = "1"
 # Tests only: ook-ai's async tests run on the test thread (ook-reader's).
 pollster = "1"
 # The chat's runtime in ook-ui (#266): reqwest needs tokio for real I/O, and brings its own `net` and
-# `time`. `macros` is for ook-ai's live smoke tests only.
-tokio = { version = "1", default-features = false, features = ["rt", "macros"] }
+# `time`. `sync` parks the chat's thread on a oneshot; `macros` is for ook-ai's live smoke tests only.
+tokio = { version = "1", default-features = false, features = ["rt", "macros", "sync"] }
 # Tests only: builds the HTTP responses ook-ai's status check reads. reqwest's own version.
 http = "1"
 insta = "1"

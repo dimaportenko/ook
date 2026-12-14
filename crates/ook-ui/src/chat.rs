@@ -138,7 +138,7 @@ impl Mailbox {
 /// The chat's tokio runtime: its handle, and the way to end its thread when the app goes.
 struct ChatRuntime {
     handle: tokio::runtime::Handle,
-    shutdown: Option<std::sync::mpsc::Sender<()>>,
+    shutdown: Option<tokio::sync::oneshot::Sender<()>>,
 }
 
 impl ChatRuntime {
@@ -146,11 +146,12 @@ impl ChatRuntime {
     fn start() -> std::io::Result<ChatRuntime> {
         let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
         let handle = runtime.handle().clone();
-        let (shutdown, ended) = std::sync::mpsc::channel::<()>();
+        let (shutdown, ended) = tokio::sync::oneshot::channel::<()>();
         std::thread::Builder::new().name("ook-chat".to_owned()).spawn(move || {
-            // Parks the thread between tasks; a closed channel (the app dropped the chat) ends it.
+            // Runs the replies' tasks, parked between them, on this one thread; the sender
+            // dropped (the app dropped the chat) ends it.
             runtime.block_on(async move {
-                let _ = tokio::task::spawn_blocking(move || ended.recv()).await;
+                let _ = ended.await;
             });
         })?;
         Ok(ChatRuntime {
@@ -232,14 +233,16 @@ impl Chat {
 
     /// Aborts the reply streaming now, if any: its task, and any piece it sent or sends.
     fn abort(&mut self, tx: &mut Tx) {
-        if let Some(task) = self.task.take() {
-            task.abort();
-        }
+        // The generation first: the aborted task's guard ([`Unsettled`]) pushes as it's dropped on
+        // the runtime's thread, maybe before `abort` returns, and that piece must be stale.
         if let Some(mailbox) = &self.mailbox {
             let mut inbox = mailbox.lock();
             inbox.generation += 1;
             inbox.pieces.clear();
             inbox.waking = true;
+        }
+        if let Some(task) = self.task.take() {
+            task.abort();
         }
         if self.due.take().is_some() {
             tx.cancel_wake(CHAT_DRAIN);
@@ -315,13 +318,35 @@ fn send(s: &mut State, tx: &mut Tx) {
     chat.task = Some(handle.spawn(async move {
         #[cfg(feature = "testing")]
         let _alive = alive;
+        let mut unsettled = Unsettled {
+            mailbox: Some(mailbox.clone()),
+            generation,
+        };
         let outcome = reply(store, providers, &model, &history, |piece| {
             mailbox.push(generation, piece)
         })
         .await;
         mailbox.push(generation, outcome);
+        unsettled.mailbox = None;
     }));
     tx.instant();
+}
+
+/// A reply's task that ends without settling it (a panic in the provider or the store, #277's
+/// review) settles it as stopped when this drops, so the chat never stays on "Thinking…" and takes
+/// the next question. An aborted task's piece carries the old generation, and is dropped.
+struct Unsettled {
+    /// `None` once the reply settled.
+    mailbox: Option<Mailbox>,
+    generation: u64,
+}
+
+impl Drop for Unsettled {
+    fn drop(&mut self) {
+        if let Some(mailbox) = self.mailbox.take() {
+            mailbox.push(self.generation, Piece::Failed("The reply stopped.".to_owned()));
+        }
+    }
 }
 
 /// The chat model the reply goes to: the library's (`Library::chat_model`), or the default with no
@@ -348,6 +373,8 @@ async fn reply(
     let Some(store) = store else {
         return Piece::Failed(crate::ai_settings::KeyStatus::Unavailable.label().to_owned());
     };
+    // Blocks the runtime's thread while the keychain answers (it may show a prompt): an abort
+    // meanwhile lands only once this returns, at the stream's first wait.
     let provider = match providers(store.as_ref(), model) {
         Ok(Some(provider)) => provider,
         Ok(None) => return Piece::Failed(missing_key(model)),
@@ -532,6 +559,16 @@ pub(crate) fn panel(s: &State, cx: &mut Cx<State>, layer: &mut Vec<El>) {
         .width(None)
         .on_edit(|s: &mut State| &mut s.chat.draft)
         .on_submit(send)
+        // The iPhone's soft keyboard Return: Rune sends a multi-line field's as the text "\n",
+        // never `Key::Enter` (rune-kit's Return-submits default reaches only hardware keys), so it
+        // sends here. Shift+Enter is `Key::Enter` with Shift, and stays the field's.
+        .on_key_preview(|s: &mut State, ev: &rune::KeyEvent, tx: &mut Tx| {
+            let soft_return = matches!(&ev.key, rune::Key::Text(t) if t == "\n") && ev.mods == rune::Mods::default();
+            if soft_return {
+                send(s, tx);
+            }
+            soft_return
+        })
         .build(kit)
         .key(COMPOSER);
 

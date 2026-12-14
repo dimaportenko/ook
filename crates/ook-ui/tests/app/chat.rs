@@ -527,6 +527,53 @@ fn late_deltas_after_stop_are_dropped() {
     assert!(!on_screen(&rt, "chat-message-0"));
 }
 
+/// A reply whose task panics (here the provider hook, as a store or a provider might) settles as
+/// stopped, never stays on "Thinking…", and the chat takes the next question (#277's review).
+#[test]
+fn a_panicking_reply_settles_as_stopped() {
+    let services = testing::with_secrets(testing::services(), keyed());
+    let mut rt = league(Services {
+        providers: Arc::new(|_, _| panic!("a test fault: the provider hook panics")),
+        ..services
+    });
+    open_chat(&mut rt);
+    ask(&mut rt, "Which city?");
+    testing::wait_no_reply(&rt);
+    run_out(&mut rt);
+
+    assert_eq!(reply_shown(&rt), None, "still thinking");
+    assert_eq!(text_of(&rt, "chat-error"), "The reply stopped.");
+    ask(&mut rt, "Which city, again?");
+    testing::wait_no_reply(&rt);
+    run_out(&mut rt);
+    assert_eq!(testing::chat_messages(&rt).len(), 2, "the next question was taken");
+}
+
+/// The iPhone's soft keyboard Return reaches a multi-line field as the text "\n" (Rune's iOS text
+/// input): it sends, as Enter does. Shift+Enter doesn't.
+#[test]
+fn the_soft_keyboard_s_return_sends() {
+    let mut rt = mac_with(keyed(), [plain()]);
+    open_chat(&mut rt);
+    let typed = |rt: &mut Rt, key: Key, shift: bool| {
+        rt.key(KeyEvent {
+            key,
+            mods: Mods {
+                shift,
+                ..Mods::default()
+            },
+        });
+        rt.frame(0.0);
+    };
+    typed(&mut rt, Key::Text("Which city?".to_owned()), false);
+    typed(&mut rt, Key::Enter, true);
+    assert!(testing::chat_messages(&rt).is_empty(), "Shift+Enter sent");
+
+    typed(&mut rt, Key::Text("\n".to_owned()), false);
+    assert_eq!(testing::chat_messages(&rt).len(), 1, "the soft Return didn't send");
+    assert_eq!(testing::chat_messages(&rt)[0].1, "Which city?");
+}
+
 /// With no key for the chat model's provider (OpenAI's Luna, the default), the reply settles as
 /// the line saying to add one; the question stays.
 #[test]
