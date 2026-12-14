@@ -51,6 +51,7 @@ mod import;
 pub mod keychain;
 mod library;
 mod panel;
+mod prompt_template;
 mod selection_menu;
 mod settings_screen;
 mod slide;
@@ -273,6 +274,8 @@ pub struct State {
     settings_screen: Option<settings_screen::Screen>,
     /// Settings › AI's key row: its draft, its status and the store call in flight (#246).
     keys: ai_settings::Keys,
+    /// Settings › AI's global prompt template editor (#248).
+    template: prompt_template::Editor,
     /// The panel's Theme picker: whether its listbox is open.
     theme_select: SelectState,
     /// The panel's Font picker (#205): whether its listbox is open.
@@ -340,6 +343,7 @@ impl State {
             panel_open: false,
             settings_screen: None,
             keys: ai_settings::Keys::default(),
+            template: prompt_template::Editor::default(),
             theme_select: SelectState::new(),
             font_select: SelectState::new(),
             settings: ReadingSettings::default(),
@@ -687,6 +691,8 @@ fn poll(s: &mut State, clock: f64, tx: &mut rune::Tx) -> bool {
     let changed = library::poll(s) || changed;
     // A keychain answer for Settings › AI, on whichever screen shows.
     let changed = ai_settings::poll(s, tx) || changed;
+    // The prompt template's save once typing stops (#248).
+    let changed = prompt_template::poll(s, clock, tx) || changed;
     focus_follows(s, tx);
     changed
 }

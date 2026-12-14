@@ -163,7 +163,7 @@
                         272.0,
                         72.0,
                         420.0,
-                        165.3
+                        444.3
                       ],
                       "children": [
                         {
@@ -189,7 +189,7 @@
                             272.0,
                             121.0,
                             420.0,
-                            116.3
+                            395.3
                           ],
                           "children": [
                             {
@@ -345,6 +345,138 @@
                                 }
                               ],
                               "key": "openai-group",
+                              "role": "group"
+                            },
+                            {
+                              "actions": [
+                                "scroll-into-view"
+                              ],
+                              "bounds": [
+                                272.0,
+                                245.3,
+                                420.0,
+                                271.0
+                              ],
+                              "children": [
+                                {
+                                  "actions": [
+                                    "scroll-into-view"
+                                  ],
+                                  "bounds": [
+                                    272.0,
+                                    245.3,
+                                    420.0,
+                                    29.3
+                                  ],
+                                  "key": "template-heading",
+                                  "level": 3,
+                                  "name": "Prompt template",
+                                  "role": "heading"
+                                },
+                                {
+                                  "actions": [
+                                    "scroll-into-view"
+                                  ],
+                                  "bounds": [
+                                    272.0,
+                                    282.5,
+                                    420.0,
+                                    28.0
+                                  ],
+                                  "children": [
+                                    {
+                                      "actions": [
+                                        "scroll-into-view"
+                                      ],
+                                      "bounds": [
+                                        272.0,
+                                        287.1,
+                                        282.5,
+                                        18.8
+                                      ],
+                                      "key": "template-status",
+                                      "name": "Default",
+                                      "role": "label"
+                                    },
+                                    {
+                                      "actions": [
+                                        "scroll-into-view"
+                                      ],
+                                      "bounds": [
+                                        566.5,
+                                        282.5,
+                                        125.5,
+                                        28.0
+                                      ],
+                                      "key": "template-reset",
+                                      "name": "Reset to default",
+                                      "role": "button",
+                                      "states": [
+                                        "disabled"
+                                      ]
+                                    }
+                                  ],
+                                  "key": "template-row",
+                                  "role": "group"
+                                },
+                                {
+                                  "actions": [
+                                    "scroll-into-view"
+                                  ],
+                                  "bounds": [
+                                    272.0,
+                                    318.5,
+                                    420.0,
+                                    173.5
+                                  ],
+                                  "children": [
+                                    {
+                                      "actions": [
+                                        "click",
+                                        "focus",
+                                        "set-value",
+                                        "replace-selected-text",
+                                        "set-text-selection",
+                                        "scroll-into-view"
+                                      ],
+                                      "bounds": [
+                                        280.0,
+                                        326.5,
+                                        404.0,
+                                        157.5
+                                      ],
+                                      "description": "Default",
+                                      "key": "input",
+                                      "name": "Global prompt template",
+                                      "role": "multiline-text-input",
+                                      "selection": [
+                                        9,
+                                        0,
+                                        9,
+                                        0
+                                      ],
+                                      "value": "Я читаю *{title}*\nАвтор: {author}\nРозділ: {chapter}\n\nПереклади та поясни наступний текст українською загалом та окремі слова або словосполучення, сталі вирази тощо\n\n{selection}\n"
+                                    }
+                                  ],
+                                  "key": "template-field",
+                                  "role": "group"
+                                },
+                                {
+                                  "actions": [
+                                    "scroll-into-view"
+                                  ],
+                                  "bounds": [
+                                    272.0,
+                                    500.0,
+                                    420.0,
+                                    16.3
+                                  ],
+                                  "key": "template-hint",
+                                  "name": "Placeholders: {title} {author} {chapter} {selection}",
+                                  "role": "label"
+                                }
+                              ],
+                              "key": "template-group",
                               "role": "group"
                             }
                           ],

@@ -24,6 +24,7 @@ use rune_kit::{ControlSize, IconButton, IconButtonVariant, glyphs};
 use crate::State;
 use crate::ai_settings;
 use crate::panel;
+use crate::prompt_template;
 use crate::theme::{folio, ink, paper, quiet, toc_current, toc_hover};
 
 /// The third-party notices: the file `just notices` writes, shown in Acknowledgements and carried
@@ -122,17 +123,22 @@ pub(crate) fn scene(s: &mut State, chosen: Option<Section>) {
     });
     if chosen == Some(Section::Ai) {
         ai_settings::opened(s);
+        prompt_template::opened(s);
     }
 }
 
 /// Opens `section`: the AI section asks the keychain where the key stands as it opens, the only
-/// time anything reads it before chat (decision 9 on #244).
-fn choose(s: &mut State, section: Section) {
+/// time anything reads it before chat (decision 9 on #244), and reads the prompt template. A
+/// template edit still waiting is saved first: the editor goes with the section it's in, and a
+/// field removed from the view never hears its blur.
+fn choose(s: &mut State, section: Section, tx: &mut Tx) {
+    prompt_template::flush(s, tx);
     let Some(screen) = &mut s.settings_screen else { return };
     let again = screen.chosen == Some(section) && !screen.narrow.get();
     screen.chosen = Some(section);
     if section == Section::Ai && !again {
         ai_settings::opened(s);
+        prompt_template::opened(s);
     }
 }
 
@@ -145,9 +151,12 @@ pub(crate) fn close(s: &mut State) {
 
 /// One step back: a narrow window's open section goes back to the list, anything else back to
 /// the library.
-fn back(s: &mut State, tx: &mut Tx) {
-    // A typed key that wasn't saved is dropped, never written (#244's input rows).
+pub(crate) fn back(s: &mut State, tx: &mut Tx) {
+    // A typed key that wasn't saved is dropped, never written (#244's input rows); a template edit
+    // still waiting is saved (decision 5): the editor goes, and a field removed from the view never
+    // hears its blur.
     ai_settings::clear_draft(s);
+    prompt_template::flush(s, tx);
     let Some(screen) = &mut s.settings_screen else { return };
     if screen.narrow.get() && screen.chosen.is_some() {
         screen.chosen = None;
@@ -320,7 +329,7 @@ fn entry(section: Section, theme: ook_core::Theme, chevron: bool) -> El {
         .radius(12.0)
         .hover(toc_hover(theme))
         .on_press(move |s: &mut State, tx: &mut Tx| {
-            choose(s, section);
+            choose(s, section, tx);
             tx.instant();
         })
         .child(

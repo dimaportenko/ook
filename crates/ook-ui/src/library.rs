@@ -223,6 +223,14 @@ pub(crate) fn open_store(s: &mut State) {
     }
 }
 
+/// The library's database, while it's open.
+pub(crate) fn store(s: &State) -> Option<&Library> {
+    match &s.shelf {
+        Shelf::Open { library, .. } => Some(library),
+        Shelf::Closed | Shelf::Failed(_) => None,
+    }
+}
+
 /// Stores the reading settings (#203): one upsert on this thread's connection, as a position
 /// save is, on each change. With no database open (no data folder) they're kept in memory only.
 /// A write that fails is logged; the next change writes them all again.
