@@ -112,7 +112,9 @@ pub(crate) fn flush(s: &mut State, tx: &mut Tx) {
 }
 
 /// The editor lost focus: the edit is saved, and a template that's *Default* again shows the
-/// default's text (a blank one fills back in).
+/// default's text (a blank one fills back in). That refill also runs when the save failed or there
+/// is no library: nothing is kept then, so `custom` stays false and the editor shows the default
+/// rather than text that was never saved.
 fn blurred(s: &mut State, tx: &mut Tx) {
     flush(s, tx);
     if !s.template.custom {
@@ -165,7 +167,7 @@ fn reset(s: &mut State, tx: &mut Tx) {
 /// focused (`settings_screen::on_key`). Rune keeps Escape during an input method's composition for
 /// the composition (it cancels it), so this never sees that one. Enter is the editor's: a newline.
 fn editor_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
-    if ev.key == Key::Escape && ev.mods == rune::Mods::default() {
+    if ev.key == Key::Escape {
         crate::settings_screen::back(s, tx);
         return true;
     }

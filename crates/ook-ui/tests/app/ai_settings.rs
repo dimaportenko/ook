@@ -880,3 +880,22 @@ fn committed_input_method_text_is_saved() {
 
     assert_eq!(saved_template(&library).as_deref(), Some("日本 {selection}"));
 }
+
+/// The window losing focus saves a waiting edit at once: on a Mac quit (⌘Q) and an iOS
+/// backgrounding the display link stops, so the 0.5 s wake may never come. Rune's `on_blur` fires
+/// on window deactivation too.
+#[test]
+fn template_saved_when_the_window_loses_focus() {
+    let library = TestLibrary::new();
+    let mut rt = mac_over(library.services());
+    open_ai(&mut rt, click);
+    retype_template(&mut rt, "Explain {selection}");
+    assert!(testing::template_waiting(&rt));
+    assert_eq!(saved_template(&library), None, "not saved yet");
+
+    rt.window_focus(false);
+    rt.frame(0.0);
+
+    assert_eq!(saved_template(&library).as_deref(), Some("Explain {selection}"));
+    assert!(!testing::template_waiting(&rt));
+}
