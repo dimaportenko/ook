@@ -24,6 +24,7 @@ use crate::{AnyProvider, ChatError, ChatProvider, Message, Progress, Reply, comp
 #[derive(Clone)]
 pub struct Script {
     shared: Arc<Shared>,
+    provider: Provider,
     parse: Parse,
 }
 
@@ -77,6 +78,7 @@ impl Script {
         shared.state.lock().expect("a fresh lock").chunks = chunks.into_iter().collect();
         Script {
             shared: Arc::new(shared),
+            provider,
             parse,
         }
     }
@@ -182,7 +184,7 @@ impl ChatProvider for Scripted {
     async fn stream(&self, messages: &[Message], on_progress: impl FnMut(Progress<'_>)) -> Result<Reply, ChatError> {
         self.script.state().sent.push(messages.to_vec());
         let mut body = Body { script: &self.script };
-        let reply = read_stream(&mut body, self.script.parse, on_progress).await;
+        let reply = read_stream(&mut body, self.script.provider, self.script.parse, on_progress).await;
         self.script.state().ended += 1;
         self.script.shared.changed.notify_all();
         reply
@@ -197,7 +199,7 @@ struct Body<'a> {
 impl Chunks for Body<'_> {
     type Chunk = Vec<u8>;
 
-    async fn next_chunk(&mut self) -> Result<Option<Vec<u8>>, ChatError> {
+    async fn next_chunk(&mut self) -> Result<Option<Vec<u8>>, reqwest::Error> {
         Next { script: self.script }.await
     }
 }
@@ -208,7 +210,7 @@ struct Next<'a> {
 }
 
 impl Future for Next<'_> {
-    type Output = Result<Option<Vec<u8>>, ChatError>;
+    type Output = Result<Option<Vec<u8>>, reqwest::Error>;
 
     fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
         let script = self.script;
@@ -232,24 +234,26 @@ impl Future for Next<'_> {
 }
 
 /// What reqwest gives a body that fails mid-read: a `reqwest::Error`, here made from a request
-/// that can't be built (reqwest makes none public), so it's the same [`ChatError::Http`] a dropped
-/// socket is. Its message isn't a real one: #259 decides what the reader sees.
-fn io_error() -> ChatError {
-    ChatError::Http(
-        crate::http()
-            .get("not a url")
-            .build()
-            .expect_err("a request with no URL can't be built"),
-    )
+/// that can't be built (reqwest makes none public). `read_stream` makes it the same
+/// [`ChatError::Dropped`](crate::ChatError::Dropped) a dropped socket is, and the reader never sees
+/// its message.
+fn io_error() -> reqwest::Error {
+    reqwest::Client::new()
+        .get("not a url")
+        .build()
+        .expect_err("a request with no URL can't be built")
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::chat::{Conversation, Status};
     use crate::stream::replay::{Seen, text};
 
     const PLAIN: &[u8] = include_bytes!("../tests/transcripts/openai/plain.sse");
     const GEMINI_PLAIN: &[u8] = include_bytes!("../tests/transcripts/gemini/plain.sse");
+    const OPENAI_ERROR: &[u8] = include_bytes!("../tests/transcripts/openai/error.sse");
+    const GEMINI_ERROR: &[u8] = include_bytes!("../tests/transcripts/gemini/error.sse");
 
     fn stream(provider: &AnyProvider, messages: &[Message]) -> (Result<String, String>, Vec<Seen>) {
         let mut seen = Vec::new();
@@ -286,17 +290,74 @@ mod tests {
         assert!(reply.as_ref().is_ok_and(|r| !r.is_empty()), "{reply:?}");
     }
 
-    /// A script can end its body with an I/O error after some chunks, as a dropped socket does:
-    /// the pieces before it reach `on_progress`, and the reply is the error (#259 keeps the partial).
+    /// What the chat makes of a streamed reply: each piece appended to the reply in progress, then
+    /// settled with the outcome, as `ook-ui`'s drain does.
+    fn chat_after(provider: &AnyProvider) -> Conversation {
+        let mut chat = Conversation::default();
+        chat.ask("Which city?");
+        let messages = chat.messages().to_vec();
+        let mut pieces = Vec::new();
+        let outcome = pollster::block_on(provider.stream(&messages, |p| {
+            if let Progress::Text(t) = p {
+                pieces.push(t.to_owned());
+            }
+        }));
+        for piece in pieces {
+            chat.append(&piece);
+        }
+        chat.settle(outcome);
+        chat
+    }
+
+    /// Decision 6: a socket that fails mid-body keeps the text that came, as a message, with "the
+    /// connection dropped" under it; the question stays, and goes again with the partial.
     #[test]
-    fn a_scripted_reply_can_fail_mid_body() {
+    fn a_dropped_connection_keeps_the_partial() {
         let script = Script::events(Provider::OpenAi, PLAIN).fail_after(3);
         script.release_all();
 
-        let (reply, seen) = stream(&script.provider(), &[Message::user("Which city?")]);
+        let mut chat = chat_after(&script.provider());
 
-        assert_eq!(seen, [text("Ankh-Morpork"), text(" — Анк-")]);
-        assert!(reply.is_err(), "{reply:?}");
-        assert_eq!(script.ended(), 1);
+        assert_eq!(
+            chat.messages(),
+            [Message::user("Which city?"), Message::assistant("Ankh-Morpork — Анк-")]
+        );
+        assert_eq!(
+            chat.status(),
+            &Status::Failed("The connection to OpenAI dropped.".to_owned())
+        );
+        assert!(chat.ask("And the river?"), "a failed chat takes the next question");
+        assert_eq!(chat.messages().len(), 3, "with the partial as history");
+    }
+
+    /// Decision 6, for an `error` payload after a 200 (OpenAI's and Gemini's): the partial is kept,
+    /// never passed off as a complete reply, and the error is the provider's message.
+    #[test]
+    fn an_error_payload_keeps_the_partial() {
+        for (provider, transcript, shown) in [
+            (
+                Provider::OpenAi,
+                OPENAI_ERROR,
+                "OpenAI stopped the reply: The server had an error while processing your request. \
+                 Sorry about that!",
+            ),
+            (
+                Provider::Gemini,
+                GEMINI_ERROR,
+                "Gemini stopped the reply: The model is overloaded. Please try again later.",
+            ),
+        ] {
+            let script = Script::events(provider, transcript);
+            script.release_all();
+
+            let chat = chat_after(&script.provider());
+
+            assert_eq!(
+                chat.messages(),
+                [Message::user("Which city?"), Message::assistant("Ankh-")],
+                "{provider:?}"
+            );
+            assert_eq!(chat.status(), &Status::Failed(shown.to_owned()), "{provider:?}");
+        }
     }
 }

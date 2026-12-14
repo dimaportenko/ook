@@ -31,5 +31,6 @@ testing = []
 ook-ai = { workspace = true, features = ["testing"] }
 pollster.workspace = true
 http.workspace = true
-# The live smoke test only (`just smoke`): reqwest's real I/O needs a tokio runtime.
-tokio.workspace = true
+# The live smoke test (`just smoke`), and the loopback tests of the timeouts and a dropped
+# connection (#259): reqwest's real I/O needs a tokio runtime. `time` for their guard.
+tokio = { workspace = true, features = ["time"] }

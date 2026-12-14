@@ -25,7 +25,8 @@
 //! the status changed.
 //!
 //! **Nothing of a chat is logged:** no `log::` call here takes a message, a reply or a `ChatError`
-//! (a 401's body echoes a masked key, #259).
+//! (a 401's message echoes a masked key; ADR-0007, #259). The error line is `ChatError`'s
+//! `Display`: one short line in the provider's words, never its body.
 //!
 //! **What no headless test reaches:** reqwest's `send()` and the live socket (`just smoke`), the
 //! tokio runtime on a device, and the `Waker`'s hop to the main queue in `RuneView`. The user's look

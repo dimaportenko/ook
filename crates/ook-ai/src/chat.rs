@@ -63,23 +63,46 @@ impl Conversation {
         }
     }
 
+    /// Ends the reply in progress with its outcome. A failure after some text (a dropped
+    /// connection, an error payload) keeps that text as an assistant message, as [`stop`] does,
+    /// then shows the error (spec #264 decision 6): the next question sends it as history.
+    ///
+    /// [`stop`]: Conversation::stop
     pub fn settle(&mut self, outcome: Result<Reply, ChatError>) {
+        let partial = match &mut self.status {
+            Status::Replying(text) => std::mem::take(text),
+            _ => String::new(),
+        };
         self.status = match outcome {
             Ok(reply) => {
                 self.messages.push(Message::assistant(reply.text));
                 Status::Idle
             }
-            Err(error) => Status::Failed(error.to_string()),
+            Err(error) => {
+                if !partial.is_empty() {
+                    self.messages.push(Message::assistant(partial));
+                }
+                Status::Failed(error.to_string())
+            }
         };
     }
 
     /// Ends the reply in progress with `reason` and no reply, for a failure that isn't the
-    /// provider's (no key to send with, the secret store unavailable: #266). The question stays,
-    /// so it can be asked again.
+    /// provider's (no key to send with, the secret store unavailable: #266; a reply's task that
+    /// panicked, #277). Any text that came is kept as an assistant message, as [`settle`] keeps it
+    /// (decision 6). The question stays, so it can be asked again.
+    ///
+    /// [`settle`]: Conversation::settle
     pub fn fail(&mut self, reason: impl Into<String>) {
-        if matches!(self.status, Status::Thinking | Status::Replying(_)) {
-            self.status = Status::Failed(reason.into());
+        let partial = match &mut self.status {
+            Status::Thinking => String::new(),
+            Status::Replying(text) => std::mem::take(text),
+            _ => return,
+        };
+        if !partial.is_empty() {
+            self.messages.push(Message::assistant(partial));
         }
+        self.status = Status::Failed(reason.into());
     }
 
     pub fn messages(&self) -> &[Message] {
@@ -95,6 +118,11 @@ impl Conversation {
 mod tests {
     use super::*;
     use crate::Role;
+    use ook_core::ai::Provider;
+
+    const EMPTY: ChatError = ChatError::Empty {
+        provider: Provider::OpenAi,
+    };
 
     fn reply(text: &str) -> Result<Reply, ChatError> {
         Ok(Reply { text: text.to_owned() })
@@ -149,14 +177,28 @@ mod tests {
         let mut chat = Conversation::default();
         chat.ask("Which city?");
 
-        chat.settle(Err(ChatError::Empty));
+        chat.settle(Err(EMPTY));
 
         assert_eq!(chat.messages(), &[Message::user("Which city?")]);
-        assert_eq!(
-            chat.status(),
-            &Status::Failed("the provider returned no answer".to_owned())
-        );
+        assert_eq!(chat.status(), &Status::Failed("OpenAI returned no answer.".to_owned()));
         assert!(chat.ask("Which city, again?"), "a failed chat accepts a new turn");
+    }
+
+    /// Decision 6 for a failure that isn't the provider's (a reply's task that panicked): the
+    /// text that came is kept, with the reason under it.
+    #[test]
+    fn failing_after_text_keeps_the_partial() {
+        let mut chat = Conversation::default();
+        chat.ask("Which city?");
+        chat.append("Ankh-");
+
+        chat.fail("The reply stopped.");
+
+        assert_eq!(
+            chat.messages(),
+            &[Message::user("Which city?"), Message::assistant("Ankh-")]
+        );
+        assert_eq!(chat.status(), &Status::Failed("The reply stopped.".to_owned()));
     }
 
     #[test]
@@ -287,14 +329,11 @@ mod tests {
     fn stopping_with_no_reply_in_progress_changes_nothing() {
         let mut chat = Conversation::default();
         chat.ask("Which city?");
-        chat.settle(Err(ChatError::Empty));
+        chat.settle(Err(EMPTY));
 
         chat.stop();
 
         assert_eq!(chat.messages(), &[Message::user("Which city?")]);
-        assert_eq!(
-            chat.status(),
-            &Status::Failed("the provider returned no answer".to_owned())
-        );
+        assert_eq!(chat.status(), &Status::Failed("OpenAI returned no answer.".to_owned()));
     }
 }

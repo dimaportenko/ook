@@ -14,8 +14,10 @@ use reqwest::header::HeaderValue;
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
-use crate::stream::{Event, read_response};
-use crate::{ChatError, ChatProvider, Message, Progress, Reply, Role, http};
+use ook_core::ai::Provider;
+
+use crate::stream::{Event, send};
+use crate::{ChatError, ChatProvider, ErrorObject, Message, Progress, Reply, Role, http};
 
 /// The header Gemini reads its key from.
 const KEY_HEADER: &str = "x-goog-api-key";
@@ -80,6 +82,8 @@ impl<'a> From<&'a Message> for Content<'a> {
 struct GenerateResponse {
     #[serde(default)]
     candidates: Vec<Candidate>,
+    /// An error sent after the 200 (#259, from #263's review), with no `candidates`.
+    error: Option<ErrorObject>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -119,9 +123,14 @@ fn text_of(response: GenerateResponse) -> String {
 /// What one streamGenerateContent payload means: its text, or nothing (a closing chunk with an
 /// empty part, a blocked prompt, a candidate stopped with no content). ook-reader passed an empty
 /// piece on as text; here it's nothing, as `Progress::Text` is never empty. Thought parts would be
-/// joined as text too, harmless because `includeThoughts` is never sent.
+/// joined as text too, harmless because `includeThoughts` is never sent. An `error` payload ends
+/// the reply with Gemini's message.
 pub(crate) fn event(payload: &str) -> Result<Event, serde_json::Error> {
-    let text = text_of(serde_json::from_str(payload)?);
+    let mut response: GenerateResponse = serde_json::from_str(payload)?;
+    if let Some(error) = response.error.take() {
+        return Ok(Event::Error(error.message()));
+    }
+    let text = text_of(response);
     Ok(if text.is_empty() {
         Event::Nothing
     } else {
@@ -175,8 +184,7 @@ impl Gemini {
 
 impl ChatProvider for Gemini {
     async fn stream(&self, messages: &[Message], on_progress: impl FnMut(Progress<'_>)) -> Result<Reply, ChatError> {
-        let response = self.request(messages).send().await?;
-        read_response(response, event, on_progress).await
+        send(self.request(messages), Provider::Gemini, event, on_progress).await
     }
 }
 
@@ -184,6 +192,7 @@ impl ChatProvider for Gemini {
 mod tests {
     use super::*;
     use crate::AnyProvider;
+    use crate::stream::read_response;
     use crate::stream::replay::{self, Replayed, response, text};
     use serde_json::json;
 
@@ -195,17 +204,20 @@ mod tests {
     const BLOCKED: &[u8] = include_bytes!("../tests/transcripts/gemini/blocked.sse");
     const SAFETY: &[u8] = include_bytes!("../tests/transcripts/gemini/safety.sse");
     const CUT: &[u8] = include_bytes!("../tests/transcripts/gemini/cut.sse");
+    // Written to the shape Gemini sends after a 200 (`{"error":{…}}`, no `candidates`), #259.
+    const ERROR: &[u8] = include_bytes!("../tests/transcripts/gemini/error.sse");
 
-    const TRANSCRIPTS: [(&str, &[u8]); 5] = [
+    const TRANSCRIPTS: [(&str, &[u8]); 6] = [
         ("plain", PLAIN),
         ("parts", PARTS),
         ("blocked", BLOCKED),
         ("safety", SAFETY),
         ("cut", CUT),
+        ("error", ERROR),
     ];
 
     fn replay(chunks: &[&[u8]]) -> Replayed {
-        replay::replay(event, chunks)
+        replay::replay(Provider::Gemini, event, chunks)
     }
 
     fn text_of_payload(payload: &str) -> String {
@@ -214,8 +226,8 @@ mod tests {
 
     #[test]
     fn replays_each_gemini_transcript() {
-        let empty = Err(ChatError::Empty.to_string());
-        let cases: [(&str, &[u8], Replayed); 4] = [
+        let empty = Err("Gemini returned no answer.".to_owned());
+        let cases: [(&str, &[u8], Replayed); 5] = [
             (
                 "a plain reply, in pieces, through the closing chunk's empty part and usage",
                 PLAIN,
@@ -234,6 +246,14 @@ mod tests {
                 "a candidate stopped for safety keeps what came before it",
                 SAFETY,
                 (Ok("Ankh-".into()), vec![text("Ankh-")]),
+            ),
+            (
+                "an error payload after some text ends the reply with Gemini's message, not as complete",
+                ERROR,
+                (
+                    Err("Gemini stopped the reply: The model is overloaded. Please try again later.".into()),
+                    vec![text("Ankh-")],
+                ),
             ),
         ];
 
@@ -254,7 +274,7 @@ mod tests {
     /// Mid-line, mid-CRLF and mid-character (the plain reply's Cyrillic).
     #[test]
     fn a_gemini_transcript_split_anywhere_gives_the_same_reply() {
-        replay::assert_split_anywhere_gives_the_same(event, &TRANSCRIPTS);
+        replay::assert_split_anywhere_gives_the_same(Provider::Gemini, event, &TRANSCRIPTS);
     }
 
     #[test]
@@ -262,23 +282,24 @@ mod tests {
         let (reply, _) = replay(&[b"data: {\"candidates\": [\r\n\r\n"]);
 
         assert!(
-            reply.as_ref().is_err_and(|e| e.starts_with("could not read")),
+            reply.as_ref().is_err_and(|e| e == "Could not read Gemini's answer."),
             "{reply:?}"
         );
     }
 
-    /// A rejected request shows Gemini's own message; only a success is read as a stream.
+    /// A rejected request is one line in Gemini's own words, never its JSON; only a success is
+    /// read as a stream.
     #[test]
-    fn only_a_success_status_is_read_as_a_gemini_stream() {
-        let read = |response| pollster::block_on(read_response(response, event, |_| {}));
+    fn a_gemini_rejection_shows_gemini_s_message() {
+        let read = |response| pollster::block_on(read_response(response, Provider::Gemini, event, |_| {}));
 
         let rejected = read(response(
             400,
-            br#"{"error":{"status":"INVALID_ARGUMENT","message":"API key not valid."}}"#,
+            br#"{"error":{"code":400,"message":"API key not valid. Please pass a valid API key.","status":"INVALID_ARGUMENT"}}"#,
         ));
-        assert!(
-            matches!(&rejected, Err(ChatError::Api { status: 400, body }) if body.contains("API key not valid")),
-            "{rejected:?}"
+        assert_eq!(
+            rejected.unwrap_err().to_string(),
+            "Gemini rejected the request (400): API key not valid. Please pass a valid API key."
         );
 
         let streamed = read(response(200, PLAIN)).expect("the reply");
