@@ -44,7 +44,7 @@
               "bounds": [
                 44.0,
                 40.6,
-                668.1,
+                628.1,
                 18.8
               ],
               "key": "chapter-label",
@@ -53,7 +53,7 @@
             },
             {
               "bounds": [
-                760.0,
+                720.0,
                 32.0,
                 36.0,
                 36.0
@@ -66,7 +66,7 @@
                     "expand"
                   ],
                   "bounds": [
-                    760.0,
+                    720.0,
                     32.0,
                     36.0,
                     36.0
@@ -81,6 +81,21 @@
               ],
               "key": "reading-settings-trigger",
               "role": "group"
+            },
+            {
+              "actions": [
+                "click",
+                "focus"
+              ],
+              "bounds": [
+                760.0,
+                32.0,
+                36.0,
+                36.0
+              ],
+              "key": "chrome-ask-ai",
+              "name": "Ask AI",
+              "role": "button"
             }
           ],
           "key": "chrome",

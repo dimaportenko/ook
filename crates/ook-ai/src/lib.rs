@@ -1,7 +1,8 @@
 //! The chat's side of the AI (slice 10, #247, #253): the wire formats of OpenAI's
 //! chat/completions ([`Completions`]) and Gemini's streamGenerateContent ([`Gemini`]), the [`ChatProvider`] trait every provider streams
 //! through, which provider a chat model needs ([`provider_for`]), the question a passage becomes
-//! ([`prompt::render`]) and the chat's state ([`chat::Conversation`]). Rune-free: `ook-ui` links it in slice 11.
+//! ([`prompt::render`]) and the chat's state ([`chat::Conversation`]). Rune-free: `ook-ui` links it (slice 11, #266) and streams
+//! its replies on a tokio runtime of its own.
 //!
 //! The library data these build on (`Provider`, `ChatModel`, the default template) lives in
 //! `ook_core::ai`, and the keys in `ook_core::secrets` (ADR-0007).
@@ -14,6 +15,8 @@ pub mod chat;
 mod completions;
 mod gemini;
 pub mod prompt;
+#[cfg(feature = "testing")]
+pub mod scripted;
 mod sse;
 mod stream;
 
@@ -132,6 +135,9 @@ pub trait ChatProvider {
 pub enum AnyProvider {
     Completions(Completions),
     Gemini(Gemini),
+    /// Tests only (`testing`): a recorded transcript, replayed as the test releases it.
+    #[cfg(feature = "testing")]
+    Scripted(scripted::Scripted),
 }
 
 impl ChatProvider for AnyProvider {
@@ -139,6 +145,8 @@ impl ChatProvider for AnyProvider {
         match self {
             AnyProvider::Completions(client) => client.stream(messages, on_progress).await,
             AnyProvider::Gemini(gemini) => gemini.stream(messages, on_progress).await,
+            #[cfg(feature = "testing")]
+            AnyProvider::Scripted(script) => script.stream(messages, on_progress).await,
         }
     }
 }

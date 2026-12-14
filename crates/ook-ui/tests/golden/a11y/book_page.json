@@ -44,12 +44,43 @@
               "bounds": [
                 44.0,
                 40.6,
-                628.1,
+                588.1,
                 18.8
               ],
               "key": "chapter-label",
               "name": "II. THE RED-HEADED LEAGUE",
               "role": "label"
+            },
+            {
+              "bounds": [
+                680.0,
+                32.0,
+                36.0,
+                36.0
+              ],
+              "children": [
+                {
+                  "actions": [
+                    "click",
+                    "focus",
+                    "expand"
+                  ],
+                  "bounds": [
+                    680.0,
+                    32.0,
+                    36.0,
+                    36.0
+                  ],
+                  "key": "chrome-settings",
+                  "name": "Reading settings",
+                  "role": "button",
+                  "states": [
+                    "collapsed"
+                  ]
+                }
+              ],
+              "key": "reading-settings-trigger",
+              "role": "group"
             },
             {
               "bounds": [
@@ -71,37 +102,6 @@
                     36.0,
                     36.0
                   ],
-                  "key": "chrome-settings",
-                  "name": "Reading settings",
-                  "role": "button",
-                  "states": [
-                    "collapsed"
-                  ]
-                }
-              ],
-              "key": "reading-settings-trigger",
-              "role": "group"
-            },
-            {
-              "bounds": [
-                760.0,
-                32.0,
-                36.0,
-                36.0
-              ],
-              "children": [
-                {
-                  "actions": [
-                    "click",
-                    "focus",
-                    "expand"
-                  ],
-                  "bounds": [
-                    760.0,
-                    32.0,
-                    36.0,
-                    36.0
-                  ],
                   "key": "chrome-toc",
                   "name": "Table of contents",
                   "role": "button",
@@ -112,6 +112,21 @@
               ],
               "key": "toc-trigger",
               "role": "group"
+            },
+            {
+              "actions": [
+                "click",
+                "focus"
+              ],
+              "bounds": [
+                760.0,
+                32.0,
+                36.0,
+                36.0
+              ],
+              "key": "chrome-ask-ai",
+              "name": "Ask AI",
+              "role": "button"
             }
           ],
           "key": "chrome",

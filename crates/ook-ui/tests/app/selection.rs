@@ -76,7 +76,7 @@ fn copy(rt: &mut Rt) -> Option<String> {
 /// A word of the page on screen whose every char sits in the edge zone (`right`: the right one,
 /// else the left), and the window point at the middle of its first char: what a finger or the
 /// mouse goes down on. The zone is the outer fifth of the page's width.
-fn edge_word(rt: &Rt, right: bool) -> (String, (f32, f32)) {
+pub(crate) fn edge_word(rt: &Rt, right: bool) -> (String, (f32, f32)) {
     let book = rt.state.book().unwrap();
     let page = &book.pages()[book.current()];
     let [ox, oy] = testing::page_origin(rt);

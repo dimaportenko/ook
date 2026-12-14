@@ -721,7 +721,7 @@ fn focus(rt: &Runtime<ook_ui::State>) -> Option<&str> {
 
 /// Presses Tab until the page on screen has focus: the chrome's buttons come before it (#198).
 fn tab_to_page(rt: &mut Runtime<ook_ui::State>) {
-    for _ in 0..4 {
+    for _ in 0..5 {
         press(rt, Key::Tab, false);
         if focus(rt).is_some_and(|k| k.starts_with("page-")) {
             return;
@@ -737,11 +737,17 @@ fn tab_to_page(rt: &mut Runtime<ook_ui::State>) {
 fn tab_reaches_only_the_page_on_screen() {
     // The Red-Headed League's first page: the previous chapter's last pages are mounted before
     // it in the strip, and its next pages after it.
-    let cycle = ["chrome-close", "chrome-settings", "chrome-toc", "page-0"];
+    let cycle = [
+        "chrome-close",
+        "chrome-settings",
+        "chrome-toc",
+        "chrome-ask-ai",
+        "page-0",
+    ];
     for shift in [false, true] {
         let (mut rt, _) = league();
         let mut seen = Vec::new();
-        for _ in 0..8 {
+        for _ in 0..10 {
             press(&mut rt, Key::Tab, shift);
             seen.push(focus(&rt).unwrap_or("nothing").to_owned());
         }

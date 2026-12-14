@@ -62,10 +62,11 @@ serde_json = "1"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
 # The chunks reqwest hands back (#247); reqwest's own version.
 bytes = "1"
-# Tests only: ook-ai's async tests run on the test thread (ook-reader's), and the live smoke test
-# on tokio, which reqwest needs for real I/O.
+# Tests only: ook-ai's async tests run on the test thread (ook-reader's).
 pollster = "1"
-tokio = { version = "1", default-features = false, features = ["rt", "macros"] }
+# The chat's runtime in ook-ui (#266): reqwest needs tokio for real I/O, and brings its own `net` and
+# `time`. `sync` parks the chat's thread on a oneshot; `macros` is for ook-ai's live smoke tests only.
+tokio = { version = "1", default-features = false, features = ["rt", "macros", "sync"] }
 # Tests only: builds the HTTP responses ook-ai's status check reads. reqwest's own version.
 http = "1"
 insta = "1"
