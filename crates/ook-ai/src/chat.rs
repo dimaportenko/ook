@@ -63,13 +63,27 @@ impl Conversation {
         }
     }
 
+    /// Ends the reply in progress with its outcome. A failure after some text (a dropped
+    /// connection, an error payload) keeps that text as an assistant message, as [`stop`] does,
+    /// then shows the error (spec #264 decision 6): the next question sends it as history.
+    ///
+    /// [`stop`]: Conversation::stop
     pub fn settle(&mut self, outcome: Result<Reply, ChatError>) {
+        let partial = match &mut self.status {
+            Status::Replying(text) => std::mem::take(text),
+            _ => String::new(),
+        };
         self.status = match outcome {
             Ok(reply) => {
                 self.messages.push(Message::assistant(reply.text));
                 Status::Idle
             }
-            Err(error) => Status::Failed(error.to_string()),
+            Err(error) => {
+                if !partial.is_empty() {
+                    self.messages.push(Message::assistant(partial));
+                }
+                Status::Failed(error.to_string())
+            }
         };
     }
 
@@ -95,6 +109,11 @@ impl Conversation {
 mod tests {
     use super::*;
     use crate::Role;
+    use ook_core::ai::Provider;
+
+    const EMPTY: ChatError = ChatError::Empty {
+        provider: Provider::OpenAi,
+    };
 
     fn reply(text: &str) -> Result<Reply, ChatError> {
         Ok(Reply { text: text.to_owned() })
@@ -149,13 +168,10 @@ mod tests {
         let mut chat = Conversation::default();
         chat.ask("Which city?");
 
-        chat.settle(Err(ChatError::Empty));
+        chat.settle(Err(EMPTY));
 
         assert_eq!(chat.messages(), &[Message::user("Which city?")]);
-        assert_eq!(
-            chat.status(),
-            &Status::Failed("the provider returned no answer".to_owned())
-        );
+        assert_eq!(chat.status(), &Status::Failed("OpenAI returned no answer.".to_owned()));
         assert!(chat.ask("Which city, again?"), "a failed chat accepts a new turn");
     }
 
@@ -287,14 +303,11 @@ mod tests {
     fn stopping_with_no_reply_in_progress_changes_nothing() {
         let mut chat = Conversation::default();
         chat.ask("Which city?");
-        chat.settle(Err(ChatError::Empty));
+        chat.settle(Err(EMPTY));
 
         chat.stop();
 
         assert_eq!(chat.messages(), &[Message::user("Which city?")]);
-        assert_eq!(
-            chat.status(),
-            &Status::Failed("the provider returned no answer".to_owned())
-        );
+        assert_eq!(chat.status(), &Status::Failed("OpenAI returned no answer.".to_owned()));
     }
 }

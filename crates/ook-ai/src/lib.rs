@@ -21,10 +21,10 @@ mod sse;
 mod stream;
 
 use std::sync::LazyLock;
+use std::time::Duration;
 
 use ook_core::ai::{ChatModel, Provider};
 use ook_core::secrets::{SecretError, SecretStore, api_key};
-use reqwest::StatusCode;
 use zeroize::Zeroizing;
 
 pub use completions::Completions;
@@ -83,36 +83,149 @@ pub struct Reply {
     pub text: String,
 }
 
-/// Why a reply didn't come. None of them carries the request, so none carries the key.
-#[derive(Debug, thiserror::Error)]
+/// Why a reply didn't come, as one short line a reader can act on (#259, spec #264 decision 7):
+/// the provider's own `error.message` when it sent one, else the status alone. Its `Display` is
+/// what the chat shows. None of them carries the request, the key or a raw response body.
+///
+/// **Never logged** (ADR-0007): not a `ChatError`, its `Debug`, nor the message, passage or reply
+/// it ends. A 401's message echoes a masked form of the key (`Incorrect API key provided:
+/// sk-…abcd`), so it goes to the chat panel and nowhere else: no `log::` call, no panic, no probe.
+#[derive(Debug)]
 pub enum ChatError {
-    #[error("the provider returned no answer")]
-    Empty,
-    #[error("could not reach the provider: {0}")]
-    Http(#[from] reqwest::Error),
-    /// A non-2xx status, with the response's body (the provider's own message).
-    #[error("the provider rejected the request ({status}): {body}")]
-    Api { status: u16, body: String },
-    #[error("could not read the provider's answer: {0}")]
-    Json(#[from] serde_json::Error),
+    /// The stream ended with no text.
+    Empty { provider: Provider },
+    /// The request never got an answer: the host couldn't be resolved or connected to, the
+    /// connect timed out (`Timeouts::connect`), or the request couldn't be sent.
+    Unreachable { provider: Provider, source: reqwest::Error },
+    /// The connection failed after the reply began: a socket closed mid-body, or no byte came for
+    /// `Timeouts::idle_read`.
+    Dropped { provider: Provider, source: reqwest::Error },
+    /// A non-2xx status, with the provider's own message if its body had one.
+    Api {
+        provider: Provider,
+        status: u16,
+        message: Option<String>,
+    },
+    /// An `error` payload in a stream that began with a 200 (OpenAI's and Gemini's).
+    Stopped {
+        provider: Provider,
+        message: Option<String>,
+    },
+    /// A payload that wasn't the provider's JSON.
+    Json {
+        provider: Provider,
+        source: serde_json::Error,
+    },
 }
 
-/// One HTTP client for every provider, so connections are reused across turns.
-fn http() -> &'static reqwest::Client {
-    static CLIENT: LazyLock<reqwest::Client> = LazyLock::new(reqwest::Client::new);
-    &CLIENT
-}
-
-fn api_error(status: StatusCode, body: String) -> ChatError {
-    ChatError::Api {
-        status: status.as_u16(),
-        body,
+impl std::fmt::Display for ChatError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let said = |f: &mut std::fmt::Formatter<'_>, message: &Option<String>| match message {
+            Some(message) => write!(f, ": {}", sentence(message)),
+            None => f.write_str("."),
+        };
+        match self {
+            ChatError::Empty { provider } => write!(f, "{} returned no answer.", provider.label()),
+            ChatError::Unreachable { provider, .. } => write!(f, "Could not reach {}.", provider.label()),
+            ChatError::Dropped { provider, .. } => {
+                write!(f, "The connection to {} dropped.", provider.label())
+            }
+            ChatError::Api {
+                provider,
+                status,
+                message,
+            } => {
+                write!(f, "{} rejected the request ({status})", provider.label())?;
+                said(f, message)
+            }
+            ChatError::Stopped { provider, message } => {
+                write!(f, "{} stopped the reply", provider.label())?;
+                said(f, message)
+            }
+            ChatError::Json { provider, .. } => write!(f, "Could not read {}'s answer.", provider.label()),
+        }
     }
 }
 
-fn non_empty_reply(text: String) -> Result<Reply, ChatError> {
+impl std::error::Error for ChatError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            ChatError::Unreachable { source, .. } | ChatError::Dropped { source, .. } => Some(source),
+            ChatError::Json { source, .. } => Some(source),
+            ChatError::Empty { .. } | ChatError::Api { .. } | ChatError::Stopped { .. } => None,
+        }
+    }
+}
+
+/// A provider's message as one line ending in a full stop.
+fn sentence(message: &str) -> String {
+    let mut line = message.split_whitespace().collect::<Vec<_>>().join(" ");
+    if !line.ends_with(['.', '!', '?']) {
+        line.push('.');
+    }
+    line
+}
+
+/// The `error` object OpenAI and Gemini both send, in a non-2xx body and as a mid-stream payload
+/// (`{"error":{"message":…, …}}`). Only its message is kept.
+#[derive(Debug, serde::Deserialize)]
+pub(crate) struct ErrorObject {
+    message: Option<String>,
+}
+
+impl ErrorObject {
+    /// Its message, if it has a non-blank one.
+    pub(crate) fn message(self) -> Option<String> {
+        self.message.filter(|m| !m.trim().is_empty())
+    }
+}
+
+/// The `error.message` of an error body, or `None` if it has none or isn't JSON.
+pub(crate) fn provider_message(body: &str) -> Option<String> {
+    #[derive(serde::Deserialize)]
+    struct Body {
+        error: ErrorObject,
+    }
+    serde_json::from_str::<Body>(body).ok()?.error.message()
+}
+
+/// How long the shared client waits (#259, spec #264 decision 8). No total-request timeout: a
+/// long streamed reply is fine.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Timeouts {
+    /// To resolve the host and connect to it.
+    pub(crate) connect: Duration,
+    /// Between reads: for the response's headers, then between the body's chunks.
+    pub(crate) idle_read: Duration,
+}
+
+impl Timeouts {
+    pub(crate) const APP: Timeouts = Timeouts {
+        connect: Duration::from_secs(10),
+        idle_read: Duration::from_secs(60),
+    };
+}
+
+/// The client builder with `timeouts`: [`http`]'s, and the tests' with short ones.
+pub(crate) fn client(timeouts: Timeouts) -> reqwest::ClientBuilder {
+    reqwest::Client::builder()
+        .connect_timeout(timeouts.connect)
+        .read_timeout(timeouts.idle_read)
+}
+
+/// One HTTP client for every provider, so connections are reused across messages.
+fn http() -> &'static reqwest::Client {
+    static CLIENT: LazyLock<reqwest::Client> = LazyLock::new(|| {
+        client(Timeouts::APP)
+            .build()
+            .expect("a client with timeouts and rustls builds")
+    });
+    &CLIENT
+}
+
+fn non_empty_reply(provider: Provider, text: String) -> Result<Reply, ChatError> {
     if text.is_empty() {
-        Err(ChatError::Empty)
+        Err(ChatError::Empty { provider })
     } else {
         Ok(Reply { text })
     }
@@ -299,5 +412,156 @@ mod tests {
             "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash:streamGenerateContent?alt=sse"
         );
         assert_eq!(request.headers()["x-goog-api-key"], "gemini");
+    }
+
+    /// Decision 8: a 10 s connect timeout, a 60 s idle read (reqwest 0.12's `read_timeout`, which
+    /// resets after each read), and no total-request timeout, so a long streamed reply is fine.
+    /// reqwest shows them only in `Debug`: the connect timeout in the builder's, the others in the
+    /// client's. The loopback tests below show they act.
+    #[test]
+    fn the_client_has_a_connect_timeout() {
+        let builder = format!("{:?}", client(Timeouts::APP));
+        let shared = format!("{:?}", http());
+
+        assert!(builder.contains("connect_timeout: 10s"), "{builder}");
+        assert!(shared.contains("read_timeout: 60s"), "{shared}");
+        assert!(!shared.contains(" timeout:"), "no total timeout: {shared}");
+    }
+
+    /// The loopback tests' client: [`client`] with the test's timeouts, no proxy from the
+    /// environment, and a resolver that never answers for any host but a literal IP.
+    mod loopback {
+        use super::*;
+        use std::io::{Read, Write};
+        use std::net::{TcpListener, TcpStream};
+        use std::sync::Arc;
+
+        const SHORT: Duration = Duration::from_millis(50);
+        /// Longer than the tests' guard: a timeout that never ends a test.
+        const LONG: Duration = Duration::from_secs(30);
+        /// Only the connect is short. reqwest's read timeout also runs while it waits for the
+        /// response's headers, connecting included, so it's long here.
+        pub(super) const SHORT_CONNECT: Timeouts = Timeouts {
+            connect: SHORT,
+            idle_read: LONG,
+        };
+        pub(super) const SHORT_IDLE_READ: Timeouts = Timeouts {
+            connect: LONG,
+            idle_read: SHORT,
+        };
+
+        /// A host that never resolves, as a dead network's DNS: only the connect timeout ends it.
+        struct Silent;
+
+        impl reqwest::dns::Resolve for Silent {
+            fn resolve(&self, _: reqwest::dns::Name) -> reqwest::dns::Resolving {
+                Box::pin(std::future::pending())
+            }
+        }
+
+        pub(super) fn test_client(timeouts: Timeouts) -> reqwest::Client {
+            client(timeouts)
+                .no_proxy()
+                .dns_resolver(Arc::new(Silent))
+                .build()
+                .expect("a test client")
+        }
+
+        /// What the server does after its response's headers and first chunk.
+        #[derive(Clone, Copy)]
+        pub(super) enum Then {
+            /// Closes the socket mid-body (no last chunk).
+            Close,
+            /// Sends nothing more, holding the socket open until the client goes.
+            Stall,
+        }
+
+        /// A one-request HTTP server on loopback: a 200 with a chunked body of `first`, then
+        /// `then`. Returns its URL.
+        pub(super) fn serve(first: &'static [u8], then: Then) -> String {
+            let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback");
+            let url = format!("http://{}/", listener.local_addr().expect("its address"));
+            std::thread::spawn(move || {
+                let (mut socket, _) = listener.accept().expect("the client connects");
+                read_request(&mut socket);
+                let mut response = b"HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\n\
+                    transfer-encoding: chunked\r\n\r\n"
+                    .to_vec();
+                response.extend(format!("{:x}\r\n", first.len()).bytes());
+                response.extend(first);
+                response.extend(b"\r\n");
+                socket.write_all(&response).expect("the response");
+                if let Then::Stall = then {
+                    // Until the client hangs up.
+                    let _ = socket.read(&mut [0; 1]);
+                }
+            });
+            url
+        }
+
+        /// Reads a request's headers and its `content-length` body.
+        fn read_request(socket: &mut TcpStream) {
+            let mut seen = Vec::new();
+            let mut byte = [0; 1];
+            while !seen.ends_with(b"\r\n\r\n") {
+                socket.read_exact(&mut byte).expect("the request's headers");
+                seen.push(byte[0]);
+            }
+            let headers = String::from_utf8_lossy(&seen).to_ascii_lowercase();
+            let length = headers
+                .lines()
+                .find_map(|line| line.strip_prefix("content-length:"))
+                .map_or(0, |n| n.trim().parse().expect("a length"));
+            socket.read_exact(&mut vec![0; length]).expect("the request's body");
+        }
+    }
+
+    /// Runs `request` through `stream::send` as OpenAI's, guarded so a missing timeout fails
+    /// rather than hangs. Returns the text pieces seen and the error shown.
+    async fn send_openai(request: reqwest::RequestBuilder) -> (Vec<String>, String) {
+        let mut pieces = Vec::new();
+        let outcome = tokio::time::timeout(
+            Duration::from_secs(5),
+            stream::send(request, Provider::OpenAi, completions::event, |p| {
+                if let Progress::Text(t) = p {
+                    pieces.push(t.to_owned());
+                }
+            }),
+        )
+        .await
+        .expect("the client's own timeout ends it first");
+        (pieces, outcome.expect_err("no reply").to_string())
+    }
+
+    /// User story 26: an unreachable network fails in the connect timeout, as "Could not reach",
+    /// not after the OS gives up.
+    #[tokio::test(flavor = "current_thread")]
+    async fn an_unreachable_host_fails_in_the_connect_timeout() {
+        let request =
+            loopback::test_client(loopback::SHORT_CONNECT).post("http://api.openai.invalid/v1/chat/completions");
+
+        assert_eq!(
+            send_openai(request).await,
+            (vec![], "Could not reach OpenAI.".to_owned())
+        );
+    }
+
+    /// A socket closed mid-body, and one that sends nothing for the idle-read timeout, are both
+    /// "the connection dropped", after the text that came (decision 6 keeps it).
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_connection_failing_mid_body_is_dropped_after_its_text() {
+        const FIRST: &[u8] = br#"data: {"choices":[{"delta":{"content":"Ankh-"}}]}
+
+"#;
+        for then in [loopback::Then::Close, loopback::Then::Stall] {
+            let url = loopback::serve(FIRST, then);
+
+            let shown = send_openai(loopback::test_client(loopback::SHORT_IDLE_READ).post(url)).await;
+
+            assert_eq!(
+                shown,
+                (vec!["Ankh-".to_owned()], "The connection to OpenAI dropped.".to_owned())
+            );
+        }
     }
 }
