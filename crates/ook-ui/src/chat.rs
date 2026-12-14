@@ -561,7 +561,9 @@ pub(crate) fn panel(s: &State, cx: &mut Cx<State>, layer: &mut Vec<El>) {
         .on_submit(send)
         // The iPhone's soft keyboard Return: Rune sends a multi-line field's as the text "\n",
         // never `Key::Enter` (rune-kit's Return-submits default reaches only hardware keys), so it
-        // sends here. Shift+Enter is `Key::Enter` with Shift, and stays the field's.
+        // sends here. Shift+Enter is `Key::Enter` with Shift, and stays the field's. A Rune gap,
+        // drafted on #277 and not posted yet: remove this at the Rune bump whose iOS text input sends
+        // `Key::Enter` for a soft Return in a field that doesn't insert newlines.
         .on_key_preview(|s: &mut State, ev: &rune::KeyEvent, tx: &mut Tx| {
             let soft_return = matches!(&ev.key, rune::Key::Text(t) if t == "\n") && ev.mods == rune::Mods::default();
             if soft_return {
