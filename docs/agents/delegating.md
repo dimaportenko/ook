@@ -8,6 +8,7 @@ The `code-review` skill spawns two parallel reviewer subagents, and implementer 
 
 1. The implementer opens the PR and stops there. Its brief says: skip `code-review`; list in the PR body what you checked by hand, what you couldn't check, and every deviation from the ticket.
 2. The coordinator runs `code-review` on the PR branch against `main`, with the ticket as the spec, and sends findings back to the implementer (or fixes them in a follow-up subagent).
+3. Before merging, the coordinator runs `git fetch` and then `git log origin/main..<branch> --format='%an <%ae> / %cn <%ce>'`, and sends back any commit that isn't the user's (see "Never set a git identity" below).
 
 Claims a reviewer re-checks rather than reads (slice 4 caught all three kinds stated but untrue):
 
@@ -31,7 +32,7 @@ A PR that changes only `*.md` or `docs/**` doesn't run CI (`paths-ignore` in `ci
 - The ticket number, and `docs/agents/running-the-app.md` for anything that needs the real app (window, clipboard, simulator, device).
 - Wrap long or interactive commands in `timeout`.
 - Leave machine-wide settings alone (`defaults`, Simulator and Xcode preferences, global git config). If a check seems to need one, report it instead.
-- Never set a git identity: no `git config user.name`/`user.email` (local or global), no `-c user.*`, no `GIT_AUTHOR_*`/`GIT_COMMITTER_*`. Commits use the user's global identity. If git asks for one, stop and report it. In slice 11 a repo-local `x <x@x>` (shared by every worktree) authored the branch commits of #276–#278; GitHub's squash merge added `Co-authored-by: x <x@x>`, which credited a stranger's account as a contributor, and `main` had to be rewritten. The coordinator checks `git log origin/main..<branch> --format='%an <%ae>'` before merging.
+- Never set a git identity: no `git config user.name`/`user.email` (local or global), no `-c user.*`, no `GIT_AUTHOR_*`/`GIT_COMMITTER_*`. Commits use the user's global identity. If git asks for one, stop and report it. In slice 11 a repo-local `x <x@x>` (shared by every worktree) authored most of the branch commits of #276–#278; GitHub's squash merge added `Co-authored-by: x <x@x>`, which credited a stranger's account as a contributor, and `main` had to be rewritten.
 - Commit (a WIP commit is fine) before any git command that rewrites the working tree: `checkout`, `restore`, `reset`, `stash`, `rebase`. A #87 implementer wiped its own uncommitted tests with `git checkout` and rewrote them.
 - Branch from `origin/main` after a `git fetch`, never from the local `main` (`git worktree add -b <branch> ../<name> origin/main`), and before pushing check `git diff origin/main --stat` for deletions you didn't make. A slice-9 branch cut from a stale local `main` reverted #235's tests and fix in its commit tree; the reviewer caught it and it was rebuilt on `origin/main` (#236).
 - Build in your worktree's own `target/`. To start warm, clone the main checkout's (`cp -c -R <main>/target .`); never point `CARGO_TARGET_DIR` at another checkout's. Cargo reuses a crate built from another checkout without rebuilding it, so `env!("CARGO_MANIFEST_DIR")` keeps that checkout's path: in #67, 15 tests failed looking for fixtures in a removed worktree until `cargo clean -p ook-testkit`.
