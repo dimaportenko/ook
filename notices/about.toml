@@ -18,6 +18,9 @@ accepted = [
     "MPL-2.0",
     "Unicode-3.0",
     "Zlib",
+    # webpki-roots (#247): Mozilla's root certificates as data, under the Linux Foundation's
+    # permissive data licence; its notice carries the licence text.
+    "CDLA-Permissive-2.0",
 ]
 # Our own crates (publish = false) are read too; notices.py leaves them out.
 private = { ignore = false }

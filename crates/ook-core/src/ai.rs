@@ -112,6 +112,13 @@ mod tests {
         assert!(chat_models().contains(&ChatModel::default()));
     }
 
+    /// ook-reader's `the_chat_offers_every_gemini_model_then_luna`, OpenAI's half (#247): the
+    /// picker's catalogue. #253 adds Gemini's models after Luna.
+    #[test]
+    fn the_chat_offers_luna() {
+        assert_eq!(chat_models(), [ChatModel::luna()]);
+    }
+
     /// The default template, against the string copied from ook-reader's `src/ai/prompt.rs` at
     /// `549b83d` (escaped here, so an editor's whitespace change to the constant shows).
     #[test]

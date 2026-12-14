@@ -16,6 +16,7 @@ use ook_ui::NOTICES;
 /// have no entry, and the guard says when one gets one (it must leave this list then).
 const LOCKED_BUT_NEVER_BUILT: &[(&str, &str)] = &[
     ("euclid", "0.22.14"),
+    ("lru-slab", "0.1.3"),
     ("objc2-cloud-kit", "0.2.2"),
     ("objc2-contacts", "0.2.2"),
     ("objc2-core-audio", "0.3.2"),
@@ -29,7 +30,14 @@ const LOCKED_BUT_NEVER_BUILT: &[(&str, &str)] = &[
     ("objc2-symbols", "0.2.2"),
     ("objc2-uniform-type-identifiers", "0.2.2"),
     ("objc2-user-notifications", "0.2.2"),
+    // quinn, its two crates, rand_pcg, lru-slab and tinyvec: reqwest's optional HTTP/3 and what it
+    // alone pulls in (#247: ook-ai leaves it off).
+    ("quinn", "0.11.12"),
+    ("quinn-proto", "0.11.19"),
+    ("quinn-udp", "0.5.16"),
+    ("rand_pcg", "0.10.3"),
     ("termcolor", "1.4.1"),
+    ("tinyvec", "1.13.3"),
 ];
 
 fn root() -> PathBuf {

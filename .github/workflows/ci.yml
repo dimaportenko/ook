@@ -44,9 +44,9 @@ jobs:
         run: cargo fmt --all --check
       # Only the platform-free crates: Rune is never built on Linux (#21).
       - name: clippy
-        run: cargo clippy -p ook-core -p ook-layout -p ook-testkit --all-targets -- -D warnings
+        run: cargo clippy -p ook-core -p ook-ai -p ook-layout -p ook-testkit --all-targets -- -D warnings
       - name: test
-        run: cargo test -p ook-core -p ook-layout -p ook-testkit
+        run: cargo test -p ook-core -p ook-ai -p ook-layout -p ook-testkit
 
   macos:
     runs-on: macos-15
