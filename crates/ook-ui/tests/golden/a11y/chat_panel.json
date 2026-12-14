@@ -1,7 +1,4 @@
 {
-  "actions": [
-    "click"
-  ],
   "bounds": [
     128.0,
     0.0,
@@ -50,6 +47,7 @@
     },
     {
       "actions": [
+        "focus",
         "scroll-up",
         "scroll-down",
         "set-scroll-offset"

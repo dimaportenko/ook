@@ -235,6 +235,9 @@ pub(crate) struct Chat {
     last_drain: f64,
     /// The drain's wake ([`CHAT_DRAIN`]), while it's set.
     due: Option<f64>,
+    /// A press landed in the panel since the last `poll`: [`refocus_after_press`] looks at where
+    /// it left the focus.
+    pressed: bool,
     /// The panel's offset while a finger swipes it right (narrow windows, [`swipe`]): `[x, 0]`.
     swipe: Live<[f32; 2]>,
     /// The swipe's speed, for its release.
@@ -261,6 +264,7 @@ impl Default for Chat {
             runtime: None,
             last_drain: f64::NEG_INFINITY,
             due: None,
+            pressed: false,
             swipe: Live::new([0.0; 2]),
             swipe_speed: VelocityTracker::new(),
             typography: Typography::default(),
@@ -428,6 +432,8 @@ fn ask_message(
 
 /// The composer's key.
 const COMPOSER: &str = "chat-composer";
+/// The messages' list's key.
+const LIST: &str = "chat-list";
 
 /// Closes the panel and ends the chat ([`end`]), then gives the keyboard focus back to Ask AI,
 /// which opened it: the Close button, the scrim, Escape and the swipe.
@@ -604,6 +610,20 @@ async fn reply(
 /// panel's).
 fn missing_key(model: &ChatModel) -> String {
     format!("Add your {} key in settings to chat.", model.provider.label())
+}
+
+/// After a press in the panel that left nothing focused (a click in a reply: its text takes the
+/// press for a selection, and the composer lets go), the keyboard focus goes to the messages'
+/// list. Else Rune's rescue would hand it to the modal's first control, Close, as the view
+/// commits, and Space or Enter would close the chat and lose it (#282's review). A focus asked
+/// for in `poll` outranks that rescue (#231). A press on the composer or a control keeps its focus.
+pub(crate) fn refocus_after_press(s: &mut State, tx: &mut Tx) {
+    if !std::mem::take(&mut s.chat.pressed) || !s.chat.open {
+        return;
+    }
+    if tx.focused().is_none_or(|k| k == "chat-close") {
+        tx.focus(LIST, false);
+    }
 }
 
 /// Takes the inbox's pieces into the conversation, at most every [`DRAIN_EVERY`]. True when the
@@ -820,7 +840,13 @@ pub(crate) fn panel(s: &State, cx: &mut Cx<State>, layer: &mut Vec<El>) {
     // line in view, a reader who scrolled up stays where they are, and scrolling back down to the
     // end follows again. A wheel or a drag over it scrolls it, never the page (the panel's a modal).
     let list = col()
-        .key("chat-list")
+        .key(LIST)
+        // A focus target of its own, never by a press (a press is a selection's): a press in the
+        // panel off its controls, a reply's text included, puts the keyboard here, so the
+        // modal's fallback focus (Close, its first control) never takes Space or Enter after a
+        // click in a reply (#282's review). Here they scroll the list or do nothing.
+        .focusable(true)
+        .keyboard_focus_only()
         .w_full()
         .grow(1.0)
         .min_h(0.0)
@@ -882,8 +908,14 @@ pub(crate) fn panel(s: &State, cx: &mut Cx<State>, layer: &mut Vec<El>) {
         .pb(bottom.max(keyboard) + PAD)
         .gap(12.0)
         .fill(paper(theme))
-        // Its presses are its own: nothing passes to the scrim or the page.
-        .on_background_press(|_: &mut State| {})
+        // Its presses are its own: nothing passes to the scrim or the page (the modal holds
+        // them). One that leaves nothing focused (on a reply, the heading, the gaps) takes the
+        // keyboard focus to the list ([`refocus_after_press`]).
+        .on_any_press(
+            |s: &mut State, _: rune::PointerButton, _: rune::PointerEvent, _: &mut Tx| {
+                s.chat.pressed = true;
+            },
+        )
         .modal_tx(true, close)
         .child(header)
         .child(list)

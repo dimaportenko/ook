@@ -447,12 +447,18 @@ fn wheel_over_chat_scrolls_it_never_turns() {
 }
 
 /// With the chat open the panel holds the keyboard (rule 6): in the composer the turn keys are
-/// text and caret moves; with the focus elsewhere in the panel they do nothing. Never a turn.
+/// text and caret moves; after a click in a reply (the focus off the composer) they, Space and
+/// Enter do nothing but scroll the list: never a turn, and never Close's press, which would end
+/// the chat (#282's review: the modal's fallback focus was Close).
 #[test]
 fn turn_keys_never_turn_with_chat_open() {
-    let mut rt = mac_with(keyed(), []);
+    let script = plain();
+    let mut rt = mac_with(keyed(), [script.clone()]);
     let before = page(&rt);
     open_chat(&mut rt);
+    ask(&mut rt, "Which city?");
+    script.release_all();
+    testing::take_reply(&mut rt, &script);
     let keys = [
         Key::Right,
         Key::Left,
@@ -466,14 +472,33 @@ fn turn_keys_never_turn_with_chat_open() {
     assert_eq!(testing::chat_draft(&rt), " ", "Space is a space in the composer");
     assert_eq!(page(&rt), before, "a key turned the page from the composer");
 
-    // Off the composer, the panel's modal keeps the focus on its first control (Close), where
-    // Space presses the button: not a turn key there. The rest do nothing.
-    blur(&mut rt);
-    for key in [Key::Right, Key::Left, Key::PageDown, Key::PageUp, Key::Down, Key::Up] {
-        press(&mut rt, key);
+    for key in [
+        Key::Right,
+        Key::Left,
+        Key::PageDown,
+        Key::PageUp,
+        Key::Down,
+        Key::Up,
+        Key::Text(" ".to_owned()),
+        Key::Enter,
+    ] {
+        let ([x, y, _, h], _) = rt.presented("chat-message-1").unwrap();
+        click(&mut rt, (x + 20.0, y + h / 2.0));
+        run_out(&mut rt);
+        press(&mut rt, key.clone());
+        run_out(&mut rt);
+        assert!(
+            testing::chat_open(&rt),
+            "a click in the reply, then {key:?}, closed the chat"
+        );
+        assert_ne!(
+            rt.presented_focus_key(),
+            Some("chat-close"),
+            "{key:?}: the focus is on Close"
+        );
     }
     assert_eq!(page(&rt), before, "a key turned the page from the panel");
-    assert!(testing::chat_open(&rt));
+    assert_eq!(testing::chat_messages(&rt).len(), 2, "the chat was lost");
 }
 
 /// Escape during an input method's composition is the input method's: the chat stays open.

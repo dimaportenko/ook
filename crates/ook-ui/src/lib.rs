@@ -724,6 +724,7 @@ fn poll(s: &mut State, clock: f64, tx: &mut rune::Tx) -> bool {
     let changed = prompt_template::poll(s, clock, tx) || changed;
     // A streaming chat reply's pieces, at most every 1/30 s (#266).
     let changed = chat::poll(s, clock, tx) || changed;
+    chat::refocus_after_press(s, tx);
     panel::reveal_above_keyboard(s, tx);
     focus_follows(s, tx);
     changed
