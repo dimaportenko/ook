@@ -1453,8 +1453,11 @@ fn chrome_el(s: &State, book: &Book, [left, top, right]: [f32; 3], page_height: 
             .label(label)
     };
     let close = button(&rune_kit::glyphs::CLOSE, "Close book")
-        // Back to the library (#106): the `Book` goes, and its arbiter with it.
+        // Back to the library (#106): the `Book` goes, and its arbiter with it. The panel closes
+        // first, saving its book template edit: a pointer can't reach Close past the panel's
+        // scrim, but VoiceOver can (#262's review).
         .on_press(|s: &mut State, tx: &mut Tx| {
+            panel::close(s, tx);
             library::show(s);
             tx.instant();
         })

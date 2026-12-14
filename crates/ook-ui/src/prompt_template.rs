@@ -94,6 +94,10 @@ impl Which {
 
 /// A template's editor, kept in `State`.
 pub(crate) struct Editor {
+    /// The library row it edits, fixed when it's opened: a save never reads which book is open
+    /// then, so an edit closed out of the book view by another way (VoiceOver's Close book past
+    /// the panel) still lands in its own book (#262's review). `None` before it's opened.
+    scope: Option<PromptTemplateScope>,
     /// What's in the editor.
     edit: TextEdit,
     /// Whether the template saved is the reader's own (*Custom*), as last read.
@@ -108,13 +112,14 @@ pub(crate) struct Editor {
 
 impl Default for Editor {
     fn default() -> Editor {
-        Editor::showing(PromptTemplateView::default())
+        Editor::showing(None, PromptTemplateView::default())
     }
 }
 
 impl Editor {
-    fn showing(view: PromptTemplateView) -> Editor {
+    fn showing(scope: Option<PromptTemplateScope>, view: PromptTemplateView) -> Editor {
         Editor {
+            scope,
             edit: TextEdit::new(view.text),
             custom: view.custom,
             due: None,
@@ -164,23 +169,33 @@ pub(crate) fn status(s: &State, which: Which) -> &'static str {
     }
 }
 
-/// The library row `which` stands for: the global one, or the open library book's. A loose book has
-/// none (no row to keep: #244's ticket 5).
-fn scope(s: &State, which: Which) -> Option<PromptTemplateScope> {
+/// The library row `which` stands for now: the global one, or the open library book's. A loose
+/// book has none (no row to keep: #244's ticket 5). Read only as the editor opens.
+fn open_scope(s: &State, which: Which) -> Option<PromptTemplateScope> {
     match which {
         Which::Global => Some(PromptTemplateScope::Global),
         Which::Book => crate::library::reading_id(s).map(PromptTemplateScope::Book),
     }
 }
 
+/// The library row the editor edits, as it was opened.
+fn scope(s: &State, which: Which) -> Option<PromptTemplateScope> {
+    editor_ref(s, which).scope
+}
+
 /// Whether the open book has a template of its own to edit: a library book's.
 pub(crate) fn book_has_template(s: &State) -> bool {
-    scope(s, Which::Book).is_some()
+    open_scope(s, Which::Book).is_some()
 }
 
 /// The template as the library has it, or the default with no library open.
 fn read(s: &State, which: Which) -> PromptTemplateView {
-    let (Some(library), Some(scope)) = (crate::library::store(s), scope(s, which)) else {
+    read_scope(s, scope(s, which))
+}
+
+/// The template in `scope` as the library has it, or the default.
+fn read_scope(s: &State, scope: Option<PromptTemplateScope>) -> PromptTemplateView {
+    let (Some(library), Some(scope)) = (crate::library::store(s), scope) else {
         return PromptTemplateView::default();
     };
     library.prompt_template(scope).unwrap_or_else(|e| {
@@ -192,7 +207,8 @@ fn read(s: &State, which: Which) -> PromptTemplateView {
 /// The section or the panel opened: the editor shows the template in effect. (Leaving saved any
 /// edit that waited: `settings_screen::choose` and `back`, and `panel::close`, flush first.)
 pub(crate) fn opened(s: &mut State, which: Which) {
-    *editor(s, which) = Editor::showing(read(s, which));
+    let scope = open_scope(s, which);
+    *editor(s, which) = Editor::showing(scope, read_scope(s, scope));
 }
 
 /// An edit (typing, a paste, an input method's committed text): the save waits for typing to stop.
@@ -260,7 +276,7 @@ fn reset(s: &mut State, which: Which, tx: &mut Tx) {
     {
         log::warn!("couldn't reset the prompt template: {e}");
     }
-    *editor(s, which) = Editor::showing(read(s, which));
+    *editor(s, which) = Editor::showing(scope(s, which), read(s, which));
     tx.blur();
     tx.instant();
 }

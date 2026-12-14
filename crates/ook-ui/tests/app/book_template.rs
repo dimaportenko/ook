@@ -367,6 +367,30 @@ fn outside_press_saves_and_closes() {
     assert!(panel_open(&rt));
 }
 
+/// VoiceOver can press Close book past the panel (the panel isn't modal, #262's review): the edit
+/// still waiting is saved to the book it was made in, and only that one. Opening another book after
+/// shows that book's own template.
+#[test]
+fn closing_the_book_by_voiceover_saves_to_its_own_book() {
+    let library = TestLibrary::new();
+    let first = library.seed_fixture("first");
+    let second = library.seed_fixture("second");
+    let mut rt = mac(&library);
+    open_book_panel(&mut rt, first, click);
+    retype(&mut rt, click, "First {selection}");
+    assert!(testing::book_template_waiting(&rt));
+
+    assert!(rt.accessibility_action("chrome-close", rune::accesskit::Action::Click, None));
+    settle(&mut rt);
+    assert!(rt.state.book().is_none(), "Close book went back to the library");
+    open_book_panel(&mut rt, second, click);
+    wait(&mut rt, 0.6);
+
+    assert_eq!(saved(&library, first).as_deref(), Some("First {selection}"));
+    assert_eq!(saved(&library, second), None, "the edit stayed out of the second book");
+    assert_eq!(status(&rt), "Following global");
+}
+
 /// A loose book (`ook-macos <path>`) has no row to keep a template in, so its panel has no This
 /// book group.
 #[test]
