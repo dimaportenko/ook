@@ -538,7 +538,7 @@ fn open(s: &mut State, opening: Result<Opening, String>, tx: &mut Tx) {
     });
     s.toc_open = false;
     panel::close(s, tx);
-    chat::close(s, tx);
+    chat::end(s, tx);
     // The old book's page took its selection with it.
     s.selection_heard = false;
     // A press held across Close and the reopen would otherwise end on the new book's page as
@@ -1454,6 +1454,18 @@ static TOC_ICON: Icon = Icon {
     body: r#"<path d="M5.5 4.5H13.5M5.5 8H13.5M5.5 11.5H13.5M2.5 4.5H3M2.5 8H3M2.5 11.5H3" stroke="currentColor"/>"#,
 };
 
+/// Close book: back to the library (#106). The `Book` goes, and its arbiter with it. The reading
+/// settings panel closes first, saving its book template edit: a pointer can't reach Close past
+/// the panel's scrim, but VoiceOver can (#262's review). Closing the book ends its chat, and stops
+/// its reply (#266; no input reaches Close past the chat panel, a modal:
+/// `closing_the_book_ends_the_chat` presses it through `testing::close_book`).
+pub(crate) fn close_book(s: &mut State, tx: &mut Tx) {
+    panel::close(s, tx);
+    chat::end(s, tx);
+    library::show(s);
+    tx.instant();
+}
+
 /// The chrome (#65), always shown (#198): a row above the page, its top-left `left`, `top` from
 /// the view's (the safe area's top below [`top_band`]: clear of the macOS traffic lights) and
 /// `right` short of the view's right edge, on the paper: close (leading), the chapter label (one
@@ -1477,13 +1489,7 @@ fn chrome_el(s: &State, book: &Book, [left, top, right]: [f32; 3], page_height: 
         // Back to the library (#106): the `Book` goes, and its arbiter with it. The panel closes
         // first, saving its book template edit: a pointer can't reach Close past the panel's
         // scrim, but VoiceOver can (#262's review).
-        .on_press(|s: &mut State, tx: &mut Tx| {
-            panel::close(s, tx);
-            // Closing the book ends its chat, and stops its reply (#266).
-            chat::close(s, tx);
-            library::show(s);
-            tx.instant();
-        })
+        .on_press(close_book)
         .build(kit)
         .key("chrome-close");
     let label = text(book.chapter_label().unwrap_or_default())

@@ -1,0 +1,835 @@
+//! The chat panel in full (#267): Markdown replies, the composer's Enter rule, Stop and Reset,
+//! following the end, the panel per platform (the scrim, the swipe right, a resize), VoiceOver,
+//! and the input overlaps of spec #264's table (ADR-0005's #267 addendum). Replies come from the
+//! scripted provider, as in `chat` (#266). Input goes in as the platform sends it; what's
+//! asserted is what the reader sees and hears: the text and roles in the tree, the pixels, the
+//! page under the panel, what the provider was sent, and the frames drawn on the virtual clock.
+
+use ook_core::Theme;
+use ook_core::ai::Provider;
+use ook_ui::testing::{self, Script, settle};
+use rune::accesskit::Role as A11yRole;
+use rune::{Ime, Key, KeyEvent, Mods, TouchPhase, WheelEvent};
+
+use crate::chat::{
+    PHONE, PLAIN_REPLY, ask, blur, keyed, long_reply, mac_with, node, on_screen, open_chat, phone_with, plain,
+    reply_shown, text_of,
+};
+use crate::selection::copy;
+use crate::settings::{Rt, centre_of, click, press, tap};
+use crate::theme::{assert_still_for, capture, pixel, run_out};
+
+/// A reply from `deltas`, one piece each, in OpenAI's wire format, ending with `[DONE]`.
+fn reply_of(deltas: &[&str]) -> Script {
+    let chunks = deltas
+        .iter()
+        .map(|delta| {
+            let event = serde_json::json!({"choices": [{"index": 0, "delta": {"content": delta}}]});
+            format!("data: {event}\n\n").into_bytes()
+        })
+        .chain(std::iter::once(b"data: [DONE]\n\n".to_vec()));
+    Script::new(Provider::OpenAi, chunks)
+}
+
+/// A short reply with a heading, emphasis, a list and a code fence.
+const MARKDOWN: [&str; 4] = [
+    "# The city\n\nIt is **old** and *loud*.\n\n",
+    "- Ankh\n- Morpork\n\n",
+    "```\nlet river = \"thick\";\n",
+    "```\n",
+];
+
+/// The (role, name) of every node under the one keyed `key`, depth first.
+fn roles_in(rt: &Rt, key: &str) -> Vec<(String, String)> {
+    fn walk(v: &serde_json::Value, out: &mut Vec<(String, String)>) {
+        let field = |f: &str| v.get(f).and_then(|x| x.as_str()).unwrap_or_default().to_owned();
+        out.push((field("role"), field("name")));
+        for c in v.get("children").and_then(|c| c.as_array()).into_iter().flatten() {
+            walk(c, out);
+        }
+    }
+    let mut out = Vec::new();
+    if let Some(n) = node(rt, key) {
+        walk(&n, &mut out);
+    }
+    out
+}
+
+/// The page on screen.
+fn page(rt: &Rt) -> usize {
+    rt.state.book().unwrap().current()
+}
+
+/// What the screen reader was last asked to say, raw: Rune alternates a trailing zero-width space
+/// so the same words said again are a change, so a second announcement changes this.
+fn announced_raw(rt: &Rt) -> Option<String> {
+    let tree = rt.accessibility_tree();
+    tree.nodes
+        .iter()
+        .find(|(_, n)| n.role() == A11yRole::Status)
+        .and_then(|(_, n)| n.label().map(str::to_owned))
+}
+
+fn announced(rt: &Rt) -> Option<String> {
+    announced_raw(rt).map(|l| l.trim_end_matches('\u{200b}').to_owned())
+}
+
+/// A key with `mods`, then a frame.
+fn key_with(rt: &mut Rt, key: Key, mods: Mods) {
+    rt.key(KeyEvent { key, mods });
+    rt.frame(0.0);
+}
+
+/// The vertical scroll offset of the messages, and how far they can scroll.
+fn list_scroll(rt: &Rt) -> (f64, f64) {
+    let (_, y) = rt.scroll_offset_f64("chat-list").expect("the list scrolls");
+    let (_, max) = rt.scroll_max_f64("chat-list").expect("the list scrolls");
+    (y, max)
+}
+
+/// A reply renders as Markdown (decision 5, #16): a heading, emphasis, a list and a code block,
+/// read by a screen reader as their text, without the `#`, `**`, `- ` or fences; the reply in
+/// progress too, as it streams.
+#[test]
+fn reply_renders_markdown() {
+    let script = reply_of(&MARKDOWN);
+    let mut rt = mac_with(keyed(), [script.clone()]);
+    open_chat(&mut rt);
+    ask(&mut rt, "Describe the city");
+
+    script.release(2);
+    testing::take_reply(&mut rt, &script);
+    let streaming = roles_in(&rt, "chat-reply");
+    assert!(
+        streaming.contains(&("heading".to_owned(), "The city".to_owned())),
+        "the streaming reply's heading: {streaming:?}"
+    );
+
+    script.release_all();
+    testing::take_reply(&mut rt, &script);
+    let roles = roles_in(&rt, "chat-message-1");
+    assert!(roles.contains(&("heading".to_owned(), "The city".to_owned())), "{roles:?}");
+    let said = text_of(&rt, "chat-message-1");
+    for words in ["It is ", "old", "loud", "Ankh", "Morpork", "let river = \"thick\";"] {
+        assert!(said.contains(words), "{words:?} isn't in the reply: {said:?}");
+    }
+    for marker in ["# ", "**", "*loud*", "- Ankh", "```"] {
+        assert!(!said.contains(marker), "{marker:?} is drawn: {said:?}");
+    }
+    // The reader's own message is Markdown too (ook-reader's): a passage's `> ` is a quote.
+    assert_eq!(text_of(&rt, "chat-message-0"), "Describe the city");
+}
+
+/// An image in a reply draws as its alt text, with nothing fetched and no broken-image glyph:
+/// the app gives Rune no pictures (#264).
+#[test]
+fn a_reply_s_image_is_alt_text() {
+    let script = reply_of(&["See the map:\n\n", "![A map of the old town](https://example.invalid/map.png)\n"]);
+    let mut rt = mac_with(keyed(), [script.clone()]);
+    open_chat(&mut rt);
+    ask(&mut rt, "Show me");
+    script.release_all();
+    testing::take_reply(&mut rt, &script);
+    let roles = roles_in(&rt, "chat-message-1");
+    assert!(
+        roles.iter().any(|(role, name)| role == "image" && name == "A map of the old town"),
+        "the image's alt text: {roles:?}"
+    );
+    assert!(
+        !text_of(&rt, "chat-message-1").contains("example.invalid"),
+        "the image's address is drawn"
+    );
+}
+
+/// **Stop** ends a reply mid-stream and keeps what came as the reply (decision 6): the stream is
+/// aborted, Send is back, and the next question sends the partial as history.
+#[test]
+fn stop_keeps_partial() {
+    let (first, second) = (plain(), plain());
+    let mut rt = mac_with(keyed(), [first.clone(), second.clone()]);
+    open_chat(&mut rt);
+    ask(&mut rt, "Which city?");
+    assert!(on_screen(&rt, "chat-stop") && !on_screen(&rt, "chat-send"), "Send became Stop");
+    first.release(2);
+    testing::take_reply(&mut rt, &first);
+
+    let stop = centre_of(&rt, "chat-stop");
+    click(&mut rt, stop);
+    testing::wait_no_reply(&rt);
+    first.release_all();
+    run_out(&mut rt);
+    assert_eq!(first.ended(), 0, "the stream was read to its end");
+    assert_eq!(
+        testing::chat_messages(&rt),
+        [(true, "Which city?".to_owned()), (false, "Ankh-Morpork".to_owned())]
+    );
+    assert_eq!(reply_shown(&rt), None);
+    assert!(on_screen(&rt, "chat-send") && !on_screen(&rt, "chat-stop"), "Stop became Send");
+    assert!(!on_screen(&rt, "chat-error"), "a stop isn't an error");
+
+    let composer = centre_of(&rt, "chat-composer");
+    click(&mut rt, composer);
+    ask(&mut rt, "And its river?");
+    second.release_all();
+    testing::take_reply(&mut rt, &second);
+    let sent: Vec<_> = second.sent()[0].iter().map(|m| m.text().to_owned()).collect();
+    assert_eq!(sent, ["Which city?", "Ankh-Morpork", "And its river?"]);
+}
+
+/// A reply that fails before any text shows one short error line in the panel, under the
+/// question, never the provider's body; the question stays, to be asked again.
+#[test]
+fn error_shows_inline() {
+    let script = plain().fail_after(0);
+    let mut rt = mac_with(keyed(), [script.clone()]);
+    open_chat(&mut rt);
+    ask(&mut rt, "Which city?");
+    script.release_all();
+    testing::wait_no_reply(&rt);
+    run_out(&mut rt);
+    assert_eq!(text_of(&rt, "chat-error"), "The connection to OpenAI dropped.");
+    assert_eq!(testing::chat_messages(&rt), [(true, "Which city?".to_owned())]);
+    let ([_, question_y, _, _], _) = rt.presented("chat-message-0").unwrap();
+    let ([_, error_y, _, _], _) = rt.presented("chat-error").unwrap();
+    assert!(error_y > question_y, "the error is under the question");
+}
+
+/// A reply that fails after some text keeps the text as the reply, with the error line under it
+/// (decision 6): a dropped connection, and a mid-stream error payload.
+#[test]
+fn error_after_text_keeps_the_partial() {
+    const ERROR: &[u8] = include_bytes!("../../../ook-ai/tests/transcripts/openai/error.sse");
+    let cases = [
+        (plain().fail_after(2), "Ankh-Morpork", "The connection to OpenAI dropped."),
+        (
+            Script::events(Provider::OpenAi, ERROR),
+            "Ankh-",
+            "OpenAI stopped the reply: The server had an error while processing your request. Sorry about that!",
+        ),
+    ];
+    for (script, partial, error) in cases {
+        let mut rt = mac_with(keyed(), [script.clone()]);
+        open_chat(&mut rt);
+        ask(&mut rt, "Which city?");
+        script.release_all();
+        testing::wait_no_reply(&rt);
+        run_out(&mut rt);
+        assert_eq!(
+            testing::chat_messages(&rt),
+            [(true, "Which city?".to_owned()), (false, partial.to_owned())]
+        );
+        assert_eq!(text_of(&rt, "chat-message-1"), partial);
+        assert_eq!(text_of(&rt, "chat-error"), error);
+        let ([_, partial_y, _, _], _) = rt.presented("chat-message-1").unwrap();
+        let ([_, error_y, _, _], _) = rt.presented("chat-error").unwrap();
+        assert!(error_y > partial_y, "the error is under the partial");
+    }
+}
+
+/// **Reset** (decision 11) clears the chat and keeps the panel open, with "No messages yet." It's
+/// off while the chat is empty and while a reply streams.
+#[test]
+fn reset_clears_the_chat() {
+    let script = plain();
+    let mut rt = mac_with(keyed(), [script.clone()]);
+    open_chat(&mut rt);
+    assert!(on_screen(&rt, "chat-empty"), "\"No messages yet.\" on an empty chat");
+    assert_eq!(text_of(&rt, "chat-empty"), "No messages yet.");
+    let reset = centre_of(&rt, "chat-reset");
+    click(&mut rt, reset);
+    assert!(testing::chat_open(&rt));
+
+    let composer = centre_of(&rt, "chat-composer");
+    click(&mut rt, composer);
+    ask(&mut rt, "Which city?");
+    assert!(!on_screen(&rt, "chat-empty"));
+    script.release(2);
+    testing::take_reply(&mut rt, &script);
+    click(&mut rt, reset);
+    assert_eq!(testing::chat_messages(&rt).len(), 1, "Reset took a streaming chat");
+    assert_eq!(reply_shown(&rt).as_deref(), Some("Ankh-Morpork"));
+
+    script.release_all();
+    testing::take_reply(&mut rt, &script);
+    assert_eq!(testing::chat_messages(&rt).len(), 2);
+    click(&mut rt, reset);
+    assert!(testing::chat_messages(&rt).is_empty(), "Reset cleared the chat");
+    assert!(testing::chat_open(&rt), "the panel stays open");
+    assert!(on_screen(&rt, "chat-empty"));
+    assert!(!on_screen(&rt, "chat-message-0"));
+}
+
+/// The composer's Enter rule (ook-reader's `sends` and its three tests, over Rune's key events):
+/// Enter sends; Shift+Enter is a newline; the Enter that ends an input method's composition only
+/// ends it; and no other key sends. Since Rune `c329937` (rune#7186) the iPhone's soft Return is
+/// `Key::Enter` too. Send is off while the draft is blank.
+#[test]
+fn enter_shift_enter_and_ime() {
+    let script = plain();
+    let mut rt = mac_with(keyed(), [script]);
+    open_chat(&mut rt);
+    let plain_mods = Mods::default();
+    let shift = Mods {
+        shift: true,
+        ..Mods::default()
+    };
+    let send_enabled = |rt: &Rt| node(rt, "chat-send").is_some_and(|n| !n["states"].to_string().contains("disabled"));
+    assert!(!send_enabled(&rt), "Send is off with a blank draft");
+
+    // Only Enter sends (`only_enter_sends`).
+    key_with(&mut rt, Key::Text("Which city?".to_owned()), plain_mods);
+    key_with(&mut rt, Key::Tab, plain_mods);
+    assert!(testing::chat_messages(&rt).is_empty(), "a key other than Enter sent");
+    assert!(send_enabled(&rt), "Send is on with a draft");
+    let composer = centre_of(&rt, "chat-composer");
+    click(&mut rt, composer);
+    key_with(&mut rt, Key::End, plain_mods);
+
+    // Shift+Enter is a newline (`enter_sends_but_shift_enter_breaks_the_line`).
+    key_with(&mut rt, Key::Enter, shift);
+    assert!(testing::chat_messages(&rt).is_empty(), "Shift+Enter sent");
+    assert_eq!(testing::chat_draft(&rt), "Which city?\n");
+
+    // The Enter that confirms a composition (`enter_that_confirms_an_ime_composition_does_not_send`).
+    rt.ime(Ime::Preedit("にほん".to_owned(), Some((9, 9)), Vec::new()));
+    rt.frame(0.0);
+    key_with(&mut rt, Key::Enter, plain_mods);
+    assert!(testing::chat_messages(&rt).is_empty(), "Enter during a composition sent");
+    rt.ime(Ime::Commit("日本".to_owned()));
+    rt.frame(0.0);
+    assert!(testing::chat_messages(&rt).is_empty(), "the composition's commit sent");
+    assert_eq!(testing::chat_draft(&rt), "Which city?\n日本");
+
+    // Enter sends, and the composer is cleared.
+    key_with(&mut rt, Key::Enter, plain_mods);
+    assert_eq!(
+        testing::chat_messages(&rt),
+        [(true, "Which city?\n日本".to_owned())],
+        "Enter didn't send"
+    );
+    assert_eq!(testing::chat_draft(&rt), "");
+}
+
+/// A long reply streaming into a short panel keeps its end in view (decision 9).
+#[test]
+fn follows_the_end_while_streaming() {
+    let script = long_reply(1600);
+    let mut rt = mac_with(keyed(), [script.clone()]);
+    open_chat(&mut rt);
+    ask(&mut rt, "Count");
+    script.release(400);
+    for _ in 0..8 {
+        script.release(150);
+        testing::take_reply(&mut rt, &script);
+        let (y, max) = list_scroll(&rt);
+        assert!(max > 0.0, "the reply outgrew the list");
+        assert!((max - y).abs() < 1.0, "the end is out of view: {y} of {max}");
+    }
+}
+
+/// A reader who scrolled up stays where they are while the reply streams on (decision 9);
+/// scrolling back down to the end follows again.
+#[test]
+fn scrolling_up_stops_following() {
+    let script = long_reply(1600);
+    let mut rt = mac_with(keyed(), [script.clone()]);
+    open_chat(&mut rt);
+    ask(&mut rt, "Count");
+    script.release(600);
+    testing::take_reply(&mut rt, &script);
+    let (x, y) = centre_of(&rt, "chat-list");
+    rt.wheel_event(WheelEvent::new(0.0, 200.0).at(x, y));
+    run_out(&mut rt);
+    let (up, max) = list_scroll(&rt);
+    assert!(up < max - 100.0, "the wheel scrolled up: {up} of {max}");
+
+    script.release(300);
+    testing::take_reply(&mut rt, &script);
+    let (still, longer) = list_scroll(&rt);
+    assert!(longer > max, "the reply grew");
+    assert!((still - up).abs() < 1.0, "the list followed the reply: {up} → {still}");
+
+    rt.wheel_event(WheelEvent::new(0.0, -100_000.0).at(x, y));
+    run_out(&mut rt);
+    script.release(300);
+    testing::take_reply(&mut rt, &script);
+    let (back, end) = list_scroll(&rt);
+    assert!((end - back).abs() < 1.0, "back at the end, it follows again: {back} of {end}");
+}
+
+/// A press on the scrim (the dimmed book) closes the chat and does nothing else: by click and by
+/// a finger, in an edge zone, no page turns (rule 1).
+#[test]
+fn tap_on_scrim_closes_chat_without_turning() {
+    for finger in [false, true] {
+        let mut rt = mac_with(keyed(), []);
+        let before = page(&rt);
+        open_chat(&mut rt);
+        // The left edge zone of the page, under the scrim.
+        if finger {
+            tap(&mut rt, (30.0, 300.0));
+        } else {
+            click(&mut rt, (30.0, 300.0));
+        }
+        run_out(&mut rt);
+        assert!(!testing::chat_open(&rt), "finger {finger}: the scrim closed the chat");
+        assert_eq!(page(&rt), before, "finger {finger}: the page turned");
+        assert!(!testing::tap_waiting(&rt), "finger {finger}: a turn waits");
+    }
+}
+
+/// The wheel and the trackpad over the open chat scroll its list, and never turn the page: over
+/// the panel, or over the scrim beside it (rule 1).
+#[test]
+fn wheel_over_chat_scrolls_it_never_turns() {
+    let script = long_reply(1200);
+    let mut rt = mac_with(keyed(), [script.clone()]);
+    let before = page(&rt);
+    open_chat(&mut rt);
+    ask(&mut rt, "Count");
+    script.release_all();
+    testing::take_reply(&mut rt, &script);
+    let (top, _) = list_scroll(&rt);
+
+    let (x, y) = centre_of(&rt, "chat-list");
+    rt.wheel_event(WheelEvent::new(0.0, 120.0).at(x, y));
+    run_out(&mut rt);
+    let (scrolled, _) = list_scroll(&rt);
+    assert!(scrolled < top - 50.0, "the wheel scrolled the list: {top} → {scrolled}");
+
+    for (k, at) in [(x, y), (60.0, 300.0)].into_iter().enumerate() {
+        for i in 0..4 {
+            rt.wheel_event(
+                WheelEvent::new(-60.0, 0.0)
+                    .at(at.0, at.1)
+                    .time(Some(k as f64 * 10.0 + i as f64 * 0.5)),
+            );
+            rt.frame(1.0 / 60.0);
+        }
+    }
+    run_out(&mut rt);
+    assert_eq!(page(&rt), before, "a sideways wheel turned the page");
+    assert!(testing::chat_open(&rt));
+}
+
+/// With the chat open the panel holds the keyboard (rule 6): in the composer the turn keys are
+/// text and caret moves; with the focus elsewhere in the panel they do nothing. Never a turn.
+#[test]
+fn turn_keys_never_turn_with_chat_open() {
+    let mut rt = mac_with(keyed(), []);
+    let before = page(&rt);
+    open_chat(&mut rt);
+    let keys = [Key::Right, Key::Left, Key::PageDown, Key::PageUp, Key::Text(" ".to_owned())];
+    for key in keys {
+        press(&mut rt, key);
+    }
+    assert_eq!(testing::chat_draft(&rt), " ", "Space is a space in the composer");
+    assert_eq!(page(&rt), before, "a key turned the page from the composer");
+
+    // Off the composer, the panel's modal keeps the focus on its first control (Close), where
+    // Space presses the button: not a turn key there. The rest do nothing.
+    blur(&mut rt);
+    for key in [Key::Right, Key::Left, Key::PageDown, Key::PageUp, Key::Down, Key::Up] {
+        press(&mut rt, key);
+    }
+    assert_eq!(page(&rt), before, "a key turned the page from the panel");
+    assert!(testing::chat_open(&rt));
+}
+
+/// Escape during an input method's composition is the input method's: the chat stays open.
+#[test]
+fn escape_during_composition_does_not_close_chat() {
+    let mut rt = mac_with(keyed(), []);
+    open_chat(&mut rt);
+    rt.ime(Ime::Preedit("´".to_owned(), Some((2, 2)), Vec::new()));
+    settle(&mut rt);
+    press(&mut rt, Key::Escape);
+    assert!(testing::chat_open(&rt), "Escape closed the chat mid-composition");
+
+    rt.ime(Ime::Preedit(String::new(), None, Vec::new()));
+    settle(&mut rt);
+    press(&mut rt, Key::Escape);
+    assert!(!testing::chat_open(&rt), "then Escape closed it");
+}
+
+/// Escape mid-reply closes the panel, ends the chat and stops its stream; the keyboard focus goes
+/// back to Ask AI, which opened it.
+#[test]
+fn escape_closes_chat_and_stops_the_reply() {
+    let script = plain();
+    let mut rt = mac_with(keyed(), [script.clone()]);
+    open_chat(&mut rt);
+    ask(&mut rt, "Which city?");
+    script.release(2);
+    testing::take_reply(&mut rt, &script);
+
+    press(&mut rt, Key::Escape);
+    assert!(!testing::chat_open(&rt));
+    testing::wait_no_reply(&rt);
+    script.release_all();
+    run_out(&mut rt);
+    assert_eq!(script.ended(), 0, "the stream was read to its end");
+    assert_eq!(rt.presented_focus_key(), Some("chrome-ask-ai"), "the focus went back to Ask AI");
+
+    open_chat(&mut rt);
+    assert!(testing::chat_messages(&rt).is_empty(), "the chat opened empty");
+}
+
+/// A finger dragging the panel from `x` by `dx` points over `seconds`, in 10 moves, then lifting.
+fn swipe(rt: &mut Rt, (x, y): (f32, f32), dx: f32, seconds: f64) {
+    let mut t = 0.0;
+    rt.touch(1, TouchPhase::Started, x, y, t);
+    rt.frame(1.0 / 120.0);
+    for i in 1..=10 {
+        t += seconds / 10.0;
+        rt.touch(1, TouchPhase::Moved, x + dx * i as f32 / 10.0, y, t);
+        rt.frame(seconds / 10.0);
+    }
+    rt.touch(1, TouchPhase::Ended, x + dx, y, t);
+    rt.frame(1.0 / 120.0);
+}
+
+/// On the phone a swipe right on the panel closes it, as Close does; a short, slow one springs
+/// back and leaves it open, and so does a swipe left. The page under it never turns.
+#[test]
+fn swipe_right_closes_chat() {
+    let script = plain();
+    let mut rt = phone_with(keyed(), [script.clone()]);
+    let before = page(&rt);
+    let ask_ai = centre_of(&rt, "chrome-ask-ai");
+    tap(&mut rt, ask_ai);
+    let (x, _) = centre_of(&rt, "chat-panel");
+    let at = (x, 400.0);
+
+    swipe(&mut rt, at, 20.0, 0.5);
+    run_out(&mut rt);
+    assert!(testing::chat_open(&rt), "a short, slow swipe closed the chat");
+    let ([left, _, _, _], _) = rt.presented("chat-panel").unwrap();
+    assert!(left.abs() < 0.5, "the panel sprang back: at {left}");
+
+    swipe(&mut rt, at, -120.0, 0.2);
+    run_out(&mut rt);
+    assert!(testing::chat_open(&rt), "a swipe left closed the chat");
+
+    let composer = centre_of(&rt, "chat-composer");
+    tap(&mut rt, composer);
+    ask(&mut rt, "Which city?");
+    script.release(2);
+    testing::take_reply(&mut rt, &script);
+    swipe(&mut rt, at, 120.0, 0.2);
+    run_out(&mut rt);
+    assert!(!testing::chat_open(&rt), "the swipe right didn't close the chat");
+    testing::wait_no_reply(&rt);
+    script.release_all();
+    run_out(&mut rt);
+    assert_eq!(script.ended(), 0, "the reply streamed on");
+    assert_eq!(page(&rt), before, "the page turned");
+}
+
+/// On the phone the composer sits above the software keyboard, and the messages' end stays in
+/// view as it rises (the inset set headless, as UIKit reports it; the real keyboard is the
+/// simulator's and the device's).
+#[test]
+fn composer_stays_above_the_keyboard() {
+    let script = long_reply(800);
+    let mut rt = phone_with(keyed(), [script.clone()]);
+    let ask_ai = centre_of(&rt, "chrome-ask-ai");
+    tap(&mut rt, ask_ai);
+    let composer = centre_of(&rt, "chat-composer");
+    tap(&mut rt, composer);
+    ask(&mut rt, "Count");
+    script.release_all();
+    testing::take_reply(&mut rt, &script);
+
+    const KEYBOARD: f32 = 336.0;
+    rt.set_keyboard_inset(KEYBOARD);
+    run_out(&mut rt);
+    let ([_, y, _, h], _) = rt.presented("chat-composer").expect("the composer");
+    assert!(
+        y + h <= PHONE.1 - KEYBOARD,
+        "the keyboard covers the composer: its bottom at {} of {}",
+        y + h,
+        PHONE.1 - KEYBOARD
+    );
+    let (at, end) = list_scroll(&rt);
+    assert!((end - at).abs() < 1.0, "the end went out of view: {at} of {end}");
+}
+
+/// A reply's text is selectable, and ⌘C copies the selection: here a word, by double click.
+#[test]
+fn copy_from_a_reply() {
+    let script = plain();
+    let mut rt = mac_with(keyed(), [script.clone()]);
+    open_chat(&mut rt);
+    ask(&mut rt, "Which city?");
+    script.release_all();
+    testing::take_reply(&mut rt, &script);
+    // A double click selects a word of the reply.
+    let ([x, y, _, h], _) = rt.presented("chat-message-1").unwrap();
+    let at = (x + 20.0, y + h / 2.0);
+    rt.pointer_down(at.0, at.1);
+    rt.pointer_up(at.0, at.1);
+    rt.frame(0.05);
+    rt.pointer_down(at.0, at.1);
+    rt.pointer_up(at.0, at.1);
+    rt.frame(0.0);
+    let copied = copy(&mut rt).expect("⌘C copied");
+    assert!(!copied.is_empty() && PLAIN_REPLY.contains(copied.trim()), "copied {copied:?}");
+}
+
+/// A resize mid-reply re-lays out the panel (to the full width, narrow), and the reply streams on
+/// to its end.
+#[test]
+fn resize_keeps_the_chat() {
+    let script = plain();
+    let mut rt = mac_with(keyed(), [script.clone()]);
+    open_chat(&mut rt);
+    ask(&mut rt, "Which city?");
+    script.release(2);
+    testing::take_reply(&mut rt, &script);
+
+    rt.set_viewport(PHONE, 2.0);
+    run_out(&mut rt);
+    let ([x, _, w, _], _) = rt.presented("chat-panel").unwrap();
+    assert_eq!((x, w), (0.0, PHONE.0), "narrow: the whole width");
+    assert_eq!(reply_shown(&rt).as_deref(), Some("Ankh-Morpork"));
+
+    script.release_all();
+    testing::take_reply(&mut rt, &script);
+    assert_eq!(
+        testing::chat_messages(&rt),
+        [(true, "Which city?".to_owned()), (false, PLAIN_REPLY.to_owned())]
+    );
+}
+
+/// Closing the book ends its chat and stops its reply. No input reaches Close past the panel
+/// (`the_book_under_the_chat_is_out_of_reach`), so this goes through Close's own handler
+/// (`testing::close_book`).
+#[test]
+fn closing_the_book_ends_the_chat() {
+    let script = plain();
+    let mut rt = mac_with(keyed(), [script.clone()]);
+    open_chat(&mut rt);
+    ask(&mut rt, "Which city?");
+    script.release(2);
+    testing::take_reply(&mut rt, &script);
+
+    testing::close_book(&mut rt);
+    settle(&mut rt);
+    assert!(rt.state.book().is_none(), "the book closed");
+    assert!(!testing::chat_open(&rt));
+    testing::wait_no_reply(&rt);
+    script.release_all();
+    run_out(&mut rt);
+    assert_eq!(script.ended(), 0, "the reply streamed on");
+}
+
+/// VoiceOver hears "Thinking…" once as the question goes, nothing while the reply streams (the
+/// list is no live region), then the settled reply once, as text (decision 10); an error line
+/// is announced as it appears.
+#[test]
+fn settled_reply_is_announced_once() {
+    let script = reply_of(&MARKDOWN);
+    let mut rt = mac_with(keyed(), [script.clone()]);
+    open_chat(&mut rt);
+    ask(&mut rt, "Describe the city");
+    assert_eq!(announced(&rt).as_deref(), Some("Thinking…"));
+    let thinking = announced_raw(&rt);
+    for _ in 0..3 {
+        script.release(1);
+        testing::take_reply(&mut rt, &script);
+        assert_eq!(announced_raw(&rt), thinking, "a piece was announced as it streamed");
+    }
+    script.release_all();
+    testing::take_reply(&mut rt, &script);
+    let settled = announced_raw(&rt);
+    assert_eq!(
+        announced(&rt).as_deref(),
+        Some("The city\nIt is old and loud.\nAnkh\nMorpork\nlet river = \"thick\";"),
+    );
+    run_out(&mut rt);
+    assert_eq!(announced_raw(&rt), settled, "the reply was announced again");
+
+    // An error line, as it appears.
+    let failing = plain().fail_after(0);
+    let mut rt = mac_with(keyed(), [failing.clone()]);
+    open_chat(&mut rt);
+    ask(&mut rt, "Which city?");
+    failing.release_all();
+    testing::wait_no_reply(&rt);
+    run_out(&mut rt);
+    assert_eq!(announced(&rt).as_deref(), Some("The connection to OpenAI dropped."));
+}
+
+/// A settled reply longer than the cap is announced as its first 300 characters and "…".
+#[test]
+fn a_long_reply_s_announcement_is_capped() {
+    let long = "word ".repeat(200);
+    let said = ook_ui::testing::chat_announcement(&long);
+    assert_eq!(said.chars().count(), 300);
+    assert!(said.ends_with('…'));
+}
+
+/// With the chat open and idle, nothing is drawn: on the Mac with the focus off the composer (a
+/// focused field blinks its caret), and on the phone, where the composer isn't focused on open
+/// either (no keyboard rising over the book: the compile-time iOS rule, so headless it's the
+/// tap that blurs). After a reply, after Stop and after an error, too.
+#[test]
+fn not_animating_with_the_chat_open_and_idle() {
+    let mut rt = mac_with(keyed(), []);
+    open_chat(&mut rt);
+    blur(&mut rt);
+    assert_still_for(&mut rt, 5.0, "Mac, the chat open and empty");
+
+    let mut rt = phone_with(keyed(), []);
+    let ask_ai = centre_of(&rt, "chrome-ask-ai");
+    tap(&mut rt, ask_ai);
+    blur(&mut rt);
+    assert_still_for(&mut rt, 5.0, "phone, the chat open and empty");
+
+    let script = plain();
+    let mut rt = mac_with(keyed(), [script.clone()]);
+    open_chat(&mut rt);
+    ask(&mut rt, "Which city?");
+    script.release(2);
+    testing::take_reply(&mut rt, &script);
+    blur(&mut rt);
+    let stop = centre_of(&rt, "chat-stop");
+    click(&mut rt, stop);
+    blur(&mut rt);
+    assert_still_for(&mut rt, 5.0, "after Stop");
+}
+
+/// The panel in each theme: the scrim dims the book (darker than its paper, in the theme's ink),
+/// the panel is on the paper, and the reader's message sits on a quiet shade of it.
+#[test]
+fn chat_panel_paints_each_theme() {
+    for theme in Theme::ALL {
+        let script = plain();
+        let mut rt = mac_with(keyed(), [script.clone()]);
+        testing::choose_theme(&mut rt, theme);
+        settle(&mut rt);
+        open_chat(&mut rt);
+        ask(&mut rt, "Which city?");
+        script.release_all();
+        testing::take_reply(&mut rt, &script);
+        blur(&mut rt);
+        let shot = capture(&mut rt, "book");
+        let (paper, ink) = theme.colors();
+        let dimmed = pixel(&shot, 2.0, (20.0, 590.0));
+        let mixed = |amount: f32| -> [u8; 3] {
+            std::array::from_fn(|c| (paper[c] as f32 + (ink[c] as f32 - paper[c] as f32) * amount).round() as u8)
+        };
+        let near = |a: [u8; 3], b: [u8; 3], by: u8| (0..3).all(|c| a[c].abs_diff(b[c]) <= by);
+        assert!(
+            near(dimmed, mixed(0.25), 6),
+            "{theme:?}: the scrim over the book is {dimmed:?}, not the ink at a quarter over {paper:?}"
+        );
+        let ([x, y, w, _], _) = rt.presented("chat-panel").unwrap();
+        let panel = pixel(&shot, 2.0, (x + w - 4.0, y + 4.0));
+        assert!(near(panel, paper, 2), "{theme:?}: the panel's paper is {panel:?}");
+        let ([bx, by, _, _], _) = rt.presented("chat-message-0").unwrap();
+        let bubble = pixel(&shot, 2.0, (bx + 4.0, by + 4.0));
+        assert!(near(bubble, mixed(0.1), 3), "{theme:?}: the reader's bubble is {bubble:?}");
+    }
+}
+
+/// The chat panel to a screen reader (decision 10): a dialog labelled "Chat" holding the heading,
+/// Close, the messages (each a group, "You" or "Reply"), the composer with its placeholder, Reset
+/// and Send, after a reply has settled. The book under it is out of the tree's reach.
+#[test]
+fn a11y_chat_panel() {
+    let script = reply_of(&MARKDOWN);
+    let mut rt = mac_with(keyed(), [script.clone()]);
+    open_chat(&mut rt);
+    ask(&mut rt, "Describe the city");
+    script.release_all();
+    testing::take_reply(&mut rt, &script);
+    run_out(&mut rt);
+    let panel = node(&rt, "chat-panel").expect("the panel's in the tree");
+    assert_eq!(panel["role"], "dialog");
+    assert_eq!(panel["name"], "Chat");
+    let roles = roles_in(&rt, "chat-panel");
+    for group in ["You", "Reply"] {
+        assert!(roles.contains(&("group".to_owned(), group.to_owned())), "{group}: {roles:?}");
+    }
+    ook_testkit::assert_json_golden("crates/ook-ui/tests/golden/a11y/chat_panel.json", &panel);
+}
+
+/// The long Markdown reply (`openai/markdown.sse`, ~3,800 words with headings, lists, a quote, a
+/// table and a code fence near its end) streamed into the panel on the Mac, a drain at a time:
+/// each frame's view build + layout, as `just perf` prints them (#264's "frame's cost while
+/// streaming", budget p95 ≤ 8 ms on the device; this is the Mac's reading). Gates nothing.
+#[test]
+#[ignore = "timing: `just perf`"]
+fn chat_frame_long_reply() {
+    const MARKDOWN_SSE: &[u8] = include_bytes!("../../../ook-ai/tests/transcripts/openai/markdown.sse");
+    let script = Script::events(Provider::OpenAi, MARKDOWN_SSE);
+    let pieces = script.len();
+    let mut rt = mac_with(keyed(), [script.clone()]);
+    open_chat(&mut rt);
+    ask(&mut rt, "Explain this passage");
+    blur(&mut rt);
+    let mut frames = Vec::new();
+    // About 7 pieces a drain: 200 pieces/s at 30 drains/s.
+    let mut released = 0;
+    while released < pieces {
+        let n = 7.min(pieces - released);
+        script.release(n);
+        released += n;
+        testing::reply_waits(&rt, &script);
+        let start = std::time::Instant::now();
+        rt.frame(1.0 / 30.0);
+        frames.push(start.elapsed().as_secs_f64() * 1e3);
+    }
+    testing::take_reply(&mut rt, &script);
+    assert_eq!(testing::chat_messages(&rt).len(), 2, "the reply settled");
+    frames.sort_by(f64::total_cmp);
+    let at = |q: f64| frames[((frames.len() - 1) as f64 * q).round() as usize];
+    println!(
+        "chat_frame_long_reply: {} frames; median {:.2} ms, p95 {:.2} ms, max {:.2} ms (view + layout + headless draw)",
+        frames.len(),
+        at(0.5),
+        at(0.95),
+        at(1.0)
+    );
+}
+
+/// The chat's PNGs for the PR (#267): the panel wide (800×600 at 2×) and narrow (390×844 at 3×),
+/// in each theme, with the long Markdown reply settled. By hand:
+/// `OOK_CHAT_SNAPS=DIR cargo test -p ook-ui --test app -- --ignored chat_panel::snap`.
+#[test]
+#[ignore = "writes PNGs for the PR, by hand"]
+fn snap_chat_panel_markdown() {
+    const MARKDOWN_SSE: &[u8] = include_bytes!("../../../ook-ai/tests/transcripts/openai/markdown.sse");
+    let dir = std::path::PathBuf::from(std::env::var("OOK_CHAT_SNAPS").expect("set OOK_CHAT_SNAPS to a folder"));
+    for theme in Theme::ALL {
+        for (name, phone) in [("wide", false), ("narrow", true)] {
+            let script = Script::events(Provider::OpenAi, MARKDOWN_SSE);
+            let mut rt = if phone {
+                phone_with(keyed(), [script.clone()])
+            } else {
+                mac_with(keyed(), [script.clone()])
+            };
+            testing::choose_theme(&mut rt, theme);
+            settle(&mut rt);
+            let ask_ai = centre_of(&rt, "chrome-ask-ai");
+            tap(&mut rt, ask_ai);
+            let composer = centre_of(&rt, "chat-composer");
+            tap(&mut rt, composer);
+            ask(&mut rt, "Explain this passage");
+            script.release_all();
+            testing::take_reply(&mut rt, &script);
+            blur(&mut rt);
+            // Partway up the reply: a table and a code block near its end.
+            let (x, y) = centre_of(&rt, "chat-list");
+            rt.wheel_event(WheelEvent::new(0.0, 500.0).at(x, y));
+            run_out(&mut rt);
+            let (width, rgba) = capture(&mut rt, "book");
+            let height = rgba.len() / 4 / width;
+            ook_testkit::Image::new(width as u32, height as u32, rgba)
+                .write_png(&dir.join(format!("chat-{name}-{}.png", ook_core::Choice::slug(theme))))
+                .expect("the PNG is written");
+        }
+    }
+}
