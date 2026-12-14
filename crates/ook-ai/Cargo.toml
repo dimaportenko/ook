@@ -21,7 +21,14 @@ thiserror.workspace = true
 # The provider's copy of the API key is wiped when dropped (ADR-0007).
 zeroize.workspace = true
 
+[features]
+# `ook_ai::scripted`: the scripted provider, replaying recorded transcripts for the chat's tests
+# (#266). `ook-ui`'s `testing` turns it on; the apps never do.
+testing = []
+
 [dev-dependencies]
+# This crate's own tests use `testing`.
+ook-ai = { workspace = true, features = ["testing"] }
 pollster.workspace = true
 http.workspace = true
 # The live smoke test only (`just smoke`): reqwest's real I/O needs a tokio runtime.

@@ -1,0 +1,594 @@
+//! The chat panel (slice 11's tracer, #266; GLOSSARY **Chat panel**): Ask AI in the chrome opens
+//! it over the book, a composer sends the question, and the reply streams in as plain selectable
+//! text. Markdown, Stop, Reset, the model picker and the passage come in later tickets (#267–#269).
+//!
+//! **The runtime.** A reply streams on tokio, which reqwest needs: one current-thread runtime on
+//! its own thread (`ook-chat`), built when the first message is sent, never at launch
+//! (`launch_starts_no_chat_runtime`), and kept for as long as the app. Each reply is one task. The
+//! task reads the key (`Services::providers`, `ook_ai::provider_for` in the apps), so the UI thread
+//! never holds one (ADR-0007). Closing the panel, or the book, aborts it.
+//!
+//! **The bridge.** The task pushes each piece into the chat's [`Inbox`], tagged with its
+//! generation: a piece from a task aborted since is dropped (`late_deltas_after_stop_are_dropped`).
+//! It calls the app's `Waker` only when the inbox goes from empty to not empty, and only while the
+//! inbox is *waking*. `poll` drains it into the [`Conversation`] at most every 1/30 s on the frame
+//! clock: a wake under 1/30 s after the last drain waits on a keyed wake ([`CHAT_DRAIN`]) at the
+//! last drain + 1/30 s instead, and the inbox stops waking until then, so a fast reply is one frame
+//! per drain and a slow one one frame per piece (`wakes_coalesced_to_30hz`). Once a reply settles
+//! nothing is drawn (`no_frames_at_rest_after_stream`). `poll` returns `true` only when the text or
+//! the status changed.
+//!
+//! **Nothing of a chat is logged:** no `log::` call here takes a message, a reply or a `ChatError`
+//! (a 401's body echoes a masked key, #259).
+//!
+//! **What no headless test reaches:** reqwest's `send()` and the live socket (`just smoke`), the
+//! tokio runtime on a device, and the `Waker`'s hop to the main queue in `RuneView`. The user's look
+//! in #266's PR (a real reply on the Mac) and the walk (#272) cover them.
+
+use std::sync::{Arc, Mutex, MutexGuard};
+
+use ook_ai::chat::{Conversation, Status};
+use ook_ai::{AnyProvider, ChatError, ChatProvider, Message, Progress, Reply, Role};
+use ook_core::ai::ChatModel;
+use ook_core::secrets::{SecretError, SecretStore};
+use rune::{Cx, El, Icon, TextEdit, TextStyle, Tx, WakeKey, Waker, col, el, row, text};
+use rune_kit::{ControlSize, IconButton, IconButtonVariant, TextArea, glyphs};
+
+use crate::State;
+use crate::theme::{ink, paper, quiet, toc_current};
+
+/// Builds the provider a chat model streams from, with its provider's key from the store, or
+/// `None` when no key is kept: `ook_ai::provider_for` in the apps, a scripted provider in tests
+/// (`testing::with_replies`). It blocks on the store, so only the reply's task calls it.
+pub type Providers =
+    Arc<dyn Fn(&dyn SecretStore, &ChatModel) -> Result<Option<AnyProvider>, SecretError> + Send + Sync>;
+
+/// The apps' [`Providers`]: `ook_ai::provider_for`.
+pub fn providers() -> Providers {
+    Arc::new(|store, model| ook_ai::provider_for(store, model))
+}
+
+/// The wake for the next drain of a streaming reply.
+pub(crate) const CHAT_DRAIN: WakeKey = WakeKey::new(7);
+
+/// The least time between two drains, on the frame clock: ≤ 30 frames a second while a reply
+/// streams (#20's budget, #264).
+const DRAIN_EVERY: f64 = 1.0 / 30.0;
+
+/// How early a frame can be and still be the drain's: a wake lands on the frame clock, whose sums
+/// round, so the one for the drain may read a hair under its deadline.
+const EARLY: f64 = 1e-6;
+
+/// The panel's width on a wide window: `42rem`, ook-reader's drawer's.
+const PANEL_WIDTH: f32 = 672.0;
+/// Below this window width the panel fills it (fog: #264).
+const NARROW: f32 = 720.0;
+/// The panel's inner padding.
+const PAD: f32 = 16.0;
+/// The composer's height in lines.
+const COMPOSER_ROWS: usize = 3;
+
+/// Ask AI's glyph (fog): a speech bubble with a spark in it.
+static ASK_AI_ICON: Icon = Icon {
+    name: "ook-ask-ai",
+    view: 16.0,
+    body: r#"<path d="M3 3.5H13C13.55 3.5 14 3.95 14 4.5V10.5C14 11.05 13.55 11.5 13 11.5H7L4 14V11.5H3C2.45 11.5 2 11.05 2 10.5V4.5C2 3.95 2.45 3.5 3 3.5Z" fill="none" stroke="currentColor" stroke-linejoin="round"/><path d="M8 5.5L8.6 7L10 7.5L8.6 8L8 9.5L7.4 8L6 7.5L7.4 7Z" fill="currentColor"/>"#,
+};
+
+/// What a reply's task hands the UI thread.
+enum Piece {
+    Thinking,
+    Text(String),
+    /// The provider's answer: the whole reply, or why it didn't come.
+    Settled(Result<Reply, ChatError>),
+    /// The reply never started: no key, no store (`Conversation::fail`).
+    Failed(String),
+}
+
+/// Where a reply's task leaves its pieces for `poll`.
+struct Inbox {
+    /// The reply the pieces are for: bumped when a task is aborted, so its late pieces are dropped.
+    generation: u64,
+    pieces: Vec<Piece>,
+    /// Whether a piece landing in the empty inbox wakes the app. Off while a drain's wake is set:
+    /// that wake drains it.
+    waking: bool,
+}
+
+impl Inbox {
+    fn new() -> Inbox {
+        Inbox {
+            generation: 0,
+            pieces: Vec::new(),
+            waking: true,
+        }
+    }
+}
+
+/// The inbox and the app's waker, shared with each reply's task.
+#[derive(Clone)]
+struct Mailbox {
+    inbox: Arc<Mutex<Inbox>>,
+    wake: Waker,
+}
+
+impl Mailbox {
+    fn lock(&self) -> MutexGuard<'_, Inbox> {
+        self.inbox.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// `piece` for reply `generation`: dropped if that reply was aborted since. Wakes the app when
+    /// it's the first piece in the inbox and the inbox is waking.
+    fn push(&self, generation: u64, piece: Piece) {
+        let wake = {
+            let mut inbox = self.lock();
+            if inbox.generation != generation {
+                return;
+            }
+            let first = inbox.pieces.is_empty();
+            inbox.pieces.push(piece);
+            first && inbox.waking
+        };
+        if wake {
+            (self.wake)();
+        }
+    }
+}
+
+/// The chat's tokio runtime: its handle, and the way to end its thread when the app goes.
+struct ChatRuntime {
+    handle: tokio::runtime::Handle,
+    shutdown: Option<std::sync::mpsc::Sender<()>>,
+}
+
+impl ChatRuntime {
+    /// One current-thread runtime on a thread of its own, running until the app drops it.
+    fn start() -> std::io::Result<ChatRuntime> {
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
+        let handle = runtime.handle().clone();
+        let (shutdown, ended) = std::sync::mpsc::channel::<()>();
+        std::thread::Builder::new().name("ook-chat".to_owned()).spawn(move || {
+            // Parks the thread between tasks; a closed channel (the app dropped the chat) ends it.
+            runtime.block_on(async move {
+                let _ = tokio::task::spawn_blocking(move || ended.recv()).await;
+            });
+        })?;
+        Ok(ChatRuntime {
+            handle,
+            shutdown: Some(shutdown),
+        })
+    }
+}
+
+impl Drop for ChatRuntime {
+    fn drop(&mut self) {
+        drop(self.shutdown.take());
+    }
+}
+
+/// The chat panel's state, in `State`.
+pub(crate) struct Chat {
+    open: bool,
+    conversation: Conversation,
+    draft: TextEdit,
+    mailbox: Option<Mailbox>,
+    /// The reply streaming now: its task.
+    task: Option<tokio::task::JoinHandle<()>>,
+    /// Built at the first send.
+    runtime: Option<ChatRuntime>,
+    /// The frame clock of the last drain.
+    last_drain: f64,
+    /// The drain's wake ([`CHAT_DRAIN`]), while it's set.
+    due: Option<f64>,
+    /// Counts the reply tasks alive, for `testing`'s waits.
+    #[cfg(feature = "testing")]
+    pub(crate) live: crate::testing::Live,
+}
+
+impl Default for Chat {
+    fn default() -> Chat {
+        Chat {
+            open: false,
+            conversation: Conversation::default(),
+            draft: TextEdit::default(),
+            mailbox: None,
+            task: None,
+            runtime: None,
+            last_drain: f64::NEG_INFINITY,
+            due: None,
+            #[cfg(feature = "testing")]
+            live: crate::testing::Live::default(),
+        }
+    }
+}
+
+impl Chat {
+    /// Takes the app's waker (`setup`): a reply's first piece wakes the app with it.
+    pub(crate) fn set_waker(&mut self, wake: Waker) {
+        #[cfg(feature = "testing")]
+        let wake = self.live.probe.wrap(wake);
+        self.mailbox = Some(Mailbox {
+            inbox: Arc::new(Mutex::new(Inbox::new())),
+            wake,
+        });
+    }
+
+    /// Whether the panel is open.
+    pub(crate) fn is_open(&self) -> bool {
+        self.open
+    }
+
+    /// Whether the chat's runtime has been built.
+    #[cfg(feature = "testing")]
+    pub(crate) fn runtime_started(&self) -> bool {
+        self.runtime.is_some()
+    }
+
+    /// The conversation, for tests.
+    #[cfg(feature = "testing")]
+    pub(crate) fn conversation(&self) -> &Conversation {
+        &self.conversation
+    }
+
+    /// Aborts the reply streaming now, if any: its task, and any piece it sent or sends.
+    fn abort(&mut self, tx: &mut Tx) {
+        if let Some(task) = self.task.take() {
+            task.abort();
+        }
+        if let Some(mailbox) = &self.mailbox {
+            let mut inbox = mailbox.lock();
+            inbox.generation += 1;
+            inbox.pieces.clear();
+            inbox.waking = true;
+        }
+        if self.due.take().is_some() {
+            tx.cancel_wake(CHAT_DRAIN);
+        }
+    }
+}
+
+/// Ask AI (the chrome's button): closes the ToC or the reading settings panel (one surface at a
+/// time; the panel saves its template edit first) and opens the chat panel. The selection stays as
+/// it is (#268 takes it). On the Mac the composer takes the focus; on the iPhone it doesn't, so the
+/// keyboard doesn't rise over the book (ook-reader's, #264).
+pub(crate) fn ask_ai(s: &mut State, tx: &mut Tx) {
+    s.toc_open = false;
+    crate::panel::close(s, tx);
+    s.chat.open = true;
+    if !cfg!(target_os = "ios") {
+        tx.focus(COMPOSER, false);
+    }
+    tx.instant();
+}
+
+/// The composer's key.
+const COMPOSER: &str = "chat-composer";
+
+/// Closes the panel and ends the chat: its reply's task is aborted and the conversation goes
+/// (nothing of a chat is kept). The Close button, the scrim, Escape and closing the book.
+pub(crate) fn close(s: &mut State, tx: &mut Tx) {
+    let chat = &mut s.chat;
+    chat.abort(tx);
+    if !chat.open && chat.conversation.messages().is_empty() {
+        return;
+    }
+    chat.open = false;
+    chat.conversation = Conversation::default();
+    chat.draft.clear();
+    tx.instant();
+}
+
+/// Enter in the composer: the draft becomes the chat's next message, and its reply starts
+/// streaming. A blank draft, or one sent while a reply streams, does nothing.
+fn send(s: &mut State, tx: &mut Tx) {
+    if !s.chat.conversation.ask(&s.chat.draft.text) {
+        return;
+    }
+    s.chat.draft.clear();
+    let history = s.chat.conversation.messages().to_vec();
+    let model = chat_model(s);
+    let store = s.services.secrets.clone();
+    let providers = s.services.providers.clone();
+    let chat = &mut s.chat;
+    let Some(mailbox) = chat.mailbox.clone() else {
+        // Only before `setup`: a scene that never ran it.
+        chat.conversation.fail("The chat isn't ready.");
+        tx.instant();
+        return;
+    };
+    if chat.runtime.is_none() {
+        match ChatRuntime::start() {
+            Ok(runtime) => chat.runtime = Some(runtime),
+            Err(e) => {
+                // The OS's reason, never anything of the chat.
+                log::error!("the chat's runtime didn't start: {e}");
+                chat.conversation.fail("The chat couldn't start.");
+                tx.instant();
+                return;
+            }
+        }
+    }
+    let generation = mailbox.lock().generation;
+    #[cfg(feature = "testing")]
+    let alive = chat.live.start();
+    let handle = &chat.runtime.as_ref().expect("the runtime started").handle;
+    chat.task = Some(handle.spawn(async move {
+        #[cfg(feature = "testing")]
+        let _alive = alive;
+        let outcome = reply(store, providers, &model, &history, |piece| {
+            mailbox.push(generation, piece)
+        })
+        .await;
+        mailbox.push(generation, outcome);
+    }));
+    tx.instant();
+}
+
+/// The chat model the reply goes to: the library's (`Library::chat_model`), or the default with no
+/// library open.
+fn chat_model(s: &State) -> ChatModel {
+    let Some(library) = crate::library::store(s) else {
+        return ChatModel::default();
+    };
+    library.chat_model().unwrap_or_else(|e| {
+        log::warn!("couldn't read the chat model: {e}; using the default");
+        ChatModel::default()
+    })
+}
+
+/// A reply, on the chat's runtime: the key read and the provider built (`providers`), then its
+/// stream, each piece to `push`. What it ends with is the returned piece.
+async fn reply(
+    store: Option<crate::Secrets>,
+    providers: Providers,
+    model: &ChatModel,
+    history: &[Message],
+    push: impl Fn(Piece),
+) -> Piece {
+    let Some(store) = store else {
+        return Piece::Failed(crate::ai_settings::KeyStatus::Unavailable.label().to_owned());
+    };
+    let provider = match providers(store.as_ref(), model) {
+        Ok(Some(provider)) => provider,
+        Ok(None) => return Piece::Failed(missing_key(model)),
+        Err(e) => {
+            // The store's message says how it failed, never what a key is (ADR-0007).
+            log::warn!("the {} API key: {e}", model.provider.label());
+            return Piece::Failed(crate::ai_settings::KeyStatus::Unavailable.label().to_owned());
+        }
+    };
+    let outcome = provider
+        .stream(history, |progress| {
+            push(match progress {
+                Progress::Thinking => Piece::Thinking,
+                Progress::Text(delta) => Piece::Text(delta.to_owned()),
+            })
+        })
+        .await;
+    Piece::Settled(outcome)
+}
+
+/// What the reply says with no key for the model's provider (ook-reader's note; #269 makes it the
+/// panel's).
+fn missing_key(model: &ChatModel) -> String {
+    format!("Add your {} key in settings to chat.", model.provider.label())
+}
+
+/// Takes the inbox's pieces into the conversation, at most every [`DRAIN_EVERY`]. True when the
+/// text or the status changed.
+pub(crate) fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
+    let chat = &mut s.chat;
+    let Some(mailbox) = &chat.mailbox else { return false };
+    let pieces = {
+        let mut inbox = mailbox.lock();
+        if inbox.pieces.is_empty() {
+            // The drain's wake, with nothing come since: the reply slowed down, so its next piece
+            // wakes the app again.
+            if chat.due.is_some_and(|due| clock + EARLY >= due) {
+                chat.due = None;
+                inbox.waking = true;
+            }
+            return false;
+        }
+        let next = chat.last_drain + DRAIN_EVERY;
+        if clock + EARLY < next {
+            // Too soon after the last drain: its wake drains it, and nothing wakes the app before.
+            inbox.waking = false;
+            if chat.due.is_none() {
+                chat.due = Some(next);
+                tx.wake_at_key(CHAT_DRAIN, next);
+            }
+            return false;
+        }
+        // A drain on its own wake (or a frame past it) means the reply is coming fast: the next
+        // drain is a wake 1/30 s on, and the pieces till then wait for it. One that a piece woke
+        // means it's slow: the next piece wakes the app again.
+        let fast = chat.due.is_some();
+        inbox.waking = !fast;
+        chat.due = fast.then_some(clock + DRAIN_EVERY);
+        std::mem::take(&mut inbox.pieces)
+    };
+    chat.last_drain = clock;
+    if let Some(due) = chat.due {
+        tx.wake_at_key(CHAT_DRAIN, due);
+    }
+    let before = (chat.conversation.messages().len(), chat.conversation.status().clone());
+    for piece in pieces {
+        match piece {
+            Piece::Thinking => chat.conversation.think(),
+            Piece::Text(delta) => chat.conversation.append(&delta),
+            Piece::Settled(outcome) => {
+                chat.conversation.settle(outcome);
+                chat.task = None;
+            }
+            Piece::Failed(reason) => {
+                chat.conversation.fail(reason);
+                chat.task = None;
+            }
+        }
+    }
+    if chat.task.is_none() {
+        // Settled: nothing more is coming.
+        if chat.due.take().is_some() {
+            tx.cancel_wake(CHAT_DRAIN);
+        }
+        mailbox.lock().waking = true;
+    }
+    (chat.conversation.messages().len(), chat.conversation.status()) != (before.0, &before.1)
+}
+
+/// The chrome's Ask AI button.
+pub(crate) fn ask_ai_button(s: &State) -> El {
+    IconButton::new(&ASK_AI_ICON)
+        .variant(IconButtonVariant::Ghost)
+        .control_size(ControlSize::ExtraLarge)
+        .label("Ask AI")
+        .on_press(ask_ai)
+        .build(s.kit())
+        .key("chrome-ask-ai")
+}
+
+/// The panel, over the whole view, into `layer` while it's open: a scrim over the book (a press on
+/// it closes the panel, and reaches nothing under it), and the panel at the trailing edge,
+/// [`PANEL_WIDTH`] wide or the window's whole width when it's narrow, inside the safe area and
+/// above the software keyboard. It's a modal: it holds the focus and the keys, and Escape closes it.
+pub(crate) fn panel(s: &State, cx: &mut Cx<State>, layer: &mut Vec<El>) {
+    if !s.chat.open {
+        return;
+    }
+    let (theme, kit) = (s.theme(), s.kit());
+    let [top, right, bottom, left] = cx.safe_area();
+    let band = crate::top_band(cx);
+    let (window_width, _) = cx.window_size();
+    let narrow = window_width < NARROW;
+    let width = if narrow { window_width } else { PANEL_WIDTH };
+    let keyboard = cx.keyboard_inset();
+    let chat = &s.chat;
+
+    let header = row()
+        .key("chat-header")
+        .w_full()
+        .gap(8.0)
+        .items_center()
+        .child(
+            text("Chat")
+                .key("chat-title")
+                .role("heading")
+                .level(2)
+                .font(TextStyle::new(17.0, 600.0))
+                .color(ink(theme))
+                .grow(1.0),
+        )
+        .child(
+            IconButton::new(&glyphs::CLOSE)
+                .variant(IconButtonVariant::Ghost)
+                .control_size(ControlSize::ExtraLarge)
+                .label("Close chat")
+                .on_press(close)
+                .build(kit)
+                .key("chat-close"),
+        );
+
+    let mut messages = col().key("chat-messages").w_full().gap(12.0);
+    for (i, message) in chat.conversation.messages().iter().enumerate() {
+        messages = messages.child(bubble(
+            format!("chat-message-{i}"),
+            message.role(),
+            message.text(),
+            theme,
+        ));
+    }
+    match chat.conversation.status() {
+        Status::Thinking => messages = messages.child(thinking(theme)),
+        Status::Replying(reply) if reply.is_empty() => messages = messages.child(thinking(theme)),
+        Status::Replying(reply) => {
+            messages = messages.child(bubble("chat-reply".to_owned(), Role::Assistant, reply, theme));
+        }
+        Status::Idle | Status::Failed(_) => {}
+    }
+    if let Status::Failed(error) = chat.conversation.status() {
+        messages = messages.child(
+            text(error.clone())
+                .key("chat-error")
+                .font(TextStyle::new(14.0, 400.0))
+                .color(quiet(theme))
+                .selectable(true)
+                .wrap()
+                .w_full(),
+        );
+    }
+    let list = col()
+        .key("chat-list")
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .scroll(rune::ScrollSpec::default())
+        .child(messages);
+
+    let composer = TextArea::new(&chat.draft)
+        .label("Message")
+        .placeholder("Ask about this book")
+        .rows(COMPOSER_ROWS)
+        .width(None)
+        .on_edit(|s: &mut State| &mut s.chat.draft)
+        .on_submit(send)
+        .build(kit)
+        .key(COMPOSER);
+
+    let panel = col()
+        .key("chat-panel")
+        .role("dialog")
+        .label("Chat")
+        .pin(None, Some(0.0), Some(0.0), Some(0.0))
+        .w(width)
+        .pt(top + band + 4.0)
+        .pr(right + PAD)
+        .pl(if narrow { left + PAD } else { PAD })
+        .pb(bottom.max(keyboard) + PAD)
+        .gap(12.0)
+        .fill(paper(theme))
+        // Its presses are its own: nothing passes to the scrim or the page.
+        .on_background_press(|_: &mut State| {})
+        .modal_tx(true, close)
+        .child(header)
+        .child(list)
+        .child(composer);
+    layer.push(
+        el().key("chat-scrim")
+            .w_full()
+            .h_full()
+            .absolute(0.0, 0.0)
+            .fill(scrim(theme))
+            .on_background_press(|_: &mut State| {})
+            .child(panel),
+    );
+}
+
+/// The scrim's colour: the theme's ink at a low alpha over the book (fog).
+fn scrim(theme: ook_core::Theme) -> rune::Color {
+    rune::Color { a: 0.25, ..ink(theme) }
+}
+
+/// "Thinking…", until the reply's first words.
+fn thinking(theme: ook_core::Theme) -> El {
+    text("Thinking…")
+        .key("chat-thinking")
+        .font(TextStyle::new(15.0, 400.0))
+        .color(quiet(theme))
+}
+
+/// One message, as plain selectable text (Markdown is #267's): the reader's on a quiet fill, the
+/// model's on the paper.
+fn bubble(key: String, role: Role, body: &str, theme: ook_core::Theme) -> El {
+    let message = text(body.to_owned())
+        .font(TextStyle::new(15.0, 400.0))
+        .color(ink(theme))
+        .selectable(true)
+        .wrap()
+        .w_full();
+    let bubble = col().key(key).w_full().radius(10.0).py(8.0).child(message);
+    match role {
+        Role::User => bubble.px(12.0).fill(toc_current(theme)),
+        Role::Assistant => bubble,
+    }
+}
