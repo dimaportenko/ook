@@ -685,7 +685,8 @@ fn template_saved_after_typing_stops() {
     assert_eq!(template_status_text(&rt), "Custom");
 }
 
-/// An edit not saved yet is saved when the editor loses focus (here to the key field), at once.
+/// An edit not saved yet is saved when the editor loses focus (here to the key field), at once; an
+/// emptied template fills back in with the default once it's left.
 #[test]
 fn template_saved_when_the_editor_loses_focus() {
     let library = TestLibrary::new();
@@ -700,15 +701,27 @@ fn template_saved_when_the_editor_loses_focus() {
     assert_eq!(saved_template(&library).as_deref(), Some("Explain {selection}"));
     assert!(!testing::template_waiting(&rt));
     assert_eq!(template_status_text(&rt), "Custom");
+
+    // Emptied, then left: it's the default again, and the editor fills back in with it
+    // (ook-reader's).
+    select_template(&mut rt);
+    press(&mut rt, Key::Backspace);
+    assert_eq!(testing::template_text(&rt), "");
+    click(&mut rt, key_field);
+
+    assert_eq!(saved_template(&library), None);
+    assert_eq!(testing::template_text(&rt), DEFAULT_PROMPT_TEMPLATE);
+    assert_eq!(template_status_text(&rt), "Default");
 }
 
 /// An edit not saved yet is saved when the screen closes, at once: by the back button on the Mac,
 /// by Escape in the editor (which goes back too), by the phone's back to the list, and by leaving
-/// for another section.
+/// for another section, by click or by VoiceOver (which moves no focus, so no blur saves).
 #[test]
 fn template_saved_when_the_screen_closes() {
     let library = TestLibrary::new();
-    let leave: [(&str, fn(&mut Rt)); 4] = [
+    type Leave = (&'static str, fn(&mut Rt));
+    let leave: [Leave; 5] = [
         ("the back button", |rt| {
             let back = centre_of(rt, "settings-back");
             click(rt, back);
@@ -721,6 +734,12 @@ fn template_saved_when_the_screen_closes() {
         ("another section", |rt| {
             let reader_theme = centre_of(rt, "section-reader-theme");
             click(rt, reader_theme);
+        }),
+        // VoiceOver activates the entry without moving the keyboard focus, so the editor never
+        // hears a blur: the section's change saves.
+        ("another section by VoiceOver", |rt| {
+            assert!(rt.accessibility_action("section-reader-theme", rune::accesskit::Action::Click, None));
+            settle(rt);
         }),
     ];
     for (i, (how, leave)) in leave.into_iter().enumerate() {
@@ -770,7 +789,8 @@ fn escape_during_composition_does_not_close() {
     let field = centre_of(&rt, "template-field");
     click(&mut rt, field);
 
-    rt.ime(Ime::Preedit("にほん".to_owned(), Some((9, 9)), Vec::new()));
+    // A dead key's composition (⌥E on a US layout): the cheapest marked text to draw.
+    rt.ime(Ime::Preedit("´".to_owned(), Some((2, 2)), Vec::new()));
     settle(&mut rt);
     press(&mut rt, Key::Escape);
     assert!(on_screen(&rt, "settings-screen"), "the composition took Escape");
@@ -840,4 +860,23 @@ fn the_save_waits_on_its_own_wake_in_an_unfocused_window() {
 
     assert_eq!(rt.wake_deadline(), Some(due));
     assert!(testing::template_waiting(&rt));
+}
+
+/// Text an input method commits (a CJK composition, dictation) is an edit like typing: it's saved
+/// once typing stops. The marked text before the commit is not.
+#[test]
+fn committed_input_method_text_is_saved() {
+    let library = TestLibrary::new();
+    let mut rt = mac_over(library.services());
+    open_ai(&mut rt, click);
+    select_template(&mut rt);
+
+    rt.ime(Ime::Preedit("にほん".to_owned(), Some((9, 9)), Vec::new()));
+    rt.frame(0.0);
+    assert!(!testing::template_waiting(&rt), "marked text isn't an edit yet");
+    rt.ime(Ime::Commit("日本 {selection}".to_owned()));
+    rt.frame(0.0);
+    wait(&mut rt, 0.6);
+
+    assert_eq!(saved_template(&library).as_deref(), Some("日本 {selection}"));
 }

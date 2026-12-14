@@ -6,10 +6,10 @@
 //! same controls the "Aa" panel has, as one component ([`panel::controls`](crate::panel)), so a
 //! change applies and is saved exactly as from the panel; and "Acknowledgements" (#170), the
 //! generated third-party notices. Slice 10 put "AI" between them (#246, [`ai_settings`]): each
-//! provider's API key, read from the keychain off the UI thread when the section opens. On a wide
-//! window the sections
-//! are a sidebar beside the open one's content. On a narrow one (the iPhone) they're a list that
-//! opens one section, with a back button to the list.
+//! provider's API key, read from the keychain off the UI thread when the section opens, then the
+//! global prompt template (#248, [`prompt_template`]). On a wide window the sections are a
+//! sidebar beside the open one's content. On a narrow one (the iPhone) they're a list that opens
+//! one section, with a back button to the list.
 //!
 //! The notices are `NOTICES.txt` (`just notices`), built in with `include_str!`. They run to
 //! hundreds of kilobytes, so the section shows them as virtual rows: one row per paragraph, and
