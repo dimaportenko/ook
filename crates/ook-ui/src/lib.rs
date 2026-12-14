@@ -276,6 +276,14 @@ pub struct State {
     keys: ai_settings::Keys,
     /// Settings › AI's global prompt template editor (#248).
     template: prompt_template::Editor,
+    /// The reading settings panel's editor for the open library book's template (#249): read as
+    /// the panel opens.
+    book_template: prompt_template::Editor,
+    /// The software keyboard's overlap, as the view last read it (`Cx` has the reader, `Tx`
+    /// doesn't), and as `poll` last acted on it: the panel's book template editor is revealed
+    /// above it when it changes (#249).
+    keyboard: std::cell::Cell<f32>,
+    keyboard_seen: f32,
     /// The panel's Theme picker: whether its listbox is open.
     theme_select: SelectState,
     /// The panel's Font picker (#205): whether its listbox is open.
@@ -344,6 +352,9 @@ impl State {
             settings_screen: None,
             keys: ai_settings::Keys::default(),
             template: prompt_template::Editor::default(),
+            book_template: prompt_template::Editor::default(),
+            keyboard: std::cell::Cell::new(0.0),
+            keyboard_seen: 0.0,
             theme_select: SelectState::new(),
             font_select: SelectState::new(),
             settings: ReadingSettings::default(),
@@ -516,7 +527,7 @@ fn open(s: &mut State, opening: Result<Opening, String>, tx: &mut Tx) {
         Err(message) => Book::failed(message, s.settings.theme),
     });
     s.toc_open = false;
-    panel::close(s);
+    panel::close(s, tx);
     // The old book's page took its selection with it.
     s.selection_heard = false;
     // A press held across Close and the reopen would otherwise end on the new book's page as
@@ -568,6 +579,12 @@ const SCENES: &[Scene] = &[
     }),
     ("settings-acknowledgements", |s| {
         settings_screen::scene(s, Some(settings_screen::Section::Acknowledgements))
+    }),
+    // A library book with the reading settings panel open on its This book group (#249).
+    ("library-book-panel", library::book_panel_scene),
+    ("library-book-panel-night", |s| {
+        library::book_panel_scene(s);
+        adopt_settings(s, theme_only(Theme::Night));
     }),
     ("library-night", |s| {
         library::show(s);
@@ -693,6 +710,7 @@ fn poll(s: &mut State, clock: f64, tx: &mut rune::Tx) -> bool {
     let changed = ai_settings::poll(s, tx) || changed;
     // The prompt template's save once typing stops (#248).
     let changed = prompt_template::poll(s, clock, tx) || changed;
+    panel::reveal_above_keyboard(s, tx);
     focus_follows(s, tx);
     changed
 }
@@ -1290,6 +1308,10 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         .spot()
         .and_then(|at| book.page(at))
         .map_or(s.page_rect[3], |page| page.height);
+    // The iPhone's software keyboard, for the panel's book template editor (#249): rune-kit fits
+    // the panel's list above it, and `poll` reveals the focused editor in what's left. Read only
+    // while the panel is open, so the keyboard re-runs no other view.
+    s.keyboard.set(if s.panel_open { cx.keyboard_inset() } else { 0.0 });
     let chrome = chrome_el(s, book, [left, top + band, right], page_height, &mut layer);
     // The chrome first: a screen reader reads it before the page.
     let stage = stage.child(chrome);
@@ -1431,8 +1453,11 @@ fn chrome_el(s: &State, book: &Book, [left, top, right]: [f32; 3], page_height: 
             .label(label)
     };
     let close = button(&rune_kit::glyphs::CLOSE, "Close book")
-        // Back to the library (#106): the `Book` goes, and its arbiter with it.
+        // Back to the library (#106): the `Book` goes, and its arbiter with it. The panel closes
+        // first, saving its book template edit: a pointer can't reach Close past the panel's
+        // scrim, but VoiceOver can (#262's review).
         .on_press(|s: &mut State, tx: &mut Tx| {
+            panel::close(s, tx);
             library::show(s);
             tx.instant();
         })
@@ -1478,7 +1503,7 @@ fn chrome_el(s: &State, book: &Book, [left, top, right]: [f32; 3], page_height: 
                 s.toc_open = !s.toc_open;
                 // Never both: one surface is in charge of the keys and the taps.
                 if s.toc_open {
-                    panel::close(s);
+                    panel::close(s, tx);
                 }
                 tx.instant();
                 if s.toc_open

@@ -254,7 +254,7 @@ pub(crate) fn section(s: &State) -> El {
         .w_full()
         .gap(8.0)
         .child(provider_group(s, PROVIDER))
-        .child(crate::prompt_template::group(s))
+        .child(crate::prompt_template::group(s, crate::prompt_template::Which::Global))
 }
 
 /// A provider's group: its heading, the key row, the key form and its note.

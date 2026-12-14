@@ -3,6 +3,7 @@
 //! One module per area; `just stress ook-ui app headless::<test>` runs one of them.
 
 mod ai_settings;
+mod book_template;
 mod first_open;
 mod fonts;
 mod headless;

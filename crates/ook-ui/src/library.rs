@@ -164,6 +164,11 @@ pub(crate) struct Reading {
     stored: Option<Position>,
 }
 
+/// The open library book's id: `None` with no book open, or a loose book.
+pub(crate) fn reading_id(s: &State) -> Option<i64> {
+    s.reading.as_ref().map(|r| r.id)
+}
+
 /// Stores the open library book's reading position if it moved since it was last stored: one
 /// upsert on this thread's connection (ADR-0006). `poll` calls it once a frame, after that
 /// frame's handlers and the worker's landings, so each turn, jump and awaited landing is written
@@ -848,4 +853,29 @@ pub(crate) fn edit_scene(s: &mut State, dialog: bool) {
         Some(id) if dialog => Mode::Deleting(id),
         _ => Mode::Editing,
     });
+}
+
+/// The `library-book-panel` scenes (#249): the library's first book opens at launch, as a press on
+/// its cover opens it (on its first page), with the reading settings panel open on its This book
+/// group. With no book in `--data-dir` the library shows.
+pub(crate) fn book_panel_scene(s: &mut State) {
+    show(s);
+    let Shelf::Open { library, books, .. } = &s.shelf else {
+        return;
+    };
+    let Some(book) = books.first() else { return };
+    let Ok(path) = library.file_path(&book.file_name) else {
+        return;
+    };
+    s.launch = Some(Opening {
+        source: crate::Source::Path(path),
+        spine: None,
+        position: None,
+    });
+    s.reading = Some(Reading {
+        id: book.id,
+        stored: None,
+    });
+    s.panel_open = true;
+    crate::prompt_template::opened(s, crate::prompt_template::Which::Book);
 }
