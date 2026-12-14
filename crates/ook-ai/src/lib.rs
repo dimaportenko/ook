@@ -95,7 +95,9 @@ pub enum ChatError {
     /// The stream ended with no text.
     Empty { provider: Provider },
     /// The request never got an answer: the host couldn't be resolved or connected to, the
-    /// connect timed out (`Timeouts::connect`), or the request couldn't be sent.
+    /// connect timed out (`Timeouts::connect`), or the request couldn't be sent. A connection
+    /// that was accepted but sent no headers within `Timeouts::idle_read` (60 s) lands here too:
+    /// reqwest's read timeout runs while it waits for the response.
     Unreachable { provider: Provider, source: reqwest::Error },
     /// The connection failed after the reply began: a socket closed mid-body, or no byte came for
     /// `Timeouts::idle_read`.
@@ -157,9 +159,19 @@ impl std::error::Error for ChatError {
     }
 }
 
-/// A provider's message as one line ending in a full stop.
+/// How much of a provider's message the error line shows, so it stays one short line.
+const MAX_MESSAGE_CHARS: usize = 300;
+
+/// A provider's message as one line ending in a full stop, or cut at [`MAX_MESSAGE_CHARS`]
+/// (on a char boundary) and ending in "…".
 fn sentence(message: &str) -> String {
     let mut line = message.split_whitespace().collect::<Vec<_>>().join(" ");
+    if let Some((cut, _)) = line.char_indices().nth(MAX_MESSAGE_CHARS) {
+        line.truncate(cut);
+        line.truncate(line.trim_end().len());
+        line.push('…');
+        return line;
+    }
     if !line.ends_with(['.', '!', '?']) {
         line.push('.');
     }
@@ -200,6 +212,8 @@ pub(crate) struct Timeouts {
 }
 
 impl Timeouts {
+    // Revisit the 60 s if a reasoning setting is ever raised: nothing is sent while the model
+    // reasons, so a long think would read as a dropped connection.
     pub(crate) const APP: Timeouts = Timeouts {
         connect: Duration::from_secs(10),
         idle_read: Duration::from_secs(60),
@@ -419,17 +433,38 @@ mod tests {
     /// reqwest shows them only in `Debug`: the connect timeout in the builder's, the others in the
     /// client's. The loopback tests below show they act.
     #[test]
-    fn the_client_has_a_connect_timeout() {
+    fn the_client_has_its_timeouts_and_no_total_one() {
         let builder = format!("{:?}", client(Timeouts::APP));
         let shared = format!("{:?}", http());
 
         assert!(builder.contains("connect_timeout: 10s"), "{builder}");
         assert!(shared.contains("read_timeout: 60s"), "{shared}");
-        assert!(!shared.contains(" timeout:"), "no total timeout: {shared}");
+        // reqwest 0.12 prints a total timeout as `TotalTimeout: 300s`.
+        assert!(!shared.contains("TotalTimeout"), "no total timeout: {shared}");
+    }
+
+    /// A long provider message is cut to one short line, on a char boundary, ending in "…".
+    #[test]
+    fn a_long_provider_message_is_cut() {
+        let long = format!("{} tail", "Анк ".repeat(100));
+        let shown = ChatError::Stopped {
+            provider: Provider::Gemini,
+            message: Some(long),
+        }
+        .to_string();
+
+        let message = shown.strip_prefix("Gemini stopped the reply: ").expect("the prefix");
+        assert_eq!(message.chars().count(), MAX_MESSAGE_CHARS, "{message}");
+        assert!(message.ends_with("Анк…"), "{message}");
     }
 
     /// The loopback tests' client: [`client`] with the test's timeouts, no proxy from the
     /// environment, and a resolver that never answers for any host but a literal IP.
+    ///
+    /// **An exception to CODING_STANDARDS' "never call `sleep`, read the wall clock, use the real
+    /// network"** (line 16): the timeouts are reqwest's own, on tokio's real timer, so these tests
+    /// wait on it (50 ms each, injected, never the app's 10 s or 60 s) over a loopback socket in
+    /// the test, never the internet. A 5 s guard turns a missing timeout into a failure, not a hang.
     mod loopback {
         use super::*;
         use std::io::{Read, Write};
@@ -448,6 +483,11 @@ mod tests {
         pub(super) const SHORT_IDLE_READ: Timeouts = Timeouts {
             connect: LONG,
             idle_read: SHORT,
+        };
+        /// No timeout can end the test: what ends it is the server's.
+        pub(super) const NO_SHORT: Timeouts = Timeouts {
+            connect: LONG,
+            idle_read: LONG,
         };
 
         /// A host that never resolves, as a dead network's DNS: only the connect timeout ends it.
@@ -547,16 +587,20 @@ mod tests {
     }
 
     /// A socket closed mid-body, and one that sends nothing for the idle-read timeout, are both
-    /// "the connection dropped", after the text that came (decision 6 keeps it).
+    /// "the connection dropped", after the text that came (decision 6 keeps it). The closed one
+    /// runs with long timeouts, so only the close can end it.
     #[tokio::test(flavor = "current_thread")]
     async fn a_connection_failing_mid_body_is_dropped_after_its_text() {
         const FIRST: &[u8] = br#"data: {"choices":[{"delta":{"content":"Ankh-"}}]}
 
 "#;
-        for then in [loopback::Then::Close, loopback::Then::Stall] {
+        for (then, timeouts) in [
+            (loopback::Then::Close, loopback::NO_SHORT),
+            (loopback::Then::Stall, loopback::SHORT_IDLE_READ),
+        ] {
             let url = loopback::serve(FIRST, then);
 
-            let shown = send_openai(loopback::test_client(loopback::SHORT_IDLE_READ).post(url)).await;
+            let shown = send_openai(loopback::test_client(timeouts).post(url)).await;
 
             assert_eq!(
                 shown,
