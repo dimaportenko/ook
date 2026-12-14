@@ -36,14 +36,14 @@ use crate::embedded::{self, BookFonts};
 use crate::prepass::FontFaceRule;
 use crate::style::{FamilyName, FontFamilies};
 
-const LITERATA: [&[u8]; 4] = [
+static LITERATA: [&[u8]; 4] = [
     include_bytes!("../fonts/Literata-Regular.ttf"),
     include_bytes!("../fonts/Literata-Italic.ttf"),
     include_bytes!("../fonts/Literata-Bold.ttf"),
     include_bytes!("../fonts/Literata-BoldItalic.ttf"),
 ];
 
-const PLEX_MONO: [&[u8]; 4] = [
+static PLEX_MONO: [&[u8]; 4] = [
     include_bytes!("../fonts/IBMPlexMono-Regular.ttf"),
     include_bytes!("../fonts/IBMPlexMono-Italic.ttf"),
     include_bytes!("../fonts/IBMPlexMono-Bold.ttf"),
@@ -52,7 +52,7 @@ const PLEX_MONO: [&[u8]; 4] = [
 
 /// Modern: Charter, Matthew Butterick's TTFs of the faces Bitstream gave the X Consortium
 /// ("Charter 210112", practicaltypography.com/charter.html), under Bitstream's licence.
-const CHARTER: [&[u8]; 4] = [
+static CHARTER: [&[u8]; 4] = [
     include_bytes!("../fonts/Charter-Regular.ttf"),
     include_bytes!("../fonts/Charter-Italic.ttf"),
     include_bytes!("../fonts/Charter-Bold.ttf"),
@@ -60,7 +60,7 @@ const CHARTER: [&[u8]; 4] = [
 ];
 
 /// Sans: Source Sans 3, Adobe's release 3.052R (github.com/adobe-fonts/source-sans).
-const SOURCE_SANS: [&[u8]; 4] = [
+static SOURCE_SANS: [&[u8]; 4] = [
     include_bytes!("../fonts/SourceSans3-Regular.ttf"),
     include_bytes!("../fonts/SourceSans3-Italic.ttf"),
     include_bytes!("../fonts/SourceSans3-Bold.ttf"),
@@ -68,7 +68,7 @@ const SOURCE_SANS: [&[u8]; 4] = [
 ];
 
 /// Humanist: Fira Sans 4.301 (github.com/bBoxType/FiraSans, the Mozilla family's continuation).
-const FIRA_SANS: [&[u8]; 4] = [
+static FIRA_SANS: [&[u8]; 4] = [
     include_bytes!("../fonts/FiraSans-Regular.ttf"),
     include_bytes!("../fonts/FiraSans-Italic.ttf"),
     include_bytes!("../fonts/FiraSans-Bold.ttf"),
@@ -76,16 +76,20 @@ const FIRA_SANS: [&[u8]; 4] = [
 ];
 
 /// The bundled faces `choice` sets a book in, for text drawn outside the page in the reader's
-/// faces (the chat panel, decision 13 on #264): the family's name as its fonts declare it, and its
-/// four faces (regular, italic, bold, bold italic). Publisher keeps a book's own stacks, which only
-/// the book has, so outside the page it's the default reading face, Literata.
-pub fn reading_faces(choice: FontFamily) -> (&'static str, [&'static [u8]; 4]) {
-    match choice {
-        FontFamily::Publisher | FontFamily::OldStyle => ("Literata", LITERATA),
-        FontFamily::Modern => ("Charter", CHARTER),
-        FontFamily::Sans => ("Source Sans 3", SOURCE_SANS),
-        FontFamily::Humanist => ("Fira Sans", FIRA_SANS),
-    }
+/// faces (the chat panel, decision 13 on #264): the family list to name, as CSS reads one, and the
+/// faces to register for it. As on the page, Literata ends the list: a character the chosen face
+/// lacks (Charter has no Cyrillic) is set in Literata, as the page's stack sets it (#282's
+/// review). Publisher keeps a book's own stacks, which only the book has, so outside the page it's
+/// the default reading face, Literata, alone.
+pub fn reading_faces(choice: FontFamily) -> (&'static str, Vec<&'static [u8]>) {
+    let (family, chosen): (&'static str, Option<&'static [&'static [u8]; 4]>) = match choice {
+        FontFamily::Publisher | FontFamily::OldStyle => ("Literata", None),
+        FontFamily::Modern => ("Charter, Literata", Some(&CHARTER)),
+        FontFamily::Sans => ("Source Sans 3, Literata", Some(&SOURCE_SANS)),
+        FontFamily::Humanist => ("Fira Sans, Literata", Some(&FIRA_SANS)),
+    };
+    let faces = chosen.into_iter().flatten().chain(LITERATA.iter()).copied().collect();
+    (family, faces)
 }
 
 /// One family as parley knows it: its name; whether each of its faces has real small caps (the
@@ -550,5 +554,33 @@ fn register(cx: &mut FontContext, faces: &[&'static [u8]; 4]) -> Family {
         smcp: [info[0].smcp, info[2].smcp, info[1].smcp, info[3].smcp],
         zero: info[0].zero,
         hyphen: info[0].hyphen,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use ook_core::FontFamily;
+
+    use super::{CHARTER, FIRA_SANS, LITERATA, SOURCE_SANS, reading_faces};
+
+    /// The bundled faces are linked once (#282's review): `reading_faces` hands out the same bytes
+    /// the library registers, not a copy. As `const` arrays each use copied them, which linked the
+    /// fonts twice (+4.7 MiB in each app).
+    #[test]
+    fn reading_faces_share_the_library_s_bytes() {
+        let linked: Vec<&[u8]> = [&LITERATA, &CHARTER, &SOURCE_SANS, &FIRA_SANS]
+            .into_iter()
+            .flatten()
+            .copied()
+            .collect();
+        for choice in FontFamily::ALL {
+            let (_, handed) = reading_faces(choice);
+            for face in handed {
+                assert!(
+                    linked.iter().any(|l| std::ptr::eq(*l, face)),
+                    "{choice:?}: a copy of one of its faces"
+                );
+            }
+        }
     }
 }

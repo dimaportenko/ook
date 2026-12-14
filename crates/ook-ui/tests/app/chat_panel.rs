@@ -1025,8 +1025,9 @@ fn chat_follows_the_reading_family() {
             pixels.to_rgba().expect("CPU pixels").2
         };
         let (message, reply, composer) = (drawn("chat-message-0"), drawn("chat-message-1"), drawn("chat-composer"));
-        // The faces Rune was given are named as `reading_faces` says.
-        let (name, faces) = ook_layout::reading_faces(family);
+        // The faces Rune was given are named as `reading_faces`' list says, the chosen face first.
+        let (list, faces) = ook_layout::reading_faces(family);
+        let name = list.split(',').next().unwrap().trim();
         assert!(
             rt.add_static_font(faces[0]).iter().any(|n| n == name),
             "{family:?} isn't {name:?} to Rune"
@@ -1086,4 +1087,59 @@ fn a_typography_change_shows_when_the_chat_opens_again() {
         close[2..],
         "Close changed with the reading type"
     );
+}
+
+/// Under Modern (Charter, which has no Cyrillic), a Ukrainian message is set in Literata, as the
+/// page sets the same characters (its stack ends in Literata): the message draws as it does under
+/// Old style, Literata itself (#282's review). The user's prompt template is Ukrainian.
+#[test]
+fn cyrillic_under_modern_is_set_as_the_page_sets_it() {
+    let drawn = |family| {
+        let mut rt = mac_with(keyed(), []);
+        testing::choose_typography(
+            &mut rt,
+            ook_core::Typography {
+                font_family: family,
+                ..ook_core::Typography::default()
+            },
+        );
+        settle(&mut rt);
+        open_chat(&mut rt);
+        // One word: Charter has a space, which the page sets in Charter too.
+        ask(&mut rt, "Поясни");
+        run_out(&mut rt);
+        let pixels = rt.capture_subtree_pixels("chat-message-0").expect("it draws");
+        let (w, _, rgba) = pixels.to_rgba().expect("CPU pixels");
+        ink(w as usize, &rgba)
+    };
+    let (modern, literata) = (
+        drawn(ook_core::FontFamily::Modern),
+        drawn(ook_core::FontFamily::OldStyle),
+    );
+    assert!(!literata.is_empty(), "nothing drawn");
+    assert!(
+        modern == literata,
+        "the Ukrainian message under Modern isn't in Literata"
+    );
+}
+
+/// The ink of an RGBA capture `w` pixels wide, cropped to its bounding box: the opaque pixels far
+/// darker than the bubble's fill, as rows. Glyphs set alike crop alike wherever the line box put
+/// them (its first family's ascent places the baseline).
+fn ink(w: usize, rgba: &[u8]) -> Vec<Vec<[u8; 4]>> {
+    let px = |x: usize, y: usize| -> [u8; 4] { std::array::from_fn(|c| rgba[(y * w + x) * 4 + c]) };
+    let h = rgba.len() / 4 / w;
+    // The text's ink is far darker than the bubble's fill (Day: ink on a light shade).
+    let fill = px(w / 2, 2);
+    let sum = |p: [u8; 4]| p[..3].iter().map(|&c| u32::from(c)).sum::<u32>();
+    let inked = |x, y| px(x, y)[3] == 255 && sum(px(x, y)) + 150 < sum(fill);
+    let rows: Vec<usize> = (0..h).filter(|&y| (0..w).any(|x| inked(x, y))).collect();
+    let cols: Vec<usize> = (0..w).filter(|&x| (0..h).any(|y| inked(x, y))).collect();
+    let (Some(&top), Some(&bottom), Some(&left), Some(&right)) = (rows.first(), rows.last(), cols.first(), cols.last())
+    else {
+        return Vec::new();
+    };
+    (top..=bottom)
+        .map(|y| (left..=right).map(|x| px(x, y)).collect())
+        .collect()
 }
