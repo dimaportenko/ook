@@ -8,10 +8,12 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use ook_core::ai::DEFAULT_PROMPT_TEMPLATE;
+use ook_core::library::PromptTemplateScope;
 use ook_core::secrets::{Memory, SecretError, SecretStore};
 use ook_ui::testing::{self, CountingStore, TestLibrary, UnavailableStore, settle};
 use ook_ui::{Secrets, Services};
-use rune::{ClipboardContent, Key, KeyEvent, Mods};
+use rune::{ClipboardContent, Ime, Key, KeyEvent, Mods};
 
 use crate::settings::{Rt, centre_of, click, press, tap};
 use crate::theme::{assert_still_for, run_out};
@@ -533,4 +535,367 @@ fn back_drops_an_unsaved_key() {
     tap(&mut rt, back);
     assert!(testing::key_draft_is_empty(&rt), "back dropped the typed key");
     assert_eq!(stored(store.as_ref()), None);
+}
+
+// ── The prompt template (#248) ────────────────────────────────────────────────────────────────
+
+/// A frame at 60 Hz.
+const FRAME: f64 = 1.0 / 60.0;
+
+/// Runs `seconds` of frames.
+fn wait(rt: &mut Rt, seconds: f64) {
+    for _ in 0..(seconds / FRAME).round() as usize {
+        rt.frame(FRAME);
+    }
+}
+
+fn chord(rt: &mut Rt, c: char) {
+    rt.key(KeyEvent {
+        key: Key::Command(c),
+        mods: Mods {
+            cmd: true,
+            ..Mods::default()
+        },
+    });
+    rt.frame(0.0);
+}
+
+/// Focuses the template editor with a click and selects all of it (⌘A), so what's typed next
+/// replaces it.
+fn select_template(rt: &mut Rt) {
+    let field = centre_of(rt, "template-field");
+    click(rt, field);
+    chord(rt, 'a');
+}
+
+/// Replaces the template with `text`, typed: a key event for the lot, as `typed` sends.
+fn retype_template(rt: &mut Rt, text: &str) {
+    select_template(rt);
+    rt.key(KeyEvent {
+        key: Key::Text(text.to_owned()),
+        mods: Mods::default(),
+    });
+    rt.frame(0.0);
+}
+
+/// The global template the library keeps as the reader's own, or `None` while it's the default:
+/// read through a connection of its own, as the next launch would.
+fn saved_template(library: &TestLibrary) -> Option<String> {
+    let view = library
+        .library()
+        .prompt_template(PromptTemplateScope::Global)
+        .expect("the template reads");
+    view.custom.then_some(view.text)
+}
+
+fn template_status_text(rt: &Rt) -> String {
+    node(rt, "template-status")
+        .get("name")
+        .and_then(|n| n.as_str())
+        .unwrap_or_default()
+        .to_owned()
+}
+
+/// The AI section opens on the default template, word for word, *Default*, with Reset disabled;
+/// once an edit is saved it's *Custom* and Reset is on. The editor is named "Global prompt
+/// template" with its status as its description, and the placeholders are listed under it.
+#[test]
+fn global_template_shows_default_until_edited() {
+    let library = TestLibrary::new();
+    let mut rt = mac_over(library.services());
+    open_ai(&mut rt, click);
+
+    assert_eq!(testing::template_text(&rt), DEFAULT_PROMPT_TEMPLATE);
+    assert_eq!(template_status_text(&rt), "Default");
+    assert!(disabled(&rt, "template-reset"));
+    assert!(tree(&rt).contains("Placeholders: {title} {author} {chapter} {selection}"));
+
+    retype_template(&mut rt, "Explain {selection}");
+    wait(&mut rt, 0.6);
+
+    assert_eq!(template_status_text(&rt), "Custom");
+    assert!(!disabled(&rt, "template-reset"));
+    assert_eq!(saved_template(&library).as_deref(), Some("Explain {selection}"));
+}
+
+/// Reset to default drops the reader's template: the editor shows the default, *Default*, Reset
+/// is disabled again, and the library keeps nothing of its own.
+#[test]
+fn global_template_reset() {
+    let library = TestLibrary::new();
+    library
+        .library()
+        .save_prompt_template(PromptTemplateScope::Global, "Explain {selection}")
+        .unwrap();
+    let mut rt = mac_over(library.services());
+    open_ai(&mut rt, click);
+    assert_eq!(testing::template_text(&rt), "Explain {selection}");
+    assert_eq!(template_status_text(&rt), "Custom");
+
+    let reset = centre_of(&rt, "template-reset");
+    click(&mut rt, reset);
+
+    assert_eq!(saved_template(&library), None);
+    assert_eq!(testing::template_text(&rt), DEFAULT_PROMPT_TEMPLATE);
+    assert_eq!(template_status_text(&rt), "Default");
+    assert!(disabled(&rt, "template-reset"));
+}
+
+/// Pasting the default back over a custom template saves it as not custom: *Default*, with
+/// nothing of the reader's own kept (the library's `is_unset` rule).
+#[test]
+fn typing_the_default_back_shows_default() {
+    let library = TestLibrary::new();
+    library
+        .library()
+        .save_prompt_template(PromptTemplateScope::Global, "Explain {selection}")
+        .unwrap();
+    let mut rt = mac_over(library.services());
+    open_ai(&mut rt, click);
+    select_template(&mut rt);
+
+    chord(&mut rt, 'v');
+    let requests = rt.take_paste_requests();
+    assert_eq!(requests.len(), 1, "⌘V asked the clipboard once");
+    assert!(rt.complete_paste(requests[0].id, Some(ClipboardContent::new(DEFAULT_PROMPT_TEMPLATE))));
+    wait(&mut rt, 0.6);
+
+    assert_eq!(testing::template_text(&rt), DEFAULT_PROMPT_TEMPLATE);
+    assert_eq!(template_status_text(&rt), "Default");
+    assert_eq!(saved_template(&library), None);
+}
+
+/// Decision 5: the template is saved 0.5 s after the last edit, not before: a second edit 0.4 s
+/// in pushes the save on, to 0.5 s after it.
+#[test]
+fn template_saved_after_typing_stops() {
+    let library = TestLibrary::new();
+    let mut rt = mac_over(library.services());
+    open_ai(&mut rt, click);
+
+    retype_template(&mut rt, "Explain");
+    wait(&mut rt, 0.4);
+    assert_eq!(saved_template(&library), None, "0.4 s after the edit");
+    typed(&mut rt, " {selection}");
+    wait(&mut rt, 0.4);
+    assert_eq!(saved_template(&library), None, "0.4 s after the second edit");
+    wait(&mut rt, 0.15);
+
+    assert_eq!(saved_template(&library).as_deref(), Some("Explain {selection}"));
+    assert_eq!(template_status_text(&rt), "Custom");
+}
+
+/// An edit not saved yet is saved when the editor loses focus (here to the key field), at once; an
+/// emptied template fills back in with the default once it's left.
+#[test]
+fn template_saved_when_the_editor_loses_focus() {
+    let library = TestLibrary::new();
+    let mut rt = mac_over(over(&library, Arc::new(Memory::default())));
+    open_ai(&mut rt, click);
+    retype_template(&mut rt, "Explain {selection}");
+    assert!(testing::template_waiting(&rt));
+
+    let key_field = centre_of(&rt, "openai-key-field");
+    click(&mut rt, key_field);
+
+    assert_eq!(saved_template(&library).as_deref(), Some("Explain {selection}"));
+    assert!(!testing::template_waiting(&rt));
+    assert_eq!(template_status_text(&rt), "Custom");
+
+    // Emptied, then left: it's the default again, and the editor fills back in with it
+    // (ook-reader's).
+    select_template(&mut rt);
+    press(&mut rt, Key::Backspace);
+    assert_eq!(testing::template_text(&rt), "");
+    click(&mut rt, key_field);
+
+    assert_eq!(saved_template(&library), None);
+    assert_eq!(testing::template_text(&rt), DEFAULT_PROMPT_TEMPLATE);
+    assert_eq!(template_status_text(&rt), "Default");
+}
+
+/// An edit not saved yet is saved when the screen closes, at once: by the back button on the Mac,
+/// by Escape in the editor (which goes back too), by the phone's back to the list, and by leaving
+/// for another section, by click or by VoiceOver (which moves no focus, so no blur saves).
+#[test]
+fn template_saved_when_the_screen_closes() {
+    let library = TestLibrary::new();
+    type Leave = (&'static str, fn(&mut Rt));
+    let leave: [Leave; 5] = [
+        ("the back button", |rt| {
+            let back = centre_of(rt, "settings-back");
+            click(rt, back);
+        }),
+        ("Escape in the editor", |rt| press(rt, Key::Escape)),
+        ("the phone's back to the list", |rt| {
+            let back = centre_of(rt, "settings-back");
+            tap(rt, back);
+        }),
+        ("another section", |rt| {
+            let reader_theme = centre_of(rt, "section-reader-theme");
+            click(rt, reader_theme);
+        }),
+        // VoiceOver activates the entry without moving the keyboard focus, so the editor never
+        // hears a blur: the section's change saves.
+        ("another section by VoiceOver", |rt| {
+            assert!(rt.accessibility_action("section-reader-theme", rune::accesskit::Action::Click, None));
+            settle(rt);
+        }),
+    ];
+    for (i, (how, leave)) in leave.into_iter().enumerate() {
+        let phone = how.contains("phone");
+        let mut rt = if phone {
+            phone_over(library.services())
+        } else {
+            mac_over(library.services())
+        };
+        open_ai(&mut rt, if phone { tap } else { click });
+        let text = format!("Explain {{selection}} {i}");
+        retype_template(&mut rt, &text);
+
+        leave(&mut rt);
+
+        assert_eq!(saved_template(&library), Some(text), "{how}");
+        if how == "Escape in the editor" {
+            assert!(!on_screen(&rt, "settings-screen"), "Escape went back to the library");
+        }
+    }
+}
+
+/// A saved template is what the editor shows after a relaunch, *Custom*.
+#[test]
+fn template_survives_restart() {
+    let library = TestLibrary::new();
+    let mut rt = mac_over(library.services());
+    open_ai(&mut rt, click);
+    retype_template(&mut rt, "Explain {selection}");
+    wait(&mut rt, 0.6);
+    drop(rt);
+
+    let mut rt = mac_over(library.services());
+    open_ai(&mut rt, click);
+
+    assert_eq!(testing::template_text(&rt), "Explain {selection}");
+    assert_eq!(template_status_text(&rt), "Custom");
+}
+
+/// Escape during an input method's composition is the composition's: the Settings screen stays.
+/// Once the composition is done, Escape goes back as before.
+#[test]
+fn escape_during_composition_does_not_close() {
+    let library = TestLibrary::new();
+    let mut rt = mac_over(library.services());
+    open_ai(&mut rt, click);
+    let field = centre_of(&rt, "template-field");
+    click(&mut rt, field);
+
+    // A dead key's composition (⌥E on a US layout): the cheapest marked text to draw.
+    rt.ime(Ime::Preedit("´".to_owned(), Some((2, 2)), Vec::new()));
+    settle(&mut rt);
+    press(&mut rt, Key::Escape);
+    assert!(on_screen(&rt, "settings-screen"), "the composition took Escape");
+
+    rt.ime(Ime::Preedit(String::new(), None, Vec::new()));
+    settle(&mut rt);
+    press(&mut rt, Key::Escape);
+    assert!(!on_screen(&rt, "settings-screen"), "then Escape went back");
+}
+
+/// While a save waits for typing to stop, nothing animates: the wait is a wake no later than the
+/// save's deadline (the focused editor's caret blinks on wakes of its own), never a frame. Once
+/// the save has landed and the editor lets go of the focus, nothing is drawn at all.
+#[test]
+fn not_animating_while_a_save_waits() {
+    let library = TestLibrary::new();
+    let mut rt = mac_over(library.services());
+    open_ai(&mut rt, click);
+    let field = centre_of(&rt, "template-field");
+    click(&mut rt, field);
+    // The focus ring's spring, before the edit.
+    run_out(&mut rt);
+    chord(&mut rt, 'a');
+    typed(&mut rt, "Explain {selection}");
+    let due = rt.clock() + 0.5;
+    let wake = rt.wake_deadline().expect("a wake for the save");
+    assert!(
+        wake <= due + 1e-9,
+        "the first wake ({wake}) is no later than the save ({due})"
+    );
+
+    while rt.clock() < due - 1e-9 {
+        assert!(
+            !rt.animating,
+            "a frame was asked for at {} while the save waits",
+            rt.clock()
+        );
+        rt.frame(FRAME);
+    }
+    rt.frame(FRAME);
+    assert_eq!(saved_template(&library).as_deref(), Some("Explain {selection}"));
+
+    let heading = centre_of(&rt, "template-heading");
+    click(&mut rt, heading);
+    run_out(&mut rt);
+    assert_still_for(&mut rt, 10.0, "after the save, the editor let go");
+}
+
+/// The save after typing stops is a wake of its own at the deadline (`Tx::wake_at_key`), so a host
+/// that sleeps until it's woken still saves. Pinned in an unfocused window, where no caret blinks
+/// and so no other wake hides it (Rune blinks carets only in a focused window); the editor keeps
+/// its focus within the window, so nothing saves early.
+#[test]
+fn the_save_waits_on_its_own_wake_in_an_unfocused_window() {
+    let library = TestLibrary::new();
+    let mut rt = mac_over(library.services());
+    rt.window_focus(false);
+    open_ai(&mut rt, click);
+    let field = centre_of(&rt, "template-field");
+    click(&mut rt, field);
+    run_out(&mut rt);
+    assert_eq!(rt.wake_deadline(), None, "nothing waits before the edit");
+
+    chord(&mut rt, 'a');
+    typed(&mut rt, "Explain {selection}");
+    let due = rt.clock() + 0.5;
+
+    assert_eq!(rt.wake_deadline(), Some(due));
+    assert!(testing::template_waiting(&rt));
+}
+
+/// Text an input method commits (a CJK composition, dictation) is an edit like typing: it's saved
+/// once typing stops. The marked text before the commit is not.
+#[test]
+fn committed_input_method_text_is_saved() {
+    let library = TestLibrary::new();
+    let mut rt = mac_over(library.services());
+    open_ai(&mut rt, click);
+    select_template(&mut rt);
+
+    rt.ime(Ime::Preedit("にほん".to_owned(), Some((9, 9)), Vec::new()));
+    rt.frame(0.0);
+    assert!(!testing::template_waiting(&rt), "marked text isn't an edit yet");
+    rt.ime(Ime::Commit("日本 {selection}".to_owned()));
+    rt.frame(0.0);
+    wait(&mut rt, 0.6);
+
+    assert_eq!(saved_template(&library).as_deref(), Some("日本 {selection}"));
+}
+
+/// The window losing focus saves a waiting edit at once: on a Mac quit (⌘Q) and an iOS
+/// backgrounding the display link stops, so the 0.5 s wake may never come. Rune's `on_blur` fires
+/// on window deactivation too.
+#[test]
+fn template_saved_when_the_window_loses_focus() {
+    let library = TestLibrary::new();
+    let mut rt = mac_over(library.services());
+    open_ai(&mut rt, click);
+    retype_template(&mut rt, "Explain {selection}");
+    assert!(testing::template_waiting(&rt));
+    assert_eq!(saved_template(&library), None, "not saved yet");
+
+    rt.window_focus(false);
+    rt.frame(0.0);
+
+    assert_eq!(saved_template(&library).as_deref(), Some("Explain {selection}"));
+    assert!(!testing::template_waiting(&rt));
 }

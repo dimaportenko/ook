@@ -247,13 +247,14 @@ pub(crate) fn poll(s: &mut State, tx: &mut Tx) -> bool {
     true
 }
 
-/// The section's body: the OpenAI group.
+/// The section's body: the OpenAI group, then the prompt template's (#248).
 pub(crate) fn section(s: &State) -> El {
     col()
         .key("ai-groups")
         .w_full()
         .gap(8.0)
         .child(provider_group(s, PROVIDER))
+        .child(crate::prompt_template::group(s))
 }
 
 /// A provider's group: its heading, the key row, the key form and its note.

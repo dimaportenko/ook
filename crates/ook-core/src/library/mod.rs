@@ -16,6 +16,7 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::ai::{self, ChatModel, DEFAULT_PROMPT_TEMPLATE};
 use crate::anchor::Position;
 use crate::config::Config;
 use crate::epub::{self, OpenError, Publication};
@@ -204,7 +205,7 @@ impl Library {
         self.files.path_of(name)
     }
 
-    /// Deletes the book, its files and its position. `false` for an unknown id; files already
+    /// Deletes the book, its files, its position and its prompt template. `false` for an unknown id; files already
     /// missing are fine. The row goes first, so a crash leaves stray files, never a row
     /// without its file.
     pub fn remove(&self, id: i64) -> Result<bool, Error> {
@@ -247,6 +248,90 @@ impl Library {
     pub fn position(&self, book_id: i64) -> Result<Option<Position>, Error> {
         self.db.position(book_id)
     }
+
+    /// Stores the **chat model** picked (slice 11's picker), replacing the last pick.
+    pub fn save_chat_model(&self, model: &ChatModel) -> Result<(), Error> {
+        self.db.save_chat_model(model)
+    }
+
+    /// The chat model a chat talks to: the saved pick while the catalogue still offers it, else
+    /// the default, Luna (decision 2 on #244), so an update never leaves chat pointing at nothing.
+    pub fn chat_model(&self) -> Result<ChatModel, Error> {
+        Ok(self
+            .db
+            .chat_model()?
+            .filter(|picked| ai::chat_models().contains(picked))
+            .unwrap_or_default())
+    }
+
+    /// The **prompt template** in effect for `scope`, and whether it's the scope's own. It falls
+    /// back from a book's own template to the global one, and from that to
+    /// [`DEFAULT_PROMPT_TEMPLATE`].
+    pub fn prompt_template(&self, scope: PromptTemplateScope) -> Result<PromptTemplateView, Error> {
+        Ok(match self.db.prompt_template(scope)? {
+            Some(text) => PromptTemplateView { text, custom: true },
+            None => PromptTemplateView {
+                text: self.inherited_prompt_template(scope)?,
+                custom: false,
+            },
+        })
+    }
+
+    /// Stores `text` as `scope`'s own template. A blank text, or the one the scope inherits (both
+    /// trimmed), resets it instead, so the scope follows again (GLOSSARY **Prompt template**).
+    pub fn save_prompt_template(&self, scope: PromptTemplateScope, text: &str) -> Result<(), Error> {
+        if is_unset_prompt_template(text, &self.inherited_prompt_template(scope)?) {
+            return self.reset_prompt_template(scope);
+        }
+        self.db.save_prompt_template(scope, text)
+    }
+
+    /// Drops `scope`'s own template: the global one goes back to the default, a book follows the
+    /// global one.
+    pub fn reset_prompt_template(&self, scope: PromptTemplateScope) -> Result<(), Error> {
+        self.db.clear_prompt_template(scope)
+    }
+
+    /// What `scope` shows while it has no template of its own.
+    fn inherited_prompt_template(&self, scope: PromptTemplateScope) -> Result<String, Error> {
+        match scope {
+            PromptTemplateScope::Global => Ok(DEFAULT_PROMPT_TEMPLATE.to_owned()),
+            PromptTemplateScope::Book(_) => Ok(self.prompt_template(PromptTemplateScope::Global)?.text),
+        }
+    }
+}
+
+/// Whose **prompt template** it is: the global one, or a library book's own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PromptTemplateScope {
+    Global,
+    /// The book's id.
+    Book(i64),
+}
+
+/// A prompt template as an editor shows it: the text in effect, and whether it's the scope's own
+/// (*Custom*) or inherited (*Default*, *Following global*).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PromptTemplateView {
+    pub text: String,
+    pub custom: bool,
+}
+
+/// Before anything's read: the default, not custom (ook-reader's).
+impl Default for PromptTemplateView {
+    fn default() -> PromptTemplateView {
+        PromptTemplateView {
+            text: DEFAULT_PROMPT_TEMPLATE.to_owned(),
+            custom: false,
+        }
+    }
+}
+
+/// Whether saving `template` over a scope that inherits `inherited` means "follow": it's blank,
+/// or the inherited text again, both trimmed (ook-reader's `is_unset_prompt_template`).
+fn is_unset_prompt_template(template: &str, inherited: &str) -> bool {
+    let template = template.trim();
+    template.is_empty() || template == inherited.trim()
 }
 
 #[cfg(test)]
