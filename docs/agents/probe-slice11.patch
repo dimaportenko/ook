@@ -1,0 +1,867 @@
+#271's throwaway probes for slice 11 (docs/agents/measuring-on-device.md, step 2), on top of
+probe-rust.patch, the iOS half of probe-slice7.patch, probe-slice8.patch, probe-slice9.patch and
+probe-slice10.patch. Apply in a measuring worktree only, never commit the result. At main @ 0c3c4f5
+the older patches went on as one diff: #265's probe tree (948494a..6a45f9e, a local commit) applied
+with `git apply -3` cleanly, then `git apply docs/agents/probe-slice10.patch`. Commit after each.
+Made against main @ 0c3c4f5 (Rune c329937); if it no longer applies, apply by hand and refresh.
+It never reaches the keychain and never the network.
+
+- ook-ios: the slice-10 keychain wrapper now **refuses** every call (prints `[PROBE] keychain
+  get|set|forget <account> … REFUSED`, never a key), so no probe run touches the phone's keychain;
+  launch must print none. With `OOK_PROBE_CHAT` the services get an in-memory store holding a
+  made-up `sk-test` and the scripted providers instead.
+- ook-ui, chat_probe.rs (feature `probe`, which now turns on `ook-ai/testing`):
+  `OOK_PROBE_CHAT=<kind>,<pieces/s>[,<secs>[,<hold ms>]]`: `md` (the long Markdown reply re-cut one
+  piece per word, ~3,700 pieces), `long` (the same words cycled to rate × secs pieces), `fail` (`md`
+  ending in an I/O error after 200 pieces). A releaser thread lets one piece through every 1/rate s
+  after the hold; Stop, Reset and close cancel it. `OOK_PROBE_CHAT_NOKEY=1`: no key (the note).
+  `OOK_PROBE_CHAT_SEED=n`: an opened chat gets n settled exchanges (2n messages).
+  `OOK_PROBE_DRAIN_MS=ms`: overrides the 1/30 s drain (the 2/60 s check, #289).
+- ook-ui, chat.rs lines (all `abs=`): `chat-ask` (the handler, selection length), `chat-panel-view`
+  (each view run after Ask AI until the passage shows: messages, status, key), `chat-send`
+  (`first` = the runtime not built yet), `chat-runtime-build us=`, `chat-task-poll` (the task's
+  first poll, its thread name), `chat-provider us=` (the store read and the script's build: the
+  probe's, not the app's key read), `chat-draft-view len N` (a keystroke's view run),
+  `chat-settled`, `chat-last-draw`, and at each settle or abort `chat-report` (pieces, drains,
+  piece → view run p50/p95/max, the panel's own view build, view runs that drew per 1 s window),
+  `chat-draws [...]` (each drawing view run's `abs`, to map onto a trace), `chat-drain-gaps`
+  (frame-clock gaps between drains, 0.1 ms bins), `chat-frames` (every poll while streaming: polls
+  per s, main-thread CPU per frame that drew and per frame that didn't, via
+  `CLOCK_THREAD_CPUTIME_ID`) and `chat-polls-per-s`.
+- ook-ui, library.rs: `OOK_PROBE_BOOK_TEMPLATE=<title>` saves a custom template for the first book
+  with that exact title, through `Library::save_prompt_template` (the walk's setup); prints the id.
+- TapProbe.swift: `S@ms` prints the phone's free space (`volumeAvailableCapacityForImportantUsage`,
+  available, total): the host-side check that was missing; `T@ms` the process's threads and how
+  many are `ook-chat`; `H@ms,x1,y1,x2,y2,hold,dur` a long press held `hold` ms then dragged (a
+  selection stretched by the same finger; `hold-drag-up abs=`); `Q@ms,dur` each main-thread
+  run-loop pass's wall time and CPU (`runloop-cost`, `-windows`, `-raw` as `abs:wall:cpu`); `R@ms`
+  rotates to landscape (the simulator).
+
+diff --git a/apps/ios/Ook/TapProbe.swift b/apps/ios/Ook/TapProbe.swift
+index 9cd7be7..8840b2a 100644
+--- a/apps/ios/Ook/TapProbe.swift
++++ b/apps/ios/Ook/TapProbe.swift
+@@ -179,6 +179,106 @@ import os
+                         let list = inside.prefix(80).map { String(format: "%.1f", $0) }.joined(separator: " ")
+                         say("runloop \(Int(at)) dur \(Int(args[0])) passes \(inside.count) last \(inside.last.map { String(format: "%.1f", $0) } ?? "-") at [\(list)]")
+                     }
++                case ("Q", 1):
++                    // [PROBE] slice 11 (#271): each main-thread run-loop pass in [at, at+dur]:
++                    // afterWaiting → beforeWaiting, everything the main thread did for that wake
++                    // (Rune's poll, view, layout, paint, encode and submit). Durations and passes
++                    // per 1 s window.
++                    mark("runloop-cost window \(Int(args[0])) ms", at)
++                    let t0 = CACurrentMediaTime()
++                    say(String(format: "runloop-cost-start abs=%.3f", t0 * 1000))
++                    var woke: Double? = nil
++                    var wokeCpu: Double = 0
++                    var passes: [(Double, Double)] = []
++                    var cpus: [Double] = []
++                    let me = mach_thread_self()
++                    func cpuMs() -> Double {
++                        var info = thread_basic_info_data_t()
++                        var n = mach_msg_type_number_t(MemoryLayout<thread_basic_info_data_t>.size / MemoryLayout<natural_t>.size)
++                        let kr = withUnsafeMutablePointer(to: &info) {
++                            $0.withMemoryRebound(to: integer_t.self, capacity: Int(n)) { thread_info(me, thread_flavor_t(THREAD_BASIC_INFO), $0, &n) }
++                        }
++                        guard kr == KERN_SUCCESS else { return 0 }
++                        return Double(info.user_time.seconds + info.system_time.seconds) * 1000 + Double(info.user_time.microseconds + info.system_time.microseconds) / 1000
++                    }
++                    let obs = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.afterWaiting.rawValue | CFRunLoopActivity.beforeWaiting.rawValue, true, 0) { _, act in
++                        let now = (CACurrentMediaTime() - t0) * 1000
++                        if act == .afterWaiting { woke = now; wokeCpu = cpuMs() } else if let w = woke { passes.append((w, now - w)); cpus.append(cpuMs() - wokeCpu); woke = nil }
++                    }
++                    CFRunLoopAddObserver(CFRunLoopGetMain(), obs, .commonModes)
++                    schedule(.now(), args[0]) {
++                        CFRunLoopRemoveObserver(CFRunLoopGetMain(), obs, .commonModes)
++                        let inside = passes.filter { $0.0 < args[0] - 1 }
++                        let d = inside.map { $0.1 }.sorted()
++                        func p(_ q: Double) -> Double { d.isEmpty ? .nan : d[Int((Double(d.count - 1) * q).rounded())] }
++                        var windows = [Int](repeating: 0, count: Int(args[0] / 1000) + 1)
++                        for x in inside { windows[Int(x.0 / 1000)] += 1 }
++                        let long = inside.filter { $0.1 > 8 }.prefix(40).map { String(format: "%.0f:%.1f", $0.0, $0.1) }.joined(separator: " ")
++                        say(String(format: "runloop-cost \(Int(at)) dur \(Int(args[0])) passes \(inside.count) ms p50 %.2f p95 %.2f p99 %.2f max %.2f", p(0.5), p(0.95), p(0.99), p(1)))
++                        say("runloop-cost-windows \(windows)")
++                        say("runloop-cost-long(>8ms) [\(long)]")
++                        let raw = inside.indices.map { String(format: "%.1f:%.2f:%.2f", t0 * 1000 + inside[$0].0, inside[$0].1, cpus[$0]) }
++                        for c in stride(from: 0, to: raw.count, by: 150) {
++                            say("runloop-cost-raw [\(raw[c..<min(c + 150, raw.count)].joined(separator: " "))]")
++                        }
++                    }
++                case ("T", 0):
++                    // [PROBE] slice 11 (#271): the process's threads by name (the chat's runtime
++                    // is `ook-chat`).
++                    var list: thread_act_array_t?
++                    var count: mach_msg_type_number_t = 0
++                    guard task_threads(mach_task_self_, &list, &count) == KERN_SUCCESS, let list else { mark("threads: failed", at); break }
++                    var names: [String] = []
++                    for i in 0..<Int(count) {
++                        var info = thread_extended_info_data_t()
++                        var n = mach_msg_type_number_t(MemoryLayout<thread_extended_info_data_t>.size / MemoryLayout<natural_t>.size)
++                        let kr = withUnsafeMutablePointer(to: &info) {
++                            $0.withMemoryRebound(to: integer_t.self, capacity: Int(n)) { thread_info(list[i], thread_flavor_t(THREAD_EXTENDED_INFO), $0, &n) }
++                        }
++                        guard kr == KERN_SUCCESS else { continue }
++                        let name = withUnsafeBytes(of: info.pth_name) { raw in
++                            String(decoding: raw.prefix { $0 != 0 }, as: UTF8.self)
++                        }
++                        if !name.isEmpty { names.append(name) }
++                    }
++                    mark("threads \(count) ook-chat \(names.filter { $0 == "ook-chat" }.count) named [\(names.joined(separator: ", "))]", at)
++                case ("H", 6):
++                    // [PROBE] slice 11 (#271): `H@ms,x1,y1,x2,y2,hold,dur`: a long press held
++                    // `hold` ms, then dragged to (x2, y2) over `dur` ms and lifted (a selection
++                    // stretched by the finger that made it).
++                    mark("hold-drag \(args)", at)
++                    let from = CGPoint(x: args[0], y: args[1]), to = CGPoint(x: args[2], y: args[3])
++                    let touch = ProbeTouch(view, from)
++                    view.touchesBegan([touch], with: nil)
++                    let steps = max(1, Int(args[5] / 8))
++                    schedule(.now(), args[4]) {
++                        let begun = DispatchTime.now()
++                        for i in 1...steps {
++                            let f = Double(i) / Double(steps)
++                            schedule(begun, Double(i) * 8) {
++                                touch.move(.moved, to: CGPoint(x: from.x + (to.x - from.x) * f, y: from.y + (to.y - from.y) * f))
++                                view.touchesMoved([touch], with: nil)
++                                if i == steps {
++                                    touch.move(.ended)
++                                    view.touchesEnded([touch], with: nil)
++                                    say(String(format: "hold-drag-up abs=%.3f", CACurrentMediaTime() * 1000))
++                                }
++                            }
++                        }
++                    }
++                case ("S", 0):
++                    // [PROBE] slice 11 (#271): the phone's free space, as Settings › General ›
++                    // iPhone Storage counts it (traces need ≥ 5 GB).
++                    let url = URL(fileURLWithPath: NSHomeDirectory())
++                    let v = try? url.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey, .volumeAvailableCapacityKey, .volumeTotalCapacityKey])
++                    let gb = { (x: Int64?) in String(format: "%.2f", Double(x ?? -1) / 1e9) }
++                    mark("free-space important \(gb(v?.volumeAvailableCapacityForImportantUsage)) GB available \(gb(v?.volumeAvailableCapacity.map(Int64.init))) GB total \(gb(v?.volumeTotalCapacity.map(Int64.init))) GB", at)
++                case ("R", 0):
++                    // [PROBE] slice 11 (#271): rotate to landscape (the simulator; simctl can't).
++                    if let scene = view.window?.windowScene {
++                        scene.requestGeometryUpdate(.iOS(interfaceOrientations: .landscapeRight)) { e in say("rotate error \(e)") }
++                        mark("rotate landscapeRight", at)
++                    }
+                 case ("r", 0):
+                     let freed = malloc_zone_pressure_relief(nil, 0)
+                     mark("pressure relief freed \(String(format: "%.1f", Double(freed) / 1_048_576)) MB", at)
+diff --git a/apps/ios/ook-ios/src/lib.rs b/apps/ios/ook-ios/src/lib.rs
+index 2c0248e..79d11e1 100644
+--- a/apps/ios/ook-ios/src/lib.rs
++++ b/apps/ios/ook-ios/src/lib.rs
+@@ -32,12 +32,19 @@ pub fn app() -> App<State> {
+ /// The app over `data`, drawn with Rune's native Metal backend (#24: wgpu's start-up is slow on
+ /// iOS).
+ fn build(data: Option<ook_core::Config>) -> App<State> {
+-    let services = Services {
+-        // The data-protection keychain, in the group the app's entitlement names (ADR-0007).
+-        secrets: ook_ui::keychain::store().map(|inner| {
+-            std::sync::Arc::new(ProbeStore(inner)) as ook_ui::Secrets
+-        }),
+-        ..Services::library(data)
++    // [PROBE] slice 11 (#271): the keychain is never reached. With `OOK_PROBE_CHAT` the store is
++    // in memory with a made-up key and replies are scripted; without it, a counting store that
++    // refuses every call (launch must make none).
++    let services = match ook_ui::chat_probe::plan() {
++        Some(plan) => Services {
++            secrets: Some(ook_ui::chat_probe::store()),
++            providers: ook_ui::chat_probe::providers(plan),
++            ..Services::library(data)
++        },
++        None => Services {
++            secrets: Some(std::sync::Arc::new(ProbeStore) as ook_ui::Secrets),
++            ..Services::library(data)
++        },
+     };
+     let app = ook_ui::app(services).gpu_backend(GpuBackend::Metal);
+     if std::env::var_os("OOK_PROBE_FL1").is_some() {
+@@ -92,32 +99,26 @@ mod tests {
+     }
+ }
+ 
+-/// [PROBE] slice 10: the keychain store, with each call printed (`abs=`, its time on the worker in
+-/// µs, never a key). Launch must make none (decision 9 on #244).
+-struct ProbeStore(ook_ui::Secrets);
++/// [PROBE] slice 10, changed for slice 11 (#271): a store that counts each call (`abs=`, never a
++/// key) and refuses it, so no probe run ever reaches the phone's keychain. Launch must make none
++/// (decision 9 on #244); a call shows as *Secret store unavailable*.
++struct ProbeStore;
+ 
+ impl ProbeStore {
+-    fn timed<T>(&self, op: &str, name: &str, call: impl FnOnce() -> T) -> T {
+-        let start = ook_ui::probe_abs();
+-        let out = call();
+-        let end = ook_ui::probe_abs();
+-        eprintln!(
+-            "[PROBE] keychain {op} {name} t={:.1} abs={start:.3} end={end:.3} us={:.0}",
+-            ook_ui::probe_ms(),
+-            (end - start) * 1000.0
+-        );
+-        out
++    fn refused<T>(&self, op: &str, name: &str) -> Result<T, ook_core::secrets::SecretError> {
++        eprintln!("[PROBE] keychain {op} {name} t={:.1} abs={:.3} REFUSED", ook_ui::probe_ms(), ook_ui::probe_abs());
++        Err(ook_core::secrets::SecretError::Unavailable("probe: the keychain is off limits".into()))
+     }
+ }
+ 
+ impl ook_core::secrets::SecretStore for ProbeStore {
+     fn get(&self, name: &str) -> Result<Option<String>, ook_core::secrets::SecretError> {
+-        self.timed("get", name, || self.0.get(name))
++        self.refused("get", name)
+     }
+-    fn set(&self, name: &str, value: &str) -> Result<(), ook_core::secrets::SecretError> {
+-        self.timed("set", name, || self.0.set(name, value))
++    fn set(&self, name: &str, _value: &str) -> Result<(), ook_core::secrets::SecretError> {
++        self.refused("set", name)
+     }
+     fn forget(&self, name: &str) -> Result<(), ook_core::secrets::SecretError> {
+-        self.timed("forget", name, || self.0.forget(name))
++        self.refused("forget", name)
+     }
+ }
+diff --git a/crates/ook-ui/Cargo.toml b/crates/ook-ui/Cargo.toml
+index 5e0de2e..fda92b3 100644
+--- a/crates/ook-ui/Cargo.toml
++++ b/crates/ook-ui/Cargo.toml
+@@ -37,7 +37,7 @@ rune-mac.workspace = true
+ # `ook_ui::testing`: fake services and helpers for driving the app headless. Tests only; the apps
+ # never turn it on.
+ testing = ["dep:ook-testkit", "dep:tempfile", "ook-layout/testing", "ook-ai/testing"]
+-probe = []
++probe = ["ook-ai/testing"]
+ 
+ [dev-dependencies]
+ # This crate's own tests use `testing`.
+diff --git a/crates/ook-ui/src/chat.rs b/crates/ook-ui/src/chat.rs
+index dbe0970..7652912 100644
+--- a/crates/ook-ui/src/chat.rs
++++ b/crates/ook-ui/src/chat.rs
+@@ -126,6 +126,19 @@ pub(crate) const CHAT_DRAIN: WakeKey = WakeKey::new(7);
+ /// streams (#20's budget, #264).
+ const DRAIN_EVERY: f64 = 1.0 / 30.0;
+ 
++/// [PROBE] slice 11 (#271): `OOK_PROBE_DRAIN_MS` overrides the drain interval (the 2/60 s check).
++fn drain_every() -> f64 {
++    #[cfg(feature = "probe")]
++    {
++        static MS: std::sync::LazyLock<Option<f64>> =
++            std::sync::LazyLock::new(|| std::env::var("OOK_PROBE_DRAIN_MS").ok().and_then(|v| v.parse().ok()));
++        if let Some(ms) = *MS {
++            return ms / 1000.0;
++        }
++    }
++    DRAIN_EVERY
++}
++
+ /// How early a frame can be and still be the drain's: a wake lands on the frame clock, whose sums
+ /// round, so the one for the drain may read a hair under its deadline.
+ const EARLY: f64 = 1e-6;
+@@ -203,6 +216,14 @@ impl Mailbox {
+                 return;
+             }
+             let first = inbox.pieces.is_empty();
++            #[cfg(feature = "probe")]
++            if matches!(piece, Piece::Text(_)) {
++                let at = crate::probe_abs();
++                crate::chat_probe::with(|p| {
++                    p.arrived.push(at);
++                    p.pieces += 1;
++                });
++            }
+             inbox.pieces.push(piece);
+             first && inbox.waking
+         };
+@@ -352,6 +373,13 @@ impl Chat {
+ 
+     /// Aborts the reply streaming now, if any: its task, and any piece it sent or sends.
+     fn abort(&mut self, tx: &mut Tx) {
++        #[cfg(feature = "probe")]
++        {
++            crate::chat_probe::cancel();
++            if self.task.is_some() {
++                crate::chat_probe::report("aborted");
++            }
++        }
+         // The generation first: the aborted task's guard ([`Unsettled`]) pushes as it's dropped on
+         // the runtime's thread, maybe before `abort` returns, and that piece must be stale.
+         if let Some(mailbox) = &self.mailbox {
+@@ -387,6 +415,15 @@ pub(crate) fn ask_ai(s: &mut State, tx: &mut Tx) {
+ /// Rune hides the chrome from VoiceOver too (`the_book_under_the_chat_is_out_of_reach`). It's
+ /// here in case a later Rune or a non-modal panel lets it through.
+ pub(crate) fn ask_about(s: &mut State, selected: Option<&str>, tx: &mut Tx) {
++    #[cfg(feature = "probe")]
++    {
++        let at = crate::probe_abs();
++        eprintln!("[PROBE] chat-ask abs={at:.3} clock {:.4} sel_len {:?} open {}", tx.clock(), selected.map(|t| t.chars().count()), s.chat.open);
++        crate::chat_probe::with(|p| {
++            p.asked = Some(at);
++            p.panel_views = 0;
++        });
++    }
+     s.toc_open = false;
+     crate::panel::close(s, tx);
+     let message = selected.and_then(|selected| passage_message(s, selected));
+@@ -406,6 +443,13 @@ pub(crate) fn ask_about(s: &mut State, selected: Option<&str>, tx: &mut Tx) {
+         // The composer takes the focus (on the Mac) once the answer shows it ([`take_key`]).
+         s.chat.key = None;
+         check_key(s);
++        #[cfg(feature = "probe")]
++        for i in 0..crate::chat_probe::seed() {
++            s.chat.conversation.ask(&format!("Question {i}: what does this passage mean for the story?"));
++            s.chat.conversation.settle(Ok(Reply {
++                text: crate::chat_probe::seed_reply(i),
++            }));
++        }
+     }
+     if let Some(message) = message {
+         deliver(s, message, tx);
+@@ -553,9 +597,16 @@ fn send(s: &mut State, tx: &mut Tx) {
+ /// `text` becomes the chat's next message, and its reply starts streaming. False (and nothing
+ /// sent) when it's blank or a reply streams.
+ fn send_text(s: &mut State, text: &str, tx: &mut Tx) -> bool {
++    #[cfg(feature = "probe")]
++    let probe_send = crate::probe_abs();
+     if !s.chat.conversation.ask(text) {
+         return false;
+     }
++    #[cfg(feature = "probe")]
++    {
++        eprintln!("[PROBE] chat-send abs={probe_send:.3} clock {:.4} first {} len {}", tx.clock(), s.chat.runtime.is_none(), text.chars().count());
++        crate::chat_probe::with(|p| p.streaming = true);
++    }
+     // Once: the reply's words aren't announced as they stream, only once it settles ([`poll`]).
+     tx.announce("Thinking…", LiveRegion::Polite);
+     let history = s.chat.conversation.messages().to_vec();
+@@ -570,7 +621,12 @@ fn send_text(s: &mut State, text: &str, tx: &mut Tx) -> bool {
+         return true;
+     };
+     if chat.runtime.is_none() {
+-        match ChatRuntime::start() {
++        #[cfg(feature = "probe")]
++        let built = crate::probe_abs();
++        let started = ChatRuntime::start();
++        #[cfg(feature = "probe")]
++        eprintln!("[PROBE] chat-runtime-build abs={built:.3} us={:.0}", (crate::probe_abs() - built) * 1000.0);
++        match started {
+             Ok(runtime) => chat.runtime = Some(runtime),
+             Err(e) => {
+                 // The OS's reason, never anything of the chat.
+@@ -588,6 +644,12 @@ fn send_text(s: &mut State, text: &str, tx: &mut Tx) -> bool {
+     chat.task = Some(handle.spawn(async move {
+         #[cfg(feature = "testing")]
+         let _alive = alive;
++        #[cfg(feature = "probe")]
++        eprintln!(
++            "[PROBE] chat-task-poll abs={:.3} thread {:?}",
++            crate::probe_abs(),
++            std::thread::current().name()
++        );
+         let mut unsettled = Unsettled {
+             mailbox: Some(mailbox.clone()),
+             generation,
+@@ -759,7 +821,12 @@ async fn reply(
+     };
+     // Blocks the runtime's thread while the keychain answers (it may show a prompt): an abort
+     // meanwhile lands only once this returns, at the stream's first wait.
+-    let provider = match providers(store.as_ref(), model) {
++    #[cfg(feature = "probe")]
++    let probe_key = crate::probe_abs();
++    let provided = providers(store.as_ref(), model);
++    #[cfg(feature = "probe")]
++    eprintln!("[PROBE] chat-provider abs={probe_key:.3} us={:.0}", (crate::probe_abs() - probe_key) * 1000.0);
++    let provider = match provided {
+         Ok(Some(provider)) => provider,
+         Ok(None) => return Piece::Failed(missing_key(model)),
+         Err(e) => {
+@@ -822,7 +889,7 @@ fn drain(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
+             }
+             return false;
+         }
+-        let next = chat.last_drain + DRAIN_EVERY;
++        let next = chat.last_drain + drain_every();
+         if clock + EARLY < next {
+             // Too soon after the last drain: its wake drains it, and nothing wakes the app before.
+             inbox.waking = false;
+@@ -837,9 +904,22 @@ fn drain(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
+         // means it's slow: the next piece wakes the app again.
+         let fast = chat.due.is_some();
+         inbox.waking = !fast;
+-        chat.due = fast.then_some(clock + DRAIN_EVERY);
++        chat.due = fast.then_some(clock + drain_every());
++        #[cfg(feature = "probe")]
++        crate::chat_probe::with(|p| {
++            let arrived = std::mem::take(&mut p.arrived);
++            p.drained.extend(arrived);
++            p.drains += 1;
++        });
+         std::mem::take(&mut inbox.pieces)
+     };
++    #[cfg(feature = "probe")]
++    {
++        let gap = (clock - chat.last_drain) * 1000.0;
++        if gap.is_finite() && gap < 1000.0 {
++            crate::chat_probe::with(|p| p.drain_gaps.push(gap));
++        }
++    }
+     chat.last_drain = clock;
+     if let Some(due) = chat.due {
+         tx.wake_at_key(CHAT_DRAIN, due);
+@@ -859,6 +939,8 @@ fn drain(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
+             }
+         }
+     }
++    #[cfg(feature = "probe")]
++    let probe_settled = chat.task.is_none() && crate::chat_probe::with(|p| p.streaming);
+     if chat.task.is_none() {
+         // Settled: nothing more is coming.
+         if chat.due.take().is_some() {
+@@ -867,6 +949,22 @@ fn drain(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
+         mailbox.lock().waking = true;
+     }
+     announce_settled(&chat.conversation, &before.1, tx);
++    #[cfg(feature = "probe")]
++    if probe_settled {
++        eprintln!(
++            "[PROBE] chat-settled abs={:.3} clock {:.4} status {}",
++            crate::probe_abs(),
++            clock,
++            match chat.conversation.status() {
++                Status::Idle => "idle",
++                Status::Failed(_) => "failed",
++                _ => "busy",
++            }
++        );
++        crate::chat_probe::with(|p| p.streaming = false);
++        // The report waits for the view run that draws the last pieces.
++        PROBE_REPORT.store(true, std::sync::atomic::Ordering::Relaxed);
++    }
+     (chat.conversation.messages().len(), chat.conversation.status()) != (before.0, &before.1)
+ }
+ 
+@@ -931,7 +1029,67 @@ pub(crate) fn ask_ai_button(s: &State) -> El {
+ /// it closes the panel, and reaches nothing under it), and the panel at the trailing edge,
+ /// [`PANEL_WIDTH`] wide or the window's whole width when it's narrow, inside the safe area and
+ /// above the software keyboard. It's a modal: it holds the focus and the keys, and Escape closes it.
++/// [PROBE] slice 11: a settle's report waits for the view run that draws its last pieces.
++#[cfg(feature = "probe")]
++static PROBE_REPORT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
++
+ pub(crate) fn panel(s: &State, cx: &mut Cx<State>, layer: &mut Vec<El>) {
++    #[cfg(feature = "probe")]
++    let start = crate::probe_abs();
++    panel_body(s, cx, layer);
++    #[cfg(feature = "probe")]
++    probe_view(s, start);
++}
++
++/// [PROBE] slice 11: what this view run drew of the chat.
++#[cfg(feature = "probe")]
++fn probe_view(s: &State, start: f64) {
++    if !s.chat.open {
++        return;
++    }
++    let now = crate::probe_abs();
++    let messages = s.chat.conversation.messages().len();
++    let status = match s.chat.conversation.status() {
++        Status::Idle => "idle",
++        Status::Thinking => "thinking",
++        Status::Replying(_) => "replying",
++        Status::Failed(_) => "failed",
++    };
++    let draft = s.chat.draft.text.chars().count();
++    let key = key_status(&s.chat);
++    let report = crate::chat_probe::with(|p| {
++        if !p.drained.is_empty() {
++            for a in std::mem::take(&mut p.drained) {
++                p.latency.push(now - a);
++            }
++            p.draws.push(now);
++            p.cycle_drew = true;
++            p.panel_us.push((now - start) * 1000.0);
++        }
++        if let Some(asked) = p.asked {
++            p.panel_views += 1;
++            eprintln!(
++                "[PROBE] chat-panel-view abs={now:.3} since_ask {:.1} ms build_us {:.0} messages {messages} status {status} key {key:?}",
++                now - asked,
++                (now - start) * 1000.0
++            );
++            if messages > 0 || p.panel_views >= 8 {
++                p.asked = None;
++            }
++        }
++        if draft != p.draft_len {
++            p.draft_len = draft;
++            eprintln!("[PROBE] chat-draft-view len {draft} abs={now:.3} build_us {:.0}", (now - start) * 1000.0);
++        }
++        p.drained.is_empty() && PROBE_REPORT.swap(false, std::sync::atomic::Ordering::Relaxed)
++    });
++    if report {
++        eprintln!("[PROBE] chat-last-draw abs={now:.3} status {status} messages {messages}");
++        crate::chat_probe::report("settled");
++    }
++}
++
++fn panel_body(s: &State, cx: &mut Cx<State>, layer: &mut Vec<El>) {
+     if !s.chat.open {
+         return;
+     }
+diff --git a/crates/ook-ui/src/chat_probe.rs b/crates/ook-ui/src/chat_probe.rs
+new file mode 100644
+index 0000000..f35411c
+--- /dev/null
++++ b/crates/ook-ui/src/chat_probe.rs
+@@ -0,0 +1,300 @@
++//! [PROBE] slice 11 (#271): scripted chat replies on the device, and the chat's timings. Only
++//! with the `probe` feature (`docs/agents/probe-slice11.patch`); never in a user's build.
++//!
++//! `OOK_PROBE_CHAT=<kind>,<pieces/s>[,<secs>[,<hold ms>]]` swaps the app's providers for a
++//! scripted one and its secret store for an in-memory one holding a made-up key (`sk-test`), so
++//! a reply never goes near the network or the keychain:
++//! - `md`: the long Markdown reply (`openai/markdown.sse`, ~3,800 words with a table and a code
++//!   fence near its end), re-cut into one piece per word;
++//! - `long`: the same words, cycled to `<pieces/s> × <secs>` pieces (a 60 s reply);
++//! - `fail`: `md` whose body ends with an I/O error after 200 pieces (a dropped connection).
++//!
++//! A releaser thread lets the stream read one piece every 1/rate s (on an absolute schedule),
++//! after `<hold ms>` (the "Thinking…" row). `OOK_PROBE_CHAT_NOKEY=1` leaves the store empty (the
++//! missing-key note). `OOK_PROBE_CHAT_SEED=n` fills an opened chat with n settled exchanges (a
++//! long chat for the keystroke and scrolling rows). Without `OOK_PROBE_CHAT` the store is the
++//! counting one in `ook-ios`, which never reaches the keychain.
++
++use std::sync::atomic::{AtomicU64, Ordering};
++use std::sync::{Arc, Mutex};
++use std::time::{Duration, Instant};
++
++use ook_ai::scripted::Script;
++use ook_core::ai::Provider;
++use ook_core::secrets::{Memory, SecretStore, api_key};
++
++use crate::chat::Providers;
++
++const MARKDOWN: &str = include_str!("../../ook-ai/tests/transcripts/openai/markdown.sse");
++
++/// The plan from `OOK_PROBE_CHAT`.
++#[derive(Clone, Debug)]
++pub struct Plan {
++    kind: String,
++    rate: f64,
++    secs: f64,
++    hold_ms: u64,
++}
++
++pub fn plan() -> Option<Plan> {
++    let raw = std::env::var("OOK_PROBE_CHAT").ok()?;
++    let mut parts = raw.split(',');
++    let kind = parts.next()?.to_owned();
++    let rate = parts.next().and_then(|r| r.parse().ok()).unwrap_or(200.0);
++    let secs = parts.next().and_then(|r| r.parse().ok()).unwrap_or(60.0);
++    let hold_ms = parts.next().and_then(|r| r.parse().ok()).unwrap_or(0);
++    let plan = Plan { kind, rate, secs, hold_ms };
++    eprintln!("[PROBE] chat-plan {plan:?}");
++    Some(plan)
++}
++
++/// The in-memory store with the made-up key (none with `OOK_PROBE_CHAT_NOKEY`).
++pub fn store() -> crate::Secrets {
++    let memory = Memory::default();
++    if std::env::var_os("OOK_PROBE_CHAT_NOKEY").is_none() {
++        for provider in [Provider::OpenAi, Provider::Gemini] {
++            let _ = api_key::save(&memory, provider, "sk-test");
++        }
++    }
++    Arc::new(memory)
++}
++
++/// The word pieces of the long Markdown reply, as escaped JSON string content.
++fn words() -> Vec<String> {
++    let mut pieces = Vec::new();
++    for line in MARKDOWN.lines() {
++        let Some(start) = line.find("\"content\": \"") else { continue };
++        let rest = &line[start + 12..];
++        let Some(end) = rest.rfind("\"}, \"finish_reason\"") else { continue };
++        let content = &rest[..end];
++        for piece in content.split_inclusive(' ') {
++            if !piece.is_empty() {
++                pieces.push(piece.to_owned());
++            }
++        }
++    }
++    pieces
++}
++
++fn event(content: &str) -> Vec<u8> {
++    format!("data: {{\"choices\": [{{\"index\": 0, \"delta\": {{\"content\": \"{content}\"}}, \"finish_reason\": null}}]}}\n\n")
++        .into_bytes()
++}
++
++fn script(plan: &Plan) -> Script {
++    let words = words();
++    let n = match plan.kind.as_str() {
++        "long" => (plan.rate * plan.secs).round() as usize,
++        _ => words.len(),
++    };
++    let mut chunks: Vec<Vec<u8>> = Vec::with_capacity(n + 3);
++    chunks.push(b"data: {\"choices\": [{\"index\": 0, \"delta\": {\"role\": \"assistant\", \"content\": \"\"}, \"finish_reason\": null}]}\n\n".to_vec());
++    chunks.extend(words.iter().cycle().take(n).map(|w| event(w)));
++    chunks.push(b"data: {\"choices\": [{\"index\": 0, \"delta\": {}, \"finish_reason\": \"stop\"}]}\n\n".to_vec());
++    chunks.push(b"data: [DONE]\n\n".to_vec());
++    let script = Script::new(Provider::OpenAi, chunks);
++    if plan.kind == "fail" { script.fail_after(201) } else { script }
++}
++
++/// Bumped by Stop, Reset and close: a releaser from before stops releasing.
++pub static GENERATION: AtomicU64 = AtomicU64::new(0);
++
++pub fn cancel() {
++    GENERATION.fetch_add(1, Ordering::SeqCst);
++}
++
++/// The scripted providers: a fresh script per reply, released by its own thread.
++pub fn providers(plan: Plan) -> Providers {
++    Arc::new(move |store: &dyn SecretStore, model| {
++        if api_key::get(store, model.provider)?.is_none() {
++            return Ok(None);
++        }
++        let script = script(&plan);
++        let releaser = script.clone();
++        let pieces = script.len();
++        let generation = GENERATION.load(Ordering::SeqCst);
++        let (rate, hold) = (plan.rate, plan.hold_ms);
++        std::thread::Builder::new()
++            .name("ook-probe-release".into())
++            .spawn(move || {
++                // The role chunk at once, then a piece every 1/rate s after the hold.
++                releaser.release(1);
++                std::thread::sleep(Duration::from_millis(hold));
++                let t0 = Instant::now();
++                eprintln!("[PROBE] chat-release-start abs={:.3} pieces {pieces} rate {rate}", crate::probe_abs());
++                for i in 1..=pieces {
++                    if GENERATION.load(Ordering::SeqCst) != generation {
++                        eprintln!("[PROBE] chat-release-cancelled at {i} abs={:.3}", crate::probe_abs());
++                        return;
++                    }
++                    let due = t0 + Duration::from_secs_f64((i - 1) as f64 / rate);
++                    if let Some(wait) = due.checked_duration_since(Instant::now()) {
++                        std::thread::sleep(wait);
++                    }
++                    releaser.release(1);
++                }
++                releaser.release(1);
++                eprintln!("[PROBE] chat-release-end abs={:.3}", crate::probe_abs());
++            })
++            .expect("the probe's releaser");
++        Ok(Some(script.provider()))
++    })
++}
++
++/// The settled exchanges `OOK_PROBE_CHAT_SEED` asks for.
++pub fn seed() -> usize {
++    std::env::var("OOK_PROBE_CHAT_SEED").ok().and_then(|n| n.parse().ok()).unwrap_or(0)
++}
++
++/// A reply of the seed: a few paragraphs of the Markdown reply's words, unescaped roughly.
++pub fn seed_reply(i: usize) -> String {
++    let words = words();
++    let start = (i * 97) % (words.len() - 120);
++    words[start..start + 120].concat().replace("\\n", "\n").replace("\\\"", "\"")
++}
++
++/// What the chat's timings gather between a send and its settle.
++#[derive(Default)]
++pub struct Stats {
++    /// Pieces in the inbox (arrival abs), not yet drained.
++    pub arrived: Vec<f64>,
++    /// Pieces drained, waiting for the view run that draws them.
++    pub drained: Vec<f64>,
++    /// Piece → view run latency (ms).
++    pub latency: Vec<f64>,
++    /// View runs that drew new pieces (abs).
++    pub draws: Vec<f64>,
++    /// The chat panel's own view build (µs) per view run while streaming.
++    pub panel_us: Vec<f64>,
++    pub pieces: usize,
++    pub drains: usize,
++    /// Ask AI's press, waiting for the first view runs of the panel.
++    pub asked: Option<f64>,
++    pub panel_views: u32,
++    pub draft_len: usize,
++    pub streaming: bool,
++    /// Frame-clock gaps between drains while streaming (ms).
++    pub drain_gaps: Vec<f64>,
++    /// Per frame (poll to poll) while streaming: (abs, main-thread CPU ms, frame-clock gap ms,
++    /// whether it drew pieces).
++    pub cycles: Vec<(f64, f64, f64, bool)>,
++    /// The last poll: (abs, thread CPU ms, frame clock s); the current cycle drew pieces.
++    pub last_poll: Option<(f64, f64, f64)>,
++    pub cycle_drew: bool,
++}
++
++fn thread_cpu_ms() -> f64 {
++    let mut ts = libc_timespec { tv_sec: 0, tv_nsec: 0 };
++    // CLOCK_THREAD_CPUTIME_ID is 16 on Darwin.
++    unsafe { clock_gettime(16, &mut ts) };
++    ts.tv_sec as f64 * 1000.0 + ts.tv_nsec as f64 / 1e6
++}
++
++#[repr(C)]
++struct libc_timespec {
++    tv_sec: i64,
++    tv_nsec: i64,
++}
++
++unsafe extern "C" {
++    fn clock_gettime(clock: u32, ts: *mut libc_timespec) -> i32;
++}
++
++/// Each `poll` (once a frame): the main thread's CPU since the last, while a reply streams.
++pub fn poll_tick(clock: f64) {
++    let now = crate::probe_abs();
++    let cpu = thread_cpu_ms();
++    with(|p| {
++        if let Some((_, last_cpu, last_clock)) = p.last_poll
++            && (p.streaming || !p.drained.is_empty() || p.cycle_drew)
++        {
++            p.cycles.push((now, cpu - last_cpu, (clock - last_clock) * 1000.0, p.cycle_drew));
++        }
++        p.last_poll = Some((now, cpu, clock));
++        p.cycle_drew = false;
++    });
++}
++
++pub static STATS: Mutex<Option<Stats>> = Mutex::new(None);
++
++pub fn with<T>(f: impl FnOnce(&mut Stats) -> T) -> T {
++    let mut guard = STATS.lock().unwrap_or_else(|e| e.into_inner());
++    f(guard.get_or_insert_with(Stats::default))
++}
++
++fn pct(v: &mut [f64], p: f64) -> f64 {
++    if v.is_empty() {
++        return f64::NAN;
++    }
++    v.sort_by(|a, b| a.total_cmp(b));
++    v[((v.len() as f64 - 1.0) * p).round() as usize]
++}
++
++/// Prints the reply's numbers as it settles, and starts afresh.
++pub fn report(how: &str) {
++    with(|s| {
++        let n = s.latency.len();
++        let mut lat = std::mem::take(&mut s.latency);
++        let mut panel = std::mem::take(&mut s.panel_us);
++        let draws = std::mem::take(&mut s.draws);
++        let (p50, p95, max) = (pct(&mut lat, 0.5), pct(&mut lat, 0.95), pct(&mut lat, 1.0));
++        let (b50, b95, bmax) = (pct(&mut panel, 0.5), pct(&mut panel, 0.95), pct(&mut panel, 1.0));
++        // View runs that drew pieces, per 1 s window from the first.
++        let mut windows: Vec<u32> = Vec::new();
++        if let Some(&first) = draws.first() {
++            for d in &draws {
++                let w = ((d - first) / 1000.0) as usize;
++                if windows.len() <= w {
++                    windows.resize(w + 1, 0);
++                }
++                windows[w] += 1;
++            }
++        }
++        let full = if windows.len() > 1 { &windows[..windows.len() - 1] } else { &windows[..] };
++        let wmax = full.iter().max().copied().unwrap_or(0);
++        let wmin = full.iter().min().copied().unwrap_or(0);
++        let span = draws.last().zip(draws.first()).map_or(0.0, |(l, f)| l - f);
++        eprintln!(
++            "[PROBE] chat-report {how} abs={:.3} pieces {} drains {} draws {} over {:.0} ms; piece->view ms n {n} p50 {p50:.1} p95 {p95:.1} max {max:.1}; panel view us p50 {b50:.0} p95 {b95:.0} max {bmax:.0}; draws/1s full windows {} max {wmax} min {wmin} mean {:.1}",
++            crate::probe_abs(), s.pieces, s.drains, draws.len(), span, full.len(),
++            if span > 0.0 { (draws.len() as f64 - 1.0) / (span / 1000.0) } else { 0.0 },
++        );
++        eprintln!("[PROBE] chat-windows {windows:?}");
++        for chunk in draws.chunks(150) {
++            let list: Vec<String> = chunk.iter().map(|d| format!("{d:.1}")).collect();
++            eprintln!("[PROBE] chat-draws [{}]", list.join(" "));
++        }
++        let mut gaps: std::collections::BTreeMap<i64, u32> = std::collections::BTreeMap::new();
++        for g in std::mem::take(&mut s.drain_gaps) {
++            *gaps.entry((g * 10.0).round() as i64).or_default() += 1;
++        }
++        eprintln!("[PROBE] chat-drain-gaps (frame clock, 0.1 ms) {gaps:?}");
++        let cycles = std::mem::take(&mut s.cycles);
++        let mut drew: Vec<f64> = cycles.iter().filter(|c| c.3).map(|c| c.1).collect();
++        let mut idle: Vec<f64> = cycles.iter().filter(|c| !c.3).map(|c| c.1).collect();
++        let span = cycles.last().zip(cycles.first()).map_or(0.0, |(l, f)| l.0 - f.0);
++        let (d50, d95, dmax) = (pct(&mut drew, 0.5), pct(&mut drew, 0.95), pct(&mut drew, 1.0));
++        let (i50, i95, imax) = (pct(&mut idle, 0.5), pct(&mut idle, 0.95), pct(&mut idle, 1.0));
++        eprintln!(
++            "[PROBE] chat-frames polls {} over {span:.0} ms = {:.1}/s; drew {} cpu ms p50 {d50:.2} p95 {d95:.2} max {dmax:.2}; others {} cpu ms p50 {i50:.2} p95 {i95:.2} max {imax:.2}",
++            cycles.len(),
++            if span > 0.0 { cycles.len() as f64 / (span / 1000.0) } else { 0.0 },
++            drew.len(),
++            idle.len()
++        );
++        let mut per_s: Vec<u32> = Vec::new();
++        if let Some(first) = cycles.first().map(|c| c.0) {
++            for c in &cycles {
++                let w = ((c.0 - first) / 1000.0) as usize;
++                if per_s.len() <= w { per_s.resize(w + 1, 0); }
++                per_s[w] += 1;
++            }
++        }
++        eprintln!("[PROBE] chat-polls-per-s {per_s:?}");
++        s.pieces = 0;
++        s.drains = 0;
++        s.arrived.clear();
++        s.drained.clear();
++        s.streaming = false;
++    });
++}
+diff --git a/crates/ook-ui/src/lib.rs b/crates/ook-ui/src/lib.rs
+index 1cc21e8..e4b7b2c 100644
+--- a/crates/ook-ui/src/lib.rs
++++ b/crates/ook-ui/src/lib.rs
+@@ -45,6 +45,8 @@ use rune_kit::{ControlSize, IconButton, IconButtonVariant, Kit, Placement, Popov
+ mod ai_settings;
+ mod book;
+ mod chat;
++#[cfg(feature = "probe")]
++pub mod chat_probe;
+ mod covers;
+ mod gate;
+ mod gesture;
+@@ -705,6 +707,8 @@ const RESIZE_SETTLED: WakeKey = WakeKey::new(1);
+ const OPENING_SLOW: WakeKey = WakeKey::new(3);
+ 
+ fn poll(s: &mut State, clock: f64, tx: &mut rune::Tx) -> bool {
++    #[cfg(feature = "probe")]
++    chat_probe::poll_tick(clock);
+     // **No headless test can observe this.** A test could set `frame_autosave`, but there is no
+     // NSWindow, so `remember_frame` never returns true there, and `rune-mac` has no seam to see
+     // the call or its result (and #102 keeps headless tests off AppKit). Covered by hand: #105's
+diff --git a/crates/ook-ui/src/library.rs b/crates/ook-ui/src/library.rs
+index 386b989..7255abc 100644
+--- a/crates/ook-ui/src/library.rs
++++ b/crates/ook-ui/src/library.rs
+@@ -236,6 +236,23 @@ pub(crate) fn open_store(s: &mut State) {
+         save_settings(s);
+         eprintln!("[PROBE] settings reset to {:?}", s.settings);
+     }
++    // [PROBE] slice 11 (#271): give the first book titled `OOK_PROBE_BOOK_TEMPLATE` its own
++    // template, through the app's own save, for the walk. Prints the id only.
++    if let Ok(title) = std::env::var("OOK_PROBE_BOOK_TEMPLATE")
++        && let Shelf::Open { library, .. } = &s.shelf
++    {
++        let id = library.list().ok().and_then(|books| books.iter().find(|b| b.title == title).map(|b| b.id));
++        match id {
++            Some(id) => {
++                let r = library.save_prompt_template(
++                    ook_core::library::PromptTemplateScope::Book(id),
++                    "Explain this passage from {title} by {author} ({chapter}) in plain English:\n\n{selection}",
++                );
++                eprintln!("[PROBE] book template set for id {id}: {r:?}");
++            }
++            None => eprintln!("[PROBE] book template: no such title"),
++        }
++    }
+ }
+ 
+ /// The library's database, while it's open.

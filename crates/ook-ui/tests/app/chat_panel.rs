@@ -1029,6 +1029,72 @@ fn snap_chat_panel_markdown() {
     }
 }
 
+/// The walk's PNGs (#271): the panel in each state (empty, streaming, settled, failed, missing
+/// key), wide (800×600 at 2×) and narrow (390×844 at 3×), in each theme, from the long Markdown
+/// reply. By hand: `OOK_CHAT_SNAPS=DIR cargo test -p ook-ui --test app -- --ignored chat_panel::snap`.
+#[test]
+#[ignore = "writes PNGs for the walk, by hand"]
+fn snap_chat_panel_states() {
+    const MARKDOWN_SSE: &[u8] = include_bytes!("../../../ook-ai/tests/transcripts/openai/markdown.sse");
+    let dir = std::path::PathBuf::from(std::env::var("OOK_CHAT_SNAPS").expect("set OOK_CHAT_SNAPS to a folder"));
+    for theme in Theme::ALL {
+        for (size, phone) in [("wide", false), ("narrow", true)] {
+            for state in ["empty", "streaming", "settled", "failed", "missing-key"] {
+                let script = match state {
+                    "failed" => Script::events(Provider::OpenAi, MARKDOWN_SSE).fail_after(150),
+                    _ => Script::events(Provider::OpenAi, MARKDOWN_SSE),
+                };
+                let store: ook_ui::Secrets = if state == "missing-key" {
+                    std::sync::Arc::new(ook_core::secrets::Memory::default())
+                } else {
+                    keyed()
+                };
+                let mut rt = if phone {
+                    phone_with(store, [script.clone()])
+                } else {
+                    mac_with(store, [script.clone()])
+                };
+                testing::choose_theme(&mut rt, theme);
+                settle(&mut rt);
+                open_chat(&mut rt);
+                match state {
+                    "streaming" => {
+                        ask(&mut rt, "Explain this passage");
+                        script.release(200);
+                        testing::take_reply(&mut rt, &script);
+                        blur(&mut rt);
+                    }
+                    "settled" => {
+                        ask(&mut rt, "Explain this passage");
+                        script.release_all();
+                        testing::take_reply(&mut rt, &script);
+                        blur(&mut rt);
+                        run_out(&mut rt);
+                    }
+                    "failed" => {
+                        ask(&mut rt, "Explain this passage");
+                        script.release_all();
+                        testing::wait_no_reply(&rt);
+                        blur(&mut rt);
+                        run_out(&mut rt);
+                    }
+                    _ => run_out(&mut rt),
+                }
+                let (width, rgba) = capture(&mut rt, "book");
+                let height = rgba.len() / 4 / width;
+                ook_testkit::Image::new(width as u32, height as u32, rgba)
+                    .write_png(&dir.join(format!("state-{state}-{size}-{}.png", ook_core::Choice::slug(theme))))
+                    .expect("the PNG is written");
+                if state == "streaming" {
+                    // Let the reply end before the runtime goes.
+                    script.release_all();
+                    testing::wait_no_reply(&rt);
+                }
+            }
+        }
+    }
+}
+
 /// Every node under the one keyed `key`, depth first: (role, name, [x, y, w, h]).
 fn boxes_in(rt: &Rt, key: &str) -> Vec<(String, String, [f64; 4])> {
     fn walk(v: &serde_json::Value, out: &mut Vec<(String, String, [f64; 4])>) {
