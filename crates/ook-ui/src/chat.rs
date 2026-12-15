@@ -28,7 +28,8 @@
 //! - **Links** (#270): only what `ook_ai::links::safe_href` allows is a link (`http`, `https`,
 //!   `mailto`; an e-mail autolink as `mailto:`), and it opens through it ([`open_link`]); any other
 //!   draws as its text (`link_targets`). Rune's own Open Link / Copy Link menu stays: its Open Link
-//!   runs the same handler.
+//!   runs the same handler. A reply still streaming, or kept cut off (Stop, an error after text),
+//!   has no links at all: its last address may be half of one ([`bubble`]).
 //! - **The reader's own type** (decision 13 on #264): messages and the composer are set in the
 //!   reading settings' family, size and line spacing, the page's ([`reading_type`]); headings
 //!   scale from that size, and code stays monospace at 0.9 × it. The chrome (the title, Close,
@@ -984,7 +985,9 @@ pub(crate) fn panel(s: &State, cx: &mut Cx<State>, layer: &mut Vec<El>) {
             format!("chat-message-{i}"),
             message.role(),
             message.text(),
-            false,
+            Drawn::Settled {
+                cut: chat.conversation.is_partial(i),
+            },
             &style,
             theme,
         ));
@@ -999,7 +1002,7 @@ pub(crate) fn panel(s: &State, cx: &mut Cx<State>, layer: &mut Vec<El>) {
                 "chat-reply".to_owned(),
                 Role::Assistant,
                 reply,
-                true,
+                Drawn::Streaming,
                 &style,
                 theme,
             ));
@@ -1314,10 +1317,28 @@ fn note(key: &'static str, words: &'static str, theme: Theme) -> El {
         .color(quiet(theme))
 }
 
+/// How far a message's text has come, which decides whether its links are links (#270).
+#[derive(Clone, Copy)]
+enum Drawn {
+    /// The reply still coming in.
+    Streaming,
+    /// A message in the list: `cut` for a reply kept cut off (Stop, or a failure after text).
+    Settled { cut: bool },
+}
+
 /// One message as Markdown: the reader's on a quiet fill, the model's on the paper. A group named
-/// for whose it is. `streaming` while the reply is still coming: no motion and no reveal, so it
-/// draws only on the drains (decision 4). Images draw as their alt text, never fetched.
-fn bubble(key: String, role: Role, body: &str, streaming: bool, style: &MarkdownStyle, theme: Theme) -> El {
+/// for whose it is. While the reply is still coming ([`Drawn::Streaming`]): no motion and no
+/// reveal, so it draws only on the drains (decision 4). Images draw as their alt text, never
+/// fetched.
+///
+/// Links are links only in a whole message: Rune links an address as it stands, so a reply still
+/// streaming, or one cut off, may end in half of one (`https://exa` for `https://example.com`, a
+/// different host). Those draw every link as its text, a whole one above the cut too, since the
+/// text can't tell which is whole; a streaming reply's links come once it ends. Settling redraws
+/// them: Rune doesn't memoise a block with links while `link_targets` is set.
+fn bubble(key: String, role: Role, body: &str, drawn: Drawn, style: &MarkdownStyle, theme: Theme) -> El {
+    let streaming = matches!(drawn, Drawn::Streaming);
+    let links = matches!(drawn, Drawn::Settled { cut: false });
     let markdown = Markdown::new(body)
         .key(format!("{key}-text"))
         .selectable(true)
@@ -1327,7 +1348,7 @@ fn bubble(key: String, role: Role, body: &str, streaming: bool, style: &Markdown
         .missing_image(MissingImage::AltText)
         .streaming(streaming)
         .streaming_motion(false)
-        .link_targets(|dest| safe_href(dest).is_some())
+        .link_targets(move |dest| links && safe_href(dest).is_some())
         .on_link_tx(open_link)
         .render(style);
     let bubble = col()

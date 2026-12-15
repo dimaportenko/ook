@@ -10,17 +10,23 @@ const SAFE_PREFIXES: [&str; 3] = ["http://", "https://", "mailto:"];
 /// What a reply's link to `dest` opens: `dest` with its scheme lowercased when it's `http://`,
 /// `https://` or `mailto:` in any case, `mailto:` + `dest` for a bare e-mail address (an e-mail
 /// autolink, `<me@example.com>`, which `rune_kit::Markdown` hands over without its `mailto:`),
-/// and `None` for anything else: other schemes, relative links, fragments. Surrounding spaces
-/// don't count.
+/// and `None` for anything else: other schemes, relative links, fragments, a scheme with no host
+/// or address after it, and anything with whitespace or a control character inside. Surrounding
+/// spaces don't count.
 pub fn safe_href(dest: &str) -> Option<String> {
     let dest = dest.trim();
     if is_email(dest) {
         return Some(format!("mailto:{dest}"));
     }
+    if dest.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return None;
+    }
     SAFE_PREFIXES.into_iter().find_map(|prefix| {
         let head = dest.get(..prefix.len())?;
-        head.eq_ignore_ascii_case(prefix)
-            .then(|| format!("{prefix}{}", &dest[prefix.len()..]))
+        let rest = &dest[prefix.len()..];
+        // A host (or an address, for `mailto:`) must follow the scheme.
+        let addressed = !rest.is_empty() && !rest.starts_with(['/', '?', '#']);
+        (head.eq_ignore_ascii_case(prefix) && addressed).then(|| format!("{prefix}{rest}"))
     })
 }
 
@@ -95,6 +101,13 @@ mod tests {
             "me@-x.example",
             "me@x..example",
             "a b@example.com",
+            "https://",
+            "http:///etc/passwd",
+            "https://?q",
+            "mailto:",
+            "https://a b.example",
+            "https://x.example/\u{0}",
+            "https://x.example/\nok",
         ] {
             assert_eq!(safe_href(dest), None, "{dest:?}");
         }

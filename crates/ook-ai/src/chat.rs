@@ -19,6 +19,9 @@ pub enum Status {
 pub struct Conversation {
     messages: Vec<Message>,
     status: Status,
+    /// The indices in `messages` of replies kept cut off: by Stop, or by a failure after some
+    /// text ([`Conversation::is_partial`]).
+    partials: Vec<usize>,
 }
 
 impl Conversation {
@@ -57,10 +60,7 @@ impl Conversation {
             _ => return,
         };
         self.status = Status::Idle;
-
-        if !text.is_empty() {
-            self.messages.push(Message::assistant(text));
-        }
+        self.keep_partial(text);
     }
 
     /// Ends the reply in progress with its outcome. A failure after some text (a dropped
@@ -79,9 +79,7 @@ impl Conversation {
                 Status::Idle
             }
             Err(error) => {
-                if !partial.is_empty() {
-                    self.messages.push(Message::assistant(partial));
-                }
+                self.keep_partial(partial);
                 Status::Failed(error.to_string())
             }
         };
@@ -99,10 +97,27 @@ impl Conversation {
             Status::Replying(text) => std::mem::take(text),
             _ => return,
         };
-        if !partial.is_empty() {
-            self.messages.push(Message::assistant(partial));
-        }
+        self.keep_partial(partial);
         self.status = Status::Failed(reason.into());
+    }
+
+    /// Keeps a reply cut off before its end as an assistant message, if any text came.
+    fn keep_partial(&mut self, text: String) {
+        if !text.is_empty() {
+            self.partials.push(self.messages.len());
+            self.messages.push(Message::assistant(text));
+        }
+    }
+
+    /// Whether message `i` is a reply cut off before its end ([`stop`], or [`settle`] and
+    /// [`fail`] after some text): its last words may be half a word, or half a link's address,
+    /// so `ook-ui` draws no links in it (#270).
+    ///
+    /// [`stop`]: Conversation::stop
+    /// [`settle`]: Conversation::settle
+    /// [`fail`]: Conversation::fail
+    pub fn is_partial(&self, i: usize) -> bool {
+        self.partials.contains(&i)
     }
 
     pub fn messages(&self) -> &[Message] {
@@ -266,6 +281,29 @@ mod tests {
         );
         assert_eq!(chat.status(), &Status::Idle);
         assert!(chat.ask("And the river?"), "a stopped chat accepts a new turn");
+    }
+
+    /// A reply kept cut off (Stop, an error after text, a failure that isn't the provider's) is
+    /// marked partial, so `ook-ui` draws no links in it (#270); a whole reply, and a question,
+    /// are not.
+    #[test]
+    fn only_a_cut_off_reply_is_partial() {
+        let mut chat = Conversation::default();
+        chat.ask("One?");
+        chat.append("Whole");
+        chat.settle(reply("Whole"));
+        chat.ask("Two?");
+        chat.append("See https://exa");
+        chat.stop();
+        chat.ask("Three?");
+        chat.append("Half");
+        chat.settle(Err(EMPTY));
+        chat.ask("Four?");
+        chat.append("Hal");
+        chat.fail("The reply stopped.");
+
+        let partial: Vec<bool> = (0..chat.messages().len()).map(|i| chat.is_partial(i)).collect();
+        assert_eq!(partial, [false, false, false, true, false, true, false, true]);
     }
 
     #[test]
