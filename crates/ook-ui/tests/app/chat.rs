@@ -63,11 +63,13 @@ pub(crate) fn plain() -> Script {
     Script::events(Provider::OpenAi, PLAIN)
 }
 
-/// Opens the chat with a click on Ask AI.
+/// Opens the chat with a click on Ask AI, and waits for the store's answer on the key (#269), so
+/// the conversation and the composer show (or the note does).
 pub(crate) fn open_chat(rt: &mut Rt) {
     let ask = centre_of(rt, "chrome-ask-ai");
     click(rt, ask);
     assert!(testing::chat_open(rt), "Ask AI opened the chat");
+    settle(rt);
 }
 
 /// Types `text` into the focused composer and presses Enter.
@@ -372,8 +374,9 @@ fn launch_starts_no_chat_runtime() {
     assert!(testing::chat_runtime_started(&rt), "the first message builds it");
 }
 
-/// The key is read when a message is sent, once, by the reply's task: not at launch, not when
-/// the book or the panel opens, not while typing (ADR-0007).
+/// The key is read off the UI thread when the panel opens (whether it's set: the note's, #269)
+/// and when a message is sent (by the reply's task), once each: not at launch, not when the book
+/// opens, not while typing (ADR-0007).
 #[test]
 fn the_key_is_read_when_sending() {
     let store = Arc::new(CountingStore::default());
@@ -386,17 +389,18 @@ fn the_key_is_read_when_sending() {
     }
     assert_eq!(calls(), 0, "the book opened without reading the store");
     open_chat(&mut rt);
+    assert_eq!(calls(), 1, "opening the panel asked whether the key is set");
     rt.key(KeyEvent {
         key: Key::Text("Which city?".to_owned()),
         mods: Mods::default(),
     });
     settle(&mut rt);
-    assert_eq!(calls(), 0, "opening the panel and typing read nothing");
+    assert_eq!(calls(), 1, "typing read nothing");
 
     press(&mut rt, Key::Enter);
     script.release_all();
     testing::take_reply(&mut rt, &script);
-    assert_eq!(calls(), 1, "sending read the key once");
+    assert_eq!(calls(), 2, "sending read the key once");
     assert_eq!(testing::chat_messages(&rt).len(), 2);
 }
 
@@ -462,16 +466,24 @@ fn the_book_under_the_chat_is_out_of_reach() {
     assert_eq!(rt.state.book().unwrap().current(), page, "a turn key turned the page");
 }
 
-/// A store whose reads wait until [`HeldStore::open`]: for "the key is still being read".
+/// A store whose next read, once [`HeldStore::hold`] arms it, waits until [`HeldStore::open`]:
+/// for "the key is still being read". Reads before it (the panel's check, #269) and after it
+/// don't wait.
 #[derive(Default)]
 struct HeldStore {
     inner: Memory,
-    /// Whether a read has started, and whether reads may finish.
-    state: std::sync::Mutex<(bool, bool)>,
+    /// Whether the held read has started, whether it may finish, and whether the next read is
+    /// held.
+    state: std::sync::Mutex<(bool, bool, bool)>,
     changed: std::sync::Condvar,
 }
 
 impl HeldStore {
+    /// Holds the next read.
+    fn hold(&self) {
+        self.state.lock().unwrap().2 = true;
+    }
+
     fn open(&self) {
         self.state.lock().unwrap().1 = true;
         self.changed.notify_all();
@@ -491,9 +503,13 @@ impl HeldStore {
 impl SecretStore for HeldStore {
     fn get(&self, name: &str) -> Result<Option<String>, SecretError> {
         let mut state = self.state.lock().unwrap();
-        state.0 = true;
-        self.changed.notify_all();
-        drop(self.changed.wait_while(state, |s| !s.1).unwrap());
+        if std::mem::take(&mut state.2) {
+            state.0 = true;
+            self.changed.notify_all();
+            drop(self.changed.wait_while(state, |s| !s.1).unwrap());
+        } else {
+            drop(state);
+        }
         self.inner.get(name)
     }
 
@@ -517,6 +533,7 @@ fn late_deltas_after_stop_are_dropped() {
     script.release_all();
     let mut rt = mac_with(store.clone(), [script.clone()]);
     open_chat(&mut rt);
+    store.hold();
     ask(&mut rt, "Which city?");
     // The reply's task is reading the key, where an abort can't stop it.
     store.wait_reading();
@@ -555,12 +572,15 @@ fn a_panicking_reply_settles_as_stopped() {
     assert_eq!(testing::chat_messages(&rt).len(), 2, "the next question was taken");
 }
 
-/// With no key for the chat model's provider (OpenAI's Luna, the default), the reply settles as
-/// the line saying to add one; the question stays.
+/// A key forgotten after the panel saw it (the note's check, #269) and before a send: the reply's
+/// task finds no key for the chat model's provider (OpenAI's Luna, the default), and the reply
+/// settles as the line saying to add one; the question stays.
 #[test]
 fn missing_key_settles_with_the_note() {
-    let mut rt = mac_with(Arc::new(Memory::default()), []);
+    let store = keyed();
+    let mut rt = mac_with(store.clone(), []);
     open_chat(&mut rt);
+    api_key::forget(store.as_ref(), Provider::OpenAi).expect("the memory store forgets");
     ask(&mut rt, "Which city?");
     testing::wait_no_reply(&rt);
     run_out(&mut rt);
@@ -633,11 +653,19 @@ fn ask_ai_drops_held_tap() {
 }
 
 /// The chat's `--snap`-style PNGs for the PR (#266): the panel with a replayed reply, wide and
-/// narrow. By hand: `OOK_CHAT_SNAPS=DIR cargo test -p ook-ui --test app -- --ignored chat::snap`.
+/// narrow; and the missing-key note in its place with no key (#269). By hand:
+/// `OOK_CHAT_SNAPS=DIR cargo test -p ook-ui --test app -- --ignored chat::snap`.
 #[test]
 #[ignore = "writes PNGs for the PR, by hand"]
 fn snap_chat_panel() {
     let dir = std::path::PathBuf::from(std::env::var("OOK_CHAT_SNAPS").expect("set OOK_CHAT_SNAPS to a folder"));
+    let write = |rt: &mut Rt, name: &str| {
+        let (width, rgba) = crate::theme::capture(rt, "book");
+        let height = rgba.len() / 4 / width;
+        ook_testkit::Image::new(width as u32, height as u32, rgba)
+            .write_png(&dir.join(format!("{name}.png")))
+            .expect("the PNG is written");
+    };
     for (name, phone) in [("chat-wide", false), ("chat-narrow", true)] {
         let script = plain();
         let mut rt = if phone {
@@ -645,18 +673,31 @@ fn snap_chat_panel() {
         } else {
             mac_with(keyed(), [script.clone()])
         };
-        let ask_ai = centre_of(&rt, "chrome-ask-ai");
-        click(&mut rt, ask_ai);
+        open_chat(&mut rt);
         let composer = centre_of(&rt, "chat-composer");
         click(&mut rt, composer);
         ask(&mut rt, "Which city?");
         script.release_all();
         testing::take_reply(&mut rt, &script);
         blur(&mut rt);
-        let (width, rgba) = crate::theme::capture(&mut rt, "book");
-        let height = rgba.len() / 4 / width;
-        ook_testkit::Image::new(width as u32, height as u32, rgba)
-            .write_png(&dir.join(format!("{name}.png")))
-            .expect("the PNG is written");
+        write(&mut rt, name);
     }
+    for (name, phone) in [("chat-key-note-wide", false), ("chat-key-note-narrow", true)] {
+        let store: Secrets = Arc::new(Memory::default());
+        let mut rt = if phone {
+            phone_with(store, [])
+        } else {
+            mac_with(store, [])
+        };
+        open_chat(&mut rt);
+        run_out(&mut rt);
+        write(&mut rt, name);
+    }
+    // The picker's listbox, grouped by provider.
+    let mut rt = mac_with(keyed(), []);
+    open_chat(&mut rt);
+    let picker = centre_of(&rt, "chat-model-trigger");
+    click(&mut rt, picker);
+    run_out(&mut rt);
+    write(&mut rt, "chat-picker-open");
 }

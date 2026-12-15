@@ -62,7 +62,7 @@ fn page(rt: &Rt) -> usize {
 
 /// What the screen reader was last asked to say, raw: Rune alternates a trailing zero-width space
 /// so the same words said again are a change, so a second announcement changes this.
-fn announced_raw(rt: &Rt) -> Option<String> {
+pub(crate) fn announced_raw(rt: &Rt) -> Option<String> {
     let tree = rt.accessibility_tree();
     tree.nodes
         .iter()
@@ -70,7 +70,7 @@ fn announced_raw(rt: &Rt) -> Option<String> {
         .and_then(|(_, n)| n.label().map(str::to_owned))
 }
 
-fn announced(rt: &Rt) -> Option<String> {
+pub(crate) fn announced(rt: &Rt) -> Option<String> {
     announced_raw(rt).map(|l| l.trim_end_matches('\u{200b}').to_owned())
 }
 

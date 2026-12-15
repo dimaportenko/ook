@@ -63,11 +63,20 @@ struct Answer {
     set: Result<bool, SecretError>,
 }
 
+/// The chat panel's answer on whether a provider's key is set (#269): the note's, never the key.
+pub(crate) struct ChatKey {
+    pub(crate) provider: Provider,
+    pub(crate) set: Result<bool, SecretError>,
+}
+
 /// The AI section's state, kept in `State` across screens: each provider's key row, in
-/// [`Provider::ALL`]'s order.
+/// [`Provider::ALL`]'s order, and the chat panel's check of its model's key.
 #[derive(Default)]
 pub(crate) struct Keys {
     rows: [KeyRow; Provider::ALL.len()],
+    /// The chat panel's store call (`chat::check_key`): kept here, beside the rows, so whatever
+    /// waits on the store's answers (`testing::settle`, `--snap --settle`) waits on it too.
+    pub(crate) chat: Latest<ChatKey>,
     /// Counts the calls' wakes, every row's, so `testing::settle` waits on the answers the app
     /// gets.
     #[cfg(feature = "testing")]
@@ -127,11 +136,12 @@ impl Keys {
         for row in &self.rows {
             row.call.set_waker(wake.clone());
         }
+        self.chat.set_waker(wake);
     }
 
     /// Whether any store call hasn't landed yet, or landed and `poll` hasn't taken it.
     pub(crate) fn busy(&self) -> bool {
-        self.rows.iter().any(|row| row.call.is_busy())
+        self.rows.iter().any(|row| row.call.is_busy()) || self.chat.is_busy()
     }
 
     /// Whether a store call is owed to the app: one that's landed and not taken, or one still
@@ -140,15 +150,21 @@ impl Keys {
     pub(crate) fn owed(&self, held: bool) -> bool {
         self.rows
             .iter()
-            .any(|row| row.call.is_busy() && !(held && row.call.is_pending()))
+            .map(|row| (row.call.is_busy(), row.call.is_pending()))
+            .chain([(self.chat.is_busy(), self.chat.is_pending())])
+            .any(|(busy, pending)| busy && !(held && pending))
     }
 
-    /// Which rows' answers have landed and `poll` hasn't taken them yet.
+    /// Which calls' answers have landed and `poll` hasn't taken them yet: each row's, then the
+    /// chat's.
     #[cfg(feature = "testing")]
-    pub(crate) fn untaken(&self) -> [bool; Provider::ALL.len()] {
-        self.rows
-            .each_ref()
-            .map(|row| row.call.is_busy() && !row.call.is_pending())
+    pub(crate) fn untaken(&self) -> [bool; Provider::ALL.len() + 1] {
+        let mut untaken = [false; Provider::ALL.len() + 1];
+        for (slot, row) in untaken.iter_mut().zip(&self.rows) {
+            *slot = row.call.is_busy() && !row.call.is_pending();
+        }
+        untaken[Provider::ALL.len()] = self.chat.is_busy() && !self.chat.is_pending();
+        untaken
     }
 
     #[cfg(feature = "testing")]

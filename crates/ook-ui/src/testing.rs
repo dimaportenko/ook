@@ -730,6 +730,14 @@ pub fn release_secrets(rt: &mut Runtime<State>) {
     }
 }
 
+/// Holds the store calls back again (see [`hold_secrets`]). Call it while none is running (after
+/// [`settle`]).
+pub fn hold_secrets_again(rt: &mut Runtime<State>) {
+    if let Some(gate) = &rt.state.services.secrets_hold {
+        gate.close();
+    }
+}
+
 /// OpenAI's key status in Settings › AI: `None` while it's blank, waiting for the store.
 pub fn key_status(rt: &Runtime<State>) -> Option<&'static str> {
     provider_key_status(rt, Provider::OpenAi)
