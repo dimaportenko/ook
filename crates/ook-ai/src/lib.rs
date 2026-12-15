@@ -8,12 +8,13 @@
 //! `ook_core::ai`, and the keys in `ook_core::secrets` (ADR-0007).
 //!
 //! Ported from ook-reader's `src/ai/{mod,sse,completions,gemini,prompt}.rs`, `src/ai_client/mod.rs`
-//! and `src/chat/mod.rs` at `549b83d`. Not ported: `src/chat/markdown.rs` (`rune_kit::Markdown`
-//! renders replies, #244 decision 8).
+//! and `src/chat/mod.rs` at `549b83d`. Of `src/chat/markdown.rs` only `safe_href` is ported
+//! ([`links::safe_href`], #270): `rune_kit::Markdown` renders replies (#244 decision 8).
 
 pub mod chat;
 mod completions;
 mod gemini;
+pub mod links;
 pub mod prompt;
 #[cfg(feature = "testing")]
 pub mod scripted;

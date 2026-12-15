@@ -20,7 +20,7 @@ use crate::settings::{Rt, centre_of, click, press, tap};
 use crate::theme::{assert_still_for, capture, pixel, run_out};
 
 /// A reply from `deltas`, one piece each, in OpenAI's wire format, ending with `[DONE]`.
-fn reply_of(deltas: &[&str]) -> Script {
+pub(crate) fn reply_of(deltas: &[&str]) -> Script {
     let chunks = deltas
         .iter()
         .map(|delta| {
