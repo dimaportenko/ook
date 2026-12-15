@@ -346,7 +346,7 @@ parley follows the version the pinned Rune uses (0.12 with the spike's pin). `oo
 - Headless: `font_size_change_keeps_anchor`, `rapid_changes_latest_wins`, `settings_persist_across_restart`, `chrome_follows_theme`, `theme_change_swaps_page_and_chrome_in_one_frame`, and the panel's input rows (#201, "Input overlaps").
 - Golden PNGs: `golden/p1_night_literata.png`, `golden/p1_sepia_fira.png`, `golden/p1_day_charter_large.png`.
 - a11y goldens `a11y/settings.json` and `a11y/reading_settings_panel.json`.
-- `notices_cover_every_locked_crate`: the generated notices (`just notices`, cargo-about) name every crate, font and hyphenation pattern shipped.
+- `notices_cover_every_locked_crate` (since #260 `notices_cover_every_shipped_crate`): the generated notices (`just notices`, cargo-about) name every crate, font and hyphenation pattern shipped.
 
 **By hand:** step every control on macOS and on an iOS device. An agent measures on the iPhone (#207), each from the control's release to the first frame drawing the result: a theme change under 100 ms; a typography change under 250 ms on the longest chapter (Eliot's `poetry.xhtml`); five quick steps under 400 ms from the last; 0 raster waits in 5 turns after a change; the panel (also after a typography change lands), its open listbox, the Settings screen and the library under Night at 0 frames at rest, and frames stopping within about 800 ms after the panel opens or closes; the first open under non-default settings under 300 ms; the settings save p99 under 2 ms. Rule 13 after #202's bump: frames at rest and the #133 footprint are re-measured in #207, and the walk (#208) reruns the iOS selection and VoiceOver spot checks.
 

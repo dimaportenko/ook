@@ -58,6 +58,10 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           cache-on-failure: true
+      # The notices guard reads the iOS app's crates with an offline `cargo tree` (#260); a host
+      # build doesn't download the iOS-only ones (objc2-ui-kit).
+      - name: fetch the iOS crates
+        run: cargo fetch --locked --target aarch64-apple-ios --target aarch64-apple-ios-sim
       - name: test
         run: cargo test --workspace
 
