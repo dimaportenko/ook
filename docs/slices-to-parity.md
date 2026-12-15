@@ -543,7 +543,7 @@ The order is sequential from #267 on. The user accepted the spec's 12 decisions 
 
 An agent (#271) measures on the iPhone, against the spec's budgets, with a probe build's scripted replies (never the network, never a key):
 - Ask AI to the panel within 2 frames;
-- a piece to the screen within 1/30 s + 1 frame (p95);
+- a piece to the present, p95 ≤ 1/20 s + 1 frame (58.3 ms at 120 Hz, 66.7 ms at 60 Hz; it was 1/30 s + 1 frame until #289's drain change);
 - **≤ 30 fps** while a reply streams;
 - the frame's cost on a long Markdown reply (p95 ≤ 8 ms);
 - 0 frames at rest with the panel idle, after a reply, after Stop and after an error, and none while waiting for the first piece;
