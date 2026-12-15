@@ -64,7 +64,7 @@ Every hand-off (a walk checklist, a "merge gate, by hand", a question in chat) c
 2. **The steps,** numbered, each one action.
 3. **What pass looks like** for each step, and what to send back if it fails (a screenshot, the page number shown).
 
-Steps that need real VoiceOver on the phone are the likeliest to be skipped (slices 8 and 9: the user kept it off). Say so when the walk is handed over, and when a step is skipped open a ticket for it at once (#243), so a closed slice doesn't hide an unchecked item.
+**VoiceOver checks are paused** (the user, after slice 11). Don't put VoiceOver steps in walks or merge gates, don't run VoiceOver checks on the simulator or the Mac, and don't block a ticket on one. If a spec still lists a VoiceOver step, skip it and say so in the hand-off. Checking the iOS accessibility tree in the simulator, and the headless a11y goldens and tests, are not VoiceOver checks: keep running them. Keep deferred VoiceOver issues (#275, #293) out of `ready-for-agent` until the user brings VoiceOver back.
 
 Done when the user can do it without asking what's expected: "what's expected from me exactly?" means the hand-off is missing one of the three.
 

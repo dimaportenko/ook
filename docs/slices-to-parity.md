@@ -384,14 +384,14 @@ parley follows the version the pinned Rune uses (0.12 with the spike's pin). `oo
 
 **By hand.** An agent measures on the iPhone (#223, after #207 and #208 close), against the spec's budgets: an edge tap turns no later than the double-tap window plus two frames (516.7 ms from release to the first frame with the strip moved; one frame was the first budget, and #241 changed it: the wake is anchored to the frame clock of the poll that heard the release, and Rune's iOS host restarted a paused display link late, rune#6966, fixed at Rune `c329937` by rune#6972: #265's re-measure has every view run within 516.7 ms and 57 of 60 presents within, so the budget stays at two frames), with 0 frames drawn during the wait; the double tap (recorded, flagged over 100 ms) and a VoiceOver turn (within 2 frames); frames stopping within ~800 ms of a turn's accept; hitches with VoiceOver on against off (flagged over 2× the VoiceOver-off ratio, or over #147's reading); 0 frames at rest with a selection shown, after a double tap, after a VoiceOver turn and after an edge tap's turn; the accessibility tree after a turn on the Mac (flagged over 4 ms). The user's walk (#224) is the VoiceOver and selection checks deferred by #23 and #24, plus the wait's feel:
 - macOS selection: a right-click on the selection offers Copy, Look Up and Search Web (#237); Look Up by Force Click and ⌃⌘D works on a word.
-- macOS VoiceOver, by ear:
+- macOS VoiceOver, by ear (paused, see `docs/agents/delegating.md`):
   - the page reads
   - the Headings rotor works
   - line, word and character navigation work
   - Next page works from the Actions rotor
   - Open question 1: is the page read twice (the value and then its children)? If so, drop the document's value.
   - Open question 2: what does VO+A do inside the caret-browsing document? Write down the behaviour.
-- iOS VoiceOver, by ear: the word, character and line rotors work, the turn buttons and a paragraph's actions turn, the announcement is heard, a link activates, a drop cap reads first, and slice 8's panel and Settings screen read by ear.
+- iOS VoiceOver, by ear (paused, see `docs/agents/delegating.md`): the word, character and line rotors work, the turn buttons and a paragraph's actions turn, the announcement is heard, a link activates, a drop cap reads first, and slice 8's panel and Settings screen read by ear.
 - iOS selection on a device:
   - native handles appear on page text, and a double tap selects a word
   - the edit menu on read-only text shows Copy, Look Up and Search Web (#237); write down what it shows
@@ -399,7 +399,7 @@ parley follows the version the pinned Rune uses (0.12 with the spike's pin). `oo
   - dragging a handle to the edge never turns the page
   - frames at rest hold with a selection shown
 - The feel of the edge tap's wait on both platforms (the user judges it; #217's switch is the fallback).
-- Rule 13's rerun (selection, link tint, VoiceOver through a page) if #221 bumped Rune.
+- Rule 13's rerun (selection, link tint) if #221 bumped Rune. (VoiceOver through a page is paused; see `docs/agents/delegating.md`.)
 
 The provisional decisions on #216's comment (the wait, mouse clicks, a turn clearing the selection, Google as the engine, the turn buttons' order, the announcement, links not Tab stops, the drop cap's order, and comparing against ook-reader in the walk) were taken while the user was away; the walk's sign-off asks for each.
 
@@ -463,7 +463,7 @@ The user walks (#252):
   - Always Allow on a rebuilt dev binary's prompt;
   - both templates edited, with Reset to default and Use global;
   - typing in the panel's editor never turns the page;
-  - VoiceOver by ear over Settings › AI and the panel (on the Mac only, not the phone);
+  - VoiceOver by ear over Settings › AI and the panel (on the Mac only, not the phone) (paused, see `docs/agents/delegating.md`);
 - iOS device:
   - **secure entry** in the key field: no preedit, the secure keyboard, no autocorrect, and paste works;
   - the key survives a relaunch and an install over the old build;
@@ -555,7 +555,7 @@ An agent (#271) measures on the iPhone, against the spec's budgets, with a probe
 The agent also checks the iOS accessibility tree and the panel (swipe, keyboard) in the simulator.
 
 The user walks (#272):
-- macOS: a real streamed reply from a passage; a follow-up, Stop, Reset; Ask AI from the right-click menu; Gemini; a wrong key and no network each give one short error line; VoiceOver by ear over the panel (on the Mac only, not the phone);
+- macOS: a real streamed reply from a passage; a follow-up, Stop, Reset; Ask AI from the right-click menu; Gemini; a wrong key and no network each give one short error line; VoiceOver by ear over the panel (on the Mac only, not the phone; paused, see `docs/agents/delegating.md`);
 - iOS device: a real reply from the chrome and from the edit menu; the keyboard never covers the composer; **marked text** (CJK) and dictation; the swipe right; a reply across locking the phone;
 - `just smoke` with their own keys, rule 13's re-checks after the bump, and the chat side by side with ook-reader's (decision 12).
 
