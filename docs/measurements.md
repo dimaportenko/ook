@@ -1195,11 +1195,12 @@ Measured by an agent on 2026-12-15 for [#271](https://github.com/dimaportenko/oo
 - **a piece to the screen:** p95 ~48–50 ms against 41.7 ms at 120 Hz ([#290](https://github.com/dimaportenko/ook/issues/290));
 - **the long Markdown reply's frame cost:** p95 11–13 ms against 8 ms ([#291](https://github.com/dimaportenko/ook/issues/291));
 - **Ask AI to the panel:** borderline on 33 ms ([#292](https://github.com/dimaportenko/ook/issues/292));
-- **the binary:** +3.62 MiB, of which +2.19 MiB is accepted ([#294](https://github.com/dimaportenko/ook/issues/294)).
+- **the binary:** +3.62 MiB, of which +2.19 MiB is accepted ([#294](https://github.com/dimaportenko/ook/issues/294)), under #274's 1 MiB flag. It's within the spec's older 8 MB bar.
+- **a composer keystroke:** about 14–20 ms end to end in 3 runs, over 2 frames (16.7 ms) in 2 of them ([#297](https://github.com/dimaportenko/ook/issues/297)).
 
 **The simulator's tree** found a gap: a settled reply's text isn't in the iOS accessibility list ([#293](https://github.com/dimaportenko/ook/issues/293)).
 
-**Not measured:** power over 60 s and the cold launch's time. The traces cost the phone far more space than expected (below), and the round stopped recording.
+**Gaps (not measured), with a follow-up ([#296](https://github.com/dimaportenko/ook/issues/296)):** power over 60 s, and the cold launch's time. The traces cost the phone far more space than expected ("The phone's storage", below), and the round stopped recording. Each is a gap against its budget row, not a pass.
 
 ### iPhone
 
@@ -1236,7 +1237,7 @@ Measured by an agent on 2026-12-15 for [#271](https://github.com/dimaportenko/oo
 | **Frames while streaming**, 200 pieces/s | **Presents: 104.7–107.5/s** on average, **97–116 in every full 1 s window** (traces TA1–3 at 18.6 s and TB1 at 60 s; TB2/TB3 lost data mid-trace). **Polls: 115–117/s** in all 6 runs, every 1 s window (`chat-frames`). Only 25.1–25.8 frames/s draw new text; the rest cost ~0.8 ms of CPU each but present | ≤ 30 fps, average and every 1 s window: **over** ([#289](https://github.com/dimaportenko/ook/issues/289)) |
 | … 20 pieces/s | **20 polls/s and 20 presents/s** in every window, one frame per piece (3 runs, plus one trace) | record (≤ 20 expected): **as expected** |
 | **The frame's cost while streaming** the long Markdown reply: main-thread CPU per frame that draws | **p50 7.7–8.0 ms, p95 11.2–12.2 ms, max 15.0–16.5 ms**. On the 60 s reply: p95 12.4–13.4 ms, max 16.2–18.1. At 20 pieces/s: p95 10.4–10.6 ms. Flat over the reply's length. `chat::panel`'s own view build is 0.6–1.5 ms (p95 ≤ 2.2) | p95 ≤ 8 ms: **over** ([#291](https://github.com/dimaportenko/ook/issues/291)) |
-| **A keystroke** in the composer, 40 messages above (3 runs × 30 keys, `insertText:`) | key → view run median **5.2 / 9.6 / 11.2 ms**, p95 6.0 / 10.5 / 12.7, max 7.7 / 10.7 / 20.9 (one key of 90). Presents (one trace, 25 keys): median **10.1 ms**, p95 11.4, max 11.9 | record; flag > 2 frames (16.7 ms): **not flagged** (one view run of 90 at 20.9 ms; every traced present within) |
+| **A keystroke** in the composer, 40 messages above (3 runs × 30 keys, `insertText:`) | Start: the `insertText:` call (`key-event abs=`). **To the view run:** median **5.2 / 9.6 / 11.2 ms**, p95 6.0 / 10.5 / 12.7, max 7.7 / 10.7 / 20.9 (one key of 90); the panel's own view build is 2.5–3.6 ms of it. **To the present:** the one trace taken (TK1, a separate traced run with the same plan, 25 keys, mapped through the composer tap's signpost; its view-run median was 5.2 ms, like run 1's): median **10.1 ms**, p95 11.4, max 11.9. **End to end for runs 2 and 3**, adding the measured view run → present delay (p50 8.5, p95 12.7 ms): about **18 and 20 ms** at the median, ~23–25 at p95; run 1 about 14 ms | record; flag > 2 frames (16.7 ms at 120 Hz): **flagged**: runs 2 and 3 are over by this estimate (only the run-1-like phase has a trace). Not the streaming frame's cost (#291): the view build is small. [#297](https://github.com/dimaportenko/ook/issues/297) |
 | **Scrolling a 40-message chat** (3 traces × 16 flings, 24 s each) | **0 hitches**, so the hitch time ratio is 0 ms/s. 2,155 / 2,169 / 2,171 presents; gaps between presents of 15–25 ms: 6 / 5 / 19; of 25–300 ms: 6 / 5 / 0 | flag over #147's page turns (0 hitches): **not flagged** |
 
 **Why ~105 frames/s** ([#289](https://github.com/dimaportenko/ook/issues/289)): partly confirmed on the phone.
@@ -1254,7 +1255,7 @@ Measured by an agent on 2026-12-15 for [#271](https://github.com/dimaportenko/oo
 | After Stop (mid-reply) | last **168.7 / 156.0 / 162.4 ms**, then 0 | 0 / 0: **pass** |
 | After an error (the connection dropped after 200 pieces) | last wakeup **75 / 77 / 76 ms** after the failed settle, then 0 | 0 / 0: **pass** |
 | "Thinking…" while no piece comes (the first held 10 s) | the open's last wakeup ~575 ms after Ask AI, then **0 for ~8.9 s** until the first piece | 0 frames: **pass** |
-| The composer focused, keyboard up (10 s) | **the caret blink only**: 2 wakeups every 500 ms. In 2 of 3 runs one more pair, at 2.87 s and 2.91 s, cause not found (no trace) | record; flag anything besides the blink: **one unexplained pair, noted** |
+| The composer focused, keyboard up (10 s) | **the caret blink only**: 2 wakeups every 500 ms. In 2 of 3 runs one more pair, at 2.87 s and 2.91 s, cause not found (no trace) | record; flag anything besides the blink: **one unexplained pair, flagged**: a watch item for the walk (#272) and for [#296](https://github.com/dimaportenko/ook/issues/296)'s trace |
 | After the panel closes | last **170.1 / 169.7 / 164.0 ms**, then 0 | 0 / 0: **pass** |
 
 #### Rule 13 at Rune `c329937` (the #207 rows)
@@ -1267,34 +1268,38 @@ Measured by an agent on 2026-12-15 for [#271](https://github.com/dimaportenko/oo
 | The library (after Close) | last **187.7 / 184.9 / 185.6 ms**, then 0 | 0 / 0: **pass** |
 | The Settings screen | last **173.1 / 170.0 / 170.8 ms**, then 0 | 0 / 0: **pass** |
 
-R1 was the first launch after installing the probe build. Its still page woke again at 1.9 s and 4.05 s, and its panel window had a ~10 Hz train of wakeups out to 5.6 s. Its other three rows matched R2–R4, and the later runs didn't repeat it. Like slice 11's first launch after an install (#265), it may be Rune's pipeline cache warming; it wasn't traced. #241's edge tap was re-measured in #265.
+**R1 broke 0 / 0 twice and wasn't reproduced; the pass above is over R2–R4.** R1 was the first launch after installing the probe build. On the still page the wakeups ran again at 1.9 s and 4.05 s after the cover tap (the last at 4,093 ms against 0 expected), and its panel window had a ~10 Hz train out to 5.6 s (last 5,638.8 ms). Its other three rows matched R2–R4. R2–R4 and a fourth run (R4, a fresh library, 0 keychain calls) didn't repeat it. A likely cause, untraced: the same Rune pipeline-cache warm-up that made the first launch after an install take 556 ms in #265's measurements (440 ms of it in `sceneWillConnectTo`), though here it showed as late wakeups on a still page, not a slow launch. #241's edge tap was re-measured in #265.
 
 #### Launch and size
 
 | Row | Reading | Budget |
 |---|---|---|
-| **Cold launch** to the first frame | **not measured**: no App Launch trace this round (below) | < 1 s (#265 at the same Rune pin: 102.1–110.3 ms) |
+| **Cold launch** to the first frame | **Gap: not measured**: no App Launch trace and no in-process timing this round ([#296](https://github.com/dimaportenko/ook/issues/296)) | < 1 s: **no reading** (#265 at the same Rune pin: 102.1–110.3 ms) |
 | **Keychain calls at launch** | **0** in every launch of the round (4 rule-13 runs that open a book, the panel, the library and Settings, plus 10 free-space reads). Any call would have printed `REFUSED` | 0: **pass** |
 | **No chat runtime at launch** | `ook-chat` threads: **0** at 1 s after launch (4 runs). Still 0 with the panel open and nothing sent (20.5 s, 3 runs). 1 after the first send | none: **pass** |
-| **The app binary** (Release, `generic/platform=iOS`, `CODE_SIGNING_ALLOWED=NO`, `Ook.app/Ook`) | `f27306f` (before ticket 2) 58,878,768 B → `0c3c4f5` 62,676,512 B: **+3,797,744 B (+3.62 MiB)**. By PR: #266 +3.74 MiB (the network stack), #265's Rune bump −2.27 MiB, **#267 +2.19 MiB (accepted on #282)**, #260 −128 KiB, the rest under 30 KB each. Table on [#294](https://github.com/dimaportenko/ook/issues/294) | flag > 1 MiB (#274): **+2.19 MiB accepted; the other +1.43 MiB net flagged** ([#294](https://github.com/dimaportenko/ook/issues/294)) |
+| **The app binary** (Release, `generic/platform=iOS`, `CODE_SIGNING_ALLOWED=NO`, `Ook.app/Ook`) | `f27306f` (before ticket 2) 58,878,768 B → `0c3c4f5` 62,676,512 B: **+3,797,744 B (+3.62 MiB)**. By PR: #266 +3.74 MiB (the network stack), #265's Rune bump −2.27 MiB, **#267 +2.19 MiB (accepted on #282)**, #260 −128 KiB, the rest under 30 KB each. Table on [#294](https://github.com/dimaportenko/ook/issues/294) | The spec's older bar of 8 MB (#264): **pass** at +3.8 MB. #274's tighter flag of 1 MiB (the reading #271 was told to use): **+2.19 MiB accepted (#282); the other +1.43 MiB net flagged** ([#294](https://github.com/dimaportenko/ook/issues/294)) |
 
 #### Power
 
-**Not measured.** The round stopped recording after the scrolling traces (below), so there was no Power Profiler trace of a 60 s reply or of a still page. The in-process numbers stand in for now: 115–117 frames/s while a fast reply streams (#289), against 0 on a still page.
+**Gap: not measured, no reading against its budget** ([#296](https://github.com/dimaportenko/ook/issues/296)). The round stopped recording after the scrolling traces (below), so there was no Power Profiler trace of a 60 s reply or of a still page. The in-process numbers stand in for now: 115–117 frames/s while a fast reply streams (#289), against 0 on a still page.
 
 #### The phone's storage
 
-- **The first round, 17:20–18:52:** 14 Animation Hitches traces, attached to console launches: four of 42 s, three of 80 s, one of 40 s and one of 42 s. Three more failed to start. On the Mac they were 0.26–0.91 GB each, each deleted after export.
-- **What it did to the phone:** free space went from **35.16 GB** (important) / 29.16 GB (available) to **0.11 GB** by about 18:33.
+Each figure says which reading it is: **available** (`volumeAvailableCapacity`, what an install or a trace gets) or **important** (`volumeAvailableCapacityForImportantUsage`, which counts purgeable space and reads higher).
+
+- **The first round, 17:20–18:52:** **nine** Animation Hitches traces were recorded, attached to console launches: four of 42 s, three of 80 s, one of 42 s and one of 40 s (490 s in all). Five more attempts, three scrolling traces and two retries, failed to start once the space was gone (14 attempts in all, 9 of them recorded). On the Mac the nine were 0.26–0.91 GB each, each deleted after export.
+- **What it did to the phone:** available space went from **29.16 GB** (important: 35.16 GB) at 17:20 to **0.11 GB** (available and important) by about 18:33: about 0.06 GB of phone space per second of recording. No reading was taken between those traces, so nothing stopped the round until the phone was full.
   - After that, traces failed ("Failed starting ktrace session"), Ook's library wouldn't open, and installing the walk build failed ("Insufficient storage").
   - The three rule-13 runs made then are discarded.
   - The user restarted the phone and freed space.
 - **The second round, 19:11–19:46:**
-  - **Start:** 45.81 GB important / 35.43 GB available.
-  - **Three 42 s scrolling traces**, each costing **2.62 / 1.93 / 2.33 GB** of available space (35.35 → 32.73, 32.69 → 30.76, 30.76 → 28.43). That's over the new ~1 GB-per-trace stop, so recording stopped there: no power or launch traces.
-  - **End:** 27.80 GB important / 26.87 GB available.
-  - Restarting the phone should give the traces' space back.
-- The rules this led to are in `measuring-on-device.md`: a free-space read before and after every trace, a stop under 5 GB or at ~1 GB per trace, at most 6 Animation Hitches traces of ≤ 45 s a round, and a restart afterwards.
+  - **Start:** 35.43 GB available (important: 45.81 GB).
+  - **Three 42 s scrolling traces**, costing **2.62 / 1.93 / 2.33 GB** of available space (35.35 → 32.73, 32.69 → 30.76, 30.76 → 28.43), or 0.062 / 0.046 / 0.055 GB per second, for `.trace` files of 324 / 272 / 310 MB on the Mac (7–8×).
+  - **The first trace already cost 2.62 GB, over the ~1 GB per-trace stop the round had been given, and two more were run after it.** That stop wasn't checked between traces: the round's script only stopped under 5 GB available, so it went on. The scrolling hitches, the three traces' result, are valid, but the stop wasn't kept.
+  - **No power or launch traces were taken**, since the round stopped after the third.
+  - **End:** 26.87 GB available (important: 27.80 GB). Total drop 35.43 → 26.87 GB (8.6 GB, of which the three traces were 6.9).
+  - Restarting the phone should give the traces' space back (not checked).
+- **The rule this led to** (`measuring-on-device.md`, step 1 and the trap): read the *available* space before and after every trace; before each Animation Hitches trace, stop if available minus 0.06 GB/s × its length (about 2.7 GB for 45 s) would fall below 5 GB; stop after one that cost over 1.5× its estimate; the ~1 GB single-trace stop is for Power Profiler and App Launch traces only; at most 6 Hitches traces of ≤ 45 s a round unless the user agrees; and restart the phone after the round. The ~1 GB stop was wrong for Hitches traces: 1 GB is under 20 s of recording.
 
 ### Simulator: the iOS tree and the panel by `idb`
 
@@ -1315,7 +1320,7 @@ R1 was the first launch after installing the probe build. Its still page woke ag
 ### macOS
 
 No device-style Mac rows in #264. The `just perf` row `chat_frame_long_reply` landed with #267. The walk's PNGs come from the headless scenes, the scripted provider replaying `openai/markdown.sse`, at `0c3c4f5` (`chat::snap_chat_panel`, `chat_panel::snap_chat_panel_markdown` and the new `chat_panel::snap_chat_panel_states`), in [`assets/issue-271`](https://github.com/dimaportenko/ook/tree/assets/issue-271):
-- each state, wide (800 × 600 at 2×) and narrow (390 × 844 at 3×), in Day, Sepia and Night: `state-{empty,streaming,settled,failed,missing-key}-{wide,narrow}-{day,sepia,night}.png`;
+- each state (the failed one drops the replayed connection after 150 SSE events, the headless replay's own count, chosen so the partial fills the panel; the probe's `fail` kind drops it after 200 pieces, and the two are unrelated), wide (800 × 600 at 2×) and narrow (390 × 844 at 3×), in Day, Sepia and Night: `state-{empty,streaming,settled,failed,missing-key}-{wide,narrow}-{day,sepia,night}.png`;
 - the settled Markdown reply scrolled to its table: `chat-{wide,narrow}-{day,sepia,night}.png`, and in Sans at 150 %;
 - the key note, and the model picker open.
 
