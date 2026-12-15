@@ -895,6 +895,17 @@ pub(crate) fn panel(s: &State, cx: &mut Cx<State>, layer: &mut Vec<El>) {
         .items_end()
         .child(composer)
         .child(col().gap(8.0).child(reset_button).child(send_or_stop));
+    let compose = if narrow {
+        // Not the panel's swipe: a sideways finger here (moving the caret, or a sloppy swipe)
+        // never closes the chat and drops the draft (#282's review; ook-reader's drawer stopped
+        // its swipe on the composer). The innermost element claiming the axis takes the drag, and
+        // this one does nothing with it.
+        compose
+            .on_drag(|_: &mut State, _: &mut Drag, _: &mut Tx| {})
+            .claims_drag_axis(true)
+    } else {
+        compose
+    };
 
     let mut panel = col()
         .key("chat-panel")

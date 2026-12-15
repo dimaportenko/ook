@@ -624,6 +624,32 @@ fn composer_stays_above_the_keyboard() {
     assert!((end - at).abs() < 1.0, "the end went out of view: {at} of {end}");
 }
 
+/// On the phone a sideways swipe over the composer (a finger moving the caret, or just a sloppy
+/// swipe there) never closes the chat or drops the draft: the compose row isn't the swipe's, as
+/// ook-reader's drawer stopped its swipe on the composer (#282's review).
+#[test]
+fn swipe_over_the_composer_keeps_the_chat() {
+    let mut rt = phone_with(keyed(), []);
+    let ask_ai = centre_of(&rt, "chrome-ask-ai");
+    tap(&mut rt, ask_ai);
+    let composer = centre_of(&rt, "chat-composer");
+    tap(&mut rt, composer);
+    rt.key(KeyEvent {
+        key: Key::Text("Which city".to_owned()),
+        mods: Mods::default(),
+    });
+    run_out(&mut rt);
+    for at in [composer, centre_of(&rt, "chat-reset")] {
+        swipe(&mut rt, (20.0, at.1), 150.0, 0.2);
+        run_out(&mut rt);
+        assert!(
+            testing::chat_open(&rt),
+            "a swipe right over the compose row closed the chat"
+        );
+    }
+    assert_eq!(testing::chat_draft(&rt), "Which city", "the draft was dropped");
+}
+
 /// On the phone a sideways swipe on a code block wider than the panel scrolls the block, and the
 /// panel stays open (Rune's inner scroll takes its own axis before the panel's claim).
 #[test]
