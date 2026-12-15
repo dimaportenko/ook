@@ -1268,7 +1268,7 @@ Measured by an agent on 2026-12-15 for [#271](https://github.com/dimaportenko/oo
 | The library (after Close) | last **187.7 / 184.9 / 185.6 ms**, then 0 | 0 / 0: **pass** |
 | The Settings screen | last **173.1 / 170.0 / 170.8 ms**, then 0 | 0 / 0: **pass** |
 
-**R1 broke 0 / 0 twice and wasn't reproduced; the pass above is over R2–R4.** R1 was the first launch after installing the probe build. On the still page the wakeups ran again at 1.9 s and 4.05 s after the cover tap (the last at 4,093 ms against 0 expected), and its panel window had a ~10 Hz train out to 5.6 s (last 5,638.8 ms). Its other three rows matched R2–R4. R2–R4 and a fourth run (R4, a fresh library, 0 keychain calls) didn't repeat it. A likely cause, untraced: the same Rune pipeline-cache warm-up that made the first launch after an install take 556 ms in #265's measurements (440 ms of it in `sceneWillConnectTo`), though here it showed as late wakeups on a still page, not a slow launch. #241's edge tap was re-measured in #265.
+**R1 broke 0 / 0 twice and wasn't reproduced; the pass above is over R2–R4.** R1 was the first launch after installing the probe build. On the still page the wakeups ran again at 1.9 s and 4.05 s after the cover tap (the last at 4,093 ms against 0 expected), and its panel window had a ~10 Hz train out to 5.6 s (last 5,638.8 ms). Its other three rows matched R2–R4. R2 to R4 didn't repeat it (R4 ran on a fresh library, with 0 keychain calls). A likely cause, untraced: the same Rune pipeline-cache warm-up that made the first launch after an install take 556 ms in #265's measurements (440 ms of it in `sceneWillConnectTo`), though here it showed as late wakeups on a still page, not a slow launch. #241's edge tap was re-measured in #265.
 
 #### Launch and size
 
