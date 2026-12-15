@@ -1313,7 +1313,7 @@ fn chrome_bar_is_paper_with_ink() {
 
 /// A dev build shows the commit it was built from, small and muted, in the chrome (#89): the
 /// user reads it in the running app, not in a terminal. Drawn in grey, not the label's ink; the
-/// ToC button keeps its place beside it; a release build (no stamp) draws none.
+/// ToC button keeps its place right of it; the stamp sits under the label (#283); a release build (no stamp) draws none.
 #[test]
 fn chrome_shows_the_build_stamp_in_dev_builds_only() {
     let open = |services: Services| {
@@ -1358,6 +1358,17 @@ fn chrome_shows_the_build_stamp_in_dev_builds_only() {
     assert_eq!(stamp_text(&rt), None, "a release build shows no stamp");
 }
 
+/// The left edge of the leftmost trailing chrome button: any `chrome-*` element but the bar and
+/// Close, so a button added later is held to the label's clearance too.
+fn first_trailing_button(rt: &Runtime<ook_ui::State>) -> f32 {
+    rt.elements()
+        .into_iter()
+        .filter_map(|e| e.key)
+        .filter(|k| k.starts_with("chrome-") && k != "chrome-close")
+        .filter_map(|k| rt.presented(&k).map(|(r, _)| r[0]))
+        .fold(f32::MAX, f32::min)
+}
+
 /// #283: the chapter label is centred on the bar (the page's centre line), not between the
 /// buttons: Close alone leads and Aa, ToC and Ask AI trail, so the gap between them is off-centre.
 /// A dev build's stamp doesn't move it. A long label is cut short on both sides alike: its box
@@ -1394,10 +1405,7 @@ fn chapter_label_is_centred_on_the_bar_and_clears_the_buttons() {
                 lx + lw / 2.0
             );
             let (close, _) = rt.presented("chrome-close").expect("Close");
-            let first_trailing = ["chrome-settings", "chrome-toc", "chrome-ask-ai"]
-                .map(|key| rt.presented(key).unwrap_or_else(|| panic!("{ctx}: {key}")).0[0])
-                .into_iter()
-                .fold(f32::MAX, f32::min);
+            let first_trailing = first_trailing_button(&rt);
             assert!(lx >= close[0] + close[2], "{ctx}: the label runs under Close");
             assert!(
                 lx + lw <= first_trailing,
@@ -1475,6 +1483,15 @@ fn no_toc_button_without_entries() {
     assert_eq!(chapter_label(&rt).as_deref(), Some("Chapter 1 of 2"));
     assert!(rt.presented("chrome-close").is_some());
     assert!(rt.presented("chrome-toc").is_none(), "a ToC button with no ToC");
+    // Two trailing buttons: the label is still on the bar's centre line, clear of Aa (#283).
+    let ([bx, _, bw, _], _) = rt.presented("chrome").expect("the chrome");
+    let ([lx, _, lw, _], _) = rt.presented("chapter-label").expect("the label");
+    assert!(
+        (lx + lw / 2.0 - (bx + bw / 2.0)).abs() <= 0.5,
+        "the label is off the bar's centre"
+    );
+    let aa = rt.presented("chrome-settings").expect("Aa").0[0];
+    assert!(lx + lw <= aa, "the label runs under Aa");
 }
 
 /// An EPUB 3 whose stylesheet hides blocks: all the text of its first spine document (a title
