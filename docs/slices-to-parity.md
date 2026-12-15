@@ -29,14 +29,14 @@ The hand-off spec for the native rewrite of `ook-reader`. It orders the work int
 | 9 | Selection and VoiceOver | macOS, iOS | 5 |
 | 10 | AI keys, models and prompt templates | macOS, iOS | 4, 8 |
 | 11 | Chat | macOS, iOS | 9, 10 |
-| 12 | Import from ook-reader, then parity sign-off | macOS (import), both (sign-off) | 1–11 |
+| 12 | Parity sign-off | macOS, iOS | 1–11 |
 
 Why this order:
 - Slices 1 and 2 build the riskiest part first: our own layout drawn through Rune and kept still at rest, on both platforms, with the device numbers measured before anything is built on top.
 - Slices 3–8 are reading. After slice 4 you can read your own books with the position kept. After 6–8 they look right.
 - Selection (9) follows the gestures (5), because a tap, a drag and a selection compete for the same input.
 - AI comes last: settings and keys (10), then chat (11).
-- The import (12) comes last because it fills tables from slices 4, 8 and 10. Until then, dev builds use the real data folder and may be wiped. The import only runs into a freshly created database, so delete the folder before running it ([Design the one-time import of ook-reader data](https://github.com/dimaportenko/ook/issues/11)).
+- The parity sign-off (12) comes last. The one-time import of ook-reader's data was planned for slice 12 too, because it fills tables from slices 4, 8 and 10. The user doesn't need it for now, so it's on the cut list as a candidate after parity ([#300](https://github.com/dimaportenko/ook/issues/300), "Deferred: the import"; the design is [#11](https://github.com/dimaportenko/ook/issues/11)).
 - Slices 5 and 6 depend only on 3 and may run in parallel, as may 7 and 8.
 
 ---
@@ -561,38 +561,50 @@ The user walks (#272):
 
 ---
 
-## Slice 12. Import from ook-reader, then parity sign-off
+## Slice 12. Parity sign-off
 
-**Platforms:** macOS for the import; both for the sign-off. **Depends on:** 1–11.
+**Platforms:** macOS, iOS. **Depends on:** 1–11.
 
-**Scope**
-- `ook-core` `import::from_ook_reader`, exactly as [Design the one-time import of ook-reader data](https://github.com/dimaportenko/ook/issues/11) specifies:
-  - it runs on the first macOS launch into a freshly created database when the old folder exists
-  - files go to a staging folder, then all rows go in one transaction, then the files move into place and the `meta` marker is set
-  - a broken book is skipped with a warning
-  - settings map field by field, and so do the chat model and both template scopes
-  - keychain items are copied from `com.dimaportenko.ook-reader`
-  - a one-line summary is shown afterwards
-- Anchor conversion `nth-child@utf16` → `path:offset`, recounted in chars against the content document, with the fallbacks from #11 and #13.
+**Scope.** Spec: [#300](https://github.com/dimaportenko/ook/issues/300). Its tickets are #301–#304: #301 (the Rune bump) first; then #302 (the device round and the measurements audit, agent) and #303 (the sign-off's setup, agent) in parallel; then #304 (the walk, human). The one-time import from ook-reader was taken out of this slice (the user doesn't need it for now). It's on the cut list, and #300's "Deferred: the import" holds its design and three findings against #11.
+- **Rune (#301):** one bump comes first, to a rev with `dd9ea02` (anomalyco/rune#7951, which fixes rune#7932, merged 2026-12-15). It puts the chat's drain back to 1/30 s (#289) and re-models `streaming_lets_the_ios_display_link_rest` for Rune's new keep-link rule. The sign-off judges that pin.
+- **The parity table:** §1 of the [ook-reader inventory](https://github.com/dimaportenko/ook/blob/research/inventory-ook-reader/research/inventory-ook-reader.md), item by item. Each row is marked the same, changed by a named decision, a gain, or cut, with its evidence (a named test, an a11y golden, a snap, a measurement) filled in by an agent. The import's row is marked cut.
+- **VoiceOver by ear is skipped** (paused, `docs/agents/delegating.md`), and parity is signed "VoiceOver not verified by ear". The headless a11y goldens and the simulator's iOS tree still count.
+- **After parity, not blockers:** #290, #291, #292, #297 (chat timing), #275, #293 (VoiceOver), #287, #197, #233, and the import.
 
-**Tests:**
-- Built from a fixture of the old data folder (ook-reader's schema plus the Sherlock EPUB and one broken file):
-  - `import_all_or_nothing_rolls_back`
-  - `import_runs_once`
-  - `skips_broken_book_with_warning`
-  - `converts_nth_child_anchor_against_sherlock`
-  - `selector_without_offset_becomes_zero`
-  - `unresolvable_path_goes_to_chapter_start`
-  - `spine_past_end_resets`
-  - `unknown_setting_value_falls_back_per_field`
-- Ported: ook-reader's `every_page_of_a_giant_paragraph_reopens_on_itself` lives on as the property test, and is already covered.
+**Tests:** none new beyond #301's bump (the suite at the new pin, the model re-done for the new rule at 120 Hz and 60 Hz, fixed `rune_gap_*` tests un-ignored). The table's evidence column checks that each named test exists and passes at the pin.
 
-**By hand:**
-- Copy the real ook-reader folder, start the app with a fresh data folder, and confirm the summary (29 books, 17 positions today). Open five books and check they open on the same text ook-reader shows. The keys work after the macOS prompts.
-- **Parity sign-off:**
-  - walk §1 of the [ook-reader inventory](https://github.com/dimaportenko/ook/blob/research/inventory-ook-reader/research/inventory-ook-reader.md) on macOS and on an iPhone, item by item, against this spec and the cut list
-  - rerun every slice's iOS by-hand checks on the final Rune pin
-  - make sure `docs/measurements.md` is complete
+**By hand.**
+
+An agent (#302) measures on the iPhone at the new pin, in one round under `measuring-on-device.md`'s storage rule:
+- #296: power over 60 s (a streamed reply, a still page), the cold launch under 1 s, and the caret window;
+- #289's device check, with the drain back at 1/30 s: ≤ 30 frames in every 1 s window while a reply streams, against a control run at 1/20 s;
+- rule 13 at the final pin: frames at rest on every screen and with a selection, the whole first open, the edge tap, and hitches over 20 turns.
+
+The agent also audits `docs/measurements.md`, so every budget row has a reading or names its open issue. Another agent (#303) fills in `docs/parity-signoff.md`, checks the iOS tree in the simulator, and seeds the walk libraries from public-domain books only.
+
+The user walks (#304):
+- **macOS**, in the seeded walk library (`just walk --library`): the grid; Add through the open panel; a kept position across a relaunch; trackpad, wheel and keys; chapter boundaries; every reading setting; selection and the right-click menu; a noteref; the window frame; one real chat question; one launch of Ook.app.
+- **The iPhone**, 19 items: the earlier slices' finger and eye items not walked at the new pin (1–15), and the four a Rune bump reopens (16–19), listed in #304 and #300:
+  1. a cold launch;
+  2. rotation;
+  3. background and foreground;
+  4. safe areas;
+  5. the ToC;
+  6. cross-chapter turns;
+  7. import from Files;
+  8. kill and relaunch;
+  9. a delete;
+  10. a drag, a flick and a cancel;
+  11. Reduce Motion;
+  12. Safari and back;
+  13. an image-heavy book;
+  14. every reading setting;
+  15. selection and the edit menu;
+  16. secure entry in the key field;
+  17. marked text (CJK) and dictation in both template editors and the chat composer;
+  18. the keyboard never covers an editor or the composer;
+  19. a real chat reply from the chrome and the edit menu, and the swipe right to close.
+- **The sign-off box:** "parity reached, VoiceOver not verified by ear".
 
 Parity is reached when the sign-off passes.
 
@@ -622,6 +634,12 @@ Consolidated from the map's Out of scope section and this ticket. Each is a cand
 - A custom OpenAI-compatible endpoint (a base URL and a free-form model id, for OpenRouter or a local server) and fetching a provider's model list. ook-reader's OpenCode Zen provider tried this and was removed (#244, decision 1).
 - A non-modal chat panel on the Mac, to keep selecting and asking while a chat is open (#264, decision 3).
 - Syntax-coloured code in replies (`rune-kit`'s `syntax` lexers; #264, decision 5).
+
+**Data**
+- The one-time import of ook-reader's data (books, positions, reading settings, chat model, prompt templates and API keys; [#11](https://github.com/dimaportenko/ook/issues/11), with #13's anchor conversion). Taken out of slice 12 because the user doesn't need it for now. Its design, and three findings any future spec must settle, are in #300's "Deferred: the import":
+  - agent and walk runs on a fresh `--data-dir` would import real data;
+  - #11's file order loses books on a kill;
+  - keys land in the real keychain from any run.
 
 **Platforms and accessibility**
 - Linux and Android apps. The platform-free crates are tested on Linux in CI; that's all.
