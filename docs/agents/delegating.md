@@ -64,7 +64,7 @@ Every hand-off (a walk checklist, a "merge gate, by hand", a question in chat) c
 2. **The steps,** numbered, each one action.
 3. **What pass looks like** for each step, and what to send back if it fails (a screenshot, the page number shown).
 
-**VoiceOver checks are paused** (the user, after slice 11). Don't put VoiceOver steps in walks or merge gates, don't run VoiceOver checks on the simulator or the Mac, and don't block a ticket on one. Keep the headless a11y goldens and tests as they are. Deferred VoiceOver issues (#275, #293) stay open without `ready-for-agent` until the user brings VoiceOver back.
+**VoiceOver checks are paused** (the user, after slice 11). Don't put VoiceOver steps in walks or merge gates, don't run VoiceOver checks on the simulator or the Mac, and don't block a ticket on one. If a spec still lists a VoiceOver step, skip it and say so in the hand-off. Checking the iOS accessibility tree in the simulator, and the headless a11y goldens and tests, are not VoiceOver checks: keep running them. Keep deferred VoiceOver issues (#275, #293) out of `ready-for-agent` until the user brings VoiceOver back.
 
 Done when the user can do it without asking what's expected: "what's expected from me exactly?" means the hand-off is missing one of the three.
 
