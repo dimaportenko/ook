@@ -251,6 +251,17 @@ pub(crate) fn long_reply(n: usize) -> Script {
     Script::new(Provider::OpenAi, chunks)
 }
 
+/// Rune's keep-link threshold (`KEEP_LINK_WAKE_THRESHOLD_SECS`, `c329937`).
+const KEEP_LINK: f64 = 2.0 / 60.0;
+/// A drawing frame's main-thread work on the iPhone 13 Pro while a reply streams: p95 11.2–13.4 ms
+/// (#271). The model charges it to every frame.
+const FRAME_WORK: f64 = 0.013;
+// The drain interval leaves the modelled frame its room before the 2/60 s threshold (#289).
+const _: () = assert!(
+    testing::CHAT_DRAIN_EVERY - KEEP_LINK >= FRAME_WORK,
+    "the drain interval leaves its frame less than FRAME_WORK"
+);
+
 /// The frames Rune's iOS host draws while `script`'s pieces are released evenly over 1 s of virtual
 /// time, as #289 read the host at Rune `c329937`: a 120 Hz `CADisplayLink`. After each frame the
 /// link keeps running, a frame at every refresh, while the app animates or its next wake is at most
@@ -262,20 +273,9 @@ pub(crate) fn long_reply(n: usize) -> Script {
 /// **Every frame is charged the same cost** (`FRAME_WORK`), so the model can't judge the margin: a
 /// drain frame that runs longer than the interval's headroom keeps the link on, and only the
 /// device sees those (the share of drain frames over 16.7 ms, #296). What it does pin is the
-/// interval's arithmetic, asserted below: `DRAIN_EVERY - 2/60 >= FRAME_WORK`.
+/// interval's arithmetic, asserted at compile time above: `DRAIN_EVERY - 2/60 >= FRAME_WORK`.
 pub(crate) fn frames_on_ios_link(rt: &mut Rt, script: &Script) -> (usize, usize) {
     const VSYNC: f64 = 1.0 / 120.0;
-    /// Rune's threshold.
-    const KEEP_LINK: f64 = 2.0 / 60.0;
-    /// A drawing frame's main-thread work on the iPhone 13 Pro while a reply streams: p95 11.2–13.4
-    /// ms (#271).
-    const FRAME_WORK: f64 = 0.013;
-    assert!(
-        testing::CHAT_DRAIN_EVERY - KEEP_LINK >= FRAME_WORK,
-        "the drain interval leaves {:.1} ms for its frame, under the {:.1} ms modelled",
-        (testing::CHAT_DRAIN_EVERY - KEEP_LINK) * 1e3,
-        FRAME_WORK * 1e3
-    );
     let pieces = script.len();
     let start = rt.clock();
     let mut last_frame = start;
