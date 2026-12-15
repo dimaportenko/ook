@@ -1437,6 +1437,10 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
 /// The chrome's height. The page sits below it, so the page is this much shorter than the safe
 /// area below [`top_band`] (#198).
 const BAR_HEIGHT: f32 = 44.0;
+/// A chrome button's side: the kit's `ExtraLarge` square, set so the side slots' widths are known.
+pub(crate) const CHROME_BUTTON: f32 = 36.0;
+/// The gap between the chrome's controls and slots.
+const CHROME_GAP: f32 = 4.0;
 
 /// AppKit's titlebar height with no toolbar: the band at the top of the macOS window where the
 /// traffic lights sit and from which AppKit drags the window (#78, #80).
@@ -1476,9 +1480,9 @@ pub(crate) fn close_book(s: &mut State, tx: &mut Tx) {
 /// The chrome (#65), always shown (#198): a row above the page, its top-left `left`, `top` from
 /// the view's (the safe area's top below [`top_band`]: clear of the macOS traffic lights) and
 /// `right` short of the view's right edge, on the paper: close (leading), the chapter label (one
-/// line, cut short to fit), the ToC button (none when the book has no ToC) and Ask AI (trailing,
+/// line, centred on the bar, cut short to fit between the side slots), the ToC button (none when the book has no ToC) and Ask AI (trailing,
 /// #266: it opens the chat panel, [`chat`]). A dev
-/// build's `stamp` (#89) sits small and muted between the label and the "Aa" button. The bar
+/// build's `stamp` (#89) sits small and muted under the label, out of the row's flow. The bar
 /// takes presses between its controls, so a near miss of a button never turns the page. The "Aa"
 /// button opens the reading settings panel (#203) and the ToC button the ToC popover (#66), each
 /// into `layer`, below it, its list fitting the page's `page_height` (the page sits right below
@@ -1490,6 +1494,7 @@ fn chrome_el(s: &State, book: &Book, [left, top, right]: [f32; 3], page_height: 
         IconButton::new(icon)
             .variant(IconButtonVariant::Ghost)
             .control_size(ControlSize::ExtraLarge)
+            .side(CHROME_BUTTON)
             .label(label)
     };
     let close = button(&rune_kit::glyphs::CLOSE, "Close book")
@@ -1506,32 +1511,13 @@ fn chrome_el(s: &State, book: &Book, [left, top, right]: [f32; 3], page_height: 
         .truncate()
         .grow(1.0)
         .align(Align::Center);
-    let mut bar = row()
-        .key("chrome")
-        .role("toolbar")
-        // Below the macOS traffic lights: Close sat under the red one (#121's review).
-        .pin(Some(left), Some(top), Some(right), None)
-        .h(BAR_HEIGHT)
-        .px(4.0)
-        .gap(4.0)
-        .items_center()
-        .fill(theme::paper(theme))
-        // Rune passes a press through an element without a handler to the page under it.
-        .on_background_press(|_: &mut State| {})
-        .child(close)
-        .child(label);
-    if let Some(stamp) = stamp {
-        bar = bar.child(
-            text(stamp)
-                .key("build-stamp")
-                // A dev build's commit is for the eye, not the header's reading (#220's audit).
-                .a11y_hidden()
-                .font(TextStyle::new(10.0, 400.0))
-                .color(theme::folio(theme)),
-        );
-    }
+    // The label sits between two side slots of one width, so it's centred on the bar, not between
+    // the buttons (#283): each is as wide as the wider group, Close alone against the trailing
+    // ones (Aa, ToC, Ask AI), counted from the list built here. The stamp is out of the flow: its
+    // width would move the label.
+    let mut trailing = Vec::new();
     // Trailing, just before the ToC button (decision 2 on #201).
-    bar = bar.child(panel::settings_el(s, page_height - 2.0 * TOC_GAP, layer));
+    trailing.push(panel::settings_el(s, page_height - 2.0 * TOC_GAP, layer));
     if !book.toc().is_empty() {
         let current = book.toc_entry();
         let trigger = button(&TOC_ICON, "Table of contents")
@@ -1574,10 +1560,44 @@ fn chrome_el(s: &State, book: &Book, [left, top, right]: [f32; 3], page_height: 
             popover = popover.child(toc_list(book.toc(), current, max_height, theme));
         }
         let popover = popover.build(kit, layer);
-        bar = bar.child(popover);
+        trailing.push(popover);
     }
     // Last, trailing (#266, ook-reader's chat button's place).
-    bar.child(chat::ask_ai_button(s))
+    trailing.push(chat::ask_ai_button(s));
+    let side = CHROME_BUTTON * trailing.len() as f32 + CHROME_GAP * (trailing.len() - 1) as f32;
+    // `shrink_by(0.0)` is defensive (no test squeezes a slot): the label's truncation takes any squeeze.
+    let slot = || row().w(side).shrink_by(0.0).h_full().gap(CHROME_GAP).items_center();
+    let mut bar = row()
+        .key("chrome")
+        .role("toolbar")
+        // Below the macOS traffic lights: Close sat under the red one (#121's review).
+        .pin(Some(left), Some(top), Some(right), None)
+        .h(BAR_HEIGHT)
+        .px(4.0)
+        .gap(CHROME_GAP)
+        .items_center()
+        .fill(theme::paper(theme))
+        // Rune passes a press through an element without a handler to the page under it.
+        .on_background_press(|_: &mut State| {})
+        .child(slot().child(close))
+        .child(label);
+    if let Some(stamp) = stamp {
+        // Pinned across the label's own span, along the bottom, inside the buttons' band: out of
+        // the row's flow, so its width moves nothing, and clear of every button.
+        let inset = side + CHROME_GAP + 4.0;
+        bar = bar.child(
+            text(stamp)
+                .key("build-stamp")
+                // A dev build's commit is for the eye, not the header's reading (#220's audit).
+                .a11y_hidden()
+                .font(TextStyle::new(10.0, 400.0))
+                .color(theme::folio(theme))
+                .align(Align::Center)
+                .truncate()
+                .pin(Some(inset), None, Some(inset), Some(CHROME_GAP)),
+        );
+    }
+    bar.child(slot().justify_end().children(trailing))
 }
 
 /// How far the ToC sits below its button, and above the bottom of the page.
