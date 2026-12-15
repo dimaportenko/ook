@@ -501,6 +501,43 @@ fn turn_keys_never_turn_with_chat_open() {
     assert_eq!(testing::chat_messages(&rt).len(), 2, "the chat was lost");
 }
 
+/// With the focus on the messages' list (after a click in a reply), Space and PageDown scroll it,
+/// as in any scrolling list: the book's window key handler must not take them as turn keys while
+/// the chat is open (#282's review round 2), or they'd do nothing at all.
+#[test]
+fn space_and_page_down_scroll_the_focused_chat_list() {
+    for key in [Key::Text(" ".to_owned()), Key::PageDown] {
+        let script = long_reply(1600);
+        let mut rt = mac_with(keyed(), [script.clone()]);
+        let before = page(&rt);
+        open_chat(&mut rt);
+        ask(&mut rt, "Count");
+        script.release_all();
+        testing::take_reply(&mut rt, &script);
+        // To the start of the reply first, so there's room below, then a click in it.
+        let (x, y) = centre_of(&rt, "chat-list");
+        rt.wheel_event(WheelEvent::new(0.0, 100_000.0).at(x, y));
+        run_out(&mut rt);
+        let (at, end) = list_scroll(&rt);
+        assert!(end - at > 500.0, "{key:?}: there's room to scroll: {at} of {end}");
+        let ([x, y, _, _], _) = rt.presented("chat-message-1").expect("the reply");
+        click(&mut rt, (x + 20.0, y + 20.0));
+        run_out(&mut rt);
+        assert_eq!(
+            rt.presented_focus_key(),
+            Some("chat-list"),
+            "{key:?}: the list isn't focused"
+        );
+        let (at, _) = list_scroll(&rt);
+        press(&mut rt, key.clone());
+        run_out(&mut rt);
+        let (after, _) = list_scroll(&rt);
+        assert!(after > at + 50.0, "{key:?} didn't scroll the list: {at} → {after}");
+        assert_eq!(page(&rt), before, "{key:?} turned the page");
+        assert!(testing::chat_open(&rt));
+    }
+}
+
 /// Escape during an input method's composition is the input method's: the chat stays open.
 #[test]
 fn escape_during_composition_does_not_close_chat() {

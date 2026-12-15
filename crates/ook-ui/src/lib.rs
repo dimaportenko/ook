@@ -760,7 +760,7 @@ const LABEL_RISE: f32 = 20.0;
 /// (`caret_browsing`) can take them once Tab or VoiceOver has focused it (a press never does,
 /// #84). Shift with an arrow or a Page key is left to the selection, which extends with it,
 /// whether or not the page is focused. While the ToC is open they're the list's (#58): the
-/// arbiter turns nothing. On the library they're not page input (ADR-0005 rule 6 is the book
+/// arbiter turns nothing. While the chat panel is open they're the panel's: the window takes none. On the library they're not page input (ADR-0005 rule 6 is the book
 /// screen's): they go on to whatever has focus, and open, turn and swallow nothing.
 fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if s.book.is_none() {
@@ -769,6 +769,12 @@ fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         } else {
             library::on_key(s, ev)
         };
+    }
+    // The chat panel holds the keyboard (ADR-0005's #267 addendum): its keys aren't the page's.
+    // With the focus on its messages' list, Space and Page Down are the list's to scroll, which
+    // they can't be if the window takes them as turn keys on their way up (#282's review round 2).
+    if s.chat.is_open() {
+        return false;
     }
     let Some(delta) = turn_delta(ev) else { return false };
     step(s, Input::TurnKey(delta), tx);

@@ -563,6 +563,27 @@ mod tests {
 
     use super::{CHARTER, FIRA_SANS, LITERATA, SOURCE_SANS, reading_faces};
 
+    /// Every family `reading_faces` names ends in Literata and hands out all four of its faces
+    /// (#282's review round 2): a character the chosen face lacks (Charter has no Cyrillic) is set
+    /// in Literata, as the page's stack sets it, so a family that drops it sets Ukrainian in
+    /// Rune's sans.
+    #[test]
+    fn every_reading_family_falls_back_to_literata() {
+        for choice in FontFamily::ALL {
+            let (family, faces) = reading_faces(choice);
+            assert!(
+                family == "Literata" || family.ends_with(", Literata"),
+                "{choice:?}: {family:?} doesn't end in Literata"
+            );
+            for literata in &LITERATA {
+                assert!(
+                    faces.iter().any(|f| std::ptr::eq(*f, *literata)),
+                    "{choice:?}: a Literata face is missing"
+                );
+            }
+        }
+    }
+
     /// The bundled faces are linked once (#282's review): `reading_faces` hands out the same bytes
     /// the library registers, not a copy. As `const` arrays each use copied them, which linked the
     /// fonts twice (+4.7 MiB in each app).
