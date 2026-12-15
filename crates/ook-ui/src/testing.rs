@@ -944,6 +944,9 @@ pub fn wait_no_reply(rt: &Runtime<State>) {
     );
 }
 
+/// The chat's drain interval on the frame clock, for the tests' host models.
+pub const CHAT_DRAIN_EVERY: f64 = crate::chat::DRAIN_EVERY;
+
 /// [`reply_waits`], then frames past the chat's drain ([`crate::chat::DRAIN_EVERY`]), so what the
 /// reply sent is on screen.
 pub fn take_reply(rt: &mut Runtime<State>, script: &Script) {

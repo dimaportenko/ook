@@ -258,6 +258,11 @@ pub(crate) fn long_reply(n: usize) -> Script {
 /// end is the frame's clock + its work, `embed_frame.rs`'s `wake_after_secs`). Else the link
 /// pauses, and a frame comes only for a wake that's due (a strict timer, rune#6972) or a `Waker`
 /// call since the last frame. Returns the frames drawn and how many of them were animating.
+///
+/// **Every frame is charged the same cost** (`FRAME_WORK`), so the model can't judge the margin: a
+/// drain frame that runs longer than the interval's headroom keeps the link on, and only the
+/// device sees those (the share of drain frames over 16.7 ms, #296). What it does pin is the
+/// interval's arithmetic, asserted below: `DRAIN_EVERY - 2/60 >= FRAME_WORK`.
 pub(crate) fn frames_on_ios_link(rt: &mut Rt, script: &Script) -> (usize, usize) {
     const VSYNC: f64 = 1.0 / 120.0;
     /// Rune's threshold.
@@ -265,6 +270,12 @@ pub(crate) fn frames_on_ios_link(rt: &mut Rt, script: &Script) -> (usize, usize)
     /// A drawing frame's main-thread work on the iPhone 13 Pro while a reply streams: p95 11.2–13.4
     /// ms (#271).
     const FRAME_WORK: f64 = 0.013;
+    assert!(
+        testing::CHAT_DRAIN_EVERY - KEEP_LINK >= FRAME_WORK,
+        "the drain interval leaves {:.1} ms for its frame, under the {:.1} ms modelled",
+        (testing::CHAT_DRAIN_EVERY - KEEP_LINK) * 1e3,
+        FRAME_WORK * 1e3
+    );
     let pieces = script.len();
     let start = rt.clock();
     let mut last_frame = start;
