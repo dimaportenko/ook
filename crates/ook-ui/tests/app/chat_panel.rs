@@ -1117,12 +1117,10 @@ fn composer_follows_the_reading_type() {
     );
 }
 
-/// A change in the "Aa" panel shows the next time the chat opens (decision 13), and the chrome's
-/// controls stay in the UI face: Close is the same size whatever the reading type.
+/// A change in the "Aa" panel shows the next time the chat opens (decision 13).
 #[test]
 fn a_typography_change_shows_when_the_chat_opens_again() {
     let mut rt = chat_in(ook_core::Typography::default());
-    let close = rt.presented("chat-close").unwrap().0;
     press(&mut rt, Key::Escape);
     testing::choose_typography(&mut rt, big_sans());
     settle(&mut rt);
@@ -1133,11 +1131,46 @@ fn a_typography_change_shows_when_the_chat_opens_again() {
     run_out(&mut rt);
     let [_, _, _, h] = box_of(&rt, "chat-message-0-text", "label", "Describe the city");
     assert!((h - 24.0 * 1.8).abs() < 0.6, "the reopened chat's line is {h}");
-    assert_eq!(
-        rt.presented("chat-close").unwrap().0[2..],
-        close[2..],
-        "Close changed with the reading type"
-    );
+}
+
+/// The chat's chrome stays in the UI face whatever the reading type (decision 13): the title,
+/// Close, Reset and Send draw the same, pixel for pixel, at the defaults, at Sans 150 % / 180 %
+/// and at Modern 75 % / 100 %.
+#[test]
+fn the_chat_chrome_keeps_the_ui_face() {
+    let chrome = |typography| {
+        let mut rt = mac_with(keyed(), []);
+        testing::choose_typography(&mut rt, typography);
+        settle(&mut rt);
+        open_chat(&mut rt);
+        rt.key(KeyEvent {
+            key: Key::Text("Ankh".to_owned()),
+            mods: Mods::default(),
+        });
+        blur(&mut rt);
+        ["chat-title", "chat-close", "chat-reset", "chat-send"].map(|key| {
+            let pixels = rt.capture_subtree_pixels(key).expect("it draws");
+            pixels.to_rgba().expect("CPU pixels")
+        })
+    };
+    let normal = chrome(ook_core::Typography::default());
+    for typography in [
+        big_sans(),
+        ook_core::Typography {
+            font_family: ook_core::FontFamily::Modern,
+            font_size: 75,
+            line_height: 100,
+            ..ook_core::Typography::default()
+        },
+    ] {
+        let other = chrome(typography);
+        for (key, (a, b)) in ["the title", "Close", "Reset", "Send"]
+            .iter()
+            .zip(normal.iter().zip(other.iter()))
+        {
+            assert!(a == b, "{key} changed with the reading type {typography:?}");
+        }
+    }
 }
 
 /// Under Modern (Charter, which has no Cyrillic), a Ukrainian message is set in Literata, as the
@@ -1193,4 +1226,67 @@ fn ink(w: usize, rgba: &[u8]) -> Vec<Vec<[u8; 4]>> {
     (top..=bottom)
         .map(|y| (left..=right).map(|x| px(x, y)).collect())
         .collect()
+}
+
+/// The long Markdown reply (`openai/markdown.sse`) released evenly over 1 s of virtual time, on
+/// iOS's host model as `wakes_coalesced_to_30hz` has it (a 120 Hz display drawing a frame only
+/// when the app asks: animating, a wake due, or the `Waker` called): ≤ 31 frames, and none of
+/// them asks for the next by animating (decision 4: no reveal, no streaming motion; #282's review).
+#[test]
+fn markdown_reply_draws_at_most_30_frames_a_second() {
+    const MARKDOWN_SSE: &[u8] = include_bytes!("../../../ook-ai/tests/transcripts/openai/markdown.sse");
+    const VSYNC: f64 = 1.0 / 120.0;
+    let t0 = std::time::Instant::now();
+    let script = Script::events(Provider::OpenAi, MARKDOWN_SSE);
+    let pieces = script.len();
+    // At 1×: the frames' count is what's read, and a quarter of the pixels keeps it under 1 s.
+    let services = testing::with_replies(testing::with_secrets(testing::services(), keyed()), [script.clone()]);
+    let mut rt = testing::headless(
+        ook_ui::Services {
+            spine: Some(3),
+            ..services
+        },
+        (800.0, 600.0),
+        1.0,
+    );
+    settle(&mut rt);
+    eprintln!("DBG setup {:?}", t0.elapsed());
+    open_chat(&mut rt);
+    ask(&mut rt, "Explain this passage");
+    blur(&mut rt);
+    testing::reply_waits(&rt, &script);
+    eprintln!("DBG asked {:?}", t0.elapsed());
+    let mut in_frames = std::time::Duration::ZERO;
+    let mut in_waits = std::time::Duration::ZERO;
+
+    let start = rt.clock();
+    let mut last_frame = start;
+    let mut wakes = testing::chat_wakes(&rt);
+    let (mut released, mut drawn, mut animating) = (0, 0, 0);
+    for vsync in 1..=120 {
+        let now = start + vsync as f64 * VSYNC;
+        let due = (vsync * pieces / 120).min(pieces);
+        if due > released {
+            script.release(due - released);
+            released = due;
+            let w = std::time::Instant::now();
+            testing::reply_waits(&rt, &script);
+            in_waits += w.elapsed();
+        }
+        let woken = testing::chat_wakes(&rt) > wakes;
+        let wake_due = rt.wake_deadline().is_some_and(|d| d <= now + 1e-9);
+        if woken || wake_due || rt.animating {
+            let f = std::time::Instant::now();
+            rt.frame(now - last_frame);
+            in_frames += f.elapsed();
+            last_frame = now;
+            wakes = testing::chat_wakes(&rt);
+            drawn += 1;
+            animating += usize::from(rt.animating);
+        }
+    }
+    eprintln!("DBG end {:?} frames {:?} waits {:?}", t0.elapsed(), in_frames, in_waits);
+    assert!(drawn <= 31, "{pieces} pieces over 1 s drew {drawn} frames");
+    assert!(drawn >= 20, "the reply should draw as it streams, drew {drawn}");
+    assert_eq!(animating, 0, "{animating} frames asked for the next by animating");
 }
