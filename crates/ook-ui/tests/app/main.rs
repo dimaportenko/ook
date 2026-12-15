@@ -5,6 +5,7 @@
 mod ai_settings;
 mod book_template;
 mod chat;
+mod chat_links;
 mod chat_model;
 mod chat_panel;
 mod chat_passage;

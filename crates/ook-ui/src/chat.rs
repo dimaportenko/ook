@@ -1,6 +1,5 @@
 //! The chat panel (slice 11, #266 and #267; GLOSSARY **Chat panel**): Ask AI in the chrome opens
-//! it over the book, a composer sends the question, and the reply streams in as Markdown. Links in
-//! replies come in #270.
+//! it over the book, a composer sends the question, and the reply streams in as Markdown.
 //!
 //! **The panel (#267).** Top to bottom: a header (the title, the model picker and Close), the
 //! messages, the error line, and the composer with **Reset** and **Send** (**Stop** while a reply
@@ -26,6 +25,10 @@
 //!   is `streaming(true)` with no motion and no reveal (decision 4): its words appear as they're
 //!   drained, and nothing is drawn between drains. An image draws as its alt text and is never
 //!   fetched (no `images` callback).
+//! - **Links** (#270): only what `ook_ai::links::safe_href` allows is a link (`http`, `https`,
+//!   `mailto`; an e-mail autolink as `mailto:`), and it opens through it ([`open_link`]); any other
+//!   draws as its text (`link_targets`). Rune's own Open Link / Copy Link menu stays: its Open Link
+//!   runs the same handler.
 //! - **The reader's own type** (decision 13 on #264): messages and the composer are set in the
 //!   reading settings' family, size and line spacing, the page's ([`reading_type`]); headings
 //!   scale from that size, and code stays monospace at 0.9 × it. The chrome (the title, Close,
@@ -82,6 +85,7 @@ use std::cell::RefCell;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use ook_ai::chat::{Conversation, Status};
+use ook_ai::links::safe_href;
 use ook_ai::prompt::{self, Passage};
 use ook_ai::{AnyProvider, ChatError, ChatProvider, Message, Progress, Reply, Role};
 use ook_core::ai::{ChatModel, DEFAULT_PROMPT_TEMPLATE, Provider, chat_models};
@@ -1323,6 +1327,8 @@ fn bubble(key: String, role: Role, body: &str, streaming: bool, style: &Markdown
         .missing_image(MissingImage::AltText)
         .streaming(streaming)
         .streaming_motion(false)
+        .link_targets(|dest| safe_href(dest).is_some())
+        .on_link_tx(open_link)
         .render(style);
     let bubble = col()
         .key(key)
@@ -1338,6 +1344,16 @@ fn bubble(key: String, role: Role, body: &str, streaming: bool, style: &Markdown
     match role {
         Role::User => bubble.px(12.0).fill(toc_current(theme)),
         Role::Assistant => bubble,
+    }
+}
+
+/// A reply's link, clicked, tapped, activated by key or VoiceOver, or picked in Rune's own menu
+/// (its Open Link runs this handler): it opens only what [`safe_href`] makes of it (#270). The
+/// rest never get here, as `link_targets` draws them as text. Nothing is logged: the URL is the
+/// reply's, so the open is `open_url_redacted`, whose failure Rune logs without it.
+fn open_link(_: &mut State, dest: &str, tx: &mut Tx) {
+    if let Some(href) = safe_href(dest) {
+        let _ = tx.open_url_redacted(&href);
     }
 }
 

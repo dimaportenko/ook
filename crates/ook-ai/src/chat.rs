@@ -1,6 +1,6 @@
 //! A **chat**'s state: its turns, and the reply in progress. Ported from ook-reader's
 //! `src/chat/mod.rs` at `549b83d`. Its `markdown` module isn't ported (#244 decision 8):
-//! `rune_kit::Markdown` renders replies, and its `safe_href` rule moves to slice 11.
+//! `rune_kit::Markdown` renders replies, and its `safe_href` rule is [`crate::links::safe_href`].
 
 use crate::{ChatError, Message, Reply};
 
