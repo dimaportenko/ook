@@ -1284,6 +1284,8 @@ fn centre_tap_does_nothing_and_the_chrome_stays() {
 fn chrome_bar_is_paper_with_ink() {
     let mut rt = phone(Services {
         spine: Some(3),
+        // The dev stamp's muted text hangs below the buttons' band, over the strip checked below.
+        build_stamp: None,
         ..testing::services()
     });
     rt.set_safe_area(PORTRAIT_INSETS);
@@ -1354,6 +1356,56 @@ fn chrome_shows_the_build_stamp_in_dev_builds_only() {
     });
     assert!(chapter_label(&rt).is_some());
     assert_eq!(stamp_text(&rt), None, "a release build shows no stamp");
+}
+
+/// #283: the chapter label is centred on the bar (the page's centre line), not between the
+/// buttons: Close alone leads and Aa, ToC and Ask AI trail, so the gap between them is off-centre.
+/// A dev build's stamp doesn't move it. A long label is cut short on both sides alike: its box
+/// stays clear of Close and of the first trailing button, on the narrowest iPhone (320 pt) and a
+/// narrow Mac window, where the label is the long "II. THE RED-HEADED LEAGUE".
+#[test]
+fn chapter_label_is_centred_on_the_bar_and_clears_the_buttons() {
+    let sizes = [
+        ("iPad", (834.0, 1194.0), 0.0),
+        ("iPhone", PORTRAIT, 0.0),
+        ("narrowest iPhone", (320.0, 568.0), 0.0),
+        ("narrow Mac window", (360.0, 500.0), 28.0),
+    ];
+    for (name, size, titlebar) in sizes {
+        for stamp in [Some(testing::STAMP), None] {
+            let mut rt = testing::headless(
+                Services {
+                    spine: Some(3),
+                    build_stamp: stamp,
+                    ..testing::services()
+                },
+                size,
+                2.0,
+            );
+            rt.set_titlebar_inset(titlebar);
+            settle(&mut rt);
+            let ctx = format!("{name}, stamp {stamp:?}");
+            let ([bx, _, bw, _], _) = rt.presented("chrome").expect("the chrome");
+            let ([lx, _, lw, _], _) = rt.presented("chapter-label").expect("the label");
+            let bar_centre = bx + bw / 2.0;
+            assert!(
+                (lx + lw / 2.0 - bar_centre).abs() <= 0.5,
+                "{ctx}: the label's centre {} is off the bar's {bar_centre}",
+                lx + lw / 2.0
+            );
+            let (close, _) = rt.presented("chrome-close").expect("Close");
+            let first_trailing = ["chrome-settings", "chrome-toc", "chrome-ask-ai"]
+                .map(|key| rt.presented(key).unwrap_or_else(|| panic!("{ctx}: {key}")).0[0])
+                .into_iter()
+                .fold(f32::MAX, f32::min);
+            assert!(lx >= close[0] + close[2], "{ctx}: the label runs under Close");
+            assert!(
+                lx + lw <= first_trailing,
+                "{ctx}: the label runs under a trailing button"
+            );
+            assert!(lw > 40.0, "{ctx}: the label has {lw} pt");
+        }
+    }
 }
 
 /// The chrome's label is the ToC's for the chapter on screen, else "Chapter N of M" (#59), and

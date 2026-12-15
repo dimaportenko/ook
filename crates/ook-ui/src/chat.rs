@@ -919,6 +919,7 @@ pub(crate) fn ask_ai_button(s: &State) -> El {
     IconButton::new(&ASK_AI_ICON)
         .variant(IconButtonVariant::Ghost)
         .control_size(ControlSize::ExtraLarge)
+        .side(crate::CHROME_BUTTON)
         .label("Ask AI")
         .on_press(ask_ai)
         .build(s.kit())

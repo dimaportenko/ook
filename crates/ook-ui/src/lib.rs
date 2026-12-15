@@ -1437,6 +1437,10 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
 /// The chrome's height. The page sits below it, so the page is this much shorter than the safe
 /// area below [`top_band`] (#198).
 const BAR_HEIGHT: f32 = 44.0;
+/// A chrome button's side: the kit's `ExtraLarge` square, set so the side slots' widths are known.
+pub(crate) const CHROME_BUTTON: f32 = 36.0;
+/// The gap between the chrome's controls and slots.
+const CHROME_GAP: f32 = 4.0;
 
 /// AppKit's titlebar height with no toolbar: the band at the top of the macOS window where the
 /// traffic lights sit and from which AppKit drags the window (#78, #80).
@@ -1490,6 +1494,7 @@ fn chrome_el(s: &State, book: &Book, [left, top, right]: [f32; 3], page_height: 
         IconButton::new(icon)
             .variant(IconButtonVariant::Ghost)
             .control_size(ControlSize::ExtraLarge)
+            .side(CHROME_BUTTON)
             .label(label)
     };
     let close = button(&rune_kit::glyphs::CLOSE, "Close book")
@@ -1505,7 +1510,32 @@ fn chrome_el(s: &State, book: &Book, [left, top, right]: [f32; 3], page_height: 
         .color(theme::ink(theme))
         .truncate()
         .grow(1.0)
+        .min_w(0.0)
         .align(Align::Center);
+    // The label sits between two side slots of one width, so it's centred on the bar, not between
+    // the buttons (#283): each is as wide as the wider group, Close alone against Aa, ToC and Ask AI.
+    // The stamp is out of the flow: its width would move the label.
+    let trailing = if book.toc().is_empty() { 2.0 } else { 3.0 };
+    let side = (CHROME_BUTTON * trailing + CHROME_GAP * (trailing - 1.0)).ceil();
+    let slot = || row().w(side).shrink_by(0.0).h_full().gap(CHROME_GAP).items_center();
+    let stamp = stamp.map(|stamp| {
+        // Pinned across the label's own span, along the bottom, inside the buttons' band: out of the row's flow, so its width
+        // moves nothing, and clear of every button.
+        text(stamp)
+            .key("build-stamp")
+            // A dev build's commit is for the eye, not the header's reading (#220's audit).
+            .a11y_hidden()
+            .font(TextStyle::new(10.0, 400.0))
+            .color(theme::folio(theme))
+            .align(Align::Center)
+            .truncate()
+            .pin(
+                Some(side + CHROME_GAP + 4.0),
+                None,
+                Some(side + CHROME_GAP + 4.0),
+                Some(0.0),
+            )
+    });
     let mut bar = row()
         .key("chrome")
         .role("toolbar")
@@ -1513,25 +1543,19 @@ fn chrome_el(s: &State, book: &Book, [left, top, right]: [f32; 3], page_height: 
         .pin(Some(left), Some(top), Some(right), None)
         .h(BAR_HEIGHT)
         .px(4.0)
-        .gap(4.0)
+        .gap(CHROME_GAP)
         .items_center()
         .fill(theme::paper(theme))
         // Rune passes a press through an element without a handler to the page under it.
         .on_background_press(|_: &mut State| {})
-        .child(close)
+        .child(slot().child(close))
         .child(label);
     if let Some(stamp) = stamp {
-        bar = bar.child(
-            text(stamp)
-                .key("build-stamp")
-                // A dev build's commit is for the eye, not the header's reading (#220's audit).
-                .a11y_hidden()
-                .font(TextStyle::new(10.0, 400.0))
-                .color(theme::folio(theme)),
-        );
+        bar = bar.child(stamp);
     }
+    let mut trailing_slot = slot().justify_end();
     // Trailing, just before the ToC button (decision 2 on #201).
-    bar = bar.child(panel::settings_el(s, page_height - 2.0 * TOC_GAP, layer));
+    trailing_slot = trailing_slot.child(panel::settings_el(s, page_height - 2.0 * TOC_GAP, layer));
     if !book.toc().is_empty() {
         let current = book.toc_entry();
         let trigger = button(&TOC_ICON, "Table of contents")
@@ -1574,10 +1598,10 @@ fn chrome_el(s: &State, book: &Book, [left, top, right]: [f32; 3], page_height: 
             popover = popover.child(toc_list(book.toc(), current, max_height, theme));
         }
         let popover = popover.build(kit, layer);
-        bar = bar.child(popover);
+        trailing_slot = trailing_slot.child(popover);
     }
     // Last, trailing (#266, ook-reader's chat button's place).
-    bar.child(chat::ask_ai_button(s))
+    bar.child(trailing_slot.child(chat::ask_ai_button(s)))
 }
 
 /// How far the ToC sits below its button, and above the bottom of the page.

@@ -71,6 +71,7 @@ pub(crate) fn settings_el(s: &State, max_height: f32, layer: &mut Vec<El>) -> El
     let trigger = IconButton::new(&TEXT_STYLE)
         .variant(IconButtonVariant::Ghost)
         .control_size(ControlSize::ExtraLarge)
+        .side(crate::CHROME_BUTTON)
         .label("Reading settings")
         .on_press(|s: &mut State, tx: &mut Tx| {
             let open = !s.panel_open;
