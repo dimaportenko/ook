@@ -1510,7 +1510,6 @@ fn chrome_el(s: &State, book: &Book, [left, top, right]: [f32; 3], page_height: 
         .color(theme::ink(theme))
         .truncate()
         .grow(1.0)
-        .min_w(0.0)
         .align(Align::Center);
     // The label sits between two side slots of one width, so it's centred on the bar, not between
     // the buttons (#283): each is as wide as the wider group, Close alone against Aa, ToC and Ask AI.
