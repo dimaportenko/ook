@@ -944,9 +944,10 @@ pub fn wait_no_reply(rt: &Runtime<State>) {
     );
 }
 
-/// [`reply_waits`], then frames past the chat's 1/30 s drain, so what the reply sent is on screen.
+/// [`reply_waits`], then frames past the chat's drain ([`crate::chat::DRAIN_EVERY`]), so what the
+/// reply sent is on screen.
 pub fn take_reply(rt: &mut Runtime<State>, script: &Script) {
     reply_waits(rt, script);
-    rt.frame(1.0 / 30.0);
-    rt.frame(1.0 / 30.0);
+    rt.frame(crate::chat::DRAIN_EVERY);
+    rt.frame(crate::chat::DRAIN_EVERY);
 }

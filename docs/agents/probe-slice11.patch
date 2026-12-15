@@ -4,6 +4,7 @@ probe-slice10.patch. Apply in a measuring worktree only, never commit the result
 the older patches went on as one diff: #265's probe tree (948494a..6a45f9e, a local commit) applied
 with `git apply -3` cleanly, then `git apply docs/agents/probe-slice10.patch`. Commit after each.
 Made against main @ 0c3c4f5 (Rune c329937); if it no longer applies, apply by hand and refresh.
+#289 refreshed the drain hunk's context for its 1/20 s `DRAIN_EVERY`; the rest is as made.
 It never reaches the keychain and never the network.
 
 - ook-ios: the slice-10 keychain wrapper now **refuses** every call (prints `[PROBE] keychain
@@ -16,7 +17,7 @@ It never reaches the keychain and never the network.
   ending in an I/O error after 200 pieces). A releaser thread lets one piece through every 1/rate s
   after the hold; Stop, Reset and close cancel it. `OOK_PROBE_CHAT_NOKEY=1`: no key (the note).
   `OOK_PROBE_CHAT_SEED=n`: an opened chat gets n settled exchanges (2n messages).
-  `OOK_PROBE_DRAIN_MS=ms`: overrides the 1/30 s drain (the 2/60 s check, #289).
+  `OOK_PROBE_DRAIN_MS=ms`: overrides the drain interval, 1/20 s since #289 (`33.3` is the old one).
 - ook-ui, chat.rs lines (all `abs=`): `chat-ask` (the handler, selection length), `chat-panel-view`
   (each view run after Ask AI until the passage shows: messages, status, key), `chat-send`
   (`first` = the runtime not built yet), `chat-runtime-build us=`, `chat-task-poll` (the task's
@@ -239,9 +240,9 @@ diff --git a/crates/ook-ui/src/chat.rs b/crates/ook-ui/src/chat.rs
 index dbe0970..7652912 100644
 --- a/crates/ook-ui/src/chat.rs
 +++ b/crates/ook-ui/src/chat.rs
-@@ -126,6 +126,19 @@ pub(crate) const CHAT_DRAIN: WakeKey = WakeKey::new(7);
- /// streams (#20's budget, #264).
- const DRAIN_EVERY: f64 = 1.0 / 30.0;
+@@ -137,6 +137,19 @@ pub(crate) const CHAT_DRAIN: WakeKey = WakeKey::new(7);
+ /// threshold some other way (the Rune issue drafted in #289's PR, not posted yet).
+ pub(crate) const DRAIN_EVERY: f64 = 1.0 / 20.0;
  
 +/// [PROBE] slice 11 (#271): `OOK_PROBE_DRAIN_MS` overrides the drain interval (the 2/60 s check).
 +fn drain_every() -> f64 {

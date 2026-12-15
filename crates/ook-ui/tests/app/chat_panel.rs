@@ -12,8 +12,8 @@ use rune::accesskit::Role as A11yRole;
 use rune::{Ime, Key, KeyEvent, Mods, TouchPhase, WheelEvent};
 
 use crate::chat::{
-    PHONE, PLAIN_REPLY, ask, blur, keyed, long_reply, mac_with, node, on_screen, open_chat, phone_with, plain,
-    reply_shown, text_of,
+    PHONE, PLAIN_REPLY, ask, blur, frames_on_ios_link, keyed, long_reply, mac_with, node, on_screen, open_chat,
+    phone_with, plain, reply_shown, text_of,
 };
 use crate::selection::copy;
 use crate::settings::{Rt, centre_of, click, press, tap};
@@ -956,15 +956,15 @@ fn chat_frame_long_reply() {
     ask(&mut rt, "Explain this passage");
     blur(&mut rt);
     let mut frames = Vec::new();
-    // About 7 pieces a drain: 200 pieces/s at 30 drains/s.
+    // About 10 pieces a drain: 200 pieces/s at 20 drains/s (#289).
     let mut released = 0;
     while released < pieces {
-        let n = 7.min(pieces - released);
+        let n = 10.min(pieces - released);
         script.release(n);
         released += n;
         testing::reply_waits(&rt, &script);
         let start = std::time::Instant::now();
-        rt.frame(1.0 / 30.0);
+        rt.frame(1.0 / 20.0);
         frames.push(start.elapsed().as_secs_f64() * 1e3);
     }
     testing::take_reply(&mut rt, &script);
@@ -1335,16 +1335,14 @@ fn ink(w: usize, rgba: &[u8]) -> Vec<Vec<[u8; 4]>> {
 }
 
 /// The long Markdown reply (`openai/markdown.sse`) released evenly over 1 s of virtual time, on
-/// iOS's host model as `wakes_coalesced_to_30hz` has it (a 120 Hz display drawing a frame only
-/// when the app asks: animating, a wake due, or the `Waker` called): ≤ 31 frames, and none of
+/// Rune's iOS display link as `frames_on_ios_link` models it (#289): ≤ 30 frames, and none of
 /// them asks for the next by animating (decision 4: no reveal, no streaming motion; #282's review).
-/// Unoptimized its ~30 frames of a 3,800-word document take ~1.1 s (Rune's layout), over the
+/// Unoptimized its ~20 frames of a 3,800-word document take over 1 s (Rune's layout), over the
 /// test budget, so `just perf` runs it, in release, where it asserts the same.
 #[test]
 #[ignore = "over 1 s unoptimized: `just perf` runs it in release"]
 fn markdown_reply_draws_at_most_30_frames_a_second() {
     const MARKDOWN_SSE: &[u8] = include_bytes!("../../../ook-ai/tests/transcripts/openai/markdown.sse");
-    const VSYNC: f64 = 1.0 / 120.0;
     let script = Script::events(Provider::OpenAi, MARKDOWN_SSE);
     let pieces = script.len();
     let mut rt = mac_with(keyed(), [script.clone()]);
@@ -1353,30 +1351,9 @@ fn markdown_reply_draws_at_most_30_frames_a_second() {
     blur(&mut rt);
     testing::reply_waits(&rt, &script);
 
-    let start = rt.clock();
-    let mut last_frame = start;
-    let mut wakes = testing::chat_wakes(&rt);
-    let (mut released, mut drawn, mut animating) = (0, 0, 0);
-    for vsync in 1..=120 {
-        let now = start + vsync as f64 * VSYNC;
-        let due = (vsync * pieces / 120).min(pieces);
-        if due > released {
-            script.release(due - released);
-            released = due;
-            testing::reply_waits(&rt, &script);
-        }
-        let woken = testing::chat_wakes(&rt) > wakes;
-        let wake_due = rt.wake_deadline().is_some_and(|d| d <= now + 1e-9);
-        if woken || wake_due || rt.animating {
-            rt.frame(now - last_frame);
-            last_frame = now;
-            wakes = testing::chat_wakes(&rt);
-            drawn += 1;
-            animating += usize::from(rt.animating);
-        }
-    }
+    let (drawn, animating) = frames_on_ios_link(&mut rt, &script);
     println!("markdown_reply_draws_at_most_30_frames_a_second: {pieces} pieces over 1 s drew {drawn} frames");
-    assert!(drawn <= 31, "{pieces} pieces over 1 s drew {drawn} frames");
-    assert!(drawn >= 20, "the reply should draw as it streams, drew {drawn}");
+    assert!(drawn <= 30, "{pieces} pieces over 1 s drew {drawn} frames");
+    assert!(drawn >= 15, "the reply should draw as it streams, drew {drawn}");
     assert_eq!(animating, 0, "{animating} frames asked for the next by animating");
 }
