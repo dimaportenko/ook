@@ -1,0 +1,433 @@
+{
+  "bounds": [
+    128.0,
+    0.0,
+    672.0,
+    600.0
+  ],
+  "children": [
+    {
+      "bounds": [
+        144.0,
+        32.0,
+        640.0,
+        36.0
+      ],
+      "children": [
+        {
+          "bounds": [
+            144.0,
+            39.4,
+            596.0,
+            21.3
+          ],
+          "key": "chat-title",
+          "level": 2,
+          "name": "Chat",
+          "role": "heading"
+        },
+        {
+          "actions": [
+            "click",
+            "focus"
+          ],
+          "bounds": [
+            748.0,
+            32.0,
+            36.0,
+            36.0
+          ],
+          "key": "chat-close",
+          "name": "Close chat",
+          "role": "button"
+        }
+      ],
+      "key": "chat-header",
+      "role": "group"
+    },
+    {
+      "actions": [
+        "focus",
+        "scroll-up",
+        "scroll-down",
+        "set-scroll-offset"
+      ],
+      "bounds": [
+        144.0,
+        80.0,
+        640.0,
+        428.0
+      ],
+      "children": [
+        {
+          "actions": [
+            "scroll-into-view"
+          ],
+          "bounds": [
+            144.0,
+            80.0,
+            640.0,
+            245.8
+          ],
+          "children": [
+            {
+              "actions": [
+                "scroll-into-view"
+              ],
+              "bounds": [
+                144.0,
+                80.0,
+                640.0,
+                38.4
+              ],
+              "children": [
+                {
+                  "actions": [
+                    "scroll-into-view"
+                  ],
+                  "bounds": [
+                    156.0,
+                    88.0,
+                    616.0,
+                    22.4
+                  ],
+                  "children": [
+                    {
+                      "actions": [
+                        "scroll-into-view"
+                      ],
+                      "bounds": [
+                        156.0,
+                        88.0,
+                        616.0,
+                        22.4
+                      ],
+                      "key": "b0",
+                      "name": "Describe the city",
+                      "role": "label"
+                    }
+                  ],
+                  "key": "chat-message-0-text",
+                  "role": "group"
+                }
+              ],
+              "key": "chat-message-0",
+              "name": "You",
+              "role": "group"
+            },
+            {
+              "actions": [
+                "scroll-into-view"
+              ],
+              "bounds": [
+                144.0,
+                130.4,
+                640.0,
+                195.4
+              ],
+              "children": [
+                {
+                  "actions": [
+                    "scroll-into-view"
+                  ],
+                  "bounds": [
+                    144.0,
+                    138.4,
+                    640.0,
+                    179.4
+                  ],
+                  "children": [
+                    {
+                      "actions": [
+                        "scroll-into-view"
+                      ],
+                      "bounds": [
+                        144.0,
+                        138.4,
+                        640.0,
+                        27.0
+                      ],
+                      "key": "b0",
+                      "level": 1,
+                      "name": "The city",
+                      "role": "heading"
+                    },
+                    {
+                      "actions": [
+                        "scroll-into-view"
+                      ],
+                      "bounds": [
+                        144.0,
+                        177.4,
+                        640.0,
+                        22.4
+                      ],
+                      "key": "b1",
+                      "name": "It is old and loud.",
+                      "role": "label"
+                    },
+                    {
+                      "actions": [
+                        "scroll-into-view"
+                      ],
+                      "bounds": [
+                        144.0,
+                        211.8,
+                        640.0,
+                        48.8
+                      ],
+                      "children": [
+                        {
+                          "actions": [
+                            "scroll-into-view"
+                          ],
+                          "bounds": [
+                            144.0,
+                            211.8,
+                            640.0,
+                            22.4
+                          ],
+                          "children": [
+                            {
+                              "actions": [
+                                "scroll-into-view"
+                              ],
+                              "bounds": [
+                                176.0,
+                                211.8,
+                                608.0,
+                                22.4
+                              ],
+                              "key": "b0",
+                              "name": "Ankh",
+                              "role": "label"
+                            }
+                          ],
+                          "key": "i0",
+                          "position": 1,
+                          "role": "list-item"
+                        },
+                        {
+                          "actions": [
+                            "scroll-into-view"
+                          ],
+                          "bounds": [
+                            144.0,
+                            238.2,
+                            640.0,
+                            22.4
+                          ],
+                          "children": [
+                            {
+                              "actions": [
+                                "scroll-into-view"
+                              ],
+                              "bounds": [
+                                176.0,
+                                238.2,
+                                608.0,
+                                22.4
+                              ],
+                              "key": "b0",
+                              "name": "Morpork",
+                              "role": "label"
+                            }
+                          ],
+                          "key": "i1",
+                          "position": 2,
+                          "role": "list-item"
+                        }
+                      ],
+                      "key": "b2",
+                      "role": "list",
+                      "setSize": 2
+                    },
+                    {
+                      "actions": [
+                        "scroll-into-view"
+                      ],
+                      "bounds": [
+                        144.0,
+                        272.6,
+                        640.0,
+                        45.2
+                      ],
+                      "children": [
+                        {
+                          "actions": [
+                            "scroll-into-view",
+                            "scroll-up",
+                            "scroll-down",
+                            "set-scroll-offset"
+                          ],
+                          "bounds": [
+                            144.5,
+                            273.1,
+                            639.0,
+                            44.2
+                          ],
+                          "children": [
+                            {
+                              "actions": [
+                                "scroll-into-view"
+                              ],
+                              "bounds": [
+                                156.5,
+                                285.1,
+                                615.0,
+                                20.2
+                              ],
+                              "name": "let river = \"thick\";",
+                              "role": "label"
+                            }
+                          ],
+                          "key": "scroll",
+                          "role": "scroll-view",
+                          "scroll": [
+                            0.0,
+                            0.0,
+                            0.0
+                          ],
+                          "states": [
+                            "clips"
+                          ]
+                        }
+                      ],
+                      "key": "b3",
+                      "role": "code"
+                    }
+                  ],
+                  "key": "chat-message-1-text",
+                  "role": "group"
+                }
+              ],
+              "key": "chat-message-1",
+              "name": "Reply",
+              "role": "group"
+            }
+          ],
+          "key": "chat-messages",
+          "role": "group"
+        }
+      ],
+      "key": "chat-list",
+      "role": "scroll-view",
+      "scroll": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "states": [
+        "clips"
+      ]
+    },
+    {
+      "bounds": [
+        144.0,
+        520.0,
+        640.0,
+        64.0
+      ],
+      "children": [
+        {
+          "bounds": [
+            144.0,
+            523.2,
+            569.1,
+            60.8
+          ],
+          "children": [
+            {
+              "actions": [
+                "scroll-up",
+                "scroll-down",
+                "set-scroll-offset"
+              ],
+              "bounds": [
+                152.0,
+                531.2,
+                553.1,
+                44.8
+              ],
+              "children": [
+                {
+                  "actions": [
+                    "click",
+                    "focus",
+                    "set-value",
+                    "replace-selected-text",
+                    "set-text-selection",
+                    "scroll-into-view"
+                  ],
+                  "bounds": [
+                    152.0,
+                    531.2,
+                    553.1,
+                    22.4
+                  ],
+                  "key": "input",
+                  "name": "Message",
+                  "placeholder": "Ask about this book",
+                  "role": "multiline-text-input",
+                  "states": [
+                    "focused"
+                  ],
+                  "value": ""
+                }
+              ],
+              "key": "scroll",
+              "role": "scroll-view",
+              "scroll": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "states": [
+                "clips"
+              ]
+            }
+          ],
+          "key": "chat-composer",
+          "role": "group"
+        },
+        {
+          "actions": [
+            "click",
+            "focus"
+          ],
+          "bounds": [
+            721.1,
+            520.0,
+            62.9,
+            28.0
+          ],
+          "key": "chat-reset",
+          "name": "Reset",
+          "role": "button"
+        },
+        {
+          "bounds": [
+            721.1,
+            556.0,
+            62.9,
+            28.0
+          ],
+          "key": "chat-send",
+          "name": "Send",
+          "role": "button",
+          "states": [
+            "disabled"
+          ]
+        }
+      ],
+      "key": "chat-compose",
+      "role": "group"
+    }
+  ],
+  "key": "chat-panel",
+  "name": "Chat",
+  "role": "dialog",
+  "states": [
+    "modal"
+  ]
+}

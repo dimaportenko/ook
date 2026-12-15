@@ -538,7 +538,7 @@ fn open(s: &mut State, opening: Result<Opening, String>, tx: &mut Tx) {
     });
     s.toc_open = false;
     panel::close(s, tx);
-    chat::close(s, tx);
+    chat::end(s, tx);
     // The old book's page took its selection with it.
     s.selection_heard = false;
     // A press held across Close and the reopen would otherwise end on the new book's page as
@@ -724,6 +724,7 @@ fn poll(s: &mut State, clock: f64, tx: &mut rune::Tx) -> bool {
     let changed = prompt_template::poll(s, clock, tx) || changed;
     // A streaming chat reply's pieces, at most every 1/30 s (#266).
     let changed = chat::poll(s, clock, tx) || changed;
+    chat::refocus_after_press(s, tx);
     panel::reveal_above_keyboard(s, tx);
     focus_follows(s, tx);
     changed
@@ -759,7 +760,7 @@ const LABEL_RISE: f32 = 20.0;
 /// (`caret_browsing`) can take them once Tab or VoiceOver has focused it (a press never does,
 /// #84). Shift with an arrow or a Page key is left to the selection, which extends with it,
 /// whether or not the page is focused. While the ToC is open they're the list's (#58): the
-/// arbiter turns nothing. On the library they're not page input (ADR-0005 rule 6 is the book
+/// arbiter turns nothing. While the chat panel is open they're the panel's: the window takes none. On the library they're not page input (ADR-0005 rule 6 is the book
 /// screen's): they go on to whatever has focus, and open, turn and swallow nothing.
 fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if s.book.is_none() {
@@ -768,6 +769,12 @@ fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         } else {
             library::on_key(s, ev)
         };
+    }
+    // The chat panel holds the keyboard (ADR-0005's #267 addendum): its keys aren't the page's.
+    // With the focus on its messages' list, Space and Page Down are the list's to scroll, which
+    // they can't be if the window takes them as turn keys on their way up (#282's review round 2).
+    if s.chat.is_open() {
+        return false;
     }
     let Some(delta) = turn_delta(ev) else { return false };
     step(s, Input::TurnKey(delta), tx);
@@ -1454,6 +1461,18 @@ static TOC_ICON: Icon = Icon {
     body: r#"<path d="M5.5 4.5H13.5M5.5 8H13.5M5.5 11.5H13.5M2.5 4.5H3M2.5 8H3M2.5 11.5H3" stroke="currentColor"/>"#,
 };
 
+/// Close book: back to the library (#106). The `Book` goes, and its arbiter with it. The reading
+/// settings panel closes first, saving its book template edit: a pointer can't reach Close past
+/// the panel's scrim, but VoiceOver can (#262's review). Closing the book ends its chat, and stops
+/// its reply (#266; no input reaches Close past the chat panel, a modal:
+/// `closing_the_book_ends_the_chat` presses it through `testing::close_book`).
+pub(crate) fn close_book(s: &mut State, tx: &mut Tx) {
+    panel::close(s, tx);
+    chat::end(s, tx);
+    library::show(s);
+    tx.instant();
+}
+
 /// The chrome (#65), always shown (#198): a row above the page, its top-left `left`, `top` from
 /// the view's (the safe area's top below [`top_band`]: clear of the macOS traffic lights) and
 /// `right` short of the view's right edge, on the paper: close (leading), the chapter label (one
@@ -1477,13 +1496,7 @@ fn chrome_el(s: &State, book: &Book, [left, top, right]: [f32; 3], page_height: 
         // Back to the library (#106): the `Book` goes, and its arbiter with it. The panel closes
         // first, saving its book template edit: a pointer can't reach Close past the panel's
         // scrim, but VoiceOver can (#262's review).
-        .on_press(|s: &mut State, tx: &mut Tx| {
-            panel::close(s, tx);
-            // Closing the book ends its chat, and stops its reply (#266).
-            chat::close(s, tx);
-            library::show(s);
-            tx.instant();
-        })
+        .on_press(close_book)
         .build(kit)
         .key("chrome-close");
     let label = text(book.chapter_label().unwrap_or_default())

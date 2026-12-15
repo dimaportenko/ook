@@ -1,5 +1,5 @@
 //! The chat panel, slice 11's tracer (#266): Ask AI in the chrome opens it, Enter sends, and the
-//! reply streams in as plain text from a scripted provider: a recorded transcript replayed through
+//! reply streams in (as Markdown since #267, whose tests are `chat_panel`'s) from a scripted provider: a recorded transcript replayed through
 //! `ook-ai`'s real `read_stream` and parser, chunks released by the test, never the network
 //! (`testing::with_replies`). The key comes from a `Memory` store with a made-up key; a store that
 //! counts or holds its calls shows when it's read. Input goes in as the platform sends it: a click
@@ -23,7 +23,7 @@ const PLAIN: &[u8] = include_bytes!("../../../ook-ai/tests/transcripts/openai/pl
 const REASONING: &[u8] = include_bytes!("../../../ook-ai/tests/transcripts/openai/reasoning.sse");
 pub(crate) const PLAIN_REPLY: &str = "Ankh-Morpork — Анк-Морпорк.";
 
-const PHONE: (f32, f32) = (390.0, 844.0);
+pub(crate) const PHONE: (f32, f32) = (390.0, 844.0);
 const PORTRAIT_INSETS: [f32; 4] = [59.0, 0.0, 34.0, 0.0];
 
 /// A store holding a made-up OpenAI key.
@@ -89,7 +89,7 @@ pub(crate) fn on_screen(rt: &Rt, key: &str) -> bool {
 }
 
 /// The accessibility node keyed `key`, if it's in the tree.
-fn node(rt: &Rt, key: &str) -> Option<serde_json::Value> {
+pub(crate) fn node(rt: &Rt, key: &str) -> Option<serde_json::Value> {
     fn find(v: &serde_json::Value, key: &str) -> Option<serde_json::Value> {
         if v.get("key").and_then(|k| k.as_str()) == Some(key) {
             return Some(v.clone());
@@ -110,7 +110,8 @@ pub(crate) fn text_of(rt: &Rt, key: &str) -> String {
         }
     }
     let mut out = String::new();
-    if let Some(node) = node(rt, key) {
+    // A message's text: its Markdown (`<key>-text`), not the group's own name ("You", "Reply").
+    if let Some(node) = node(rt, &format!("{key}-text")).or_else(|| node(rt, key)) {
         gather(&node, &mut out);
     }
     out
@@ -127,7 +128,7 @@ pub(crate) fn reply_shown(rt: &Rt) -> Option<String> {
 
 /// Lets go of the composer's focus (a click on the panel's title), so its caret's blink doesn't
 /// count as the chat drawing.
-fn blur(rt: &mut Rt) {
+pub(crate) fn blur(rt: &mut Rt) {
     let title = centre_of(rt, "chat-title");
     click(rt, title);
     run_out(rt);
@@ -239,7 +240,7 @@ fn follow_up_sends_history() {
 }
 
 /// A reply of `n` one-word pieces, in OpenAI's wire format, ending with `[DONE]`.
-fn long_reply(n: usize) -> Script {
+pub(crate) fn long_reply(n: usize) -> Script {
     let chunks = (0..n)
         .map(|i| {
             format!("data: {{\"choices\":[{{\"index\":0,\"delta\":{{\"content\":\"w{i} \"}}}}]}}\n\n").into_bytes()
@@ -552,36 +553,6 @@ fn a_panicking_reply_settles_as_stopped() {
     testing::wait_no_reply(&rt);
     run_out(&mut rt);
     assert_eq!(testing::chat_messages(&rt).len(), 2, "the next question was taken");
-}
-
-/// Return sends and Shift+Enter keeps a newline. Since Rune `c329937` (rune#7186, for rune#7179)
-/// the iPhone's soft keyboard Return reaches the composer as `Key::Enter` too, so it sends as well.
-#[test]
-fn shift_enter_doesn_t_send() {
-    let mut rt = mac_with(keyed(), [plain()]);
-    open_chat(&mut rt);
-    let typed = |rt: &mut Rt, key: Key, shift: bool| {
-        rt.key(KeyEvent {
-            key,
-            mods: Mods {
-                shift,
-                ..Mods::default()
-            },
-        });
-        rt.frame(0.0);
-    };
-    typed(&mut rt, Key::Text("Which city?".to_owned()), false);
-    typed(&mut rt, Key::Enter, true);
-    assert!(testing::chat_messages(&rt).is_empty(), "Shift+Enter sent");
-    assert_eq!(
-        testing::chat_draft(&rt),
-        "Which city?\n",
-        "Shift+Enter dropped the newline"
-    );
-
-    typed(&mut rt, Key::Enter, false);
-    assert_eq!(testing::chat_messages(&rt).len(), 1, "Return didn't send");
-    assert_eq!(testing::chat_messages(&rt)[0].1, "Which city?");
 }
 
 /// With no key for the chat model's provider (OpenAI's Luna, the default), the reply settles as

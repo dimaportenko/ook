@@ -864,6 +864,17 @@ pub fn ask_ai_past_the_panel(rt: &mut Runtime<State>, selected: &str) {
     rt.update(move |s, tx| crate::chat::ask_about(s, Some(&selected), tx));
 }
 
+/// Close book's press, past the chat panel: no input gets there with the panel open (a modal),
+/// so this is the one way to `closing_the_book_ends_the_chat`'s branch.
+pub fn close_book(rt: &mut Runtime<State>) {
+    rt.update(crate::close_book);
+}
+
+/// What VoiceOver is given to read of a settled reply whose Markdown is `markdown` (decision 10).
+pub fn chat_announcement(markdown: &str) -> String {
+    crate::chat::announcement(markdown)
+}
+
 /// What's in the chat's composer.
 pub fn chat_draft(rt: &Runtime<State>) -> String {
     rt.state.chat.draft().to_owned()

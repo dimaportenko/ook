@@ -1,0 +1,1248 @@
+data: {"choices": [{"index": 0, "delta": {"role": "assistant", "content": ""}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "# A reading of the passage\n\nIn "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "this passage the narrator matters because "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "it is who tells the story "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "and how much they know. Read "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "closely, the author lets the narrator "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "stand for something larger than itself. "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "Notice how the rhythm of the "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "sentences slows whenever the narrator comes "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "back. A first reading might miss "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "it, but the narrator is set "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "up three chapters earlier. The tone "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "is dry, almost teasing, and it "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "keeps the narrator from turning sentimental. "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "Other characters talk about the narrator "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "as if it were obvious, which "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "it never is.\n\n> The city was "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "not built; it accumulated, the way "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "dust does in a drawer.\n\n## What "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "happens\n\n1. **Step 1.** A first reading "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "might miss it, but the city "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "is set up three chapters earlier. "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "The tone is dry, almost teasing, "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "and it keeps the city from "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "turning sentimental.\n2. **Step 2.** This is "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "where the book asks you to "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "hold two ideas at once. The "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "joke works on two levels: once "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "for the reader, once for the "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "people in the scene.\n3. **Step 3.** "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "Translators often struggle here, since the "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "pun has no neat equivalent. In "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "this passage the guild matters because "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "it is whose rules are older "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "than anyone who keeps them.\n4. **Step "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "4.** Notice how the rhythm of "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "the sentences slows whenever the letter "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "comes back. A first reading might "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "miss it, but the letter is "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "set up three chapters earlier.\n5. **Step "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "5.** Other characters talk about the "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "clock tower as if it were "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "obvious, which it never is. This "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "is where the book asks you "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "to hold two ideas at once.\n\n![A "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "map of the old town](https://example.invalid/map.png)\n\n## On "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "the city\n\nA first reading might miss "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "it, but the city is set "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "up three chapters earlier. The tone "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "is dry, almost teasing, and it "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "keeps the city from turning sentimental. "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "Other characters talk about the city "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "as if it were obvious, which "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "it never is. This is where "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "the book asks you to hold "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "two ideas at once. The joke "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "works on two levels: once for "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "the reader, once for the people "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "in the scene. It is worth "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "comparing this with the opening page, "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "where the city is only a "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "rumour.\n\nNotice how the rhythm of the "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "sentences slows whenever the letter comes "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "back. A first reading might miss "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "it, but the letter is set "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "up three chapters earlier. The tone "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "is dry, almost teasing, and it "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "keeps the letter from turning sentimental. "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "Other characters talk about the letter "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "as if it were obvious, which "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "it never is. This is where "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "the book asks you to hold "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "two ideas at once.\n\n- This is "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "where the book asks you to "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "hold two ideas at once.\n- Translators "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "often struggle here, since the pun "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "has no neat equivalent.\n  - "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "*A smaller point:* It is worth "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "comparing this with the opening page, "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "where the apprentice is only a "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "rumour.\n\nOther characters talk about the clock "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "tower as if it were obvious, "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "which it never is. This is "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "where the book asks you to "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "hold two ideas at once. The "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "joke works on two levels: once "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "for the reader, once for the "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "people in the scene. It is "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "worth comparing this with the opening "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "page, where the clock tower is "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "only a rumour. Use `ctrl-f` to "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "find it again.\n\n## On the river\n\nThis "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "is where the book asks you "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "to hold two ideas at once. "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "The joke works on two levels: "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "once for the reader, once for "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "the people in the scene. It "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "is worth comparing this with the "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "opening page, where the river is "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "only a rumour. Translators often struggle "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "here, since the pun has no "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "neat equivalent. In this passage the "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "river matters because it is which "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "carries more than water through the "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "old town. Read closely, the author "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "lets the river stand for something "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "larger than itself.\n\nOther characters talk about "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "the clock tower as if it "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "were obvious, which it never is. "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "This is where the book asks "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "you to hold two ideas at "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "once. The joke works on two "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "levels: once for the reader, once "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "for the people in the scene. "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "It is worth comparing this with "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "the opening page, where the clock "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "tower is only a rumour. Translators "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "often struggle here, since the pun "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "has no neat equivalent.\n\n- Translators often "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "struggle here, since the pun has "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "no neat equivalent.\n- Notice how the "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "rhythm of the sentences slows whenever "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "the letter comes back.\n  - "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "*A smaller point:* Read closely, the "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "author lets the market stand for "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "something larger than itself.\n\nIt is worth "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "comparing this with the opening page, "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "where the apprentice is only a "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "rumour. Translators often struggle here, since "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "the pun has no neat equivalent. "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "In this passage the apprentice matters "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "because it is who learns more "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "from mistakes than from lessons. Read "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "closely, the author lets the apprentice "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "stand for something larger than itself. "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "Use `ctrl-f` to find it again.\n\n## "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "On the guild\n\nTranslators often struggle here, "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "since the pun has no neat "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "equivalent. In this passage the guild "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "matters because it is whose rules "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "are older than anyone who keeps "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "them. Read closely, the author lets "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "the guild stand for something larger "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "than itself. Notice how the rhythm "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "of the sentences slows whenever the "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "guild comes back. A first reading "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "might miss it, but the guild "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "is set up three chapters earlier. "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "The tone is dry, almost teasing, "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "and it keeps the guild from "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "turning sentimental.\n\nIt is worth comparing this "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "with the opening page, where the "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "apprentice is only a rumour. Translators "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "often struggle here, since the pun "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "has no neat equivalent. In this "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "passage the apprentice matters because it "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "is who learns more from mistakes "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "than from lessons. Read closely, the "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "author lets the apprentice stand for "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "something larger than itself. Notice how "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "the rhythm of the sentences slows "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "whenever the apprentice comes back.\n\n- Notice "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "how the rhythm of the sentences "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "slows whenever the letter comes back.\n- "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "Other characters talk about the clock "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "tower as if it were obvious, "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "which it never is.\n  - "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "*A smaller point:* The tone is "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "dry, almost teasing, and it keeps "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "the narrator from turning sentimental.\n\nRead closely, "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "the author lets the market stand "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "for something larger than itself. Notice "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "how the rhythm of the sentences "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "slows whenever the market comes back. "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "A first reading might miss it, "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "but the market is set up "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "three chapters earlier. The tone is "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "dry, almost teasing, and it keeps "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "the market from turning sentimental. Use "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "`ctrl-f` to find it again.\n\n## On "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "the letter\n\nNotice how the rhythm of "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "the sentences slows whenever the letter "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "comes back. A first reading might "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "miss it, but the letter is "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "set up three chapters earlier. The "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "tone is dry, almost teasing, and "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "it keeps the letter from turning "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "sentimental. Other characters talk about the "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "letter as if it were obvious, "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "which it never is. This is "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "where the book asks you to "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "hold two ideas at once. The "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "joke works on two levels: once "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "for the reader, once for the "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "people in the scene.\n\nRead closely, the "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "author lets the market stand for "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "something larger than itself. Notice how "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "the rhythm of the sentences slows "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "whenever the market comes back. A "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "first reading might miss it, but "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "the market is set up three "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "chapters earlier. The tone is dry, "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "almost teasing, and it keeps the "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "market from turning sentimental. Other characters "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "talk about the market as if "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "it were obvious, which it never "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "is.\n\n- Other characters talk about the "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "clock tower as if it were "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "obvious, which it never is.\n- It "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "is worth comparing this with the "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "opening page, where the apprentice is "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "only a rumour.\n  - *A "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "smaller point:* The joke works on "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "two levels: once for the reader, "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "once for the people in the "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "scene.\n\nThe tone is dry, almost teasing, "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "and it keeps the narrator from "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "turning sentimental. Other characters talk about "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "the narrator as if it were "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "obvious, which it never is. This "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "is where the book asks you "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "to hold two ideas at once. "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "The joke works on two levels: "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "once for the reader, once for "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "the people in the scene. Use "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "`ctrl-f` to find it again.\n\n## On "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "the clock tower\n\nOther characters talk about "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "the clock tower as if it "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "were obvious, which it never is. "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "This is where the book asks "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "you to hold two ideas at "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "once. The joke works on two "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "levels: once for the reader, once "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "for the people in the scene. "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "It is worth comparing this with "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "the opening page, where the clock "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "tower is only a rumour. Translators "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "often struggle here, since the pun "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "has no neat equivalent. In this "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "passage the clock tower matters because "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "it is which strikes thirteen on "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "the night of the fire.\n\nThe tone "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "is dry, almost teasing, and it "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "keeps the narrator from turning sentimental. "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "Other characters talk about the narrator "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "as if it were obvious, which "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "it never is. This is where "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "the book asks you to hold "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "two ideas at once. The joke "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "works on two levels: once for "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "the reader, once for the people "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "in the scene. It is worth "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "comparing this with the opening page, "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "where the narrator is only a "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "rumour.\n\n- It is worth comparing this "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "with the opening page, where the "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "apprentice is only a rumour.\n- Read "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "closely, the author lets the market "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "stand for something larger than itself.\n "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": " - *A smaller point:* In "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "this passage the river matters because "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "it is which carries more than "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "water through the old town.\n\nThe joke "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "works on two levels: once for "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "the reader, once for the people "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "in the scene. It is worth "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "comparing this with the opening page, "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "where the city is only a "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "rumour. Translators often struggle here, since "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "the pun has no neat equivalent. "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "In this passage the city matters "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "because it is where every street "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "seems to argue with the next. "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "Use `ctrl-f` to find it again.\n\n## "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "On the apprentice\n\nIt is worth comparing "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "this with the opening page, where "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "the apprentice is only a rumour. "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "Translators often struggle here, since the "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "pun has no neat equivalent. In "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "this passage the apprentice matters because "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "it is who learns more from "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "mistakes than from lessons. Read closely, "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "the author lets the apprentice stand "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "for something larger than itself. Notice "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "how the rhythm of the sentences "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "slows whenever the apprentice comes back. "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "A first reading might miss it, "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "but the apprentice is set up "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "three chapters earlier.\n\nThe joke works on "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "two levels: once for the reader, "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "once for the people in the "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "scene. It is worth comparing this "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "with the opening page, where the "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "city is only a rumour. Translators "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "often struggle here, since the pun "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "has no neat equivalent. In this "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "passage the city matters because it "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "is where every street seems to "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "argue with the next. Read closely, "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "the author lets the city stand "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "for something larger than itself.\n\n- Read "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "closely, the author lets the market "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "stand for something larger than itself.\n- "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "The tone is dry, almost teasing, "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "and it keeps the narrator from "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "turning sentimental.\n  - *A smaller "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "point:* A first reading might miss "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "it, but the guild is set "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "up three chapters earlier.\n\nIn this passage "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "the river matters because it is "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "which carries more than water through "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "the old town. Read closely, the "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "author lets the river stand for "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "something larger than itself. Notice how "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "the rhythm of the sentences slows "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "whenever the river comes back. A "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "first reading might miss it, but "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "the river is set up three "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "chapters earlier. Use `ctrl-f` to find "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "it again.\n\n## On the market\n\nRead closely, "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "the author lets the market stand "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "for something larger than itself. Notice "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "how the rhythm of the sentences "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "slows whenever the market comes back. "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "A first reading might miss it, "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "but the market is set up "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "three chapters earlier. The tone is "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "dry, almost teasing, and it keeps "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "the market from turning sentimental. Other "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "characters talk about the market as "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "if it were obvious, which it "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "never is. This is where the "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "book asks you to hold two "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "ideas at once.\n\nIn this passage the "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "river matters because it is which "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "carries more than water through the "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "old town. Read closely, the author "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "lets the river stand for something "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "larger than itself. Notice how the "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "rhythm of the sentences slows whenever "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "the river comes back. A first "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "reading might miss it, but the "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "river is set up three chapters "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "earlier. The tone is dry, almost "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "teasing, and it keeps the river "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "from turning sentimental.\n\n- The tone is "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "dry, almost teasing, and it keeps "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "the narrator from turning sentimental.\n- The "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "joke works on two levels: once "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "for the reader, once for the "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "people in the scene.\n  - "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "*A smaller point:* This is where "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "the book asks you to hold "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "two ideas at once.\n\nA first reading "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "might miss it, but the guild "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "is set up three chapters earlier. "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "The tone is dry, almost teasing, "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "and it keeps the guild from "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "turning sentimental. Other characters talk about "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "the guild as if it were "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "obvious, which it never is. This "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "is where the book asks you "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "to hold two ideas at once. "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "Use `ctrl-f` to find it again.\n\n## "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "On the narrator\n\nThe tone is dry, "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "almost teasing, and it keeps the "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "narrator from turning sentimental. Other characters "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "talk about the narrator as if "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "it were obvious, which it never "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "is. This is where the book "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "asks you to hold two ideas "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "at once. The joke works on "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "two levels: once for the reader, "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "once for the people in the "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "scene. It is worth comparing this "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "with the opening page, where the "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "narrator is only a rumour. Translators "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "often struggle here, since the pun "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "has no neat equivalent.\n\nA first reading "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "might miss it, but the guild "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "is set up three chapters earlier. "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "The tone is dry, almost teasing, "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "and it keeps the guild from "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "turning sentimental. Other characters talk about "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "the guild as if it were "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "obvious, which it never is. This "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "is where the book asks you "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "to hold two ideas at once. "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "The joke works on two levels: "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "once for the reader, once for "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "the people in the scene.\n\n- The "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "joke works on two levels: once "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "for the reader, once for the "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "people in the scene.\n- In this "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "passage the river matters because it "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "is which carries more than water "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "through the old town.\n  - "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "*A smaller point:* Translators often struggle "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "here, since the pun has no "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "neat equivalent.\n\nThis is where the book "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "asks you to hold two ideas "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "at once. The joke works on "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "two levels: once for the reader, "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "once for the people in the "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "scene. It is worth comparing this "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "with the opening page, where the "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "letter is only a rumour. Translators "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "often struggle here, since the pun "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "has no neat equivalent. Use `ctrl-f` "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "to find it again.\n\n## On the "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "city\n\nThe joke works on two levels: "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "once for the reader, once for "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "the people in the scene. It "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "is worth comparing this with the "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "opening page, where the city is "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "only a rumour. Translators often struggle "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "here, since the pun has no "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "neat equivalent. In this passage the "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "city matters because it is where "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "every street seems to argue with "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "the next. Read closely, the author "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "lets the city stand for something "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "larger than itself. Notice how the "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "rhythm of the sentences slows whenever "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "the city comes back.\n\nThis is where "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "the book asks you to hold "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "two ideas at once. The joke "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "works on two levels: once for "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "the reader, once for the people "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "in the scene. It is worth "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "comparing this with the opening page, "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "where the letter is only a "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "rumour. Translators often struggle here, since "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "the pun has no neat equivalent. "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "In this passage the letter matters "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "because it is that arrives a "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "day too late and changes everything.\n\n- "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "In this passage the river matters "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "because it is which carries more "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "than water through the old town.\n- "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "A first reading might miss it, "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "but the guild is set up "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "three chapters earlier.\n  - *A "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "smaller point:* Notice how the rhythm "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "of the sentences slows whenever the "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "apprentice comes back.\n\nTranslators often struggle here, "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "since the pun has no neat "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "equivalent. In this passage the clock "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "tower matters because it is which "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "strikes thirteen on the night of "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "the fire. Read closely, the author "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "lets the clock tower stand for "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "something larger than itself. Notice how "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "the rhythm of the sentences slows "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "whenever the clock tower comes back. "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "Use `ctrl-f` to find it again.\n\n## "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "On the river\n\nIn this passage the "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "river matters because it is which "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "carries more than water through the "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "old town. Read closely, the author "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "lets the river stand for something "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "larger than itself. Notice how the "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "rhythm of the sentences slows whenever "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "the river comes back. A first "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "reading might miss it, but the "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "river is set up three chapters "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "earlier. The tone is dry, almost "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "teasing, and it keeps the river "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "from turning sentimental. Other characters talk "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "about the river as if it "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "were obvious, which it never is.\n\nTranslators "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "often struggle here, since the pun "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "has no neat equivalent. In this "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "passage the clock tower matters because "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "it is which strikes thirteen on "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "the night of the fire. Read "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "closely, the author lets the clock "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "tower stand for something larger than "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "itself. Notice how the rhythm of "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "the sentences slows whenever the clock "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "tower comes back. A first reading "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "might miss it, but the clock "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "tower is set up three chapters "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "earlier.\n\n- A first reading might miss "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "it, but the guild is set "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "up three chapters earlier.\n- This is "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "where the book asks you to "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "hold two ideas at once.\n  "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "- *A smaller point:* Other characters "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "talk about the market as if "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "it were obvious, which it never "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "is.\n\nNotice how the rhythm of the "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "sentences slows whenever the apprentice comes "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "back. A first reading might miss "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "it, but the apprentice is set "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "up three chapters earlier. The tone "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "is dry, almost teasing, and it "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "keeps the apprentice from turning sentimental. "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "Other characters talk about the apprentice "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "as if it were obvious, which "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "it never is. Use `ctrl-f` to "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "find it again.\n\n## On the guild\n\nA "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "first reading might miss it, but "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "the guild is set up three "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "chapters earlier. The tone is dry, "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "almost teasing, and it keeps the "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "guild from turning sentimental. Other characters "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "talk about the guild as if "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "it were obvious, which it never "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "is. This is where the book "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "asks you to hold two ideas "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "at once. The joke works on "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "two levels: once for the reader, "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "once for the people in the "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "scene. It is worth comparing this "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "with the opening page, where the "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "guild is only a rumour.\n\nNotice how "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "the rhythm of the sentences slows "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "whenever the apprentice comes back. A "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "first reading might miss it, but "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "the apprentice is set up three "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "chapters earlier. The tone is dry, "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "almost teasing, and it keeps the "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "apprentice from turning sentimental. Other characters "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "talk about the apprentice as if "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "it were obvious, which it never "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "is. This is where the book "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "asks you to hold two ideas "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "at once.\n\n- This is where the "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "book asks you to hold two "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "ideas at once.\n- Translators often struggle "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "here, since the pun has no "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "neat equivalent.\n  - *A smaller "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "point:* It is worth comparing this "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "with the opening page, where the "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "narrator is only a rumour.\n\nOther characters "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "talk about the market as if "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "it were obvious, which it never "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "is. This is where the book "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "asks you to hold two ideas "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "at once. The joke works on "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "two levels: once for the reader, "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "once for the people in the "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "scene. It is worth comparing this "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "with the opening page, where the "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "market is only a rumour. Use "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "`ctrl-f` to find it again.\n\n## On "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "the letter\n\nThis is where the book "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "asks you to hold two ideas "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "at once. The joke works on "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "two levels: once for the reader, "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "once for the people in the "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "scene. It is worth comparing this "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "with the opening page, where the "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "letter is only a rumour. Translators "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "often struggle here, since the pun "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "has no neat equivalent. In this "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "passage the letter matters because it "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "is that arrives a day too "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "late and changes everything. Read closely, "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "the author lets the letter stand "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "for something larger than itself.\n\nOther characters "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "talk about the market as if "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "it were obvious, which it never "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "is. This is where the book "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "asks you to hold two ideas "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "at once. The joke works on "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "two levels: once for the reader, "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "once for the people in the "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "scene. It is worth comparing this "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "with the opening page, where the "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "market is only a rumour. Translators "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "often struggle here, since the pun "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "has no neat equivalent.\n\n- Translators often "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "struggle here, since the pun has "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "no neat equivalent.\n- Notice how the "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "rhythm of the sentences slows whenever "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "the apprentice comes back.\n  - "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "*A smaller point:* Read closely, the "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "author lets the city stand for "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "something larger than itself.\n\nIt is worth "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "comparing this with the opening page, "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "where the narrator is only a "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "rumour. Translators often struggle here, since "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "the pun has no neat equivalent. "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "In this passage the narrator matters "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "because it is who tells the "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "story and how much they know. "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "Read closely, the author lets the "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "narrator stand for something larger than "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "itself. Use `ctrl-f` to find it "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "again.\n\n## Words worth knowing\n\n| Word | "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "Meaning | Where |\n|---|---|---|\n| guild | "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "a body of craftspeople | chapter "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "2 |\n| watch | the city's "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "night guard | chapter 3 |\n| "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "ankh | a looped cross, and "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "a river | chapter 1 |\n| "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "patrician | the city's ruler | "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "chapter 5 |\n| tower | where "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "the clock strikes | chapter 7 "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "|\n\n## A small model of the "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "plot\n\n```python\ndef chapters(book):\n    for "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "number, chapter in enumerate(book, start=1):\n  "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "      "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "if chapter.has_fire:\n     "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "      "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": " yield number, 'the clock strikes "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "thirteen'\n      "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "  else:\n    "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "      "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "  yield number, chapter.title\n```\n\nFor more "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "on how such stories are told, "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "see [the public-domain texts at Project "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "Gutenberg](https://www.gutenberg.org/). The joke works on two "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "levels: once for the reader, once "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "for the people in the scene. "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "It is worth comparing this with "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "the opening page, where the city "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "is only a rumour. Translators often "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "struggle here, since the pun has "}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {"content": "no neat equivalent.\n"}, "finish_reason": null}]}
+
+data: {"choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]}
+
+data: [DONE]
+

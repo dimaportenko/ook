@@ -1,6 +1,35 @@
-//! The chat panel (slice 11's tracer, #266; GLOSSARY **Chat panel**): Ask AI in the chrome opens
-//! it over the book, a composer sends the question, and the reply streams in as plain selectable
-//! text. Markdown, Stop, Reset and the model picker come in later tickets (#267, #269).
+//! The chat panel (slice 11, #266 and #267; GLOSSARY **Chat panel**): Ask AI in the chrome opens
+//! it over the book, a composer sends the question, and the reply streams in as Markdown. The model
+//! picker comes in #269, and links in replies in #270.
+//!
+//! **The panel (#267).** Top to bottom: a header (the title and Close), the messages, the error
+//! line, and the composer with **Reset** and **Send** (**Stop** while a reply streams).
+//! - Every message is `rune_kit::Markdown` (the `markdown` feature only, so code is plain
+//!   monospace: decision 5), selectable, in the theme's [`MarkdownStyle`]. The reply in progress
+//!   is `streaming(true)` with no motion and no reveal (decision 4): its words appear as they're
+//!   drained, and nothing is drawn between drains. An image draws as its alt text and is never
+//!   fetched (no `images` callback).
+//! - **The reader's own type** (decision 13 on #264): messages and the composer are set in the
+//!   reading settings' family, size and line spacing, the page's ([`reading_type`]); headings
+//!   scale from that size, and code stays monospace at 0.9 × it. The chrome (the title, Close,
+//!   Reset, Send/Stop) and the quiet lines stay in the UI face. The panel reads the settings as
+//!   it opens: a change in the "Aa" panel (never open with it) shows the next time it opens.
+//! - "Thinking…" is a static line, until the reply's first words.
+//! - The list follows the end while a reply streams, unless the reader scrolled up (decision 9):
+//!   Rune's `ScrollSpec::stick_bottom`, which follows only while the list is at its end, so
+//!   scrolling back down resumes it.
+//! - Stop keeps what came (decision 6); Reset clears the chat and keeps the panel (decision 11).
+//! - **Per platform** (decision 2): on a wide window the panel sits on the right, 42rem wide, over
+//!   a scrim that dims the book; on a narrow one (the iPhone) it fills the width, and a finger's
+//!   swipe right closes it ([`swipe`]). The composer sits above the software keyboard
+//!   (`Cx::keyboard_inset`). On the Mac the composer takes the focus as the panel opens; closing
+//!   gives it back to Ask AI.
+//! - **The panel holds the keyboard** (ADR-0005's #267 addendum): it's a modal, so the turn keys
+//!   are text in the composer and nothing outside it; Escape is an input method's while it
+//!   composes, otherwise it closes the panel and ends the chat.
+//! - **VoiceOver** (decision 10): the panel is a dialog labelled "Chat", each message a group
+//!   labelled "You" or "Reply". The list is no live region: "Thinking…", a settled reply (its
+//!   first [`ANNOUNCE_CAP`] characters, as text) and the error line are each announced once.
 //!
 //! **The passage (#268).** Ask AI (the chrome's, or the selection menu's) takes the selection:
 //! what Copy copies, trimmed, blank read as none. It renders it into the book's **prompt
@@ -32,6 +61,7 @@
 //! tokio runtime on a device, and the `Waker`'s hop to the main queue in `RuneView`. The user's look
 //! in #266's PR (a real reply on the Mac) and the walk (#272) cover them.
 
+use std::cell::RefCell;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use ook_ai::chat::{Conversation, Status};
@@ -40,11 +70,20 @@ use ook_ai::{AnyProvider, ChatError, ChatProvider, Message, Progress, Reply, Rol
 use ook_core::ai::{ChatModel, DEFAULT_PROMPT_TEMPLATE};
 use ook_core::library::PromptTemplateScope;
 use ook_core::secrets::{SecretError, SecretStore};
-use rune::{Cx, El, Icon, TextEdit, TextStyle, Tx, WakeKey, Waker, col, el, row, text};
-use rune_kit::{ControlSize, IconButton, IconButtonVariant, TextArea, glyphs};
+use ook_core::{Theme, Typography};
+use rune::{
+    Cx, Drag, El, Family, Icon, Live, LiveRegion, Phase, TextEdit, TextStyle, Tx, WakeKey, Waker, col, el, row, text,
+};
+use rune_kit::markdown::Rendered;
+use rune_kit::{
+    Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Kit, Markdown, MarkdownStyle, MissingImage,
+    TextArea, TextAreaMetrics, glyphs,
+};
+use rune_motion::VelocityTracker;
 
 use crate::State;
-use crate::theme::{ink, paper, quiet, toc_current};
+use crate::slide::{REST_PIXELS, SPRING};
+use crate::theme::{ink, paper, quiet, selection, toc_current, toc_hover};
 
 /// Builds the provider a chat model streams from, with its provider's key from the store, or
 /// `None` when no key is kept: `ook_ai::provider_for` in the apps, a scripted provider in tests
@@ -74,8 +113,14 @@ const PANEL_WIDTH: f32 = 672.0;
 const NARROW: f32 = 720.0;
 /// The panel's inner padding.
 const PAD: f32 = 16.0;
-/// The composer's height in lines.
-const COMPOSER_ROWS: usize = 3;
+/// The composer's height in lines: it starts at the first, grows with the draft to the second,
+/// then scrolls (ook-reader's 6-row textarea; fog).
+const COMPOSER_ROWS: (usize, usize) = (2, 6);
+/// How much of a settled reply VoiceOver is given to read, in characters (fog: #264). The rest
+/// is the reply's, read by moving into it.
+pub(crate) const ANNOUNCE_CAP: usize = 300;
+/// The quiet lines' type ("No messages yet.", "Thinking…", the error): the UI's, as the chrome's.
+const NOTE_SIZE: f32 = 15.0;
 
 /// Ask AI's glyph (fog): a speech bubble with a spark in it.
 static ASK_AI_ICON: Icon = Icon {
@@ -190,6 +235,19 @@ pub(crate) struct Chat {
     last_drain: f64,
     /// The drain's wake ([`CHAT_DRAIN`]), while it's set.
     due: Option<f64>,
+    /// A press landed in the panel since the last `poll`: [`refocus_after_press`] looks at where
+    /// it left the focus.
+    pressed: bool,
+    /// The panel's offset while a finger swipes it right (narrow windows, [`swipe`]): `[x, 0]`.
+    swipe: Live<[f32; 2]>,
+    /// The swipe's speed, for its release.
+    swipe_speed: VelocityTracker<f32>,
+    /// The reading settings the chat reads in (decision 13), as they were when the panel opened:
+    /// a change in the "Aa" panel shows the next time it opens (the two are never open together).
+    typography: Typography,
+    /// The messages' and the composer's look, for the theme and typography it was made for: made
+    /// once for each, not once per view run (a drain's frame runs the view).
+    look: RefCell<Option<Look>>,
     /// Counts the reply tasks alive, for `testing`'s waits.
     #[cfg(feature = "testing")]
     pub(crate) live: crate::testing::Live,
@@ -206,6 +264,11 @@ impl Default for Chat {
             runtime: None,
             last_drain: f64::NEG_INFINITY,
             due: None,
+            pressed: false,
+            swipe: Live::new([0.0; 2]),
+            swipe_speed: VelocityTracker::new(),
+            typography: Typography::default(),
+            look: RefCell::new(None),
             #[cfg(feature = "testing")]
             live: crate::testing::Live::default(),
         }
@@ -293,13 +356,16 @@ pub(crate) fn ask_about(s: &mut State, selected: Option<&str>, tx: &mut Tx) {
     }
     if !s.chat.open {
         s.chat.open = true;
+        // A swipe that closed it left it where the finger let go.
+        s.chat.swipe.snap([0.0; 2]);
+        s.chat.typography = s.settings.typography;
+        reading_faces(s.chat.typography, tx);
         if !cfg!(target_os = "ios") {
             tx.focus(COMPOSER, false);
         }
     }
     if let Some(message) = message {
-        let busy = matches!(s.chat.conversation.status(), Status::Thinking | Status::Replying(_));
-        if busy {
+        if busy(&s.chat) {
             // Undoable, so what the reader had typed comes back with ⌘Z.
             s.chat.draft.replace_text_recorded(message);
         } else {
@@ -366,10 +432,22 @@ fn ask_message(
 
 /// The composer's key.
 const COMPOSER: &str = "chat-composer";
+/// The messages' list's key.
+const LIST: &str = "chat-list";
 
-/// Closes the panel and ends the chat: its reply's task is aborted and the conversation goes
-/// (nothing of a chat is kept). The Close button, the scrim, Escape and closing the book.
+/// Closes the panel and ends the chat ([`end`]), then gives the keyboard focus back to Ask AI,
+/// which opened it: the Close button, the scrim, Escape and the swipe.
 pub(crate) fn close(s: &mut State, tx: &mut Tx) {
+    let was_open = s.chat.open;
+    end(s, tx);
+    if was_open {
+        tx.focus(ASK_AI, false);
+    }
+}
+
+/// Ends the chat: its reply's task is aborted, the conversation goes (nothing of a chat is kept)
+/// and the panel closes. [`close`], and closing or opening a book (whose chrome goes with it).
+pub(crate) fn end(s: &mut State, tx: &mut Tx) {
     let chat = &mut s.chat;
     chat.abort(tx);
     if !chat.open && chat.conversation.messages().is_empty() {
@@ -379,6 +457,28 @@ pub(crate) fn close(s: &mut State, tx: &mut Tx) {
     chat.conversation = Conversation::default();
     chat.draft.clear();
     tx.instant();
+}
+
+/// **Stop:** the reply streaming now ends, and what came of it stays as the reply (decision 6).
+fn stop(s: &mut State, tx: &mut Tx) {
+    let chat = &mut s.chat;
+    chat.abort(tx);
+    chat.conversation.stop();
+    tx.instant();
+}
+
+/// **Reset** (decision 11): the chat starts over, the panel stays open, and the draft stays.
+/// Its button is off while the chat is empty or a reply streams.
+fn reset(s: &mut State, tx: &mut Tx) {
+    let chat = &mut s.chat;
+    chat.abort(tx);
+    chat.conversation = Conversation::default();
+    tx.instant();
+}
+
+/// Whether a reply is on its way: "Thinking…", or its words streaming.
+fn busy(chat: &Chat) -> bool {
+    matches!(chat.conversation.status(), Status::Thinking | Status::Replying(_))
 }
 
 /// Enter in the composer: the draft becomes the chat's next message, and its reply starts
@@ -396,6 +496,8 @@ fn send_text(s: &mut State, text: &str, tx: &mut Tx) -> bool {
     if !s.chat.conversation.ask(text) {
         return false;
     }
+    // Once: the reply's words aren't announced as they stream, only once it settles ([`poll`]).
+    tx.announce("Thinking…", LiveRegion::Polite);
     let history = s.chat.conversation.messages().to_vec();
     let model = chat_model(s);
     let store = s.services.secrets.clone();
@@ -510,6 +612,20 @@ fn missing_key(model: &ChatModel) -> String {
     format!("Add your {} key in settings to chat.", model.provider.label())
 }
 
+/// After a press in the panel that left nothing focused (a click in a reply: its text takes the
+/// press for a selection, and the composer lets go), the keyboard focus goes to the messages'
+/// list. Else Rune's rescue would hand it to the modal's first control, Close, as the view
+/// commits, and Space or Enter would close the chat and lose it (#282's review). A focus asked
+/// for in `poll` outranks that rescue (#231). A press on the composer or a control keeps its focus.
+pub(crate) fn refocus_after_press(s: &mut State, tx: &mut Tx) {
+    if !std::mem::take(&mut s.chat.pressed) || !s.chat.open {
+        return;
+    }
+    if tx.focused().is_none_or(|k| k == "chat-close") {
+        tx.focus(LIST, false);
+    }
+}
+
 /// Takes the inbox's pieces into the conversation, at most every [`DRAIN_EVERY`]. True when the
 /// text or the status changed.
 pub(crate) fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
@@ -570,8 +686,51 @@ pub(crate) fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
         }
         mailbox.lock().waking = true;
     }
+    announce_settled(&chat.conversation, &before.1, tx);
     (chat.conversation.messages().len(), chat.conversation.status()) != (before.0, &before.1)
 }
+
+/// What VoiceOver hears as a reply ends (decision 10): a reply that settled, once, as text, its
+/// first [`ANNOUNCE_CAP`] characters; or the error line as it appears. `was` is the status before
+/// this drain. The pieces as they stream are never announced: the list is no live region.
+fn announce_settled(conversation: &Conversation, was: &Status, tx: &mut Tx) {
+    if !matches!(was, Status::Thinking | Status::Replying(_)) {
+        return;
+    }
+    match conversation.status() {
+        Status::Idle => {
+            if let Some(reply) = conversation.messages().last().filter(|m| m.role() == Role::Assistant) {
+                tx.announce(announcement(reply.text()), LiveRegion::Polite);
+            }
+        }
+        Status::Failed(error) => tx.announce(error.clone(), LiveRegion::Polite),
+        Status::Thinking | Status::Replying(_) => {}
+    }
+}
+
+/// A reply as VoiceOver is given it: its Markdown as the text it draws (no `#`, `**` or fences),
+/// one block a line, cut at [`ANNOUNCE_CAP`] characters with "…".
+pub(crate) fn announcement(markdown: &str) -> String {
+    let rendered = Rendered::new(markdown);
+    let mut text = String::new();
+    for block in rendered.texts() {
+        let block = block.trim();
+        if block.is_empty() {
+            continue;
+        }
+        if !text.is_empty() {
+            text.push('\n');
+        }
+        text.push_str(block);
+    }
+    match text.char_indices().nth(ANNOUNCE_CAP) {
+        Some((cut, _)) => format!("{}…", text[..cut].trim_end()),
+        None => text,
+    }
+}
+
+/// Ask AI's key: closing the panel gives it the keyboard focus back.
+const ASK_AI: &str = "chrome-ask-ai";
 
 /// The chrome's Ask AI button. A press on it leaves the page's selection as it is, so Ask AI can
 /// read it: without `keeps_text_selection`, Rune clears it on the press, before `on_press`, as a
@@ -584,7 +743,7 @@ pub(crate) fn ask_ai_button(s: &State) -> El {
         .on_press(ask_ai)
         .build(s.kit())
         .keeps_text_selection()
-        .key("chrome-ask-ai")
+        .key(ASK_AI)
 }
 
 /// The panel, over the whole view, into `layer` while it's open: a scrim over the book (a press on
@@ -628,24 +787,45 @@ pub(crate) fn panel(s: &State, cx: &mut Cx<State>, layer: &mut Vec<El>) {
                 .key("chat-close"),
         );
 
+    let Look {
+        markdown: style,
+        composer: composer_kit,
+        ..
+    } = look(chat, theme, kit);
     let mut messages = col().key("chat-messages").w_full().gap(12.0);
+    let status = chat.conversation.status();
+    if chat.conversation.messages().is_empty() && matches!(status, Status::Idle) {
+        messages = messages.child(note("chat-empty", "No messages yet.", theme));
+    }
     for (i, message) in chat.conversation.messages().iter().enumerate() {
         messages = messages.child(bubble(
             format!("chat-message-{i}"),
             message.role(),
             message.text(),
+            false,
+            &style,
             theme,
         ));
     }
-    match chat.conversation.status() {
-        Status::Thinking => messages = messages.child(thinking(theme)),
-        Status::Replying(reply) if reply.is_empty() => messages = messages.child(thinking(theme)),
+    match status {
+        Status::Thinking => messages = messages.child(note("chat-thinking", "Thinking…", theme)),
+        Status::Replying(reply) if reply.is_empty() => {
+            messages = messages.child(note("chat-thinking", "Thinking…", theme));
+        }
         Status::Replying(reply) => {
-            messages = messages.child(bubble("chat-reply".to_owned(), Role::Assistant, reply, theme));
+            messages = messages.child(bubble(
+                "chat-reply".to_owned(),
+                Role::Assistant,
+                reply,
+                true,
+                &style,
+                theme,
+            ));
         }
         Status::Idle | Status::Failed(_) => {}
     }
-    if let Status::Failed(error) = chat.conversation.status() {
+    if let Status::Failed(error) = status {
+        // Under the partial reply, if one came (decision 6).
         messages = messages.child(
             text(error.clone())
                 .key("chat-error")
@@ -656,25 +836,78 @@ pub(crate) fn panel(s: &State, cx: &mut Cx<State>, layer: &mut Vec<El>) {
                 .w_full(),
         );
     }
+    // Follows the end while it's at the end (decision 9): a reply streaming in keeps its last
+    // line in view, a reader who scrolled up stays where they are, and scrolling back down to the
+    // end follows again. A wheel or a drag over it scrolls it, never the page (the panel's a modal).
     let list = col()
-        .key("chat-list")
+        .key(LIST)
+        // A focus target of its own, never by a press (a press is a selection's): a press in the
+        // panel off its controls, a reply's text included, puts the keyboard here, so the
+        // modal's fallback focus (Close, its first control) never takes Space or Enter after a
+        // click in a reply (#282's review). Here they scroll the list or do nothing.
+        .focusable(true)
+        .keyboard_focus_only()
         .w_full()
         .grow(1.0)
         .min_h(0.0)
-        .scroll(rune::ScrollSpec::default())
+        .scroll(rune::ScrollSpec::stick_bottom())
         .child(messages);
 
     let composer = TextArea::new(&chat.draft)
         .label("Message")
         .placeholder("Ask about this book")
-        .rows(COMPOSER_ROWS)
+        .auto_grow(COMPOSER_ROWS.0, COMPOSER_ROWS.1)
         .width(None)
         .on_edit(|s: &mut State| &mut s.chat.draft)
+        // Return sends; Shift+Return is a newline; the Return that ends an input method's
+        // composition only ends it (Rune's composer rule: `enter_shift_enter_and_ime`).
         .on_submit(send)
+        .build(&composer_kit)
+        .key(COMPOSER)
+        .grow(1.0)
+        .min_w(0.0);
+    let busy = busy(chat);
+    let send_or_stop = if busy {
+        Button::new("Stop")
+            .control_size(ControlSize::Large)
+            .on_press(stop)
+            .build(kit)
+            .key("chat-stop")
+    } else {
+        Button::new("Send")
+            .variant(ButtonVariant::Contrast)
+            .control_size(ControlSize::Large)
+            .disabled(chat.draft.text.trim().is_empty())
+            .on_press(send)
+            .build(kit)
+            .key("chat-send")
+    };
+    let reset_button = Button::new("Reset")
+        .control_size(ControlSize::Large)
+        .disabled(busy || chat.conversation.messages().is_empty())
+        .on_press(reset)
         .build(kit)
-        .key(COMPOSER);
+        .key("chat-reset");
+    let compose = row()
+        .key("chat-compose")
+        .w_full()
+        .gap(8.0)
+        .items_end()
+        .child(composer)
+        .child(col().gap(8.0).child(reset_button).child(send_or_stop));
+    let compose = if narrow {
+        // Not the panel's swipe: a sideways finger here (moving the caret, or a sloppy swipe)
+        // never closes the chat and drops the draft (#282's review; ook-reader's drawer stopped
+        // its swipe on the composer). The innermost element claiming the axis takes the drag, and
+        // this one does nothing with it.
+        compose
+            .on_drag(|_: &mut State, _: &mut Drag, _: &mut Tx| {})
+            .claims_drag_axis(true)
+    } else {
+        compose
+    };
 
-    let panel = col()
+    let mut panel = col()
         .key("chat-panel")
         .role("dialog")
         .label("Chat")
@@ -686,12 +919,29 @@ pub(crate) fn panel(s: &State, cx: &mut Cx<State>, layer: &mut Vec<El>) {
         .pb(bottom.max(keyboard) + PAD)
         .gap(12.0)
         .fill(paper(theme))
-        // Its presses are its own: nothing passes to the scrim or the page.
-        .on_background_press(|_: &mut State| {})
+        // Its presses are its own: nothing passes to the scrim or the page (the modal holds
+        // them). One that leaves nothing focused (on a reply, the heading, the gaps) takes the
+        // keyboard focus to the list ([`refocus_after_press`]).
+        .on_any_press(
+            |s: &mut State, _: rune::PointerButton, _: rune::PointerEvent, _: &mut Tx| {
+                s.chat.pressed = true;
+            },
+        )
         .modal_tx(true, close)
         .child(header)
         .child(list)
-        .child(composer);
+        .child(compose);
+    if narrow {
+        // A finger's swipe right closes it (ADR-0005's #267 addendum: the panel's, not the
+        // arbiter's). A code block or table that scrolls sideways takes the swipe first (Rune's
+        // inner scroll), and a long press still selects.
+        panel = panel
+            .on_drag(swipe)
+            .claims_drag_axis(true)
+            // Within half a device pixel of rest on a 3× screen, the phone's: the panel's edge has
+            // stopped moving.
+            .live_offset(chat.swipe.smooth(SPRING).rest_within(REST_PIXELS / 3.0));
+    }
     layer.push(
         el().key("chat-scrim")
             .w_full()
@@ -703,29 +953,172 @@ pub(crate) fn panel(s: &State, cx: &mut Cx<State>, layer: &mut Vec<El>) {
     );
 }
 
+/// A finger's swipe on the panel (narrow windows: the iPhone): the panel follows it right, never
+/// left; let go far or fast enough to the right (the page swipe's rule, `gesture::commit`) and it
+/// closes, else it springs back. A mouse never swipes it: on a narrow Mac window, Close, the scrim
+/// and Escape close it.
+fn swipe(s: &mut State, d: &mut Drag, tx: &mut Tx) {
+    if !d.touch() {
+        return;
+    }
+    let chat = &mut s.chat;
+    let t = d.time();
+    match d.phase {
+        Phase::Down => {
+            chat.swipe_speed = VelocityTracker::new();
+            chat.swipe_speed.add(t, 0.0);
+        }
+        Phase::Move => {
+            chat.swipe_speed.add(t, d.dx);
+            chat.swipe.snap([d.dx.max(0.0), 0.0]);
+        }
+        Phase::Up if d.cancelled() => {
+            chat.swipe.set([0.0; 2]);
+        }
+        Phase::Up => {
+            chat.swipe_speed.add(t, d.dx);
+            let speed = chat.swipe_speed.velocity();
+            if crate::gesture::commit(d.dx, d.dy, speed) < 0 {
+                close(s, tx);
+                return;
+            }
+            chat.swipe.set_with_velocity([0.0; 2], [speed, 0.0]);
+        }
+    }
+    tx.live_only();
+}
+
+/// The messages' and the composer's look (decision 13): the reader's own font, size and line
+/// spacing, the page's, in the theme's colours. Made once per theme and typography.
+#[derive(Clone)]
+struct Look {
+    theme: Theme,
+    typography: Typography,
+    markdown: MarkdownStyle,
+    /// The kit with the composer's type set to the reading type.
+    composer: Kit,
+}
+
+/// The type a message's body text is set in: the reading settings' family (Publisher's is the
+/// default reading face, Literata: a book's own faces are the page's only), its size, the page
+/// body's (`ook_layout::style::BASE_FONT_SIZE` at its percentage), and its line spacing.
+pub(crate) fn reading_type(typography: Typography) -> TextStyle {
+    let (family, _) = ook_layout::reading_faces(typography.font_family);
+    let size = ook_layout::style::BASE_FONT_SIZE * f32::from(typography.font_size) / 100.0;
+    TextStyle::new(size, 400.0)
+        .family(Family::Named(family))
+        .lh(size * f32::from(typography.line_height) / 100.0)
+}
+
+/// Registers the reading family's four faces with Rune, so text can be set in it by name. Rune
+/// keeps each once: registering it again costs nothing and lays nothing out again.
+fn reading_faces(typography: Typography, tx: &mut Tx) {
+    let (_, faces) = ook_layout::reading_faces(typography.font_family);
+    for face in faces {
+        tx.add_static_font(face);
+    }
+}
+
+/// Headings' sizes, times the body's: ook-reader's chat (`h1` 1.3em, `h2` 1.18em, `h3` 1.08em,
+/// deeper 1em).
+const HEADING_SCALE: [f32; 4] = [1.3, 1.18, 1.08, 1.0];
+/// Code's size, times the body's, and its line spacing: ook-reader's (`code, pre` at 0.9em).
+const CODE_SCALE: f32 = 0.9;
+const CODE_LINE: f32 = 1.4;
+
+/// The [`Look`] for `theme` and the chat's typography: the kit's Markdown look, in the theme's ink
+/// and quiet text; the body in the reading type; headings in it too, bold, scaled from the body;
+/// code in Rune's monospace, scaled from the body (plain: decision 5), on a quiet shade of the
+/// paper; the page's own selection colour. The composer's text is in the reading type too.
+fn look(chat: &Chat, theme: Theme, kit: &Kit) -> Look {
+    let mut cached = chat.look.borrow_mut();
+    if let Some(look) = cached.as_ref()
+        && look.theme == theme
+        && look.typography == chat.typography
+    {
+        return look.clone();
+    }
+    let body = reading_type(chat.typography);
+    let code_size = body.size * CODE_SCALE;
+    let mut markdown = MarkdownStyle::from_kit(kit)
+        .text(ink(theme))
+        .muted(quiet(theme))
+        .body_font(body)
+        .code_block_font(
+            TextStyle::new(code_size, 400.0)
+                .family(Family::Mono)
+                .lh(code_size * CODE_LINE),
+        )
+        .code_block(toc_hover(theme), toc_current(theme))
+        .inline_code_bg(toc_current(theme))
+        .quote_rule(toc_current(theme))
+        .rule(toc_current(theme))
+        .selection(selection(theme));
+    for (level, scale) in (1..).zip(HEADING_SCALE) {
+        let size = body.size * scale;
+        markdown = markdown.heading_font(
+            level,
+            TextStyle {
+                weight: 600.0,
+                size,
+                line_height: size * 1.3,
+                ..body
+            },
+        );
+    }
+    let mut composer = kit.clone();
+    composer.metrics.text_area = Some(TextAreaMetrics {
+        style: body,
+        padding: 8.0,
+    });
+    let look = Look {
+        theme,
+        typography: chat.typography,
+        markdown,
+        composer,
+    };
+    *cached = Some(look.clone());
+    look
+}
+
 /// The scrim's colour: the theme's ink at a low alpha over the book (fog).
-fn scrim(theme: ook_core::Theme) -> rune::Color {
+fn scrim(theme: Theme) -> rune::Color {
     rune::Color { a: 0.25, ..ink(theme) }
 }
 
-/// "Thinking…", until the reply's first words.
-fn thinking(theme: ook_core::Theme) -> El {
-    text("Thinking…")
-        .key("chat-thinking")
-        .font(TextStyle::new(15.0, 400.0))
+/// A quiet line in the list: "No messages yet.", "Thinking…" (static: no spinner, decision 4).
+fn note(key: &'static str, words: &'static str, theme: Theme) -> El {
+    text(words)
+        .key(key)
+        .font(TextStyle::new(NOTE_SIZE, 400.0))
         .color(quiet(theme))
 }
 
-/// One message, as plain selectable text (Markdown is #267's): the reader's on a quiet fill, the
-/// model's on the paper.
-fn bubble(key: String, role: Role, body: &str, theme: ook_core::Theme) -> El {
-    let message = text(body.to_owned())
-        .font(TextStyle::new(15.0, 400.0))
-        .color(ink(theme))
+/// One message as Markdown: the reader's on a quiet fill, the model's on the paper. A group named
+/// for whose it is. `streaming` while the reply is still coming: no motion and no reveal, so it
+/// draws only on the drains (decision 4). Images draw as their alt text, never fetched.
+fn bubble(key: String, role: Role, body: &str, streaming: bool, style: &MarkdownStyle, theme: Theme) -> El {
+    let markdown = Markdown::new(body)
+        .key(format!("{key}-text"))
         .selectable(true)
-        .wrap()
-        .w_full();
-    let bubble = col().key(key).w_full().radius(10.0).py(8.0).child(message);
+        // A wide code block or table scrolls sideways in its own viewport (ook-reader's
+        // `overflow-x: auto`): on the iPhone that sideways swipe is the block's, not the panel's.
+        .scroll_wide(true)
+        .missing_image(MissingImage::AltText)
+        .streaming(streaming)
+        .streaming_motion(false)
+        .render(style);
+    let bubble = col()
+        .key(key)
+        .role("group")
+        .label(match role {
+            Role::User => "You",
+            Role::Assistant => "Reply",
+        })
+        .w_full()
+        .radius(10.0)
+        .py(8.0)
+        .child(markdown);
     match role {
         Role::User => bubble.px(12.0).fill(toc_current(theme)),
         Role::Assistant => bubble,
