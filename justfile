@@ -76,8 +76,8 @@ tidy *args:
 bundle-macos:
     scripts/bundle-macos.sh
 
-# The third-party notices (#170, #206): crates/ook-ui/NOTICES.txt, from Cargo.lock by cargo-about plus
-# the bundled fonts' and hyphenation patterns' notices. A dev tool, not a dependency; it needs the
+# The third-party notices (#170, #206): crates/ook-ui/NOTICES.txt, the crates the apps ship (#260) by
+# cargo-about plus the bundled fonts' and hyphenation patterns' notices. A dev tool, not a dependency; it needs the
 # network (to fetch crates on a cold cache), so it isn't in `just check`: the guard test is.
 # Install: cargo install cargo-about --locked --features cli --version 0.9.3
 notices:

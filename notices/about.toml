@@ -1,9 +1,11 @@
 # cargo-about's configuration for the Rust crates' part of NOTICES.txt (#170, #206). `just notices`
 # runs it (scripts/notices.sh) and scripts/notices.py assembles the file from its JSON.
 #
-# No `targets`: every crate in Cargo.lock gets an entry, whatever platform or dev/build role pulled
-# it in. A superset of what ships is harmless; a gap is not (the guard in
-# crates/ook-ui/tests/app/notices.rs compares against Cargo.lock).
+# Only what the apps ship (#260): notices.sh runs it once per app crate with that app's targets
+# (`--target`, so no `targets` here), dev and build dependencies ignored, and notices.py merges the
+# two. The notices are compiled into the apps, so an entry for a crate they don't ship costs every
+# binary its text. The guard (crates/ook-ui/tests/app/notices.rs) compares against `cargo tree -e
+# normal` for the same crates and targets.
 #
 # MIT is listed first, so a crate that is "MIT OR Apache-2.0" gets its MIT file, which carries the
 # copyright holder; the Apache-2.0 text names none.
@@ -27,8 +29,8 @@ accepted = [
 ]
 # Our own crates (publish = false) are read too; notices.py leaves them out.
 private = { ignore = false }
-ignore-build-dependencies = false
-ignore-dev-dependencies = false
+ignore-build-dependencies = true
+ignore-dev-dependencies = true
 
 # Crates whose licence file cargo-about can't match to their Cargo.toml expression, so it would print
 # the SPDX template (no holder). The file's checksum pins the version read; a new version of the

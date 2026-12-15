@@ -19,6 +19,13 @@ fi
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-timeout 600 cargo about generate --config notices/about.toml --all-features --locked --format json -o "$tmp/about.json"
-python3 -I scripts/notices.py "$tmp/about.json" crates/ook-ui/NOTICES.txt
+# Only what ships (#260): each app crate's normal dependencies (about.toml ignores dev and build
+# dependencies) on the targets it's built for, with its default features, as its build has them.
+# The guard's APPS (crates/ook-ui/tests/app/notices.rs) names the same crates and targets.
+timeout 600 cargo about generate --config notices/about.toml --locked --format json \
+    --manifest-path apps/macos/Cargo.toml --target aarch64-apple-darwin -o "$tmp/macos.json"
+timeout 600 cargo about generate --config notices/about.toml --locked --format json \
+    --manifest-path apps/ios/ook-ios/Cargo.toml --target aarch64-apple-ios --target aarch64-apple-ios-sim \
+    -o "$tmp/ios.json"
+python3 -I scripts/notices.py crates/ook-ui/NOTICES.txt "$tmp/macos.json" "$tmp/ios.json"
 echo "notices: crates/ook-ui/NOTICES.txt ($(wc -c < crates/ook-ui/NOTICES.txt | tr -d ' ') bytes, cargo-about $have)"

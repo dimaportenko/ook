@@ -28,8 +28,8 @@ use crate::prompt_template;
 use crate::theme::{folio, ink, paper, quiet, toc_current, toc_hover};
 
 /// The third-party notices: the file `just notices` writes, shown in Acknowledgements and carried
-/// in both apps' bundles. The guard (`tests/app/notices.rs`) reads this against `Cargo.lock`, the
-/// bundled fonts and the hyphenation patterns.
+/// in both apps' bundles. The guard (`tests/app/notices.rs`) reads this against the crates the apps
+/// ship, the bundled fonts and the hyphenation patterns.
 pub const NOTICES: &str = include_str!("../NOTICES.txt");
 
 /// A section of the Settings screen, in the order they're listed.
