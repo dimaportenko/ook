@@ -1,55 +1,78 @@
 //! The third-party notices guard (#170, #206): `NOTICES.txt` is generated (`just notices`, with
 //! cargo-about, which needs the network), so this is the fast check that it's still whole. It
-//! reads `Cargo.lock`, the font files and `ook-layout`'s hypher features, and the notices the app
-//! embeds ([`ook_ui::NOTICES`]), with no network and no tool. A crate, a bundled font or a
-//! hyphenation pattern with no entry fails it, so none ships without its notice. It's not legal
-//! advice (#170): it checks that every notice is there, not that the notices are enough.
+//! reads the crates the apps ship (`cargo tree`, offline), the font files and `ook-layout`'s
+//! hypher features, and the notices the app embeds ([`ook_ui::NOTICES`]), with no network. A
+//! shipped crate, a bundled font or a hyphenation pattern with no entry fails it, so none ships
+//! without its notice. It's not legal advice (#170): it checks that every notice is there, not
+//! that the notices are enough.
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
+use std::process::{Command, Stdio};
 
 use ook_ui::NOTICES;
 
-/// The packages `Cargo.lock` lists but that no feature of any target builds: optional dependencies
-/// of dependencies, locked by Cargo, found by no `cargo tree --workspace --all-features --target
-/// all -i <name>` (each prints "nothing to print") and by cargo-about for the same reason. They
-/// have no entry, and the guard says when one gets one (it must leave this list then).
-const LOCKED_BUT_NEVER_BUILT: &[(&str, &str)] = &[
-    ("euclid", "0.22.14"),
-    ("lru-slab", "0.1.3"),
-    ("objc2-core-audio", "0.3.2"),
-    ("objc2-core-audio-types", "0.3.2"),
-    // quinn, its two crates, rand_pcg, lru-slab and tinyvec: reqwest's optional HTTP/3 and what it
-    // alone pulls in (#247: ook-ai leaves it off).
-    ("quinn", "0.11.12"),
-    ("quinn-proto", "0.11.19"),
-    ("quinn-udp", "0.5.16"),
-    ("rand_pcg", "0.10.3"),
-    ("termcolor", "1.4.1"),
-    ("tinyvec", "1.13.3"),
+/// What ships (#260): each app crate, built for these targets. `scripts/notices.sh` gives
+/// cargo-about the same crates and targets; keep the two in step (a difference fails the guard
+/// as a missing or a stale entry). macOS is the host build `scripts/bundle-macos.sh` makes; iOS is
+/// `apps/ios/build-rust.sh`'s device and simulator targets.
+const APPS: &[(&str, &[&str])] = &[
+    ("ook-macos", &["aarch64-apple-darwin"]),
+    ("ook-ios", &["aarch64-apple-ios", "aarch64-apple-ios-sim"]),
 ];
 
 fn root() -> PathBuf {
     ook_testkit::workspace_root()
 }
 
-/// The `[[package]]`s of `Cargo.lock` that come from a registry or git: `(name, version)`. The
-/// workspace's own crates have no `source`.
-fn locked_packages() -> BTreeSet<(String, String)> {
-    let lock = std::fs::read_to_string(root().join("Cargo.lock")).expect("Cargo.lock");
-    let mut packages = BTreeSet::new();
-    for block in lock.split("[[package]]").skip(1) {
-        let field = |name: &str| {
-            block
-                .lines()
-                .find_map(|l| l.strip_prefix(name)?.strip_prefix(" = \"")?.strip_suffix('"'))
-                .map(str::to_owned)
-        };
-        if let (Some(name), Some(version), Some(_source)) = (field("name"), field("version"), field("source")) {
-            packages.insert((name, version));
+/// The crates the apps ship: `(name, version)` for every registry or git package in each app's
+/// normal dependencies, on its targets, with the features its build turns on (`cargo tree -e
+/// normal`: no dev or build dependencies, and no features only those turn on). Our own crates
+/// (path packages) aren't third-party and are left out. Offline and `--locked`: the sources are
+/// the ones the build already fetched (a fresh checkout that never built for iOS needs one
+/// `cargo fetch`).
+fn shipped_crates() -> BTreeSet<(String, String)> {
+    let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
+    // Both apps at once: each `cargo tree` takes ~0.2 s warm.
+    let trees: Vec<_> = APPS
+        .iter()
+        .map(|(app, targets)| {
+            let mut tree = Command::new(&cargo);
+            tree.current_dir(root())
+                .args(["tree", "--offline", "--locked", "-e", "normal", "--prefix", "none"])
+                .args(["--format", "{p}", "-p", app]);
+            for target in *targets {
+                tree.args(["--target", target]);
+            }
+            let child = tree
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()
+                .expect("cargo runs");
+            (app, child)
+        })
+        .collect();
+    let mut shipped = BTreeSet::new();
+    for (app, child) in trees {
+        let out = child.wait_with_output().expect("cargo tree finishes");
+        assert!(
+            out.status.success(),
+            "`cargo tree -p {app}` failed (on a fresh checkout, run `cargo fetch` once): {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        // "name vX.Y.Z", then "(source)" for a git or path package, "(proc-macro)", "(*)".
+        for line in String::from_utf8(out.stdout).unwrap().lines() {
+            let mut words = line.split(' ');
+            let (Some(name), Some(version)) = (words.next(), words.next().and_then(|v| v.strip_prefix('v'))) else {
+                continue;
+            };
+            if words.next().is_some_and(|source| source.starts_with("(/")) {
+                continue; // our own crates
+            }
+            shipped.insert((name.to_owned(), version.to_owned()));
         }
     }
-    packages
+    shipped
 }
 
 /// The crates the notices list: the `* name version` lines of its Rust crates part.
@@ -66,20 +89,21 @@ fn listed_crates() -> BTreeSet<(String, String)> {
         .collect()
 }
 
-/// Every package in `Cargo.lock` has an entry, but for the ones no build reaches (named above).
+/// The notices list exactly the crates the apps ship (#260): every one has an entry, and nothing
+/// else does (a dev-only, build-only or other-platform crate isn't shipped, so it isn't listed).
 #[test]
-fn notices_cover_every_locked_crate() {
-    let locked = locked_packages();
-    assert!(locked.len() > 400, "Cargo.lock was read: {} packages", locked.len());
+fn notices_cover_every_shipped_crate() {
+    let shipped = shipped_crates();
+    assert!(
+        shipped.len() > 200,
+        "the apps' crates were read: {} crates",
+        shipped.len()
+    );
     let listed = listed_crates();
-    let exempt: BTreeSet<_> = LOCKED_BUT_NEVER_BUILT
-        .iter()
-        .map(|(n, v)| (n.to_string(), v.to_string()))
-        .collect();
-    let missing: Vec<_> = locked.difference(&listed).filter(|p| !exempt.contains(*p)).collect();
+    let missing: Vec<_> = shipped.difference(&listed).collect();
     assert!(
         missing.is_empty(),
-        "locked crates with no notice (run `just notices`): {missing:?}"
+        "shipped crates with no notice (run `just notices`): {missing:?}"
     );
     // No entry prints a licence template's placeholder in a holder's place (an Apache text's own
     // "[yyyy]" appendix is fine): a crate whose file is the template, or has none, gets its Cargo
@@ -94,22 +118,12 @@ fn notices_cover_every_locked_crate() {
             at.map(|i| &crates_part[i.saturating_sub(80)..i + 40])
         );
     }
-    // The exemptions stay honest: still locked, and still unlisted (a built crate has a notice).
-    for p in &exempt {
-        assert!(
-            locked.contains(p),
-            "{p:?} is no longer locked: drop it from the exemptions"
-        );
-        assert!(
-            !listed.contains(p),
-            "{p:?} has a notice now: drop it from the exemptions"
-        );
-    }
-    // A notice for a crate the lock no longer has is stale, and the file is regenerated.
-    let stale: Vec<_> = listed.difference(&locked).collect();
+    // A notice for a crate the apps no longer ship is stale, and the file is regenerated: the
+    // notices are compiled into the apps, so an extra entry costs every binary its text (#274).
+    let stale: Vec<_> = listed.difference(&shipped).collect();
     assert!(
         stale.is_empty(),
-        "notices for crates no longer locked (run `just notices`): {stale:?}"
+        "notices for crates the apps don't ship (run `just notices`): {stale:?}"
     );
 }
 
