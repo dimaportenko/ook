@@ -12,8 +12,15 @@
 //! when the model changes, the store is asked off the UI thread whether that provider's key is set
 //! ([`check_key`], a `Latest` beside Settings › AI's): until it answers the panel shows neither the
 //! conversation nor a note; with no key, "Add your {provider} key in settings to chat." in place
-//! of both; with the store unavailable, *Secret store unavailable*. Only whether it's set comes
-//! back: the key itself is still read by each reply's task.
+//! of both; with the store unavailable, *Secret store unavailable*. The note is announced once.
+//! Only whether it's set comes back: the key itself is still read by each reply's task. Ask AI's
+//! passage waits for that answer ([`deliver`]): sent with a key, else left in the composer, so
+//! nothing is sent, and no runtime starts, for a send that can't happen. The answer gives the
+//! composer the focus only if the focus is still where the panel left it.
+//!
+//! The iPhone's "the composer never takes the focus" (`cfg!(target_os = "ios")`) follows the
+//! host the tests build for, so no headless test reaches its iOS arm; the simulator and the walk
+//! do.
 //! - Every message is `rune_kit::Markdown` (the `markdown` feature only, so code is plain
 //!   monospace: decision 5), selectable, in the theme's [`MarkdownStyle`]. The reply in progress
 //!   is `streaming(true)` with no motion and no reveal (decision 4): its words appear as they're
@@ -268,6 +275,9 @@ pub(crate) struct Chat {
     /// provider ([`key_status`]): `None` there, and the panel shows neither the conversation nor
     /// the note.
     key: Option<(Provider, KeyStatus)>,
+    /// Ask AI's passage while the store hasn't said yet whether there's a key: sent, or put in
+    /// the composer, when it does ([`deliver`]).
+    pending: Option<String>,
     /// The picker's listbox, open or not.
     picker: SelectState,
     /// Counts the reply tasks alive, for `testing`'s waits.
@@ -293,6 +303,7 @@ impl Default for Chat {
             look: RefCell::new(None),
             model: None,
             key: None,
+            pending: None,
             picker: SelectState::new(),
             #[cfg(feature = "testing")]
             live: crate::testing::Live::default(),
@@ -392,14 +403,29 @@ pub(crate) fn ask_about(s: &mut State, selected: Option<&str>, tx: &mut Tx) {
         check_key(s);
     }
     if let Some(message) = message {
-        if busy(&s.chat) {
-            // Undoable, so what the reader had typed comes back with ⌘Z.
-            s.chat.draft.replace_text_recorded(message);
-        } else {
-            send_text(s, &message, tx);
-        }
+        deliver(s, message, tx);
     }
     tx.instant();
+}
+
+/// A passage's message, by where the chat model's key stands (#269's review):
+/// - not known yet (the panel just opened): it waits, and [`take_key`] delivers it when the
+///   store answers;
+/// - set, and no reply streaming: it's sent;
+/// - set while a reply streams (decision 3), or no key, or no store: it waits in the composer,
+///   sent by hand once a model with a key is picked (ook-reader's `submit` returned early and left
+///   it in the draft). Nothing reads the store or starts the runtime for a send that can't happen.
+fn deliver(s: &mut State, message: String, tx: &mut Tx) {
+    match key_status(&s.chat) {
+        None => s.chat.pending = Some(message),
+        Some(KeyStatus::Set) if !busy(&s.chat) => {
+            send_text(s, &message, tx);
+        }
+        Some(_) => {
+            // Undoable, so what the reader had typed comes back with ⌘Z.
+            s.chat.draft.replace_text_recorded(message);
+        }
+    }
 }
 
 /// What Ask AI sends for `selected` in the open book: its **prompt template** rendered around the
@@ -477,6 +503,7 @@ pub(crate) fn close(s: &mut State, tx: &mut Tx) {
 pub(crate) fn end(s: &mut State, tx: &mut Tx) {
     let chat = &mut s.chat;
     chat.abort(tx);
+    chat.pending = None;
     if !chat.open && chat.conversation.messages().is_empty() {
         return;
     }
@@ -677,10 +704,40 @@ fn take_key(s: &mut State, tx: &mut Tx) -> bool {
     };
     chat.key = Some((answer.provider, status));
     let now = key_status(chat);
-    if chat.open && now == Some(KeyStatus::Set) && was != now && !cfg!(target_os = "ios") {
-        tx.focus(COMPOSER, false);
+    if !chat.open || was == now {
+        return false;
     }
-    chat.open && was != now
+    match now {
+        // Only if the focus is still where the panel left it (nothing, or the picker after a
+        // pick): a reader who moved it meanwhile (Tab to Close while a keychain prompt was up)
+        // keeps it there.
+        Some(KeyStatus::Set) if !cfg!(target_os = "ios") && tx.focused().is_none_or(|k| k == "chat-model-trigger") => {
+            tx.focus(COMPOSER, false);
+        }
+        Some(KeyStatus::Set) | None => {}
+        // Once, as the error line is (decision 10).
+        Some(_) => {
+            if let Some(words) = key_note(chat) {
+                tx.announce(words, LiveRegion::Polite);
+            }
+        }
+    }
+    if now.is_some()
+        && let Some(message) = s.chat.pending.take()
+    {
+        deliver(s, message, tx);
+    }
+    true
+}
+
+/// What the panel says in place of the conversation, if it does: the missing-key note, or the
+/// store being unavailable. `None` with a key, or until the store answers.
+fn key_note(chat: &Chat) -> Option<String> {
+    match key_status(chat)? {
+        KeyStatus::Set => None,
+        KeyStatus::NotSet => Some(missing_key(chat.model.as_ref()?)),
+        KeyStatus::Unavailable => Some(KeyStatus::Unavailable.label().to_owned()),
+    }
 }
 
 /// A reply, on the chat's runtime: the key read and the provider built (`providers`), then its
@@ -1052,23 +1109,18 @@ pub(crate) fn panel(s: &State, cx: &mut Cx<State>, layer: &mut Vec<El>) {
         .child(header);
     // The conversation only once the store has said the model's provider has a key; the note in
     // its place without one; neither until it answers, so a wrong note never shows (#269).
-    let mut panel = match key_status(chat) {
-        Some(KeyStatus::Set) => panel.child(list).child(compose),
-        Some(status) => {
-            let words = match status {
-                KeyStatus::NotSet => missing_key(&chat_model(s)),
-                KeyStatus::Unavailable | KeyStatus::Set => status.label().to_owned(),
-            };
-            panel.child(
-                text(words)
-                    .key("chat-key-note")
-                    .font(TextStyle::new(NOTE_SIZE, 400.0))
-                    .color(quiet(theme))
-                    .wrap()
-                    .w_full(),
-            )
-        }
-        None => panel,
+    let mut panel = match (key_status(chat), key_note(chat)) {
+        (Some(KeyStatus::Set), _) => panel.child(list).child(compose),
+        (_, Some(words)) => panel.child(
+            text(words)
+                .key("chat-key-note")
+                .font(TextStyle::new(NOTE_SIZE, 400.0))
+                .color(quiet(theme))
+                .wrap()
+                .w_full(),
+        ),
+        // Until the store answers.
+        (_, None) => panel,
     };
     if narrow {
         // A finger's swipe right closes it (ADR-0005's #267 addendum: the panel's, not the

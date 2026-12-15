@@ -326,3 +326,153 @@ fn unavailable_store_says_so_in_chat() {
     assert_eq!(note(&rt).as_deref(), Some("Secret store unavailable"));
     assert!(!conversation_shows(&rt));
 }
+
+// ── Review round 1 ──────────────────────────────────────────────────────────────────────────
+
+/// What `drag_words(rt, "Sherlock", "autumn")` selects on the league's first page.
+const AUTUMN: &str = "Sherlock Holmes, one day in the autumn";
+
+/// Selects a passage with the mouse and presses Ask AI in the chrome.
+fn ask_ai_about_a_passage(rt: &mut Rt) {
+    crate::selection::drag_words(rt, "Sherlock", "autumn");
+    let ask_ai = centre_of(rt, "chrome-ask-ai");
+    click(rt, ask_ai);
+    assert!(testing::chat_open(rt), "Ask AI opened the chat");
+}
+
+/// The keyboard focus moved while the store was answering (Tab to Close while the Mac's keychain
+/// prompt was up) stays where it went: the answer brings up the composer without taking it.
+#[test]
+fn the_key_answer_leaves_a_moved_focus() {
+    let services = testing::hold_secrets(testing::with_secrets(testing::services(), keyed()));
+    let mut rt = crate::settings::league(services);
+    open_held(&mut rt);
+    for _ in 0..3 {
+        if rt.presented_focus_key() == Some("chat-close") {
+            break;
+        }
+        crate::settings::press(&mut rt, rune::Key::Tab);
+        rt.frame(0.0);
+    }
+    assert_eq!(rt.presented_focus_key(), Some("chat-close"), "Tab reached Close");
+
+    testing::release_secrets(&mut rt);
+    settle(&mut rt);
+    run_out(&mut rt);
+    assert!(conversation_shows(&rt), "the composer came up");
+    assert_eq!(rt.presented_focus_key(), Some("chat-close"), "the focus stayed");
+}
+
+/// Ask AI with a passage as the panel opens, before the store has said whether there's a key:
+/// nothing is sent (no runtime, no provider) until it answers; with a key, the passage is sent
+/// then.
+#[test]
+fn a_passage_waits_for_the_key_then_sends() {
+    let script = plain();
+    let services = testing::hold_secrets(testing::with_replies(
+        testing::with_secrets(testing::services(), keyed()),
+        [script.clone()],
+    ));
+    let mut rt = crate::settings::league(services);
+    ask_ai_about_a_passage(&mut rt);
+    run_out(&mut rt);
+    assert!(!testing::chat_runtime_started(&rt), "sent before the store answered");
+    assert!(testing::chat_messages(&rt).is_empty());
+
+    testing::release_secrets(&mut rt);
+    settle(&mut rt);
+    script.release_all();
+    testing::take_reply(&mut rt, &script);
+    let sent = script.sent();
+    assert_eq!(sent.len(), 1, "sent once the key was there");
+    assert!(
+        sent[0][0].text().contains(AUTUMN),
+        "the passage: {:?}",
+        sent[0][0].text()
+    );
+    assert_eq!(testing::chat_messages(&rt).len(), 2);
+    assert_eq!(testing::chat_draft(&rt), "");
+}
+
+/// Ask AI with a passage and no key for the chat model's provider (or no store): nothing is
+/// sent, no runtime starts and no provider is built; the passage waits in the composer, under the
+/// note. Picking a model whose provider has a key shows it there, still unsent (ook-reader's
+/// `submit` returned early and left it in the draft).
+#[test]
+fn a_passage_without_a_key_waits_in_the_composer() {
+    let gemini_only: ook_ui::Secrets = keys_for(&[Provider::Gemini]);
+    let unavailable: ook_ui::Secrets = Arc::new(UnavailableStore);
+    for (store, said) in [
+        (gemini_only, "Add your OpenAI key in settings to chat."),
+        (unavailable, "Secret store unavailable"),
+    ] {
+        let (services, models) = recording(testing::with_secrets(testing::services(), store));
+        let mut rt = crate::settings::league(services);
+        ask_ai_about_a_passage(&mut rt);
+        settle(&mut rt);
+        run_out(&mut rt);
+        assert_eq!(note(&rt).as_deref(), Some(said));
+        assert!(testing::chat_draft(&rt).contains(AUTUMN), "{said}: the passage waits");
+        assert!(testing::chat_messages(&rt).is_empty(), "{said}: nothing sent");
+        assert!(!testing::chat_runtime_started(&rt), "{said}: no runtime");
+        assert!(models.lock().unwrap().is_empty(), "{said}: no provider built");
+
+        if said.starts_with("Add") {
+            pick(&mut rt, &flash_lite());
+            assert!(conversation_shows(&rt));
+            assert!(testing::chat_draft(&rt).contains(AUTUMN), "in the composer now");
+            assert!(testing::chat_messages(&rt).is_empty(), "still unsent");
+        }
+    }
+}
+
+/// Ask AI with a passage when the panel already knows there's no key (the note is up): the
+/// passage goes straight to the composer, with no store call and nothing sent.
+#[test]
+fn a_passage_with_the_key_known_missing_goes_to_the_draft() {
+    let mut rt = mac_with(Arc::new(Memory::default()), []);
+    open_chat(&mut rt);
+    assert!(note(&rt).is_some());
+    testing::ask_ai_past_the_panel(&mut rt, "one day in the autumn");
+    assert!(testing::chat_draft(&rt).contains("one day in the autumn"));
+    assert!(testing::chat_messages(&rt).is_empty());
+    assert!(!testing::chat_runtime_started(&rt));
+}
+
+/// The note is announced once, politely, when the store's answer brings it up (decision 10, as
+/// the error line is); another model of the same provider changes nothing, and says nothing again.
+#[test]
+fn the_note_is_announced_once() {
+    let mut rt = mac_with(keyed(), []);
+    open_chat(&mut rt);
+    pick(&mut rt, &flash_lite());
+    assert_eq!(
+        crate::chat_panel::announced(&rt).as_deref(),
+        Some("Add your Gemini key in settings to chat.")
+    );
+    let said = crate::chat_panel::announced_raw(&rt);
+    pick(&mut rt, &flash());
+    assert_eq!(crate::chat_panel::announced_raw(&rt), said, "said again");
+}
+
+/// Closing the panel before the store answers drops the waiting passage: it's never sent, not
+/// when the answer lands and not when the panel opens again.
+#[test]
+fn closing_before_the_key_answer_drops_the_passage() {
+    let script = plain();
+    let services = testing::hold_secrets(testing::with_replies(
+        testing::with_secrets(testing::services(), keyed()),
+        [script.clone()],
+    ));
+    let mut rt = crate::settings::league(services);
+    ask_ai_about_a_passage(&mut rt);
+    crate::settings::press(&mut rt, rune::Key::Escape);
+    assert!(!testing::chat_open(&rt));
+    testing::release_secrets(&mut rt);
+    settle(&mut rt);
+    open_chat(&mut rt);
+    run_out(&mut rt);
+    assert!(testing::chat_messages(&rt).is_empty(), "the dropped passage was sent");
+    assert_eq!(testing::chat_draft(&rt), "");
+    assert!(!testing::chat_runtime_started(&rt));
+}

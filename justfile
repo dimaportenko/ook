@@ -21,6 +21,13 @@ check-ios config="Debug":
     xcodegen generate --quiet --spec apps/ios/project.yml
     xcodebuild build -quiet -project apps/ios/Ook.xcodeproj -scheme Ook -configuration {{config}} -destination 'generic/platform=iOS Simulator' -derivedDataPath target/xcode CODE_SIGNING_ALLOWED=NO
 
+# The iOS app for the simulator, signed (Debug), so its keychain works (#284): the chat's key
+# checks need it. `check-ios`'s unsigned build has no keychain, so its chat only says "Secret store
+# unavailable". Derived data goes to target/xcode-signed.
+sim-signed:
+    xcodegen generate --quiet --spec apps/ios/project.yml
+    xcodebuild build -quiet -project apps/ios/Ook.xcodeproj -scheme Ook -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath target/xcode-signed -allowProvisioningUpdates DEVELOPMENT_TEAM=F2MP7G7FM5
+
 # Timing tests (ignored, release): they print their numbers and gate nothing.
 perf:
     cargo test --workspace --release -- --ignored --nocapture --skip corpus_ --skip rune_gap_
