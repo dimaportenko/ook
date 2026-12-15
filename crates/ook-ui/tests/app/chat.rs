@@ -257,11 +257,12 @@ const KEEP_LINK_FACTOR: f64 = 1.25;
 /// The refresh rates the model runs at: ProMotion's 120 Hz, and 60 Hz (Low Power Mode, or a
 /// 60 Hz iPhone; #296's "known risk: 60 Hz devices").
 pub(crate) const IOS_REFRESH_RATES: [u32; 2] = [120, 60];
-// The drain's wake is further off than the keep-link span at the slowest rate (1.25 × 1/60 s,
-// ~20.8 ms), so the link pauses between drains at either rate (#289, rune#7951).
+// The drain's wake is further off than the keep-link span at its largest, the span at any rate
+// (Rune clamps the period to ≤ 1/60 s: 1.25 × 1/60 s, ~20.8 ms), so the link pauses between drains
+// at either rate (#289, rune#7951).
 const _: () = assert!(
     testing::CHAT_DRAIN_EVERY > KEEP_LINK_FACTOR / 60.0,
-    "the drain's wake is within Rune's keep-link span at 60 Hz"
+    "the drain's wake is within Rune's keep-link span at its largest"
 );
 
 /// The frames Rune's iOS host draws while `script`'s pieces are released evenly over 1 s of virtual
@@ -308,37 +309,47 @@ pub(crate) fn frames_on_ios_link(rt: &mut Rt, script: &Script, hz: u32) -> (usiz
 }
 
 /// The budget's frame count on the iPhone (#20, #264, #289): 600 pieces released evenly over 1 s
-/// draw ≤ 31 frames on Rune's iOS display link ([`frames_on_ios_link`]), at 120 Hz and at 60 Hz:
-/// each drain's wake is far enough off for the link to pause until it. Each frame drawn is
-/// counted. The composer is unfocused, so no caret blink is counted.
+/// draw ≤ 31 frames on Rune's iOS display link ([`frames_on_ios_link`]), at `hz`: each drain's wake
+/// is far enough off for the link to pause until it. Each frame drawn is counted. The composer is
+/// unfocused, so no caret blink is counted.
 ///
 /// 31, not 30, as `wakes_coalesced_to_30hz` allowed before #289: the 1 s window holds the first
-/// piece's frame, the next piece's (woken before the drain's wake was set), then 29 drains 1/30 s
-/// apart. Set `DRAIN_EVERY` under `1.25 × 1/60 s` and the link stays on at 60 Hz (60 frames).
+/// piece's frame, the next piece's (woken before the drain's wake was set; the second frame draws
+/// nothing new), then 29 drains 1/30 s apart. The steady rate is 30. Set `DRAIN_EVERY` under
+/// `1.25 × 1/60 s` and the link stays on at 60 Hz (60 frames).
+fn link_rests_while_streaming(hz: u32) {
+    const PIECES: usize = 600;
+    let script = long_reply(PIECES);
+    let mut rt = mac_with(keyed(), [script.clone()]);
+    open_chat(&mut rt);
+    ask(&mut rt, "Count to six hundred");
+    blur(&mut rt);
+    testing::reply_waits(&rt, &script);
+
+    let (drawn, _) = frames_on_ios_link(&mut rt, &script, hz);
+    assert!(drawn <= 31, "{hz} Hz: {PIECES} pieces over 1 s drew {drawn} frames");
+    assert!(
+        drawn >= 15,
+        "{hz} Hz: the reply should draw as it streams, drew {drawn}"
+    );
+    let shown = reply_shown(&rt).unwrap_or_default();
+    assert!(
+        shown.split_whitespace().count() > 550,
+        "{hz} Hz: the reply kept up: {} words",
+        shown.split_whitespace().count()
+    );
+}
+
+/// [`link_rests_while_streaming`] on a 120 Hz ProMotion display.
 #[test]
 fn streaming_lets_the_ios_display_link_rest() {
-    const PIECES: usize = 600;
-    for hz in IOS_REFRESH_RATES {
-        let script = long_reply(PIECES);
-        let mut rt = mac_with(keyed(), [script.clone()]);
-        open_chat(&mut rt);
-        ask(&mut rt, "Count to six hundred");
-        blur(&mut rt);
-        testing::reply_waits(&rt, &script);
+    link_rests_while_streaming(120);
+}
 
-        let (drawn, _) = frames_on_ios_link(&mut rt, &script, hz);
-        assert!(drawn <= 31, "{hz} Hz: {PIECES} pieces over 1 s drew {drawn} frames");
-        assert!(
-            drawn >= 15,
-            "{hz} Hz: the reply should draw as it streams, drew {drawn}"
-        );
-        let shown = reply_shown(&rt).unwrap_or_default();
-        assert!(
-            shown.split_whitespace().count() > 550,
-            "{hz} Hz: the reply kept up: {} words",
-            shown.split_whitespace().count()
-        );
-    }
+/// [`link_rests_while_streaming`] at 60 Hz (Low Power Mode, or a 60 Hz iPhone; #296).
+#[test]
+fn streaming_lets_the_ios_display_link_rest_at_60_hz() {
+    link_rests_while_streaming(60);
 }
 
 /// Once the reply settles nothing is drawn: no wake left, no animation, on the Mac and the phone.

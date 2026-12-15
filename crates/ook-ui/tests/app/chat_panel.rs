@@ -956,15 +956,16 @@ fn chat_frame_long_reply() {
     ask(&mut rt, "Explain this passage");
     blur(&mut rt);
     let mut frames = Vec::new();
-    // About 10 pieces a drain: 200 pieces/s at 20 drains/s (#289).
+    // 200 pieces/s, a drain's worth a frame (~7 pieces at 1/30 s).
+    let per_drain = (200.0 * testing::CHAT_DRAIN_EVERY).round() as usize;
     let mut released = 0;
     while released < pieces {
-        let n = 10.min(pieces - released);
+        let n = per_drain.min(pieces - released);
         script.release(n);
         released += n;
         testing::reply_waits(&rt, &script);
         let start = std::time::Instant::now();
-        rt.frame(1.0 / 20.0);
+        rt.frame(testing::CHAT_DRAIN_EVERY);
         frames.push(start.elapsed().as_secs_f64() * 1e3);
     }
     testing::take_reply(&mut rt, &script);
