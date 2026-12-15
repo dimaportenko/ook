@@ -9,7 +9,7 @@
 use ook_core::Spot;
 use ook_ui::Services;
 use ook_ui::testing::{self, settle};
-use rune::accesskit::{Action, ActionData, Node, Role, TreeUpdate};
+use rune::a11y::{Action, ActionData, Node, Role, TreeUpdate};
 use rune::{Key, KeyEvent, Mods, Runtime, TouchPhase};
 
 type Rt = Runtime<ook_ui::State>;

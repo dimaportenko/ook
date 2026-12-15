@@ -722,7 +722,7 @@ fn poll(s: &mut State, clock: f64, tx: &mut rune::Tx) -> bool {
     let changed = ai_settings::poll(s, tx) || changed;
     // The prompt template's save once typing stops (#248).
     let changed = prompt_template::poll(s, clock, tx) || changed;
-    // A streaming chat reply's pieces, at most every 1/20 s (#266, #289).
+    // A streaming chat reply's pieces, at most every 1/30 s (#266).
     let changed = chat::poll(s, clock, tx) || changed;
     chat::refocus_after_press(s, tx);
     panel::reveal_above_keyboard(s, tx);
@@ -1872,7 +1872,7 @@ fn turn_button(which: TurnButton, [x, width, height]: [f32; 3]) -> El {
     el().absolute(x, 0.0)
         .size(width, height)
         .on_a11y_action(move |s: &mut State, _: &str, action, tx: &mut Tx| {
-            let press = action == rune::accesskit::Action::Click;
+            let press = action == rune::a11y::Action::Click;
             if press {
                 assistive_turn(s, delta, tx);
             }
@@ -1884,7 +1884,7 @@ fn turn_button(which: TurnButton, [x, width, height]: [f32; 3]) -> El {
                 .label(label)
                 .w_full()
                 .h_full()
-                .a11y_actions(&[rune::accesskit::Action::Click]),
+                .a11y_actions(&[rune::a11y::Action::Click]),
         )
 }
 

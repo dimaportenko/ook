@@ -390,6 +390,12 @@
                   "name": "Message",
                   "placeholder": "Ask about this book",
                   "role": "multiline-text-input",
+                  "selection": [
+                    1,
+                    0,
+                    1,
+                    0
+                  ],
                   "states": [
                     "focused"
                   ],

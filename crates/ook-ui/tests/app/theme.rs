@@ -5,7 +5,7 @@
 use ook_core::Theme;
 use ook_ui::Services;
 use ook_ui::testing::{self, TestLibrary, settle};
-use rune::accesskit::Action;
+use rune::a11y::Action;
 use rune::{GesturePhase, Key, StatusBarStyle, WheelEvent};
 
 use crate::settings::{Rt, at, centre_of, click, league, open_panel, panel_open, press, tap, toc_open};

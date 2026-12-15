@@ -269,7 +269,7 @@ fn reopen_resets_toc() {
     click(&mut rt, toc);
     assert!(rt.presented("toc-list").is_some(), "the ToC didn't open");
 
-    assert!(rt.accessibility_action("chrome-close", rune::accesskit::Action::Click, None));
+    assert!(rt.accessibility_action("chrome-close", rune::a11y::Action::Click, None));
     settle(&mut rt);
     assert!(
         rt.state.book().is_none(),
@@ -352,10 +352,10 @@ fn press_held_across_close_and_reopen_does_nothing() {
     rt.pointer_move(780.0, 300.0);
     rt.pointer_down(780.0, 300.0);
     rt.frame(1.0 / 60.0);
-    assert!(rt.accessibility_action("chrome-close", rune::accesskit::Action::Click, None));
+    assert!(rt.accessibility_action("chrome-close", rune::a11y::Action::Click, None));
     settle(&mut rt);
     assert!(rt.state.book().is_none(), "VoiceOver's Close left the book open");
-    assert!(rt.accessibility_action(&cover(id), rune::accesskit::Action::Click, None));
+    assert!(rt.accessibility_action(&cover(id), rune::a11y::Action::Click, None));
     settle(&mut rt);
     rt.pointer_up(780.0, 300.0);
     settle(&mut rt);

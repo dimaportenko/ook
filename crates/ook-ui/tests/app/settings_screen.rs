@@ -5,7 +5,7 @@
 
 use ook_core::{Choice, Theme};
 use ook_ui::testing::{self, TestLibrary, settle};
-use rune::accesskit::Action;
+use rune::a11y::Action;
 use rune::{Key, KeyEvent, Mods, WheelEvent};
 
 use crate::notices::{font_files, hypher_languages};

@@ -8,12 +8,12 @@
 use ook_core::Theme;
 use ook_core::ai::Provider;
 use ook_ui::testing::{self, Script, settle};
-use rune::accesskit::Role as A11yRole;
+use rune::a11y::Role as A11yRole;
 use rune::{Ime, Key, KeyEvent, Mods, TouchPhase, WheelEvent};
 
 use crate::chat::{
-    PHONE, PLAIN_REPLY, ask, blur, frames_on_ios_link, keyed, long_reply, mac_with, node, on_screen, open_chat,
-    phone_with, plain, reply_shown, text_of,
+    IOS_REFRESH_RATES, PHONE, PLAIN_REPLY, ask, blur, frames_on_ios_link, keyed, long_reply, mac_with, node, on_screen,
+    open_chat, phone_with, plain, reply_shown, text_of,
 };
 use crate::selection::copy;
 use crate::settings::{Rt, centre_of, click, press, tap};
@@ -1335,25 +1335,36 @@ fn ink(w: usize, rgba: &[u8]) -> Vec<Vec<[u8; 4]>> {
 }
 
 /// The long Markdown reply (`openai/markdown.sse`) released evenly over 1 s of virtual time, on
-/// Rune's iOS display link as `frames_on_ios_link` models it (#289): ≤ 30 frames, and none of
-/// them asks for the next by animating (decision 4: no reveal, no streaming motion; #282's review).
-/// Unoptimized its ~20 frames of a 3,800-word document take over 1 s (Rune's layout), over the
-/// test budget, so `just perf` runs it, in release, where it asserts the same.
+/// Rune's iOS display link as `frames_on_ios_link` models it (#289, rune#7951), at 120 Hz and at
+/// 60 Hz: ≤ 31 frames (counted as `streaming_lets_the_ios_display_link_rest` counts them), and
+/// none of them asks for the next by animating (decision 4: no reveal, no streaming motion; #282's
+/// review). Unoptimized its ~20 frames of a 3,800-word document take over 1 s (Rune's layout), over
+/// the test budget, so `just perf` runs it, in release, where it asserts the same.
 #[test]
 #[ignore = "over 1 s unoptimized: `just perf` runs it in release"]
 fn markdown_reply_draws_at_most_30_frames_a_second() {
     const MARKDOWN_SSE: &[u8] = include_bytes!("../../../ook-ai/tests/transcripts/openai/markdown.sse");
-    let script = Script::events(Provider::OpenAi, MARKDOWN_SSE);
-    let pieces = script.len();
-    let mut rt = mac_with(keyed(), [script.clone()]);
-    open_chat(&mut rt);
-    ask(&mut rt, "Explain this passage");
-    blur(&mut rt);
-    testing::reply_waits(&rt, &script);
+    for hz in IOS_REFRESH_RATES {
+        let script = Script::events(Provider::OpenAi, MARKDOWN_SSE);
+        let pieces = script.len();
+        let mut rt = mac_with(keyed(), [script.clone()]);
+        open_chat(&mut rt);
+        ask(&mut rt, "Explain this passage");
+        blur(&mut rt);
+        testing::reply_waits(&rt, &script);
 
-    let (drawn, animating) = frames_on_ios_link(&mut rt, &script);
-    println!("markdown_reply_draws_at_most_30_frames_a_second: {pieces} pieces over 1 s drew {drawn} frames");
-    assert!(drawn <= 30, "{pieces} pieces over 1 s drew {drawn} frames");
-    assert!(drawn >= 15, "the reply should draw as it streams, drew {drawn}");
-    assert_eq!(animating, 0, "{animating} frames asked for the next by animating");
+        let (drawn, animating) = frames_on_ios_link(&mut rt, &script, hz);
+        println!(
+            "markdown_reply_draws_at_most_30_frames_a_second: {hz} Hz: {pieces} pieces over 1 s drew {drawn} frames"
+        );
+        assert!(drawn <= 31, "{hz} Hz: {pieces} pieces over 1 s drew {drawn} frames");
+        assert!(
+            drawn >= 15,
+            "{hz} Hz: the reply should draw as it streams, drew {drawn}"
+        );
+        assert_eq!(
+            animating, 0,
+            "{hz} Hz: {animating} frames asked for the next by animating"
+        );
+    }
 }
