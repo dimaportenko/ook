@@ -722,7 +722,7 @@ fn poll(s: &mut State, clock: f64, tx: &mut rune::Tx) -> bool {
     let changed = ai_settings::poll(s, tx) || changed;
     // The prompt template's save once typing stops (#248).
     let changed = prompt_template::poll(s, clock, tx) || changed;
-    // A streaming chat reply's pieces, at most every 1/30 s (#266).
+    // A streaming chat reply's pieces, at most every 1/20 s (#266, #289).
     let changed = chat::poll(s, clock, tx) || changed;
     chat::refocus_after_press(s, tx);
     panel::reveal_above_keyboard(s, tx);

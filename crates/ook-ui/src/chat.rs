@@ -67,10 +67,11 @@
 //! **The bridge.** The task pushes each piece into the chat's [`Inbox`], tagged with its
 //! generation: a piece from a task aborted since is dropped (`late_deltas_after_stop_are_dropped`).
 //! It calls the app's `Waker` only when the inbox goes from empty to not empty, and only while the
-//! inbox is *waking*. `poll` drains it into the [`Conversation`] at most every 1/30 s on the frame
-//! clock: a wake under 1/30 s after the last drain waits on a keyed wake ([`CHAT_DRAIN`]) at the
-//! last drain + 1/30 s instead, and the inbox stops waking until then, so a fast reply is one frame
-//! per drain and a slow one one frame per piece (`wakes_coalesced_to_30hz`). Once a reply settles
+//! inbox is *waking*. `poll` drains it into the [`Conversation`] at most every 1/20 s on the frame
+//! clock ([`DRAIN_EVERY`]: not 1/30 s, for Rune's iOS display link, #289): a wake under 1/20 s
+//! after the last drain waits on a keyed wake ([`CHAT_DRAIN`]) at the last drain + 1/20 s instead,
+//! and the inbox stops waking until then, so a fast reply is one frame per drain and a slow one
+//! one frame per piece (`streaming_lets_the_ios_display_link_rest`). Once a reply settles
 //! nothing is drawn (`no_frames_at_rest_after_stream`). `poll` returns `true` only when the text or
 //! the status changed.
 //!
@@ -122,9 +123,20 @@ pub fn providers() -> Providers {
 /// The wake for the next drain of a streaming reply.
 pub(crate) const CHAT_DRAIN: WakeKey = WakeKey::new(7);
 
-/// The least time between two drains, on the frame clock: ≤ 30 frames a second while a reply
-/// streams (#20's budget, #264).
-const DRAIN_EVERY: f64 = 1.0 / 30.0;
+/// The least time between two drains, on the frame clock: 20 drains a second, so ≤ 30 frames a
+/// second while a reply streams (#20's budget, #264), on the iPhone too (#289).
+///
+/// Not 1/30 s, because of Rune's iOS host (`c329937`): after each frame it keeps the 120 Hz
+/// `CADisplayLink` running, and polls and presents at every refresh, while the next wake is at most
+/// 2/60 s away (`platform/ios/machine.rs`, `KEEP_LINK_WAKE_THRESHOLD_SECS`). It measures that from
+/// the frame's *end*, after the drain's view, layout and present (`embed_frame.rs`,
+/// `wake_after_secs`), so a wake 1/30 s after the poll's clock is always under 2/60 s away, and
+/// the link never paused: ~115 frames a second (#289). Only a wake further off pauses it, behind a
+/// strict timer that draws on time (rune#6972). 1/20 s leaves 1/60 s for the drain's frame: on the
+/// iPhone 13 Pro its main-thread CPU was p95 11–13 ms and 15–18 at most (#271).
+/// `streaming_lets_the_ios_display_link_rest` pins it on a model of that host. Back to 1/30 s when
+/// Rune decides the threshold some other way (anomalyco/rune#7932).
+pub(crate) const DRAIN_EVERY: f64 = 1.0 / 20.0;
 
 /// How early a frame can be and still be the drain's: a wake lands on the frame clock, whose sums
 /// round, so the one for the drain may read a hair under its deadline.
@@ -833,7 +845,7 @@ fn drain(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
             return false;
         }
         // A drain on its own wake (or a frame past it) means the reply is coming fast: the next
-        // drain is a wake 1/30 s on, and the pieces till then wait for it. One that a piece woke
+        // drain is a wake 1/20 s on, and the pieces till then wait for it. One that a piece woke
         // means it's slow: the next piece wakes the app again.
         let fast = chat.due.is_some();
         inbox.waking = !fast;

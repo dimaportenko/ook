@@ -251,14 +251,65 @@ pub(crate) fn long_reply(n: usize) -> Script {
     Script::new(Provider::OpenAi, chunks)
 }
 
-/// The budget's frame count (#20, #264): 600 pieces released evenly over 1 s of virtual time
-/// draw ≤ 31 frames. The host is modelled as iOS's: a 120 Hz display that draws a frame only when
-/// the app asks for one (animating, a wake that's due) or the `Waker` was called since the last.
-/// Each frame drawn is counted. The composer is unfocused, so no caret blink is counted.
-#[test]
-fn wakes_coalesced_to_30hz() {
-    const PIECES: usize = 600;
+/// Rune's keep-link threshold (`KEEP_LINK_WAKE_THRESHOLD_SECS`, `c329937`).
+const KEEP_LINK: f64 = 2.0 / 60.0;
+/// A drawing frame's main-thread work on the iPhone 13 Pro while a reply streams: p95 11.2–13.4 ms
+/// (#271). The model charges it to every frame.
+const FRAME_WORK: f64 = 0.013;
+// The drain interval leaves the modelled frame its room before the 2/60 s threshold (#289).
+const _: () = assert!(
+    testing::CHAT_DRAIN_EVERY - KEEP_LINK >= FRAME_WORK,
+    "the drain interval leaves its frame less than FRAME_WORK"
+);
+
+/// The frames Rune's iOS host draws while `script`'s pieces are released evenly over 1 s of virtual
+/// time, as #289 read the host at Rune `c329937`: a 120 Hz `CADisplayLink`. After each frame the
+/// link keeps running, a frame at every refresh, while the app animates or its next wake is at most
+/// 2/60 s from the frame's end (`platform/ios/machine.rs`, `KEEP_LINK_WAKE_THRESHOLD_SECS`; the
+/// end is the frame's clock + its work, `embed_frame.rs`'s `wake_after_secs`). Else the link
+/// pauses, and a frame comes only for a wake that's due (a strict timer, rune#6972) or a `Waker`
+/// call since the last frame. Returns the frames drawn and how many of them were animating.
+///
+/// **Every frame is charged the same cost** (`FRAME_WORK`), so the model can't judge the margin: a
+/// drain frame that runs longer than the interval's headroom keeps the link on, and only the
+/// device sees those (the share of drain frames over 16.7 ms, #296). What it does pin is the
+/// interval's arithmetic, asserted at compile time above: `DRAIN_EVERY - 2/60 >= FRAME_WORK`.
+pub(crate) fn frames_on_ios_link(rt: &mut Rt, script: &Script) -> (usize, usize) {
     const VSYNC: f64 = 1.0 / 120.0;
+    let pieces = script.len();
+    let start = rt.clock();
+    let mut last_frame = start;
+    let mut wakes = testing::chat_wakes(rt);
+    let (mut released, mut drawn, mut animating, mut link) = (0, 0, 0, false);
+    for vsync in 1..=120 {
+        let now = start + vsync as f64 * VSYNC;
+        let due = (vsync * pieces / 120).min(pieces);
+        if due > released {
+            script.release(due - released);
+            released = due;
+            testing::reply_waits(rt, script);
+        }
+        let woken = testing::chat_wakes(rt) > wakes;
+        let wake_due = rt.wake_deadline().is_some_and(|d| d <= now + 1e-9);
+        if link || woken || wake_due || rt.animating {
+            rt.frame(now - last_frame);
+            last_frame = now;
+            wakes = testing::chat_wakes(rt);
+            drawn += 1;
+            animating += usize::from(rt.animating);
+            link = rt.animating || rt.wake_deadline().is_some_and(|d| d - (now + FRAME_WORK) <= KEEP_LINK);
+        }
+    }
+    (drawn, animating)
+}
+
+/// The budget's frame count on the iPhone (#20, #264, #289): 600 pieces released evenly over 1 s
+/// draw ≤ 30 frames on Rune's iOS display link ([`frames_on_ios_link`]): each drain's wake is far
+/// enough off for the link to pause until it. Each frame drawn is counted. The composer is
+/// unfocused, so no caret blink is counted.
+#[test]
+fn streaming_lets_the_ios_display_link_rest() {
+    const PIECES: usize = 600;
     let script = long_reply(PIECES);
     let mut rt = mac_with(keyed(), [script.clone()]);
     open_chat(&mut rt);
@@ -266,30 +317,9 @@ fn wakes_coalesced_to_30hz() {
     blur(&mut rt);
     testing::reply_waits(&rt, &script);
 
-    let start = rt.clock();
-    let mut last_frame = start;
-    let mut wakes = testing::chat_wakes(&rt);
-    let (mut released, mut drawn) = (0, 0);
-    // The opener-free script: piece k comes at k/600 s.
-    for vsync in 1..=120 {
-        let now = start + vsync as f64 * VSYNC;
-        let due = (vsync * PIECES / 120).min(PIECES);
-        if due > released {
-            script.release(due - released);
-            released = due;
-            testing::reply_waits(&rt, &script);
-        }
-        let woken = testing::chat_wakes(&rt) > wakes;
-        let wake_due = rt.wake_deadline().is_some_and(|d| d <= now + 1e-9);
-        if woken || wake_due || rt.animating {
-            rt.frame(now - last_frame);
-            last_frame = now;
-            wakes = testing::chat_wakes(&rt);
-            drawn += 1;
-        }
-    }
-    assert!(drawn <= 31, "{PIECES} pieces over 1 s drew {drawn} frames");
-    assert!(drawn >= 20, "the reply should draw as it streams, drew {drawn}");
+    let (drawn, _) = frames_on_ios_link(&mut rt, &script);
+    assert!(drawn <= 30, "{PIECES} pieces over 1 s drew {drawn} frames");
+    assert!(drawn >= 15, "the reply should draw as it streams, drew {drawn}");
     let shown = reply_shown(&rt).unwrap_or_default();
     assert!(
         shown.split_whitespace().count() > 550,

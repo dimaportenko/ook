@@ -1245,6 +1245,7 @@ Measured by an agent on 2026-12-15 for [#271](https://github.com/dimaportenko/oo
 - A probe override of the drain interval (`OOK_PROBE_DRAIN_MS`, 20 s at 200 pieces/s) gave 112 polls/s at 34 ms, 110–112 at 40 ms, then **18.6 at 60 ms, 12.2 at 100 ms and 7.3 at 200 ms**.
 - So the keyed wake does keep the link running, but the cut-off is between 40 and 60 ms. Where Rune measures its 2/60 s from is unconfirmed.
 - A headless test (virtual clock, no display link) or the simulator (timer ticks) can't show it: `wakes_coalesced_to_30hz` passes.
+- **The cause, read from Rune's code at `c329937` (#289's PR):** the host measures the 2/60 s from the end of the frame (after the drain's view, layout and present: `embed_frame.rs`'s `wake_after_secs`), not from the poll's clock. A wake at the poll's clock + 1/30 s is always under 2/60 s by then, and a 40 ms one is too after a drain frame of more than 6.7 ms. The fix drains every 1/20 s; its device reading goes in its own section (the next measurement round, #296). The drain interval also sets #290's budget: a piece to the present, p95 ≤ 1/20 s + 1 frame (58.3 ms at 120 Hz, 66.7 ms at 60 Hz). The rows above were read against the old 1/30 s + 1 frame.
 
 #### Frames at rest
 

@@ -495,7 +495,7 @@ The order is sequential from #267 on. The user accepted the spec's 12 decisions 
   - `ook-ui` links `ook-ai`.
   - One current-thread tokio runtime on its own thread, built at the first send, never at launch.
   - One task per reply, aborted by Stop, Reset or closing the panel or the book, with a generation number so late pieces are dropped.
-  - The task wakes the app only when the inbox goes from empty to not empty. `poll` drains it at most every 1/30 s on a keyed wake (Rune's frame clock), and returns `true` only on a change.
+  - The task wakes the app only when the inbox goes from empty to not empty. `poll` drains it at most every 1/20 s on a keyed wake (Rune's frame clock), and returns `true` only on a change. (1/30 s until #289: on the iPhone a wake that close kept Rune's display link running, ~115 frames a second.)
   - The fake is a **scripted provider** (`ook-ai`'s `testing` feature): it replays recorded transcripts through the real `read_stream`, with chunks released by the test.
   - The key is read in the send's task (`provider_for`), never on the UI thread or at launch.
 - **Ask AI** in the chrome, trailing, after the ToC button.
@@ -531,7 +531,7 @@ The order is sequential from #267 on. The user accepted the spec's 12 decisions 
   - `ask_ai_takes_and_clears_passage`, `ask_ai_without_selection_opens_empty_chat`, `ask_ai_with_open_panel_adds_message`, `selection_menu_offers_ask_ai`;
   - `stream_appends_and_settles`, `stop_keeps_partial`, `error_shows_inline`, `error_after_text_keeps_the_partial`, `follow_up_sends_history`;
   - `enter_shift_enter_and_ime`, `missing_key_message`;
-  - `wakes_coalesced_to_30hz`, `no_frames_at_rest_after_stream`, `launch_starts_no_chat_runtime`, `late_deltas_after_stop_are_dropped`;
+  - `streaming_lets_the_ios_display_link_rest` (#289; `wakes_coalesced_to_30hz` until then), `no_frames_at_rest_after_stream`, `launch_starts_no_chat_runtime`, `late_deltas_after_stop_are_dropped`;
   - `tap_on_scrim_closes_chat_without_turning`, `turn_keys_never_turn_with_chat_open`, `swipe_right_closes_chat`;
   - `an_unsafe_reply_link_opens_nothing`;
   - plus the spec's per-ticket sets.
@@ -543,7 +543,7 @@ The order is sequential from #267 on. The user accepted the spec's 12 decisions 
 
 An agent (#271) measures on the iPhone, against the spec's budgets, with a probe build's scripted replies (never the network, never a key):
 - Ask AI to the panel within 2 frames;
-- a piece to the screen within 1/30 s + 1 frame (p95);
+- a piece to the present, p95 ≤ 1/20 s + 1 frame (58.3 ms at 120 Hz, 66.7 ms at 60 Hz; it was 1/30 s + 1 frame until #289's drain change);
 - **≤ 30 fps** while a reply streams;
 - the frame's cost on a long Markdown reply (p95 ≤ 8 ms);
 - 0 frames at rest with the panel idle, after a reply, after Stop and after an error, and none while waiting for the first piece;
