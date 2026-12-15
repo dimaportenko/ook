@@ -1,9 +1,19 @@
 //! The chat panel (slice 11, #266 and #267; GLOSSARY **Chat panel**): Ask AI in the chrome opens
-//! it over the book, a composer sends the question, and the reply streams in as Markdown. The model
-//! picker comes in #269, and links in replies in #270.
+//! it over the book, a composer sends the question, and the reply streams in as Markdown. Links in
+//! replies come in #270.
 //!
-//! **The panel (#267).** Top to bottom: a header (the title and Close), the messages, the error
-//! line, and the composer with **Reset** and **Send** (**Stop** while a reply streams).
+//! **The panel (#267).** Top to bottom: a header (the title, the model picker and Close), the
+//! messages, the error line, and the composer with **Reset** and **Send** (**Stop** while a reply
+//! streams).
+//!
+//! **The model and the key (#269).** The picker lists `chat_models()` under each provider's name;
+//! a pick is saved in the library (`Library::save_chat_model`; a loose book with no library keeps
+//! it in memory) and the next message goes to it, the conversation kept. When the panel opens and
+//! when the model changes, the store is asked off the UI thread whether that provider's key is set
+//! ([`check_key`], a `Latest` beside Settings › AI's): until it answers the panel shows neither the
+//! conversation nor a note; with no key, "Add your {provider} key in settings to chat." in place
+//! of both; with the store unavailable, *Secret store unavailable*. Only whether it's set comes
+//! back: the key itself is still read by each reply's task.
 //! - Every message is `rune_kit::Markdown` (the `markdown` feature only, so code is plain
 //!   monospace: decision 5), selectable, in the theme's [`MarkdownStyle`]. The reply in progress
 //!   is `streaming(true)` with no motion and no reveal (decision 4): its words appear as they're
@@ -67,9 +77,9 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use ook_ai::chat::{Conversation, Status};
 use ook_ai::prompt::{self, Passage};
 use ook_ai::{AnyProvider, ChatError, ChatProvider, Message, Progress, Reply, Role};
-use ook_core::ai::{ChatModel, DEFAULT_PROMPT_TEMPLATE};
+use ook_core::ai::{ChatModel, DEFAULT_PROMPT_TEMPLATE, Provider, chat_models};
 use ook_core::library::PromptTemplateScope;
-use ook_core::secrets::{SecretError, SecretStore};
+use ook_core::secrets::{SecretError, SecretStore, api_key};
 use ook_core::{Theme, Typography};
 use rune::{
     Cx, Drag, El, Family, Icon, Live, LiveRegion, Phase, TextEdit, TextStyle, Tx, WakeKey, Waker, col, el, row, text,
@@ -77,11 +87,12 @@ use rune::{
 use rune_kit::markdown::Rendered;
 use rune_kit::{
     Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Kit, Markdown, MarkdownStyle, MissingImage,
-    TextArea, TextAreaMetrics, glyphs,
+    Select, SelectOption, SelectState, TextArea, TextAreaMetrics, glyphs,
 };
 use rune_motion::VelocityTracker;
 
 use crate::State;
+use crate::ai_settings::{ChatKey, KeyStatus};
 use crate::slide::{REST_PIXELS, SPRING};
 use crate::theme::{ink, paper, quiet, selection, toc_current, toc_hover};
 
@@ -248,6 +259,17 @@ pub(crate) struct Chat {
     /// The messages' and the composer's look, for the theme and typography it was made for: made
     /// once for each, not once per view run (a drain's frame runs the view).
     look: RefCell<Option<Look>>,
+    /// The chat model the next message goes to (#269): read from the library as the panel opens,
+    /// changed by the picker. `None` until the panel first opens. A loose book with no library
+    /// keeps its pick here, for as long as the app runs.
+    model: Option<ChatModel>,
+    /// The store's last answer on whether a provider's key is set (the note's), asked as the
+    /// panel opens and as the model changes ([`check_key`]). It counts only for the chat model's
+    /// provider ([`key_status`]): `None` there, and the panel shows neither the conversation nor
+    /// the note.
+    key: Option<(Provider, KeyStatus)>,
+    /// The picker's listbox, open or not.
+    picker: SelectState,
     /// Counts the reply tasks alive, for `testing`'s waits.
     #[cfg(feature = "testing")]
     pub(crate) live: crate::testing::Live,
@@ -269,6 +291,9 @@ impl Default for Chat {
             swipe_speed: VelocityTracker::new(),
             typography: Typography::default(),
             look: RefCell::new(None),
+            model: None,
+            key: None,
+            picker: SelectState::new(),
             #[cfg(feature = "testing")]
             live: crate::testing::Live::default(),
         }
@@ -360,9 +385,11 @@ pub(crate) fn ask_about(s: &mut State, selected: Option<&str>, tx: &mut Tx) {
         s.chat.swipe.snap([0.0; 2]);
         s.chat.typography = s.settings.typography;
         reading_faces(s.chat.typography, tx);
-        if !cfg!(target_os = "ios") {
-            tx.focus(COMPOSER, false);
-        }
+        s.chat.model = Some(saved_model(s));
+        // Asked afresh each time it opens: a key saved or forgotten in Settings › AI since shows.
+        // The composer takes the focus (on the Mac) once the answer shows it ([`take_key`]).
+        s.chat.key = None;
+        check_key(s);
     }
     if let Some(message) = message {
         if busy(&s.chat) {
@@ -456,6 +483,7 @@ pub(crate) fn end(s: &mut State, tx: &mut Tx) {
     chat.open = false;
     chat.conversation = Conversation::default();
     chat.draft.clear();
+    chat.picker = SelectState::new();
     tx.instant();
 }
 
@@ -560,16 +588,99 @@ impl Drop for Unsettled {
     }
 }
 
-/// The chat model the reply goes to: the library's (`Library::chat_model`), or the default with no
-/// library open.
+/// The chat model the next message goes to: the panel's pick ([`Chat::model`]).
 fn chat_model(s: &State) -> ChatModel {
+    s.chat.model.clone().unwrap_or_default()
+}
+
+/// The chat model as the panel opens: the library's (`Library::chat_model`, which falls back to
+/// Luna for a model the catalogue no longer offers, #244), or with no library the pick made since
+/// launch, else the default.
+fn saved_model(s: &State) -> ChatModel {
     let Some(library) = crate::library::store(s) else {
-        return ChatModel::default();
+        return chat_model(s);
     };
     library.chat_model().unwrap_or_else(|e| {
         log::warn!("couldn't read the chat model: {e}; using the default");
         ChatModel::default()
     })
+}
+
+/// The picker's choice (`id` is a [`ChatModel::key`]): the chat model from now on, saved in the
+/// library (one row, on the UI thread, as the template's save is; a loose book with no library
+/// keeps it in memory). The conversation stays, so the next message goes to the new model with
+/// the conversation so far (ook-reader's). The store is asked whether the new model's provider
+/// has a key.
+fn pick(s: &mut State, id: &str, tx: &mut Tx) {
+    let Some(model) = chat_models().into_iter().find(|m| m.key() == id) else {
+        return;
+    };
+    if s.chat.model.as_ref() == Some(&model) {
+        return;
+    }
+    if let Some(library) = crate::library::store(s)
+        && let Err(e) = library.save_chat_model(&model)
+    {
+        // The database's error; the pick still holds for this run.
+        log::warn!("couldn't save the chat model: {e}");
+    }
+    s.chat.model = Some(model);
+    check_key(s);
+    tx.instant();
+}
+
+/// Asks the store, off the UI thread, whether the chat model's provider has a key: the answer
+/// lands in [`take_key`]. A newer ask supersedes an older one. With no store it's unavailable at
+/// once. Only whether it's set comes back, never the key: the reply's task reads that itself.
+fn check_key(s: &mut State) {
+    let provider = chat_model(s).provider;
+    let Some(store) = s.services.secrets.clone() else {
+        s.chat.key = Some((provider, KeyStatus::Unavailable));
+        return;
+    };
+    let hold = s.services.secrets_hold.clone();
+    s.keys.chat.request(store, move |store| {
+        if let Some(hold) = hold {
+            hold.wait_open();
+        }
+        ChatKey {
+            provider,
+            set: api_key::is_set(store.as_ref(), provider),
+        }
+    });
+}
+
+/// Where the chat model's provider's key stands, as the store last said: `None` until it answers.
+fn key_status(chat: &Chat) -> Option<KeyStatus> {
+    let provider = chat.model.as_ref()?.provider;
+    chat.key.filter(|(p, _)| *p == provider).map(|(_, status)| status)
+}
+
+/// Takes the store's answer on the key, if it landed. When it brings the composer up (a key is
+/// set), the composer takes the keyboard focus on the Mac, as the panel opening or a pick asked
+/// for it; on the iPhone it doesn't, so the keyboard doesn't rise over the reply (ook-reader's).
+/// True when the panel has to show it.
+fn take_key(s: &mut State, tx: &mut Tx) -> bool {
+    let Some(answer) = s.keys.chat.take() else {
+        return false;
+    };
+    let chat = &mut s.chat;
+    let was = key_status(chat);
+    let status = match answer.set {
+        Ok(true) => KeyStatus::Set,
+        Ok(false) => KeyStatus::NotSet,
+        Err(e) => {
+            // The store's message says how it failed, never what a key is (ADR-0007).
+            log::warn!("the {} API key (the chat's check): {e}", answer.provider.label());
+            KeyStatus::Unavailable
+        }
+    };
+    chat.key = Some((answer.provider, status));
+    let now = key_status(chat);
+    if chat.open && now == Some(KeyStatus::Set) && was != now && !cfg!(target_os = "ios") {
+        tx.focus(COMPOSER, false);
+    }
+    chat.open && was != now
 }
 
 /// A reply, on the chat's runtime: the key read and the provider built (`providers`), then its
@@ -606,8 +717,8 @@ async fn reply(
     Piece::Settled(outcome)
 }
 
-/// What the reply says with no key for the model's provider (ook-reader's note; #269 makes it the
-/// panel's).
+/// What the panel says with no key for the chat model's provider (ook-reader's note), in place of
+/// the conversation; and what a reply settles as if the key went between that check and the send.
 fn missing_key(model: &ChatModel) -> String {
     format!("Add your {} key in settings to chat.", model.provider.label())
 }
@@ -618,7 +729,8 @@ fn missing_key(model: &ChatModel) -> String {
 /// commits, and Space or Enter would close the chat and lose it (#282's review). A focus asked
 /// for in `poll` outranks that rescue (#231). A press on the composer or a control keeps its focus.
 pub(crate) fn refocus_after_press(s: &mut State, tx: &mut Tx) {
-    if !std::mem::take(&mut s.chat.pressed) || !s.chat.open {
+    if !std::mem::take(&mut s.chat.pressed) || !s.chat.open || key_status(&s.chat) != Some(KeyStatus::Set) {
+        // No list to take it: the note, or nothing yet, shows in its place.
         return;
     }
     if tx.focused().is_none_or(|k| k == "chat-close") {
@@ -626,9 +738,15 @@ pub(crate) fn refocus_after_press(s: &mut State, tx: &mut Tx) {
     }
 }
 
-/// Takes the inbox's pieces into the conversation, at most every [`DRAIN_EVERY`]. True when the
-/// text or the status changed.
+/// Takes the store's answer on the key ([`take_key`]), and the inbox's pieces into the
+/// conversation, at most every [`DRAIN_EVERY`]. True when the note, the text or the status changed.
 pub(crate) fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
+    let key_changed = take_key(s, tx);
+    drain(s, clock, tx) || key_changed
+}
+
+/// [`poll`]'s drain of the inbox.
+fn drain(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     let chat = &mut s.chat;
     let Some(mailbox) = &chat.mailbox else { return false };
     let pieces = {
@@ -763,6 +881,8 @@ pub(crate) fn panel(s: &State, cx: &mut Cx<State>, layer: &mut Vec<El>) {
     let keyboard = cx.keyboard_inset();
     let chat = &s.chat;
 
+    // The picker's listbox, over the panel: pushed after it.
+    let mut popups = Vec::new();
     let header = row()
         .key("chat-header")
         .w_full()
@@ -777,6 +897,7 @@ pub(crate) fn panel(s: &State, cx: &mut Cx<State>, layer: &mut Vec<El>) {
                 .color(ink(theme))
                 .grow(1.0),
         )
+        .child(model_picker(s, &mut popups))
         .child(
             IconButton::new(&glyphs::CLOSE)
                 .variant(IconButtonVariant::Ghost)
@@ -907,7 +1028,7 @@ pub(crate) fn panel(s: &State, cx: &mut Cx<State>, layer: &mut Vec<El>) {
         compose
     };
 
-    let mut panel = col()
+    let panel = col()
         .key("chat-panel")
         .role("dialog")
         .label("Chat")
@@ -928,9 +1049,27 @@ pub(crate) fn panel(s: &State, cx: &mut Cx<State>, layer: &mut Vec<El>) {
             },
         )
         .modal_tx(true, close)
-        .child(header)
-        .child(list)
-        .child(compose);
+        .child(header);
+    // The conversation only once the store has said the model's provider has a key; the note in
+    // its place without one; neither until it answers, so a wrong note never shows (#269).
+    let mut panel = match key_status(chat) {
+        Some(KeyStatus::Set) => panel.child(list).child(compose),
+        Some(status) => {
+            let words = match status {
+                KeyStatus::NotSet => missing_key(&chat_model(s)),
+                KeyStatus::Unavailable | KeyStatus::Set => status.label().to_owned(),
+            };
+            panel.child(
+                text(words)
+                    .key("chat-key-note")
+                    .font(TextStyle::new(NOTE_SIZE, 400.0))
+                    .color(quiet(theme))
+                    .wrap()
+                    .w_full(),
+            )
+        }
+        None => panel,
+    };
     if narrow {
         // A finger's swipe right closes it (ADR-0005's #267 addendum: the panel's, not the
         // arbiter's). A code block or table that scrolls sideways takes the swipe first (Rune's
@@ -951,6 +1090,31 @@ pub(crate) fn panel(s: &State, cx: &mut Cx<State>, layer: &mut Vec<El>) {
             .on_background_press(|_: &mut State| {})
             .child(panel),
     );
+    layer.extend(popups);
+}
+
+/// The picker's key: its trigger is `chat-model-trigger`, its listbox `chat-model-content`, each
+/// model's option `chat-model-option-<ChatModel::key>`.
+const PICKER: &str = "chat-model";
+
+/// The model picker, labelled "Model" (ook-reader's `select`): the catalogue (`chat_models`),
+/// under each provider's name, each model by its id, the chat model chosen. Its listbox goes into
+/// `popups`. Off while a reply streams: the reply goes on to the model it was sent to, and a pick
+/// whose provider had no key would put the note over it, with no Stop (deviation from ook-reader,
+/// whose `select` stayed on; Reset is off then too).
+fn model_picker(s: &State, popups: &mut Vec<El>) -> El {
+    let options: Vec<SelectOption> = chat_models()
+        .into_iter()
+        .map(|model| SelectOption::new(model.key(), model.id.clone()).group(model.provider.label()))
+        .collect();
+    Select::options(PICKER, options)
+        .current(Some(&chat_model(s).key()))
+        .label("Model")
+        .control_size(ControlSize::Large)
+        .disabled(busy(&s.chat))
+        .open_state(&s.chat.picker, |s: &mut State| &mut s.chat.picker)
+        .on_choose(pick)
+        .build(s.kit(), popups)
 }
 
 /// A finger's swipe on the panel (narrow windows: the iPhone): the panel follows it right, never
