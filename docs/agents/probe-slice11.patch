@@ -241,7 +241,7 @@ index dbe0970..7652912 100644
 --- a/crates/ook-ui/src/chat.rs
 +++ b/crates/ook-ui/src/chat.rs
 @@ -137,6 +137,19 @@ pub(crate) const CHAT_DRAIN: WakeKey = WakeKey::new(7);
- /// Rune decides the threshold some other way (the Rune issue drafted in #289's PR, not posted yet).
+ /// Rune decides the threshold some other way (anomalyco/rune#7932).
  pub(crate) const DRAIN_EVERY: f64 = 1.0 / 20.0;
  
 +/// [PROBE] slice 11 (#271): `OOK_PROBE_DRAIN_MS` overrides the drain interval (the 2/60 s check).

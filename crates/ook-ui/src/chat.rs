@@ -135,7 +135,7 @@ pub(crate) const CHAT_DRAIN: WakeKey = WakeKey::new(7);
 /// strict timer that draws on time (rune#6972). 1/20 s leaves 1/60 s for the drain's frame: on the
 /// iPhone 13 Pro its main-thread CPU was p95 11–13 ms and 15–18 at most (#271).
 /// `streaming_lets_the_ios_display_link_rest` pins it on a model of that host. Back to 1/30 s when
-/// Rune decides the threshold some other way (the Rune issue drafted in #289's PR, not posted yet).
+/// Rune decides the threshold some other way (anomalyco/rune#7932).
 pub(crate) const DRAIN_EVERY: f64 = 1.0 / 20.0;
 
 /// How early a frame can be and still be the drain's: a wake lands on the frame clock, whose sums
