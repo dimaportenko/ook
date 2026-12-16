@@ -326,23 +326,26 @@ fn reduce_transparency_with_the_dialog_open_goes_opaque_in_place() {
     }
 }
 
-/// The panel's container (rune-kit's dialog layer) keys it `<key>-layer`.
-const CONTAINER: &str = "delete-dialog-layer";
-
-/// For each frame from an input to 60 frames later on which the dialog is drawn: its
-/// container's opacity, the panel's and the panel's backdrop blur.
+/// For each frame from an input to 60 frames later on which the dialog's glass is drawn: the
+/// lowest opacity of anything holding it (its ancestors, by element path: rune-kit's dialog
+/// layer and whatever might sit between), the glass's own and its backdrop blur. The glass is the
+/// dialog's element that blurs (the panel today, whatever wraps it).
 fn dialog_frames(rt: &mut Rt, input: impl FnOnce(&mut Rt)) -> Vec<(f32, f32, f32)> {
     input(rt);
     (0..60)
         .filter_map(|_| {
             rt.frame(1.0 / 60.0);
             let elements = rt.elements();
-            let find = |key: &str| elements.iter().find(|e| e.key.as_deref() == Some(key)).cloned();
-            Some((
-                find(CONTAINER)?.opacity,
-                find(PANEL)?.opacity,
-                find(PANEL)?.backdrop_blur,
-            ))
+            let panel = elements
+                .iter()
+                .find(|e| e.path.starts_with("library/delete-dialog-layer/") && e.backdrop_blur > 0.0)?;
+            let within = format!("{}/", panel.path);
+            let holders = elements
+                .iter()
+                .filter(|e| e.path != panel.path && within.starts_with(&format!("{}/", e.path)))
+                .map(|e| e.opacity)
+                .fold(1.0_f32, f32::min);
+            Some((holders, panel.opacity, panel.backdrop_blur))
         })
         .collect()
 }
@@ -356,7 +359,7 @@ fn press_at(rt: &mut Rt, (x, y): (f32, f32)) {
 /// The dialog's glass blurs the covers on every frame it's drawn, its fade in included (#333).
 /// Only the panel fades, never what holds it: a fading ancestor draws the panel into a layer of
 /// its own, and a backdrop blur inside one samples only that layer (Rune's Backdrop Root), so
-/// for the container's default fade (0.3 s and its tail, ~0.75 s) the GPU drew the glass's thin
+/// for the container's default fade (0.3 s and its tail, ~0.7 s) the GPU drew the glass's thin
 /// fill over sharp covers. The panel's own fade fades the blur with it. Closing (Escape,
 /// Cancel) takes it away whole. Opened by a click and by a tap.
 #[test]
@@ -372,10 +375,8 @@ fn only_the_dialog_panel_fades_so_its_glass_always_blurs_the_covers() {
         let opening = dialog_frames(&mut rt, |rt| press_at(rt, badge));
         assert!(!opening.is_empty(), "{how}: the dialog didn't open");
         assert!(
-            opening
-                .iter()
-                .all(|&(container, _, blur)| container == 1.0 && blur == 20.0),
-            "{how}: (container opacity, panel opacity, blur) {opening:?}"
+            opening.iter().all(|&(holders, _, blur)| holders == 1.0 && blur == 20.0),
+            "{how}: (lowest ancestor opacity, panel opacity, blur) {opening:?}"
         );
         assert!(
             opening.first().is_some_and(|&(_, panel, _)| panel < 1.0),

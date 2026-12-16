@@ -764,12 +764,12 @@ fn confirm_dialog(
         .label("Delete book?")
         .description(message)
         .scrim(el().fill(r.scrim))
-        // The panel fades in (Rune's default), what holds it doesn't (#333). A fading ancestor
-        // draws the panel into a layer of its own, and a backdrop blur inside one samples only
-        // that layer (Rune's `El::backdrop_blur`: CSS's Backdrop Root), so for the whole fade
-        // (0.3 s and its tail, ~0.75 s) the glass was its thin fill over sharp covers. The
-        // panel's own fade fades the blur with it and still blurs the covers. Instant out too:
-        // the dialog goes whole.
+        // The panel fades in (Rune's default), what holds it doesn't (#333). An ancestor drawn
+        // as a layer of its own (fading or below full opacity, `group_opacity`, `blur`, `cache`
+        // or a rotation: Rune's Backdrop Roots, `El::backdrop_blur`) makes the blur inside it
+        // sample only that layer, so for the container's whole fade (0.3 s and its tail, ~0.7 s)
+        // the glass was its thin fill over sharp covers. The panel's own fade fades the blur
+        // with it and still blurs the covers. Instant out too: the dialog goes whole.
         .layer_box(
             col()
                 .padding(margin)
