@@ -78,7 +78,7 @@ Which Rune callbacks feed `Down`, `Move` and `Up` is the first task of the ticke
 
 ## Testing
 
-- **The rules, as units.** Each rule is a test that sends `step` a sequence and checks the verdict, named after the rule (`tap_after_mouse_travel_is_nothing`, `window_moved_cancels_tap`, `selection_clears_before_link`, `long_press_never_swipes`). These replace hand-reasoning about overlaps.
+- **The rules, as units.** Each rule is a test that sends `step` a sequence and checks the verdict, named after the rule (`tap_after_mouse_travel_is_nothing`, `window_moved_cancels_tap`, `selection_clears_before_link` (as built: `selection_clears_before_turn`, #100), `long_press_never_swipes`). These replace hand-reasoning about overlaps.
 - **The wiring, headless.** At `app(services)`, input goes in the way the platform sends it: a mouse as `pointer_down`/`move`/`up`, a finger as `touch`, a trackpad as phased wheel events, the native band as `set_native_titlebar_band`, and keys as `KeyEvent`. Tests assert what the reader notices: the page shown, the chrome, `copy_request`, `shell_request`, the titlebar action. Each overlap rule gets one headless test. Time comes from Rune's virtual clock (the long press, the double-tap wait), per CODING_STANDARDS.md.
 - **By hand.** Moving the window, real trackpad momentum, and RuneView's native handles stay in the slice walks.
 
