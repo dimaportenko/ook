@@ -19,15 +19,15 @@ use ook_core::library::{self, Library};
 use ook_core::{Position, Theme};
 use ook_layout::ImageBox;
 use rune::{
-    Align, Cx, El, FileDialogFilesResult, FileDialogOptions, Icon, Key, KeyEvent, Pixels, ScrollSpec, SurfaceFit,
-    TextStyle, Tx, col, el, row, text,
+    Align, Color, Cx, El, FileDialogFilesResult, FileDialogOptions, Icon, Key, KeyEvent, Pixels, ScrollSpec,
+    SurfaceFit, TextStyle, Tx, col, el, row, text,
 };
-use rune_kit::{Button, ButtonVariant, ControlSize, Dialog, IconButton, IconButtonVariant, Kit};
+use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Kit};
 
 use crate::book::Opening;
 use crate::covers::Covers;
 use crate::import::{Holds, Imports};
-use crate::theme::{cover_fill, folio, ink, paper, quiet};
+use crate::theme::{Backdrop, FOCUS_RING, Layer, cover_fill, folio, glass, ink, paper, quiet, roles};
 use crate::{Source, State};
 
 /// What the reader is doing on the library screen (#109).
@@ -485,7 +485,10 @@ pub(crate) fn on_key(s: &mut State, ev: &KeyEvent) -> bool {
 /// the library stays up with the books it had, as a mid-session hiccup isn't an unopenable
 /// database (`Shelf::Failed` is for that); the list is read again whether or not the delete
 /// worked, since `Library::remove` takes the row first and may have got that far.
-fn delete_confirmed(s: &mut State) {
+///
+/// Focus goes to the nearest edit control left (#318 §4): the delete button of the book now in
+/// the deleted one's place, else of the one before it, else Done.
+fn delete_confirmed(s: &mut State, tx: &mut Tx) {
     let Mode::Deleting(id) = s.shelf.mode() else {
         return;
     };
@@ -493,6 +496,7 @@ fn delete_confirmed(s: &mut State) {
     let Shelf::Open { library, books, .. } = &mut s.shelf else {
         return;
     };
+    let at = books.iter().position(|b| b.id == id).unwrap_or(0);
     if let Err(e) = library.remove(id) {
         log::error!("couldn't delete book {id}: {e}");
     }
@@ -500,6 +504,12 @@ fn delete_confirmed(s: &mut State) {
         Ok(list) => *books = list,
         Err(e) => log::error!("couldn't list the library after deleting book {id}: {e}"),
     }
+    let next = books
+        .get(at)
+        .or_else(|| at.checked_sub(1).and_then(|i| books.get(i)))
+        .map_or_else(|| "edit-toggle".to_owned(), |b| delete_key(b.id));
+    let ring = tx.focus_visible();
+    tx.focus(next, ring);
 }
 
 /// The header row's height.
@@ -601,7 +611,13 @@ pub(crate) fn view(s: &State, cx: &mut Cx<State>) -> El {
     if let Mode::Deleting(id) = mode
         && let Some(book) = s.shelf.books().iter().find(|b| b.id == id)
     {
-        confirm_dialog(book, kit, &mut layer);
+        confirm_dialog(
+            book,
+            theme,
+            cx.window_size(),
+            cx.system_reduced_transparency(),
+            &mut layer,
+        );
     }
     el().key("library")
         .w_full()
@@ -628,36 +644,130 @@ fn edit_toggle(mode: Mode, kit: &Kit) -> El {
         .label(if editing { "Done" } else { "Edit library" })
 }
 
-/// "Delete book?": a modal over edit mode. It opens on Cancel (`autofocus`), so a slip of Return
-/// costs nothing; Escape or a press outside is Cancel too.
-fn confirm_dialog(book: &library::Book, kit: &Kit, layer: &mut Vec<El>) {
+/// The delete dialog's widest (#318 §4), and its share of a narrower window.
+const DIALOG_MAX: f32 = 410.0;
+const DIALOG_SHARE: f32 = 0.92;
+/// A window this narrow or narrower is compact (#318 §4: the grid's two-column width): the
+/// dialog's padding, its pills' padding and their type step down.
+const COMPACT: f32 = 495.0;
+/// The pills' height, and their ends' radius: half of it, so the ends are round (#318 §3).
+const PILL: f32 = 44.0;
+
+/// "Delete book?" (#109, restyled by #318 §4): a centred modal of glass over edit mode, blurring
+/// the covers under it, with the book's title in its message and two matching pills, Cancel
+/// (neutral glass) then Delete (solid destructive). It opens on Cancel, its first control (Rune's
+/// modal focuses the first; `escape_cancels_delete_then_leaves_edit_mode` pins it), with its ring
+/// showing however it was opened (`focus_ring_always`: a click or a tap too), so a slip of Return
+/// presses Cancel. Escape and a press outside are Cancel too, and Rune's modal hands focus back to
+/// the book's delete button. Focus stays on one of the two pills while it's open (a click on its
+/// words moves none), so Return always presses one of them. Under Reduce Transparency (`reduced`)
+/// it's opaque.
+fn confirm_dialog(
+    book: &library::Book,
+    theme: Theme,
+    (window_width, window_height): (f32, f32),
+    reduced: bool,
+    layer: &mut Vec<El>,
+) {
+    let r = roles(theme);
+    let compact = window_width <= COMPACT;
+    let pad = if compact { 18.0 } else { 24.0 };
+    let message = format!("{} will be removed from this device.", book.title);
     let cancel = |s: &mut State| s.shelf.set_mode(Mode::Editing);
-    let footer = row()
-        .gap(8.0)
+    let pill = |key: &'static str, label: &'static str, color: Color| {
+        row()
+            .key(key)
+            .h(PILL)
+            .px(if compact { 13.0 } else { 19.0 })
+            .radius(PILL / 2.0)
+            .items_center()
+            .child(
+                text(label)
+                    .key(format!("{key}-label"))
+                    .font(TextStyle::new(if compact { 14.0 } else { 15.0 }, 500.0))
+                    .color(color)
+                    .a11y_hidden(),
+            )
+            .focus_ring(FOCUS_RING.width, FOCUS_RING.offset, r.focus)
+            .focus_ring_always()
+    };
+    let cancel_pill = glass(
+        pill("delete-cancel", "Cancel", r.ink),
+        theme,
+        Layer::Control,
+        Backdrop::Uniform,
+        reduced,
+    )
+    // Quiet, but an edge that holds 3:1 on the glass (#318 §2).
+    .border(1.0, r.control_edge)
+    .hover_fill(r.hover)
+    .press_fill(r.pressed);
+    let delete_pill = pill("delete-confirm", "Delete", r.on_destructive)
+        .fill(r.destructive)
+        .border(1.0, r.destructive_edge)
+        .hover_fill(r.destructive_pressed)
+        .press_fill(r.destructive_pressed);
+    let actions = row()
+        .key("delete-actions")
+        .w_full()
+        .justify_end()
+        .gap(12.0)
         .child(
-            Button::new("Cancel")
-                .variant(ButtonVariant::Outline)
+            rune_kit::headless::Button::new(cancel_pill)
+                .label("Cancel")
                 .on_press(cancel)
-                .build(kit)
-                .key("delete-cancel")
-                .autofocus(),
+                .build(),
         )
         .child(
-            Button::new("Delete")
-                .variant(ButtonVariant::Danger)
+            rune_kit::headless::Button::new(delete_pill)
+                .label("Delete")
                 .on_press(delete_confirmed)
-                .build(kit)
-                .key("delete-confirm"),
+                .build(),
         );
-    Dialog::new("delete-dialog", "Delete book?")
+    // The title and the message scroll if a long title needs it; the actions stay in view.
+    let words = col()
+        .key("delete-words")
+        .w_full()
+        .shrink()
+        .min_h(0.0)
+        .scroll(ScrollSpec::default())
+        .gap(12.0)
+        .child(
+            text("Delete book?")
+                .key("delete-title")
+                .font(TextStyle::new(29.0, 600.0).lh(34.0))
+                .color(r.ink)
+                .wrap()
+                .w_full(),
+        )
+        .child(
+            text(message.clone())
+                .key("delete-message")
+                .font(TextStyle::new(14.0, 400.0).lh(21.0))
+                .color(r.quiet_on_glass)
+                .wrap()
+                .w_full(),
+        );
+    let margin = 16.0;
+    let panel = col()
+        .w((window_width * DIALOG_SHARE).min(DIALOG_MAX))
+        .max_h((window_height - 2.0 * margin).max(0.0))
+        .min_h(0.0)
+        .padding(pad)
+        .gap(24.0)
+        .radius(26.0)
+        .child(words)
+        .child(actions);
+    let panel = glass(panel, theme, Layer::Modal, Backdrop::Changing, reduced);
+    rune_kit::headless::Dialog::new("delete-dialog")
         .open(true)
-        .description(format!("{} will be removed from this device.", book.title))
-        .width(340.0)
-        .fit()
-        .close_button(false)
+        .label("Delete book?")
+        .description(message)
+        .scrim(el().fill(r.scrim))
+        .layer_box(col().padding(margin).center())
+        .content(panel)
         .on_close(cancel)
-        .footer(footer)
-        .build(kit, layer);
+        .build(layer);
 }
 
 /// A message in place of the grid, centred.

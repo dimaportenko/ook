@@ -206,7 +206,7 @@ fn panicking_image_decode_leaves_its_box_empty() {
     assert_eq!(at(&page, good.1, good.2), [200, 0, 200], "the good image is drawn");
     assert_eq!(
         at(&page, panicked.1, panicked.2),
-        [255, 255, 255],
+        ook_core::Theme::Day.colors().0,
         "the panicking one's box is paper"
     );
 

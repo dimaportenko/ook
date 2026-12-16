@@ -87,7 +87,7 @@ pub(crate) fn epub(title: &str, author: &str) -> Vec<u8> {
 type CoverFile<'a> = (&'a str, &'a str, &'a [u8]);
 
 /// [`epub`] with `cover` as its cover image (EPUB 2's `<meta name="cover">`).
-fn epub_with_cover(title: &str, author: &str, cover: Option<CoverFile>) -> Vec<u8> {
+pub(crate) fn epub_with_cover(title: &str, author: &str, cover: Option<CoverFile>) -> Vec<u8> {
     use std::io::Write;
     let chapter = |heading: &str| {
         format!(
@@ -705,6 +705,7 @@ fn delete_requires_confirm() {
             !books_dir.join("book-1.epub").exists(),
             "the managed copy is still there"
         );
+        assert!(books_dir.join("book-2.epub").exists(), "the other book's copy went too");
         assert!(
             library.library().position(first).unwrap().is_none(),
             "the position is still there"
@@ -746,8 +747,9 @@ fn edit_mode_cover_tap_does_not_open() {
     }
 }
 
-/// Keys, as `KeyEvent`s: the dialog opens on Cancel, so Return and Space alone never delete; Escape
-/// cancels the dialog and a second Escape leaves edit mode (#102). A third does nothing.
+/// Keys, as `KeyEvent`s: the dialog opens on Cancel, so Return and Space alone never delete: each
+/// cancels (#318 §4); Escape cancels the dialog and a second Escape leaves edit mode (#102). A
+/// third does nothing.
 #[test]
 fn escape_cancels_delete_then_leaves_edit_mode() {
     let library = TestLibrary::new();
@@ -781,13 +783,15 @@ fn escape_cancels_delete_then_leaves_edit_mode() {
     assert!(rt.state.book().is_none());
     assert_eq!(library.library().list().unwrap().len(), 2);
 
-    // Return never deletes, and Space presses the focused Cancel.
+    // Return never deletes: it cancels. Space presses the focused Cancel.
     let edit = centre_of(&rt, "edit-toggle");
     act(&mut rt, click, edit);
     let badge = centre_of(&rt, &delete_badge(first));
     act(&mut rt, click, badge);
     key_rest(&mut rt, Key::Enter);
     assert_eq!(library.library().list().unwrap().len(), 2, "Return deleted the book");
+    assert!(!dialog_open(&rt), "Return didn't cancel");
+    act(&mut rt, click, badge);
     key_rest(&mut rt, Key::Text(" ".into()));
     assert!(!dialog_open(&rt), "Space didn't press Cancel");
     assert_eq!(
@@ -924,8 +928,8 @@ fn delete_that_fails_leaves_the_library_up() {
 }
 
 /// The keyboard reaches Delete: Tab past Add to Edit, Space, Tab to the first delete button, Space
-/// again. After the delete, focus is where Rune puts it
-/// when the focused button goes: pinned so a change shows up (#112 checks it with VoiceOver).
+/// again. After the delete, focus goes to the nearest edit control left (#318 §4): the delete
+/// button of the book now in the deleted one's place.
 #[test]
 fn tab_then_space_deletes_through_the_dialog() {
     let library = TestLibrary::new();
@@ -958,9 +962,51 @@ fn tab_then_space_deletes_through_the_dialog() {
     key_rest(&mut rt, Key::Text(" ".into()));
     assert_eq!(grid_titles(&rt), ["First Book"]);
     assert_eq!(library.library().list().unwrap()[0].id, first);
-    // Nothing has focus after the delete (its button went with the book): the keyboard starts
-    // again from Tab. That's how it is today, not a decision; #112 checks it by hand.
-    assert_eq!(rt.presented_focus_key(), None);
+    assert_eq!(rt.presented_focus_key(), Some(delete_badge(first).as_str()));
+    // The last book gone, focus goes to Done.
+    key_rest(&mut rt, Key::Text(" ".into()));
+    key_rest(&mut rt, Key::Tab);
+    assert_eq!(rt.presented_focus_key(), Some("delete-confirm"));
+    key_rest(&mut rt, Key::Text(" ".into()));
+    assert!(library.library().list().unwrap().is_empty());
+    assert_eq!(rt.presented_focus_key(), Some("edit-toggle"));
+}
+
+/// Focus after Delete goes to the nearest edit control left (#318 §4): with three books, deleting
+/// the middle one lands on the trash of the book now in its place (the next), and deleting the
+/// last in the grid lands on the trash of the book before it.
+#[test]
+fn focus_after_delete_goes_to_the_next_book_else_the_one_before() {
+    let library = TestLibrary::new();
+    // Newest first: the grid reads third, second, first.
+    let ids: Vec<i64> = ["first", "second", "third"]
+        .iter()
+        .enumerate()
+        .map(|(i, name)| {
+            library.set_now(100 + i as i64);
+            library.seed(name, &epub(&format!("{name} book"), "A. Writer"))
+        })
+        .collect();
+    let (first, second, third) = (ids[0], ids[1], ids[2]);
+    let mut rt = mac(&library);
+    let edit = centre_of(&rt, "edit-toggle");
+    act(&mut rt, click, edit);
+    let delete = |rt: &mut Rt, id: i64| {
+        let badge = centre_of(rt, &delete_badge(id));
+        act(rt, click, badge);
+        let confirm = centre_of(rt, "delete-confirm");
+        act(rt, click, confirm);
+    };
+    // The middle one: the next book (first) takes its place.
+    delete(&mut rt, second);
+    assert_eq!(
+        rt.presented_focus_key(),
+        Some(delete_badge(first).as_str()),
+        "the middle"
+    );
+    // The last in the grid (first): the book before it (third).
+    delete(&mut rt, first);
+    assert_eq!(rt.presented_focus_key(), Some(delete_badge(third).as_str()), "the last");
 }
 
 /// An entry whose managed copy is already gone can still be cleared (ADR-0006, ook-reader's
@@ -2020,7 +2066,7 @@ fn a_cover_of_another_shape_is_fitted_whole() {
 
 /// A cover SVG of one colour, 2:3, behind a licence comment longer than a kilobyte, so only its
 /// media type says it's an SVG (#104's sniffing reads the first kilobyte).
-fn solid_svg(colour: &str) -> Vec<u8> {
+pub(crate) fn solid_svg(colour: &str) -> Vec<u8> {
     format!(r#"<?xml version="1.0"?><!-- {} --><svg xmlns="http://www.w3.org/2000/svg" width="200" height="300"><rect width="200" height="300" fill="{colour}"/></svg>"#, "Licensed to the reader. ".repeat(50)).into_bytes()
 }
 

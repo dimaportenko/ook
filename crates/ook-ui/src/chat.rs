@@ -107,7 +107,7 @@ use rune_motion::VelocityTracker;
 use crate::State;
 use crate::ai_settings::{ChatKey, KeyStatus};
 use crate::slide::{REST_PIXELS, SPRING};
-use crate::theme::{ink, paper, quiet, selection, toc_current, toc_hover};
+use crate::theme::{ink, paper, quiet, roles, selection};
 
 /// Builds the provider a chat model streams from, with its provider's key from the store, or
 /// `None` when no key is kept: `ook_ai::provider_for` in the apps, a scripted provider in tests
@@ -1283,10 +1283,12 @@ fn look(chat: &Chat, theme: Theme, kit: &Kit) -> Look {
                 .family(Family::Mono)
                 .lh(code_size * CODE_LINE),
         )
-        .code_block(toc_hover(theme), toc_current(theme))
-        .inline_code_bg(toc_current(theme))
-        .quote_rule(toc_current(theme))
-        .rule(toc_current(theme))
+        // Neutral ink tints (#318 §2's hover and pressed washes, a separator's rule): the accent's
+        // washes are for current rows and the reader's own messages.
+        .code_block(roles(theme).hover, roles(theme).pressed)
+        .inline_code_bg(roles(theme).pressed)
+        .quote_rule(roles(theme).separator)
+        .rule(roles(theme).separator)
         .selection(selection(theme));
     for (level, scale) in (1..).zip(HEADING_SCALE) {
         let size = body.size * scale;
@@ -1374,7 +1376,8 @@ fn bubble(key: String, role: Role, body: &str, drawn: Drawn, style: &MarkdownSty
         .py(8.0)
         .child(markdown);
     match role {
-        Role::User => bubble.px(12.0).fill(toc_current(theme)),
+        // The reader's own words on the 10 % accent wash (#318 §8).
+        Role::User => bubble.px(12.0).fill(roles(theme).wash),
         Role::Assistant => bubble,
     }
 }

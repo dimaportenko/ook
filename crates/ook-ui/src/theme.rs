@@ -1,12 +1,22 @@
 //! The colours every screen is drawn in, all from the theme (#203, GLOSSARY **Theme**): the
-//! paper, the ink and the accent are ook-core's, and the rest are made from them, so each theme
-//! gets its own. The UI kit (rune-kit's components) is built from the same three
-//! ([`kit`]): `State` holds the one for the theme the screens are drawn in, built once per
-//! change, not once per view run (`Kit::from_palette` does colour maths).
+//! paper, the ink and the accent are ook-core's, and every other colour is a role derived from
+//! them once per theme ([`Roles`], slice 13's role table, #318 §2), so each theme gets its own.
+//! The UI kit (rune-kit's components) is built from the same three ([`kit`]): `State` holds the
+//! one for the theme the screens are drawn in, built once per change, not once per view run
+//! (`Kit::from_palette_focus` does colour maths).
+//!
+//! **Glass** (GLOSSARY) marks controls; paper carries content. [`glass`] draws it: a backdrop
+//! blur only where the content under it changes (decision 5 on #318: the ToC, Aa and the
+//! listboxes, the delete dialog, the chat's controls), the flat composite of the same tint, rim
+//! and shadows elsewhere, and an opaque fill with a stronger edge under Reduce Transparency.
+//! Both glass looks are in the role table, so a Reduce Transparency change picks the other one
+//! and builds nothing.
+
+use std::sync::LazyLock;
 
 use ook_core::Theme;
-use rune::Color;
-use rune_kit::{Kit, PaletteSeed};
+use rune::{BackdropBlur, Color, El, Shadow};
+use rune_kit::{FocusRingMetrics, Kit, PaletteFocus, PaletteSeed};
 
 /// An sRGB colour, opaque.
 fn rgb([r, g, b]: [u8; 3]) -> Color {
@@ -19,74 +29,402 @@ fn rgb([r, g, b]: [u8; 3]) -> Color {
     }
 }
 
+/// An sRGB colour with alpha `a` (0–255), as #318's eight-digit hex values give it.
+fn rgba([r, g, b, a]: [u8; 4]) -> Color {
+    Color {
+        a: a as f32 / 255.0,
+        ..rgb([r, g, b])
+    }
+}
+
 /// `over` at `amount` over `under`, mixed in sRGB as a translucent fill over the paper would be
-/// by eye (opaque, so a test reads it as drawn).
-fn mix(under: [u8; 3], over: [u8; 3], amount: f32) -> Color {
+/// by eye (opaque, so a test reads it as drawn, and a reading surface needs no blending).
+fn mix_rgb(under: [u8; 3], over: [u8; 3], amount: f32) -> [u8; 3] {
     let m = |u: u8, o: u8| (u as f32 + (o as f32 - u as f32) * amount).round() as u8;
-    rgb([m(under[0], over[0]), m(under[1], over[1]), m(under[2], over[2])])
+    [m(under[0], over[0]), m(under[1], over[1]), m(under[2], over[2])]
+}
+
+fn mix(under: [u8; 3], over: [u8; 3], amount: f32) -> Color {
+    rgb(mix_rgb(under, over, amount))
+}
+
+/// WCAG's relative luminance of an sRGB colour.
+pub(crate) fn luminance([r, g, b]: [u8; 3]) -> f32 {
+    let c = |v: u8| rune::color::srgb_decode(v as f32 / 255.0);
+    0.2126 * c(r) + 0.7152 * c(g) + 0.0722 * c(b)
+}
+
+/// WCAG's contrast ratio between two sRGB colours (1 to 21).
+pub(crate) fn contrast(a: [u8; 3], b: [u8; 3]) -> f32 {
+    let (la, lb) = (luminance(a), luminance(b));
+    (la.max(lb) + 0.05) / (la.min(lb) + 0.05)
+}
+
+/// `from` moved toward `toward` in small steps until it holds `ratio` against `against`: the
+/// accent ink on its wash (#318 §2, "contrast wins over copying a colour").
+fn until_contrast(from: [u8; 3], toward: [u8; 3], against: [u8; 3], ratio: f32) -> [u8; 3] {
+    until_contrasts(from, toward, &[(against, ratio)])
+}
+
+/// [`until_contrast`] against several backgrounds at once, each with its own ratio.
+fn until_contrasts(from: [u8; 3], toward: [u8; 3], against: &[([u8; 3], f32)]) -> [u8; 3] {
+    (0..=50)
+        .map(|step| mix_rgb(from, toward, step as f32 / 50.0))
+        .find(|c| against.iter().all(|(on, ratio)| contrast(*c, *on) >= *ratio))
+        .unwrap_or(toward)
+}
+
+/// The warm shadow colour (#318 §2), the scrim's hue.
+const SHADOW: [u8; 3] = [0x17, 0x13, 0x11];
+
+/// One look of glass (#318 §2): its fill, its 1 pt rim, the fine highlight along its top, and
+/// its two soft shadows.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct GlassLook {
+    pub(crate) fill: Color,
+    pub(crate) rim: Color,
+    pub(crate) highlight: Color,
+    pub(crate) shadows: [Shadow; 2],
+}
+
+/// The glass's looks in one theme: translucent, and the opaque one Reduce Transparency asks for
+/// (paper for a surface, an opaque wash for a control, each with a stronger edge than the rim).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Glass {
+    pub(crate) clear: GlassLook,
+    /// A modal's glass: the paper at 84 % (the approved study's dialog), so the art it blurs
+    /// can't take its text's contrast (#318 §2: "an opaque backing where variable art could
+    /// defeat contrast").
+    pub(crate) modal: GlassLook,
+    pub(crate) solid_surface: GlassLook,
+    pub(crate) solid_control: GlassLook,
+}
+
+/// The role table (#318 §2): every colour a screen draws, derived once per theme from its paper,
+/// ink and accent. The mixes are opaque (a reading surface needs no blending).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Roles {
+    pub(crate) paper: Color,
+    pub(crate) ink: Color,
+    pub(crate) accent: Color,
+    /// Quieter text: 68 % ink over the paper, moved toward the ink until it holds 4.5:1 on the
+    /// paper (#318 §2, "strengthen quiet text toward ink": Sepia's 68 % is 3.57:1).
+    pub(crate) quiet: Color,
+    /// Quiet text on a modal's glass (the delete dialog's message): [`Roles::quiet`] moved
+    /// toward the ink until it holds 4.5:1 on the glass over dimmed art, which is darker (Night:
+    /// lighter) than the paper.
+    pub(crate) quiet_on_glass: Color,
+    /// Hairlines between rows: 13 %.
+    pub(crate) separator: Color,
+    /// A control under the pointer: 6 % ink.
+    pub(crate) hover: Color,
+    /// A control held down: 12 % ink.
+    pub(crate) pressed: Color,
+    /// Current rows and placeholder covers: 11 % accent.
+    pub(crate) current: Color,
+    /// Ask AI and the reader's own messages: 10 % accent.
+    pub(crate) wash: Color,
+    /// Text on an accent tint: the accent moved toward the ink until it holds 5:1 on
+    /// [`Roles::current`] (Day's accent alone is 3.99:1 there, #318 §2, whose example `#A33E1F`
+    /// is 5.28:1) and 4.5:1 on a current row under the pointer (the hover's 6 % ink over it).
+    pub(crate) accent_ink: Color,
+    /// A destructive action's fill (`#C83930`), its hover and press (`#AD3029`), and its label.
+    pub(crate) destructive: Color,
+    pub(crate) destructive_pressed: Color,
+    pub(crate) on_destructive: Color,
+    /// A destructive control's 1 pt edge: the fill itself where it holds 3:1 against the glass
+    /// it sits on, lightened where it doesn't (Night's dark glass).
+    pub(crate) destructive_edge: Color,
+    /// A neutral control's 1 pt edge on glass, quiet but holding 3:1 against the surface.
+    pub(crate) control_edge: Color,
+    /// Modal dimming (`#17131135`).
+    pub(crate) scrim: Color,
+    pub(crate) glass: Glass,
+    /// The focus ring: 2 pt in the accent, 3 pt out from the shape ([`FOCUS_RING`]).
+    pub(crate) focus: Color,
+}
+
+/// The focus ring's width and its gap outward from the control (#318 §3).
+pub(crate) const FOCUS_RING: FocusRingMetrics = FocusRingMetrics {
+    width: 2.0,
+    offset: 3.0,
+};
+
+impl Roles {
+    fn new(theme: Theme) -> Roles {
+        let (paper, ink) = theme.colors();
+        let accent = theme.accent();
+        let current = mix_rgb(paper, accent, 0.11);
+        let night = theme.is_dark();
+        // #318 §2's glass tint and rim per theme.
+        let (tint, rim) = match theme {
+            Theme::Day => ([0xff, 0xff, 0xff, 0x9c], [0xff, 0xff, 0xff, 0xff]),
+            Theme::Sepia => ([0xff, 0xfa, 0xf0, 0xba], [0xff, 0xff, 0xff, 0xff]),
+            Theme::Night => ([0x39, 0x39, 0x38, 0xbd], [0xff, 0xff, 0xff, 0x30]),
+        };
+        let shadow = |y: f32, blur: f32, a: f32| Shadow {
+            y,
+            blur,
+            color: Color { a, ..rgb(SHADOW) },
+            ..Shadow::default()
+        };
+        // Night's paper is dark: a 4 % shadow vanishes on it, so its shadows are deeper.
+        let depth = if night { 4.0 } else { 1.0 };
+        let shadows = [shadow(1.0, 4.0, 0.04 * depth), shadow(3.0, 12.0, 0.04 * depth)];
+        let clear = GlassLook {
+            fill: rgba(tint),
+            rim: rgba(rim),
+            highlight: Color {
+                a: if night { 0.28 } else { 0.9 },
+                ..Color::WHITE
+            },
+            shadows,
+        };
+        let modal = GlassLook {
+            fill: Color { a: 0.84, ..rgb(paper) },
+            ..clear
+        };
+        // The opaque looks' stronger edge: 30 % ink, past a separator's 13 %.
+        let edge = mix(paper, ink, 0.30);
+        let solid = |fill: Color| GlassLook {
+            fill,
+            rim: edge,
+            highlight: Color { a: 0.0, ..fill },
+            shadows,
+        };
+        let destructive = [0xc8, 0x39, 0x30];
+        // The darkest (Night: the lightest) a modal's glass gets over dimmed art, near enough:
+        // what a control's edge on it holds 3:1 against, with a little to spare.
+        let dimmed = mix_rgb(paper, ink, 0.18);
+        let away = if night { [0xff; 3] } else { [0x00; 3] };
+        let quiet = until_contrast(mix_rgb(paper, ink, 0.68), ink, paper, 4.5);
+        Roles {
+            paper: rgb(paper),
+            ink: rgb(ink),
+            accent: rgb(accent),
+            quiet: rgb(quiet),
+            quiet_on_glass: rgb(until_contrast(quiet, ink, dimmed, 4.6)),
+            separator: mix(paper, ink, 0.13),
+            hover: mix(paper, ink, 0.06),
+            pressed: mix(paper, ink, 0.12),
+            current: rgb(current),
+            wash: mix(paper, accent, 0.10),
+            accent_ink: rgb(until_contrasts(
+                accent,
+                ink,
+                &[(current, 5.0), (mix_rgb(current, ink, 0.06), 4.5)],
+            )),
+            destructive: rgb(destructive),
+            destructive_pressed: rgb([0xad, 0x30, 0x29]),
+            on_destructive: Color::WHITE,
+            destructive_edge: rgb(until_contrast(destructive, away, dimmed, 3.2)),
+            control_edge: rgb(until_contrast(paper, ink, dimmed, 3.2)),
+            scrim: rgba([0x17, 0x13, 0x11, 0x35]),
+            glass: Glass {
+                clear,
+                modal,
+                solid_surface: solid(rgb(paper)),
+                solid_control: solid(mix(paper, ink, 0.08)),
+            },
+            focus: rgb(accent),
+        }
+    }
+}
+
+/// The role table of each theme, built the first time it's asked for and kept.
+static ROLES: LazyLock<[Roles; 3]> = LazyLock::new(|| Theme::ALL.map(Roles::new));
+
+/// The theme's role table.
+pub(crate) fn roles(theme: Theme) -> &'static Roles {
+    &ROLES[Theme::ALL.iter().position(|t| *t == theme).unwrap_or(0)]
+}
+
+/// Where a piece of glass sits, which decides whether it really blurs (decision 5 on #318).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Backdrop {
+    /// Over content that changes (covers, a page, messages): a real backdrop blur.
+    Changing,
+    /// Over uniform paper or other glass: the same tint, rim and shadows, flat. No blur runs, so
+    /// none is in a page-turn or a streaming frame.
+    Uniform,
+}
+
+/// Whether glass is a modal (a dialog) or a control: under Reduce Transparency a modal turns to
+/// paper and a control to an opaque wash. (The popovers' glass, a surface between the two, comes
+/// with #324.)
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Layer {
+    Modal,
+    Control,
+}
+
+/// The glass's blur (#318 §2): a 20 pt Gaussian with 1.55× saturation.
+pub(crate) fn glass_blur() -> BackdropBlur {
+    BackdropBlur::new(20.0).saturate(1.55)
+}
+
+/// Draws `el` as glass in `theme`: its fill, 1 pt rim, top highlight and two soft shadows, and a
+/// backdrop blur when it sits over [`Backdrop::Changing`] content. Under Reduce Transparency
+/// (`reduced`) it's opaque, with a stronger edge, and no blur: Rune would skip the blur on its
+/// own, but would keep a translucent fill (#318 §2). The geometry is the same either way, so a
+/// change moves no hit bounds.
+pub(crate) fn glass(el: El, theme: Theme, layer: Layer, backdrop: Backdrop, reduced: bool) -> El {
+    let g = &roles(theme).glass;
+    let look = match (reduced, layer) {
+        (false, Layer::Modal) => &g.modal,
+        (false, Layer::Control) => &g.clear,
+        (true, Layer::Modal) => &g.solid_surface,
+        (true, Layer::Control) => &g.solid_control,
+    };
+    let el = if backdrop == Backdrop::Changing && !reduced {
+        el.backdrop_blur(glass_blur())
+    } else {
+        el
+    };
+    let [near, far] = look.shadows;
+    let el = if layer == Layer::Modal {
+        // A modal floats higher: the study's long, faint drop.
+        el.box_shadow(Shadow {
+            y: 18.0,
+            blur: 90.0,
+            color: Color {
+                a: 0x22 as f32 / 255.0,
+                ..Color::BLACK
+            },
+            ..Shadow::default()
+        })
+    } else {
+        el
+    };
+    el.fill(look.fill)
+        .border(1.0, look.rim)
+        .box_shadow(Shadow {
+            y: 1.0,
+            color: look.highlight,
+            inset: true,
+            ..Shadow::default()
+        })
+        .box_shadow(near)
+        .box_shadow(far)
 }
 
 /// The theme's paper: the page's, and every screen's background.
 pub(crate) fn paper(theme: Theme) -> Color {
-    rgb(theme.colors().0)
+    roles(theme).paper
 }
 
 /// The theme's ink: the page's text, and the chrome's labels.
 pub(crate) fn ink(theme: Theme) -> Color {
-    rgb(theme.colors().1)
+    roles(theme).ink
 }
 
 /// The text selection highlight over the page, the theme's (translucent: the ink shows through).
+/// Not a role: #318 §7 keeps the system's selection blue, apart from the warm accent.
 pub(crate) fn selection(theme: Theme) -> Color {
     let (blue, alpha) = theme.selection();
     Color { a: alpha, ..rgb(blue) }
 }
 
-/// A link's look while it's pressed (#181): the theme's ink at a low alpha behind each of its
-/// lines (fog: tuned by eye in the walk). Links keep the book's own look at rest, in ink
-/// (decision 5 on #201); the accent is the controls'.
+/// A link's look while it's pressed (#181): the theme's ink at 12 % behind each of its lines
+/// (#318 §7). Links keep the book's own look at rest, in ink (decision 5 on #201); the accent is
+/// the controls'.
 pub(crate) fn link_pressed(theme: Theme) -> Color {
     Color { a: 0.12, ..ink(theme) }
 }
 
-/// The quiet text: the "N of M" label, "Opening…", the build stamp. A little past halfway from
-/// the paper to the ink (Day's is the grey it was before themes, `#717171`).
+/// The quiet text: the "N of M" label, "Opening…", the build stamp ([`Roles::quiet`]).
 pub(crate) fn folio(theme: Theme) -> Color {
-    let (paper, ink) = theme.colors();
-    mix(paper, ink, 0.6)
+    roles(theme).quiet
 }
 
-/// The ToC's current entry: a quiet shade of the ink on the paper.
+/// The ToC's current entry ([`Roles::current`]).
 pub(crate) fn toc_current(theme: Theme) -> Color {
-    let (paper, ink) = theme.colors();
-    mix(paper, ink, 0.1)
+    roles(theme).current
 }
 
-/// A ToC row under the pointer: a quieter shade than the current entry's.
+/// A ToC row under the pointer ([`Roles::hover`]), distinct from the current entry's tint.
 pub(crate) fn toc_hover(theme: Theme) -> Color {
-    let (paper, ink) = theme.colors();
-    mix(paper, ink, 0.055)
+    roles(theme).hover
 }
 
-/// A placeholder cover's fill (the library, before a book's art decodes or when it has none): a
-/// quiet tint of the accent on the paper (Day's the blue-grey it was before themes).
+/// A placeholder cover's fill (the library, before a book's art decodes or when it has none)
+/// ([`Roles::current`]).
 pub(crate) fn cover_fill(theme: Theme) -> Color {
-    mix(theme.colors().0, theme.accent(), 0.1)
+    roles(theme).current
 }
 
-/// Quieter text than the ink's: a placeholder cover's author, the library's status line.
+/// Quieter text than the ink's: a placeholder cover's author, the library's status line
+/// ([`Roles::quiet`]).
 pub(crate) fn quiet(theme: Theme) -> Color {
-    let (paper, ink) = theme.colors();
-    mix(paper, ink, 0.68)
+    roles(theme).quiet
 }
 
 /// rune-kit's components in the theme's colours: the layers, borders, muted text, hover and
-/// press come from the paper, the ink and the accent (`Kit::from_palette`). Its appearance is
-/// dark when the ink is lighter than the paper (Night). Focus rings stay rune-kit's blue (fog).
+/// press come from the paper, the ink and the accent (`Kit::from_palette_focus`). Its appearance
+/// is dark when the ink is lighter than the paper (Night). Its focus rings are the accent's, 2 pt
+/// wide and 3 pt out (#318 §3, [`FOCUS_RING`]).
 pub(crate) fn kit(theme: Theme) -> Kit {
-    Kit::from_palette(PaletteSeed {
-        bg: paper(theme),
-        fg: ink(theme),
-        accent: rgb(theme.accent()),
-    })
+    let r = roles(theme);
+    let mut kit = Kit::from_palette_focus(
+        PaletteSeed {
+            bg: r.paper,
+            fg: r.ink,
+            accent: r.accent,
+        },
+        PaletteFocus::Accent,
+    );
+    kit.metrics.focus_ring = Some(FOCUS_RING);
+    kit
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// WCAG's contrast of two linear colours, as the role table holds them.
+    fn contrast_of(a: Color, b: Color) -> f32 {
+        let l = |c: Color| 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+        let (la, lb) = (l(a), l(b));
+        (la.max(lb) + 0.05) / (la.min(lb) + 0.05)
+    }
+
+    /// Text on an accent tint holds 5:1 in every theme, and 4.5:1 with the hover's wash over the
+    /// tint, where Day's accent alone wouldn't hold 4.5 (#318 §2: 3.99:1 on its tint).
+    #[test]
+    fn accent_ink_holds_text_contrast_on_its_tint() {
+        for theme in Theme::ALL {
+            let r = roles(theme);
+            let ratio = contrast_of(r.accent_ink, r.current);
+            assert!(ratio >= 5.0, "{theme:?}: the accent ink is {ratio:.2}:1 on its tint");
+            let (_, ink) = theme.colors();
+            let tint = srgb_bytes(r.current);
+            let hovered = rgb(mix_rgb(tint, ink, 0.06));
+            let ratio = contrast_of(r.accent_ink, hovered);
+            assert!(
+                ratio >= 4.5,
+                "{theme:?}: the accent ink is {ratio:.2}:1 on a hovered tint"
+            );
+        }
+        let day = roles(Theme::Day);
+        assert!(contrast_of(day.accent, day.current) < 4.5);
+    }
+
+    /// Quiet text holds 4.5:1 on the paper in every theme (#318 §2): Sepia's 68 % mix alone is
+    /// 3.57:1.
+    #[test]
+    fn quiet_text_holds_text_contrast_on_the_paper() {
+        for theme in Theme::ALL {
+            let r = roles(theme);
+            let ratio = contrast_of(r.quiet, r.paper);
+            assert!(ratio >= 4.5, "{theme:?}: quiet text is {ratio:.2}:1 on the paper");
+        }
+        let (paper, ink) = Theme::Sepia.colors();
+        assert!(contrast(mix_rgb(paper, ink, 0.68), paper) < 4.5);
+    }
+
+    /// A role's colour back in sRGB bytes.
+    fn srgb_bytes(c: Color) -> [u8; 3] {
+        let e = |v: f32| (rune::color::srgb_encode(v) * 255.0).round() as u8;
+        [e(c.r), e(c.g), e(c.b)]
+    }
 }

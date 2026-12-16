@@ -133,8 +133,12 @@ The popover the book header's "Aa" button opens below it, holding the **reading 
 _Avoid_: Drawer, sheet, inspector
 
 **Theme**:
-The **reading setting** that picks the colours (Day, Sepia or Night): a paper, an ink and an accent. It paints the whole app, not just the book: library, settings and reader chrome all follow it, and the system's light or dark mode does not. The accent tints only the controls; links stay in the ink.
+The **reading setting** that picks the colours (Day, Sepia or Night): a paper, an ink and an accent. Everything else is derived from those three, once per theme (#318 §2): the quiet text, separators, hover and press washes, the accent's washes for current rows and the reader's messages, an accent ink for text on them, the scrim, the **glass** and the focus ring (2 pt of the accent, 3 pt out). Only the destructive red and the selection blue aren't derived. It paints the whole app, not just the book: library, settings and reader chrome all follow it, and the system's light or dark mode does not. The accent tints only the controls; links stay in the ink.
 _Avoid_: Appearance, colour scheme, dark mode
+
+**Glass**:
+What marks a control or a floating surface over the paper (#318): a tint of the **theme**, a 1 pt rim with a fine top highlight and two soft shadows, and a backdrop blur only where the content under it changes (the delete dialog over the covers; the ToC, the **reading settings panel**, the listboxes and the **chat panel**'s controls as they're restyled). Over uniform paper it's the same look drawn flat, so no blur runs in a page turn or while a reply streams. Under the system's Reduce Transparency it's opaque. Content (pages, covers, messages, fields) is never glass.
+_Avoid_: Frosted, blur, material, vibrancy
 
 **Reading font**:
 The face the font setting picks to set the book's text: Literata under Publisher (and Old style), or the chosen bundled face (Charter for Modern, Source Sans 3 for Sans, Fira Sans for Humanist). Under Publisher it's what the generic families in a book's `font-family` lists become, but `sans-serif` (Source Sans 3) and `monospace` (IBM Plex Mono); a chosen face sets every run but monospace ones (ADR-0002's slice-8 addendum).

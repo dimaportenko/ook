@@ -23,14 +23,17 @@ dirname "$(cargo metadata --format-version 1 | jq -r '.packages[] | select(.name
   - **The build and the data:** `cargo run -p ook-macos --features devtools -- --data-dir "$DIR" [--window-script FILE] fixtures/<book>.epub`, with `DIR="$(mktemp -d)"` seeded from `fixtures/` by the import example (`cargo run -p ook-core --example import -- --data-dir "$DIR" fixtures/pg1661.epub …`). **Never `../ook-walk-data`**, never the user's library or `~/Library/Application Support/com.dimaportenko.ook*`. Never `Ook.app`, `just bundle-macos`'s output or `open -n`.
   - **Never press Add** (or run a script that clicks `library-add`): it opens a native file panel.
   - **Don't open Settings › AI or the chat panel in your own window.** A real dev window uses `Credentials::system()`, the login keychain (ADR-0007), and those screens query it. Take them from the simulator with a made-up key (below), or leave them to the walk. Never a chat send, never a real key.
-  - **Short:** one scenario per run, under `timeout 60`, the window closed at the end (the timeout, or ⌘Q by script).
+  - **Short:** one scenario per run, at most 60 s, the window closed at the end (the killer below, or ⌘Q by script).
   - **Capture only your own window.** Build first, run the binary itself (not `cargo run`, so `$!` is the app's own PID), and look up the window ID for that PID only. Never search by process name (`pgrep`): it could find the user's own window.
     ```sh
     cargo build -p ook-macos --features devtools
-    timeout 60 target/debug/ook-macos --data-dir "$DIR" [--window-script FILE] fixtures/<book>.epub &
-    PID=$!                   # wait for the window to appear
+    target/debug/ook-macos --data-dir "$DIR" [--window-script FILE] fixtures/<book>.epub &
+    PID=$!                   # the app's own PID (under `timeout 60 … &`, `$!` would be timeout's)
+    ( sleep 60; kill "$PID" 2>/dev/null ) &   # the 60 s limit
+    sleep 10                 # wait for the window to appear
     WID=$(osascript -l JavaScript -e 'ObjC.import("CoreGraphics"); function run(a){var p=parseInt(a[0]);return ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo($.kCGWindowListOptionOnScreenOnly,0))).filter(w=>w.kCGWindowOwnerPID===p&&w.kCGWindowLayer===0).map(w=>w.kCGWindowNumber).join("\n")}' "$PID" | head -1)
     screencapture -l "$WID" -o out.png
+    kill "$PID"              # close the window
     ```
     (`-o` leaves out the window's shadow.) Check that `out.png` shows only the app before committing it. Public-domain fixtures only on screen; never commit or upload a screenshot that shows one of the user's own books.
   - **`screencapture -l` needs Screen Recording permission for the terminal.** If the capture is blank or fails, stop and tell the coordinator. Never change system permissions.

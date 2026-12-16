@@ -354,6 +354,7 @@ fn synthetic_bold_and_italic_are_drawn() {
     let r = raster(page, 2.0, Theme::Day, &mut RasterContext::new(), &d.book);
     // Each line's ink: its total, and how far right its top half's ink sits past its bottom
     // half's, in device pixels.
+    let paper = Theme::Day.colors().0[0] as f64;
     let ink = |line: usize| {
         let s = &page.segments[line];
         let first = page.text[..s.text.start].chars().count();
@@ -369,7 +370,8 @@ fn synthetic_bold_and_italic_are_drawn() {
         let (mut total, mut halves) = (0f64, [(0f64, 0f64); 2]);
         for y in y0 as u32..y1 as u32 {
             for x in x0.max(0.0) as u32..(x1 as u32).min(r.width) {
-                let a = 255.0 - r.rgba[((y * r.width + x) * 4) as usize] as f64;
+                // Ink is how far a pixel is from the paper (#318's Day paper isn't white).
+                let a = (paper - r.rgba[((y * r.width + x) * 4) as usize] as f64).max(0.0);
                 total += a;
                 let h = &mut halves[usize::from(y as f32 >= mid)];
                 (h.0, h.1) = (h.0 + a * x as f64, h.1 + a);
