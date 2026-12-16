@@ -54,6 +54,10 @@ After every Rune bump, read what `scripts/ios-stack-frames.py` prints in `just c
 
 Before drafting any upstream issue (Rune, parley, fontique), search that tracker, open and closed, for the same ask and for nearby ones, and cite them in the draft. In slice 7 both memory drafts (#186) asked for things Rune already half had (`frame_latency`, `with_gpu_only`); the reviewer found the issues and the asks became narrower ones (rune#6664, #6665).
 
+## Opening a window of your own (slice 13)
+
+The standing rule is that an agent doesn't open a real Mac window of the app, because that is where the user's walk begins. **One exception, decided by the user on #318 for slice 13's glass** (the backdrop blur draws only on the GPU, so no headless run can see it): an agent may open short runs of its **own dev-build** window (`cargo run -p ook-macos --features devtools -- --data-dir "$(mktemp -d)" …`) and screenshot it. The limits are in `running-the-app.md`, "Slice 13's agent-owned Mac window": never `Ook.app`, never the user's library, keychain or books, public-domain fixtures only, short runs, no real key. Put them in the brief of every slice-13 implementer and measurement agent. The exception doesn't extend to other slices' work or to the iPhone (the phone stays the user's to lend, under `measuring-on-device.md`).
+
 ## Handing a check to the user
 
 The user does only what needs a person: a finger on the phone, rotating it, a real title-bar drag, judging by eye. Everything else is a subagent's first: the check recipes, the window script (`running-the-app.md`), and every device number (`measuring-on-device.md`). In slices 2 and 3 the user skipped the Instruments half of the walks, and an agent measured it all afterwards.
