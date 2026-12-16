@@ -88,29 +88,40 @@ pub fn raster(
             };
             let p = img.placement;
             let (ox, oy) = (ix as i32 + p.left, iy as i32 - p.top);
-            for row in 0..p.height as i32 {
-                let ty = oy + row;
-                if !(0..h).contains(&ty) {
-                    continue;
-                }
-                for col in 0..p.width as i32 {
-                    let tx = ox + col;
-                    if !(0..w).contains(&tx) {
-                        continue;
-                    }
-                    let a = img.data[(row * p.width as i32 + col) as usize];
-                    let d = &mut coverage[(ty * w + tx) as usize];
+            let pw = p.width as i32;
+            // The glyph's columns and rows that land on the page, clipped once rather than
+            // checked per pixel (#314).
+            let (c0, c1) = ((-ox).clamp(0, pw), (w - ox).clamp(0, pw));
+            let (r0, r1) = ((-oy).clamp(0, p.height as i32), (h - oy).clamp(0, p.height as i32));
+            if c0 >= c1 {
+                continue;
+            }
+            for row in r0..r1 {
+                let src = &img.data[(row * pw + c0) as usize..(row * pw + c1) as usize];
+                let at = ((oy + row) * w + ox + c0) as usize;
+                for (d, &a) in coverage[at..at + src.len()].iter_mut().zip(src) {
                     *d = d.saturating_add(a);
                 }
             }
         }
     }
     let (paper, ink) = theme.colors();
-    let mut rgba = Vec::with_capacity(coverage.len() * 4);
-    for a in coverage {
+    // One colour per coverage value, mixed once, and the page written in place rather than
+    // pushed a pixel at a time (#314: the per-pixel loops' speed varied between two dev builds of
+    // the same source, by ~9 CPU-s over `ook-ui`'s tests; this halves the function's own time).
+    let mix = |a: u32, p: u8, i: u8| ((p as u32 * (255 - a) + i as u32 * a + 127) / 255) as u8;
+    let colours: [[u8; 4]; 256] = std::array::from_fn(|a| {
         let a = a as u32;
-        let mix = |p: u8, i: u8| ((p as u32 * (255 - a) + i as u32 * a + 127) / 255) as u8;
-        rgba.extend_from_slice(&[mix(paper[0], ink[0]), mix(paper[1], ink[1]), mix(paper[2], ink[2]), 255]);
+        [
+            mix(a, paper[0], ink[0]),
+            mix(a, paper[1], ink[1]),
+            mix(a, paper[2], ink[2]),
+            255,
+        ]
+    });
+    let mut rgba = vec![0u8; coverage.len() * 4];
+    for (px, &a) in rgba.chunks_exact_mut(4).zip(&coverage) {
+        px.copy_from_slice(&colours[a as usize]);
     }
     let mut out = Raster {
         width: w as u32,
