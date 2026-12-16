@@ -1340,3 +1340,156 @@ No device-style Mac rows in #264. The `just perf` row `chat_frame_long_reply` la
 - Power, and the cold launch's time (the traces' space, above).
 - A real finger, the soft keyboard's Return, CJK and dictation, and the phone's edit-menu row: #272.
 - iPhone VoiceOver (#243): the tree rows are the simulator's.
+
+## Slice 12. The measurements audit (#302)
+
+Made by an agent on 2026-12-16 at `main` @ `450515b` (Rune `47afa67`), before the device round. The phone wasn't used. This section lists every budget row of the specs of slices 2–11 ([#40](https://github.com/dimaportenko/ook/issues/40)/[#20](https://github.com/dimaportenko/ook/issues/20) and `docs/slices-to-parity.md` for slices 2–3; [#58](https://github.com/dimaportenko/ook/issues/58) slice 3; [#102](https://github.com/dimaportenko/ook/issues/102), [#155](https://github.com/dimaportenko/ook/issues/155), [#180](https://github.com/dimaportenko/ook/issues/180), [#201](https://github.com/dimaportenko/ook/issues/201), [#216](https://github.com/dimaportenko/ook/issues/216), [#244](https://github.com/dimaportenko/ook/issues/244), [#264](https://github.com/dimaportenko/ook/issues/264)) against this file, and says for each: a reading (where), or the open issue that owns the gap. The rows marked **ROUND** are the ones [`docs/agents/device-round-302.md`](agents/device-round-302.md) fills; its row ids (R1…) are in the last column. When the round is done it writes its own section after this one and flips these to a reading.
+
+**Verdicts.** *Reading* = a reading exists in this file, at the pin named. *Final pin* = it was last read at an older Rune pin, and the round re-reads it at `47afa67` (rule 13, or the parity sign-off's "rerun at the final pin"). *Gap* = no reading. *Over* = a reading over budget, with its issue.
+
+**The result of the audit.** About 77 budget rows in 7 specs. Every one has a reading except four gaps, each with an owner, and one reading that lived only in a PR:
+- **Gaps (device, the round fills them):** power over 60 s with a reply streaming and with a still page; the cold launch's time at the pin (its keychain and thread counts were read, its time wasn't); the keyboard-up composer's unexplained wakeups at ~2.9 s ([#296](https://github.com/dimaportenko/ook/issues/296)). No new issue: #296 owns all three, and the round closes it.
+- **Gap (walk):** Reduce Motion's frames after a turn (slice 5; a system setting no host command can switch): walk item 11 of [#304](https://github.com/dimaportenko/ook/issues/304).
+- **Filled from a PR:** slice 8's binary size (+3.50 MiB, under its ~4 MB flag) was recorded only in [PR #213](https://github.com/dimaportenko/ook/pull/213); the row below copies it.
+- **Not a gap, a stated limit:** real VoiceOver (slice 9's rows read "host on, VoiceOver off"). VoiceOver is paused (`delegating.md`), so parity is signed "VoiceOver not verified by ear" ([#300](https://github.com/dimaportenko/ook/issues/300) decision 3), with [#275](https://github.com/dimaportenko/ook/issues/275) and [#293](https://github.com/dimaportenko/ook/issues/293) open for the iOS tree.
+- **Over budget, each with its issue** (none new from the audit): frames while streaming ([#289](https://github.com/dimaportenko/ook/issues/289), closed by #306's drain back to 1/30 s; **ROUND** reads the fix on the phone), a piece to the screen ([#290](https://github.com/dimaportenko/ook/issues/290); **ROUND** re-reads it at 1/30 s), the frame's cost on the long reply ([#291](https://github.com/dimaportenko/ook/issues/291)), Ask AI to the panel ([#292](https://github.com/dimaportenko/ook/issues/292)), the composer keystroke ([#297](https://github.com/dimaportenko/ook/issues/297)), the app binary ([#274](https://github.com/dimaportenko/ook/issues/274) and [#294](https://github.com/dimaportenko/ook/issues/294), closed, accepted). #291, #292 and #297 are after-parity work (#300).
+- **New, from the Mac readings below:** the test loop is slightly over its budget ([#314](https://github.com/dimaportenko/ook/issues/314)), and `just perf` runs the live provider tests ([#315](https://github.com/dimaportenko/ook/issues/315)).
+
+### The budget rows, by spec
+
+"Frames at rest" everywhere is slice 2's definition (0 frames and 0 main-thread run-loop passes over 10 s). Line numbers are this file's, at `450515b`.
+
+| Spec · budget row | Budget | Reading (where) | Verdict | Round |
+|---|---|---|---|---|
+| **Slice 2** · cold launch to the first frame | < 1 s | 98.3–228.6 ms (l. 71); library 0 / 20 books (l. 277–278); 102.1–110.3 ms (#265, l. 1178); slice 10: 110.7–111.3 (l. 1108); slice 11 (#271): **no reading** (l. 1279) | **Gap at the final pin** ([#296](https://github.com/dimaportenko/ook/issues/296)) | **ROUND** L1, L2 |
+| · frames and run-loop passes over 10 s at rest | 0 / 0 | l. 72–73; every slice since (rule 13): l. 1255–1271 at `c329937` | Final pin | **ROUND** R1–R9 |
+| · CPU at rest | ~0 % | 0.0 / 3.0 ms over 60 s (l. 74); the library 60 s (l. 276) | Reading, old pin | **ROUND** P4–P6 (60 s on a still page, at the pin) |
+| · frames stop after a tap turn | ≤ ~800 ms | 43–50 ms after the release (l. 75); re-read every slice (l. 1177: 551.9–576.9 ms after the accept, from #241's budget) | Reading | **ROUND** E2, H1, E3 re-read it |
+| · Power Profiler, 60 s of reading | baseline | l. 76 (a tap turn every 10 s) | Reading | — |
+| · chrome font setup on the launch path | ≤ ~150 ms | ~5–10 ms (l. 77) | Reading, slice 2's Rune | **ROUND** L2 (its samples) |
+| · GPU work in the background | none | 0 command buffers over 10.4 s (l. 78); l. 139, l. 286 | Reading, slice 4's pin | Walk item 3 ([#304](https://github.com/dimaportenko/ook/issues/304): background and foreground) |
+| **Slice 3 (#58)** · frames at rest, chrome hidden / shown / by a centre tap / ToC open | 0 / 0 | l. 130–134, 181–189, 226–231 (last at `abfa9db`, #114); the pages and the ToC at `c329937`: l. 1267–1268 (still page, after a turn) | Reading; ToC open and the chrome shown: final pin | **ROUND** R1, E1 (the ToC open) |
+| · frames stop after a centre tap, a boundary turn, a ToC jump | ≤ ~800 ms | l. 135–136, 190–192, 232–233 | Reading | — |
+| · ToC button press feedback | ~0.35 s | l. 137, 193, 234 | Reading | — |
+| · background 10 s then foreground | none | l. 139 | Reading | Walk item 3 |
+| · not measured: finger scroll of the ToC, rotation | — | l. 150–153 | Walk | Walk items 2, 5 ([#304](https://github.com/dimaportenko/ook/issues/304)) |
+| **Slice 4 (#102)** · the library's frames at rest (empty, the grid decoded, after a scroll, edit mode, the dialog, the status line, after Close, a reopened book) | 0 / 0 | l. 268–275 | Reading at slice 4's pin; the library after Close at `c329937` (l. 1270) | **ROUND** R1 (library after Close). Edit mode, the dialog and the status line aren't re-read: walk item 9 (a delete) |
+| · cold launch to the library's first frame, 0 / 20 books | < 1 s | l. 277–278 | Reading | **ROUND** L1 reads one book |
+| · the covers of a 20-book grid | record | l. 279–280 | Reading | — |
+| · a cover tap to the restored page, frames stop after Close and the taps | ≤ ~800 ms | l. 281–284 | Reading | — |
+| · import of a 10-book batch | record | l. 285 | Reading | Walk item 7 (import from Files) |
+| · position save on the UI thread | p99 < 2 ms | l. 287–288, 324 | Reading | — |
+| · memory, 45 books (`n45`) | record | l. 289–291 | Reading, old pin; Rune's idle-footprint changes since ([#197](https://github.com/dimaportenko/ook/issues/197), [#233](https://github.com/dimaportenko/ook/issues/233) open) | **ROUND** E4 (optional, no storage) |
+| · layout under 200 ms (macOS) | 200 ms | l. 102–104, 328–329, 546–549, 728–731, 883–887 | Reading; at `450515b`: below | Mac, below |
+| **Slice 5 (#135)** · tap and swipe turn: the tail | ≤ 2 frames | l. 459–461, 588–589; #147 closed (the app's clock passes, the trace-and-model reading differs by one frame) | Reading | **ROUND** E3 (tail at the pin, console only) |
+| · frames stop after a swipe, a tap, a cancelled drag, three quick taps | ≤ ~800 ms | l. 373–376, 462–465, 591–594 | Reading | **ROUND** E2, E3 |
+| · frames and passes over 10 s at rest after a turn | 0 / 0 | l. 377–379, 466; l. 1268 at `c329937` | Final pin | **ROUND** R3 |
+| · Animation Hitches over 21 swipes / 20 taps | record; flag any hitch | l. 371–372, 467, 596 (Rune `dc94252`, `f178aae`) | Reading, old pin | **ROUND** H1 (hitches over 20 turns, #147's reading) |
+| · Power Profiler, a swipe / a tap every 10 s | baseline | l. 381–382; not re-run at later pins (l. 453, 475, 600) | Reading, old pin | **ROUND** P4–P6 (the still page). The turn power isn't re-read: no budget |
+| · Reduce Motion: the turn lands in ≤ 3 frames | ≤ 3 frames | **not measured** (l. 383): a system setting, no host switch | **Gap, owned** | Walk item 11 ([#304](https://github.com/dimaportenko/ook/issues/304)) |
+| · a real finger's swipe, flick, catch mid-slide | — | l. 391–394 | Walk | Walk item 10 |
+| **Slice 6 (#155)** · layout on the iPhone: Eliot's `poetry.xhtml`, Leviathan | record; > 500 ms → ticket | 500–501: pass (Rune `f178aae`) | Reading; `paginate` is inside the first-open span, which the round re-reads | **ROUND** F (the `paginate` sub-span) |
+| · layout on macOS: Red-Headed League, The Time Machine `chapter-5` | < 200 ms | l. 546–549 and the Mac rows after; **at `450515b`: below** | Reading | Mac, below |
+| · the test loop: `cargo test --workspace` ~10 s warm, every test < 1 s | ~10 s / 1 s | **at `450515b`: below**: 12.0–12.2 s | **Over**, slightly ([#314](https://github.com/dimaportenko/ook/issues/314)) | Mac, below |
+| · frames at rest after opening the Eliot chapter and a turn | 0 / 0 | l. 506–508 | Reading, `f178aae` | **ROUND** R2, R3 |
+| · accessibility elements at slice 3's five points | same shape | l. 509 (the list); the simulator's trees at the pin: [#303](https://github.com/dimaportenko/ook/issues/303) | Reading | #303 |
+| **Slice 7 (#180)** · the whole first open, `Book::open` to the page's pixels | < 300 ms | l. 624–629 (98–150 ms); l. 733–736 on the Mac | Reading, `f178aae` | **ROUND** F (plain, illustrated, font-embedding) |
+| · no raster wait on an illustrated book, 20 turns | 0 of 20 | l. 646: 0 of 20 | Reading, old pin | **ROUND** F reads the illustrated book's first-page raster; the 20 turns aren't repeated (H1 turns 20 times on a text book). Say so |
+| · frames at rest after a link jump, a noteref jump that waited, an image page, Safari and back | 0 / 0 | l. 648–651 | Reading | Walk item 12 (Safari and back); R2 (a still page) |
+| · memory (#133) | record | l. 662–684 | Reading, `f178aae`; Rune's memory changes since | **ROUND** E4 |
+| · binary size, the WOFF decoder and SHA-1 | flag > ~1 MB | l. 707–716 | Reading | Binary sizes, below |
+| **Slice 8 (#201)** · a theme change, Day → Night, Night → Sepia | < 100 ms | l. 783–788 | Reading, `4007e61` | Walk item 14 (every reading setting) |
+| · a typography change on Eliot, pg1661 | < 250 ms | l. 789–794 | Reading, `4007e61` | Walk item 14 |
+| · rapid changes (+, 150 ms apart) | < 400 ms | l. 795 | Reading | — |
+| · no wait after a change | 0 of 5 | l. 796 | Reading | — |
+| · frames at rest: the panel open; the Font listbox open; after a change; Settings; the library under Night | 0 / 0 | l. 808–816; l. 1269, 1271 at `c329937` | Final pin | **ROUND** R4, R5, R6 (panel, listbox, Settings); the library under Night isn't repeated (R1 reads it in Day) |
+| · the panel open / close stop within ~800 ms | ≤ ~800 ms | l. 809–810 | Reading | — |
+| · first open under Night, Humanist, 150 % | < 300 ms | l. 797–798 | Reading | — |
+| · the settings save on the UI thread | p99 < 2 ms | l. 799 | Reading | — |
+| · memory | record, flag > 10 MB | l. 825–831 | Reading | **ROUND** E4 |
+| · binary size (the three new families) | flag > ~4 MB | **not in this file**; recorded only in [PR #213](https://github.com/dimaportenko/ook/pull/213) ("iOS release binary growth"): `Ook.app/Ook` Release, `generic/platform=iOS`, `CODE_SIGNING_ALLOWED=NO`, `ad4b1de`'s sources 52,979,552 B → the branch 56,652,632 B, **+3,673,080 B (+3.50 MiB)**, of which the 12 TTFs are 3,665,660 B. Copied here | Reading (copied from #213): under the line | Binary sizes, below |
+| **Slice 9 (#216)** · edge tap to the turn | 516.7 ms at the present | l. 940–944; re-measured at `c329937` (l. 1172–1177): 57 of 60 within | Reading, `c329937` | **ROUND** E2: three launches × two taps, and one trace of 20 taps (H1) |
+| · 0 frames during the wait; frames stop within ~800 ms | 0 / ≤ ~800 ms | l. 942–943, 1176–1177 | Reading | **ROUND** E2 |
+| · the double tap's highlight | record; flag > 100 ms | l. 945 | Reading | — |
+| · a VoiceOver turn within 2 frames | 2 frames | l. 949 — **"host on, VoiceOver off"**: real VoiceOver **not measured** | **Gap, owned**: VoiceOver is paused (`delegating.md`); signed "VoiceOver not verified by ear" ([#300](https://github.com/dimaportenko/ook/issues/300) decision 3); [#243](https://github.com/dimaportenko/ook/issues/243) closed | — |
+| · hitches with VoiceOver on vs off | flag > 2× | l. 951–952 (host on, VoiceOver off) | As above | — |
+| · frames at rest: a selection with handles and the menu; kept after dismissal; after a double tap; after a VoiceOver turn; after an edge tap's turn | 0 / 0 | l. 944, 946–948, 950 | Reading, `54226f6`; the selection and the edge tap's rest at `c329937`: l. 1268 | **ROUND** R9 (a selection shown, and kept after `x@`), R3 |
+| · `a11y_tree_after_turn_*` on the Mac | flag > 4 ms | l. 986–989 (≈ 0.1 ms) | Reading; re-run at `450515b`: below | Mac, below |
+| **Slice 10 (#244)** · saving a key; Forget; the key status | < 250 ms | l. 1063–1066 | Reading, `8aff10c` | Walk items 16, 19 ([#304](https://github.com/dimaportenko/ook/issues/304)) |
+| · a template keystroke | record; flag > 2 frames | l. 1074–1076 | Reading | Walk item 17 |
+| · the template save, p99 | < 2 ms | l. 1077–1078 | Reading | — |
+| · frames at rest: Settings › AI; after Save; after a debounced save; the panel with This book | 0 / 0 | l. 1088–1095 | Reading, `8aff10c`; Settings and the panel at `c329937` (l. 1269, 1271) | **ROUND** R4 (the panel), R7 (Settings › AI) |
+| · the caret blink: record, flag anything besides it | record | l. 1091, 1094; chat's composer l. 1260: **one unexplained pair at 2.9 s in 2 of 3 runs** | Flagged | **ROUND** K1 ([#296](https://github.com/dimaportenko/ook/issues/296)) |
+| · cold launch under 1 s; 0 keychain calls | < 1 s / 0 | l. 1108–1109; keychain 0 at the pin (l. 1280) | Reading; time: gap at the pin | **ROUND** L1, L2 |
+| · the app binary shouldn't grow | none | l. 1110: +356 KiB…; **over**, #274 closed (accepted) | Over, closed | Binary sizes, below |
+| · the iOS tree in the simulator | — | l. 1118–1135, 1306–1321 | Reading | [#303](https://github.com/dimaportenko/ook/issues/303) |
+| **Slice 11 (#264)** · Ask AI to the panel | 2 frames | l. 1232: 16.4–25.9 ms to the view run; presents 46.5–49.9 ms under a trace | **Over / borderline** ([#292](https://github.com/dimaportenko/ook/issues/292), after parity) | — |
+| · Send to the runtime, first and later | 50 ms / 5 ms | l. 1233–1234: 0.58–1.76 / 0.15–0.30 ms | Reading | — |
+| · a piece to the screen, p95 at 200 pieces/s | 1/30 s + 1 frame (41.7 ms at 120 Hz) | l. 1235: ~48–50 ms **at the 1/30 s drain, Rune `c329937`** | **Over** ([#290](https://github.com/dimaportenko/ook/issues/290)); the pin changed (the drain is back at 1/30 s on `47afa67`) | **ROUND** C1–C3 re-read it |
+| · frames while streaming: ≤ 30 fps, on average and in every 1 s window | ≤ 30 | l. 1237: ~105/s at `c329937`, over | **Over**, fixed by #306 ([#289](https://github.com/dimaportenko/ook/issues/289) closed); **no device reading of the fix** | **ROUND** C1–C3 (+ control C4–C6, 60 Hz C7, traces T1–T2) |
+| · … at 20 pieces/s | record (≤ 20) | l. 1238 | Reading | **ROUND** D1–D3 |
+| · the frame's cost on the long reply, p95 | ≤ 8 ms | l. 1239: p95 11.2–12.2 ms | **Over** ([#291](https://github.com/dimaportenko/ook/issues/291), after parity) | **ROUND** records it again from the same runs |
+| · frames at rest: the panel idle; after a settle; after Stop; after an error; "Thinking…"; after the panel closes | 0 / 0 | l. 1255–1261 at `c329937` | Final pin | **ROUND** R8 (the panel idle); after a settle from C1 (`chat-last-draw`, then 0) |
+| · the composer focused, keyboard up | record | l. 1260 (the unexplained pair) | Flagged | **ROUND** K1 |
+| · a keystroke in the composer | record; flag > 2 frames | l. 1240: 14–20 ms | **Flagged** ([#297](https://github.com/dimaportenko/ook/issues/297), after parity) | — |
+| · scrolling a 40-message chat | flag over #147 | l. 1241: 0 hitches | Reading | — |
+| · power over 60 s, a streamed reply and a still page | record ([#20](https://github.com/dimaportenko/ook/issues/20)) | l. 1286: **no reading** | **Gap** ([#296](https://github.com/dimaportenko/ook/issues/296)) | **ROUND** P1–P3 (streamed), P4–P6 (still) |
+| · cold launch under 1 s; 0 keychain calls; no chat runtime | < 1 s / 0 / none | l. 1279–1281: keychain 0 and no `ook-chat` thread measured; **the time: no reading** | **Gap** (time) | **ROUND** L1, L2 |
+| · the app binary: the spec's 8 MB bar; #274's 1 MiB flag | 8 MB / 1 MiB | l. 1282: +3.62 MiB, +2.19 MiB accepted ([#294](https://github.com/dimaportenko/ook/issues/294), closed) | Over the 1 MiB flag, accepted | Binary sizes, below |
+| · the phone's storage, the traces' cost | the rule | l. 1288–1304 | Reading; "a restart gives the space back" **not checked** | **ROUND** S0 (the reading after the restart) |
+| **Every spec** · the test loop | ~10 s / 1 s | 12.0–12.2 s at `450515b` (below) | **Over**, slightly ([#314](https://github.com/dimaportenko/ook/issues/314)) | Mac, below |
+
+### Mac readings at `450515b` (Rune `47afa67`)
+
+Headless, no window opened, on the M1 Pro, in a clean worktree. Libraries were temp `--data-dir`s seeded from `fixtures/pg1661.epub`; no key, no keychain, no user book.
+
+**Frames at rest** (`cargo run -p ook-macos --features devtools -- --snap … --settle`, Rune's frame stats):
+
+| Scene | `at-rest frames` | animating frames |
+|---|---|---|
+| A still page: `--scene book --spine 3 fixtures/pg1661.epub` | **0** | 0 |
+| The default chapter: `--scene book fixtures/pg1661.epub` | **0** | 0 |
+| The library, one book (`--scene library`) | **0** | 0 |
+| The empty library (`--scene library-empty`) | **0** | 0 |
+| Settings, narrow 390 × 844 and wide 900 × 700 (`--scene settings`) | **0** / **0** | 0 |
+| Settings › AI, narrow (`--scene settings-ai`) | **0** | 0 |
+| Settings › Reader theme, wide (`--scene settings-reader-theme`) | **0** | 0 |
+| The reading settings panel with This book (`--scene library-book-panel`, 900 × 1000) | **0** | 0 |
+
+- **The chat panel idle** has no `--snap` scene (a reply needs the scripted provider, which the apps never link). Headless tests at this commit pass (5 of 5): `chat_panel::not_animating_with_the_chat_open_and_idle`, `chat::no_frames_at_rest_after_stream`, `chat::not_animating_while_waiting_for_the_first_piece` and `chat::streaming_lets_the_ios_display_link_rest` (and its 60 Hz twin), which model the 1/30 s drain pausing the display link at 120 and 60 Hz.
+- **A turn, headless.** `--script apps/macos/scripts/wheel-quiet-by-event-time.json` ends on "Page 3 of 18" (two pages on, pass) and `trackpad-swipe-and-coast.json` on "Page 2 of 18" (one page, pass), both on pg1661 spine 3 under `--scene book --script … --at 3 --tree`. **The `--window-script` run in a real window was not done**: this round opened no real Mac window. The headless script reads the same turn.
+
+**Layout and the first open** (`just perf`'s tests, release, `cargo test --workspace --release -- --ignored --nocapture --skip corpus_ --skip rune_gap_ --skip live_ --skip snap_`, with the main checkout's `corpus/` linked in; see [#315](https://github.com/dimaportenko/ook/issues/315) for why the skips):
+
+| Row | Reading | Budget |
+|---|---|---|
+| Red-Headed League, layout first run / next | 21.19 ms / 19.2, 19.2, 18.8, 18.8 ms (23 pages) | 200 ms: pass |
+| The Time Machine `chapter-5`, layout first run / next | 19.00 ms / 15.6, 15.4, 15.4, 16.1 ms (15 pages) | 200 ms: pass |
+| Raster per page @2× (Red-Headed League) | 8.2–11.2 ms over 23 pages | record |
+| `first_open_pg1661_spine_3` (3 runs) | 68.7 / 62.5 / 49.6 ms | 300 ms: pass |
+| `first_open_pg1661_spine_3_humanist_150` | 80.2 / 49.8 / 50.0 ms | 300 ms: pass |
+| `first_open_eliot_poetry_humanist_150` | 105.7 / 96.8 / 105.5 ms | 300 ms: pass |
+| `first_open_pgimg_1342_illustration` / `_fresh` | 84.6 / 98.9 / 76.2 ms / 115.0 / 109.7 / 96.6 ms | 300 ms: pass |
+| `first_open_wasteland_otf_obf` | 43.7 / 35.9 / 32.1 ms | 300 ms: pass |
+| `restyle_time_machine_longest_chapter` / `restyle_pg1661_spine_3` (medians of 21) | restyle 12.07 / 16.57 ms against a fresh layout of 15.12 / 18.31 ms (the restyle saves 20 % / 9 %) | record |
+| `theme_change_timing` (→ Night, → Sepia; 3 runs) | 6.2–7.5 ms whole | record |
+| `typography_change_timing` (font size up / down) | 37.4–69.7 ms / 37.9–49.5 ms whole | record |
+| `settings_save_timing` (500 saves), `save_position_timing` (500) | median 16 µs, p99 42–47 µs / median 16–18 µs, p99 46–53 µs | p99 < 2 ms: pass |
+| `a11y_tree_after_turn`, pg1661 sp 3 (39 nodes) / Eliot page 10 (54 nodes) | median 116–126 µs, max 0.13–0.54 ms / 76–80 µs, max 0.09–0.11 ms | flag > 4 ms: not flagged |
+| `chat_frame_long_reply` (headless, view + layout + draw) | 90 frames, median 1.30 ms, p95 3.86 ms, max 42.5 ms | the phone's p95 ≤ 8 ms is [#291](https://github.com/dimaportenko/ook/issues/291)'s; this is the model's, not a reading of it |
+| `markdown_reply_draws_at_most_30_frames_a_second` (headless model) | 624 pieces over 1 s drew **31** frames at 120 Hz and at 60 Hz | the first 1 s window of a reply reads 31 (the first piece's frame plus the too-soon one, #306); the steady rate is 30. The round reads the device's windows with that in mind |
+
+**The test loop.** `cargo test --workspace`, warm, nothing else running: **11.98 s and 12.21 s** (the sum of the test binaries' own times; compile excluded). `ook-ui`'s `app` binary is 439 tests in 11.36 s; `ook-layout`'s `layout` 186 tests in 1.06 s; everything else ≤ 0.15 s. The spec's budget is about 10 s, so it's about 20 % over ([#314](https://github.com/dimaportenko/ook/issues/314)). Single tests against the 1 s line weren't read: stable `cargo test` prints no per-test times.
+
+**Binary sizes** (Release, the commands #306 used: `cargo build --release -p ook-macos`, and `xcodebuild -configuration Release -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO`, `Ook.app/Ook`; a clean `450515b`, built on this machine):
+
+| Binary | #301's "before" (`main` @ `cac1222`, the code of `c35e65c`; #306's table) | `450515b` | Growth | vs the 1 MiB flag |
+|---|---|---|---|---|
+| macOS `ook-macos` | 67,622,880 B | **67,668,336 B** | +45,456 B (+44.4 KiB) | under |
+| iOS `Ook.app/Ook` | 62,676,512 B | **62,953,432 B** | +276,920 B (+270.4 KiB) | under |
+
+#306 (the Rune bump) grew them by +1.60 MiB and +1.55 MiB (flagged, #274), and #308's feature trim took back −1.55 MiB and −1.28 MiB, so `450515b` sits 44 KiB and 270 KiB above the "before". #308 measured the same macOS size (67,668,336 B) and an iOS size 224 B smaller (62,953,208 B): the same code builds to sizes ±200 B apart (#306 saw the same). Over slice 11 as a whole (iOS `f27306f` 58,878,768 B → now 62,953,432 B) the binary is **+4,074,664 B (+3.89 MiB)**, of which +2.19 MiB was accepted ([#282](https://github.com/dimaportenko/ook/pull/282), [#294](https://github.com/dimaportenko/ook/issues/294)).
+
+### What the round fills
+
+The device round ([`docs/agents/device-round-302.md`](agents/device-round-302.md)) fills the **ROUND** rows above: S0 (free space after a restart), C1–C7 and D1–D3 with T1–T2 (#289, #290, #291), K1 (the caret), L1–L2 (the cold launch), P1–P6 (power), R1–R9 (rule 13), F (the first open), E2 with H1 (the edge tap and 20 turns), and the optional E1, E3, E4. It writes its own section, "Slice 12. The device round at Rune `47afa67` (#302)", after this one.

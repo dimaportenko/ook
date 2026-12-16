@@ -6,6 +6,11 @@ with `git apply -3` cleanly, then `git apply docs/agents/probe-slice10.patch`. C
 Made against main @ 0c3c4f5 (Rune c329937); if it no longer applies, apply by hand and refresh.
 #289 refreshed the drain hunk's context for its 1/20 s `DRAIN_EVERY`, and #301 for 1/30 s again
 (Rune 47afa67); the rest is as made.
+#302 re-applied it at main @ 450515b (Rune 47afa67, #308's trimmed features): the stack goes on as the
+recipe in docs/agents/device-round-302.md says (#265's tree, slice 10, then this), every hunk applies and chat.rs's
+comes in at an offset; this is that diff regenerated, so its line numbers are 450515b's. It builds for
+generic/platform=iOS (Debug, signed, team F2MP7G7FM5) and runs in the simulator: the chat's counters print and
+OOK_PROBE_DRAIN_MS=50 gives 20 polls/s. The 1/30 s default reads 30.4 polls/s there (timer ticks, not a display link).
 It never reaches the keychain and never the network.
 
 - ook-ios: the slice-10 keychain wrapper now **refuses** every call (prints `[PROBE] keychain
@@ -225,7 +230,7 @@ index 2c0248e..79d11e1 100644
      }
  }
 diff --git a/crates/ook-ui/Cargo.toml b/crates/ook-ui/Cargo.toml
-index 5e0de2e..fda92b3 100644
+index 2e10905..622b649 100644
 --- a/crates/ook-ui/Cargo.toml
 +++ b/crates/ook-ui/Cargo.toml
 @@ -37,7 +37,7 @@ rune-mac.workspace = true
@@ -238,7 +243,7 @@ index 5e0de2e..fda92b3 100644
  [dev-dependencies]
  # This crate's own tests use `testing`.
 diff --git a/crates/ook-ui/src/chat.rs b/crates/ook-ui/src/chat.rs
-index dbe0970..7652912 100644
+index 3d41c9e..1123f8d 100644
 --- a/crates/ook-ui/src/chat.rs
 +++ b/crates/ook-ui/src/chat.rs
 @@ -136,6 +136,19 @@ pub(crate) const CHAT_DRAIN: WakeKey = WakeKey::new(7);
@@ -261,7 +266,7 @@ index dbe0970..7652912 100644
  /// How early a frame can be and still be the drain's: a wake lands on the frame clock, whose sums
  /// round, so the one for the drain may read a hair under its deadline.
  const EARLY: f64 = 1e-6;
-@@ -203,6 +216,14 @@ impl Mailbox {
+@@ -213,6 +226,14 @@ impl Mailbox {
                  return;
              }
              let first = inbox.pieces.is_empty();
@@ -276,7 +281,7 @@ index dbe0970..7652912 100644
              inbox.pieces.push(piece);
              first && inbox.waking
          };
-@@ -352,6 +373,13 @@ impl Chat {
+@@ -362,6 +383,13 @@ impl Chat {
  
      /// Aborts the reply streaming now, if any: its task, and any piece it sent or sends.
      fn abort(&mut self, tx: &mut Tx) {
@@ -290,7 +295,7 @@ index dbe0970..7652912 100644
          // The generation first: the aborted task's guard ([`Unsettled`]) pushes as it's dropped on
          // the runtime's thread, maybe before `abort` returns, and that piece must be stale.
          if let Some(mailbox) = &self.mailbox {
-@@ -387,6 +415,15 @@ pub(crate) fn ask_ai(s: &mut State, tx: &mut Tx) {
+@@ -397,6 +425,15 @@ pub(crate) fn ask_ai(s: &mut State, tx: &mut Tx) {
  /// Rune hides the chrome from VoiceOver too (`the_book_under_the_chat_is_out_of_reach`). It's
  /// here in case a later Rune or a non-modal panel lets it through.
  pub(crate) fn ask_about(s: &mut State, selected: Option<&str>, tx: &mut Tx) {
@@ -306,7 +311,7 @@ index dbe0970..7652912 100644
      s.toc_open = false;
      crate::panel::close(s, tx);
      let message = selected.and_then(|selected| passage_message(s, selected));
-@@ -406,6 +443,13 @@ pub(crate) fn ask_about(s: &mut State, selected: Option<&str>, tx: &mut Tx) {
+@@ -416,6 +453,13 @@ pub(crate) fn ask_about(s: &mut State, selected: Option<&str>, tx: &mut Tx) {
          // The composer takes the focus (on the Mac) once the answer shows it ([`take_key`]).
          s.chat.key = None;
          check_key(s);
@@ -320,7 +325,7 @@ index dbe0970..7652912 100644
      }
      if let Some(message) = message {
          deliver(s, message, tx);
-@@ -553,9 +597,16 @@ fn send(s: &mut State, tx: &mut Tx) {
+@@ -563,9 +607,16 @@ fn send(s: &mut State, tx: &mut Tx) {
  /// `text` becomes the chat's next message, and its reply starts streaming. False (and nothing
  /// sent) when it's blank or a reply streams.
  fn send_text(s: &mut State, text: &str, tx: &mut Tx) -> bool {
@@ -337,7 +342,7 @@ index dbe0970..7652912 100644
      // Once: the reply's words aren't announced as they stream, only once it settles ([`poll`]).
      tx.announce("Thinking…", LiveRegion::Polite);
      let history = s.chat.conversation.messages().to_vec();
-@@ -570,7 +621,12 @@ fn send_text(s: &mut State, text: &str, tx: &mut Tx) -> bool {
+@@ -580,7 +631,12 @@ fn send_text(s: &mut State, text: &str, tx: &mut Tx) -> bool {
          return true;
      };
      if chat.runtime.is_none() {
@@ -351,7 +356,7 @@ index dbe0970..7652912 100644
              Ok(runtime) => chat.runtime = Some(runtime),
              Err(e) => {
                  // The OS's reason, never anything of the chat.
-@@ -588,6 +644,12 @@ fn send_text(s: &mut State, text: &str, tx: &mut Tx) -> bool {
+@@ -598,6 +654,12 @@ fn send_text(s: &mut State, text: &str, tx: &mut Tx) -> bool {
      chat.task = Some(handle.spawn(async move {
          #[cfg(feature = "testing")]
          let _alive = alive;
@@ -364,7 +369,7 @@ index dbe0970..7652912 100644
          let mut unsettled = Unsettled {
              mailbox: Some(mailbox.clone()),
              generation,
-@@ -759,7 +821,12 @@ async fn reply(
+@@ -769,7 +831,12 @@ async fn reply(
      };
      // Blocks the runtime's thread while the keychain answers (it may show a prompt): an abort
      // meanwhile lands only once this returns, at the stream's first wait.
@@ -378,7 +383,7 @@ index dbe0970..7652912 100644
          Ok(Some(provider)) => provider,
          Ok(None) => return Piece::Failed(missing_key(model)),
          Err(e) => {
-@@ -822,7 +889,7 @@ fn drain(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
+@@ -832,7 +899,7 @@ fn drain(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
              }
              return false;
          }
@@ -387,7 +392,7 @@ index dbe0970..7652912 100644
          if clock + EARLY < next {
              // Too soon after the last drain: its wake drains it, and nothing wakes the app before.
              inbox.waking = false;
-@@ -837,9 +904,22 @@ fn drain(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
+@@ -847,9 +914,22 @@ fn drain(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
          // means it's slow: the next piece wakes the app again.
          let fast = chat.due.is_some();
          inbox.waking = !fast;
@@ -411,7 +416,7 @@ index dbe0970..7652912 100644
      chat.last_drain = clock;
      if let Some(due) = chat.due {
          tx.wake_at_key(CHAT_DRAIN, due);
-@@ -859,6 +939,8 @@ fn drain(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
+@@ -869,6 +949,8 @@ fn drain(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
              }
          }
      }
@@ -420,7 +425,7 @@ index dbe0970..7652912 100644
      if chat.task.is_none() {
          // Settled: nothing more is coming.
          if chat.due.take().is_some() {
-@@ -867,6 +949,22 @@ fn drain(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
+@@ -877,6 +959,22 @@ fn drain(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
          mailbox.lock().waking = true;
      }
      announce_settled(&chat.conversation, &before.1, tx);
@@ -443,7 +448,7 @@ index dbe0970..7652912 100644
      (chat.conversation.messages().len(), chat.conversation.status()) != (before.0, &before.1)
  }
  
-@@ -931,7 +1029,67 @@ pub(crate) fn ask_ai_button(s: &State) -> El {
+@@ -941,7 +1039,67 @@ pub(crate) fn ask_ai_button(s: &State) -> El {
  /// it closes the panel, and reaches nothing under it), and the panel at the trailing edge,
  /// [`PANEL_WIDTH`] wide or the window's whole width when it's narrow, inside the safe area and
  /// above the software keyboard. It's a modal: it holds the focus and the keys, and Escape closes it.
@@ -818,7 +823,7 @@ index 0000000..f35411c
 +    });
 +}
 diff --git a/crates/ook-ui/src/lib.rs b/crates/ook-ui/src/lib.rs
-index 1cc21e8..e4b7b2c 100644
+index f41d462..62d8f74 100644
 --- a/crates/ook-ui/src/lib.rs
 +++ b/crates/ook-ui/src/lib.rs
 @@ -45,6 +45,8 @@ use rune_kit::{ControlSize, IconButton, IconButtonVariant, Kit, Placement, Popov
