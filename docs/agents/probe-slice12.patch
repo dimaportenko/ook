@@ -1,0 +1,59 @@
+#302's throwaway probe for the device round (docs/agents/device-round-302.md), on top of
+probe-slice11.patch (which stacks on #265's probe tree, probe-slice10.patch). Apply in a measuring worktree only,
+never commit the result: `git apply -3 docs/agents/probe-slice12.patch`. Made against main @ 450515b (Rune 47afa67).
+The cold launch, in-process, on one clock (the uptime clock in ms, `abs=`, that every other probe line uses):
+- TapProbe.swift: `ook-probe: process-start abs=<ms> ago_ms=<ms>`, the process's start from `sysctl` (kinfo_proc's
+  p_starttime), printed when the plan starts (so OOK_PROBE must hold a plan: `T@1000;S@9000` is inert enough).
+- ook-ios app(): `[PROBE] app-entered abs=<ms>`.
+- ook-ui view(): `[PROBE] first-view t=<ms> abs=<ms>`, the first view run.
+Cold launch = first-view abs - process-start abs (the present follows the view run by up to a frame).
+It never touches the keychain and never the network.
+
+diff --git a/apps/ios/Ook/TapProbe.swift b/apps/ios/Ook/TapProbe.swift
+index 8840b2a..666c37c 100644
+--- a/apps/ios/Ook/TapProbe.swift
++++ b/apps/ios/Ook/TapProbe.swift
+@@ -36,6 +36,16 @@ import os
+         guard !started else { return }
+         started = true
+         guard let plan = ProcessInfo.processInfo.environment["OOK_PROBE"], !plan.isEmpty else { return }
++        // [PROBE] slice 12 (#302): the process's start on the host's uptime clock (the clock of the
++        // Rust `app-entered` and `first-view` lines), so a cold launch is `first-view abs` minus this.
++        var kinfo = kinfo_proc()
++        var kinfoSize = MemoryLayout<kinfo_proc>.stride
++        var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, getpid()]
++        if sysctl(&mib, 4, &kinfo, &kinfoSize, nil, 0) == 0 {
++            let tv = kinfo.kp_proc.p_un.__p_starttime
++            let ago = Date().timeIntervalSince1970 - (Double(tv.tv_sec) + Double(tv.tv_usec) / 1e6)
++            say(String(format: "process-start abs=%.3f ago_ms=%.1f", CACurrentMediaTime() * 1000 - ago * 1000, ago * 1000))
++        }
+         let start = DispatchTime.now()
+         for step in plan.split(separator: ";") {
+             let parts = step.split(separator: "@", maxSplits: 1)
+diff --git a/apps/ios/ook-ios/src/lib.rs b/apps/ios/ook-ios/src/lib.rs
+index 79d11e1..b1e057f 100644
+--- a/apps/ios/ook-ios/src/lib.rs
++++ b/apps/ios/ook-ios/src/lib.rs
+@@ -16,6 +16,8 @@ use rune::{App, GpuBackend};
+ /// Add and the Files picker (#107); nothing is compiled in.
+ pub fn app() -> App<State> {
+     let _ = ook_ui::probe_ms();
++    // [PROBE] slice 12 (#302): `app()` entered, on the host's uptime clock (the cold launch's middle).
++    eprintln!("[PROBE] app-entered abs={:.3}", ook_ui::probe_abs());
+     heap_probe::start();
+     let home = std::env::home_dir();
+     let probe = home.as_ref().map(|h| h.join("Library/Application Support/com.dimaportenko.ook.dev/probe"));
+diff --git a/crates/ook-ui/src/lib.rs b/crates/ook-ui/src/lib.rs
+index 62d8f74..16072c0 100644
+--- a/crates/ook-ui/src/lib.rs
++++ b/crates/ook-ui/src/lib.rs
+@@ -1347,6 +1347,9 @@ fn focus_follows(s: &mut State, tx: &mut Tx) {
+ /// fills the rest, below it (#198): nothing of the page is drawn under the chrome, and the chrome
+ /// comes before the page in the accessibility order. With no book open the screen is the library.
+ fn view(s: &State, cx: &mut Cx<State>) -> El {
++    // [PROBE] slice 12 (#302): the first view run, on the host's uptime clock (the cold launch's end).
++    static FIRST_VIEW: std::sync::Once = std::sync::Once::new();
++    FIRST_VIEW.call_once(|| eprintln!("[PROBE] first-view t={:.1} abs={:.3}", crate::probe_ms(), crate::probe_abs()));
+     let Some(book) = &s.book else {
+         return if s.settings_screen.is_some() {
+             settings_screen::view(s, cx)
