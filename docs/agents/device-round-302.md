@@ -15,8 +15,8 @@ The rules are `measuring-on-device.md`'s (the storage rule above all), `running-
 | | |
 |---|---|
 | **Phone time** | **about 1 h 35 min** plugged in, unlocked and untouched; **1 h 50 min** with the optional E rows. The user's hands-on part is about 5 min at the start (restart, plug in, unlock, Auto-Lock) and 2 min at the end (restart). With Low Power Mode asked for (C7) it is one more minute at each end. If the clock runs short, Power's runs 2–3 (P2, P3, P5, P6) are the first to drop: −12 min. |
-| **Animation Hitches traces** | **4** planned (T1, T2, K1, H1), **1 reserve** (H2), never more than **6**. Each ≤ 45 s; the planned ones are 30, 30, 18 and 26 s. |
-| **Storage** | The four Hitches traces: 104 s × 0.06 GB/s = **~6.2 GB** (with the reserve ~8.0 GB). Power Profiler (6 × 75 s) and App Launch (1) traces: a few MB each on the Mac, stop at 1 GB each by the rule. Console runs cost nothing. The seeds are ~170 MB. |
+| **Animation Hitches traces** | **4** planned (T1, T2, K1, H1), **1 reserve** (H2), never more than **6**. Each ≤ 45 s; the planned ones are 30, 30, 19 and 26 s. |
+| **Storage** | The four Hitches traces: 105 s × 0.06 GB/s = **~6.3 GB** (with the reserve ~8.1 GB). Power Profiler (6 × 75 s) and App Launch (1) traces: a few MB each on the Mac, stop at 1 GB each by the rule. Console runs cost nothing. The seeds are ~170 MB. |
 | **Ask the user for** | **Before:** restart the phone (then plug it in and unlock it), and set Auto-Lock to Never (a locked phone ends a run quietly: restore it after). **Optional (C7):** Low Power Mode on for one run, off after. **After:** restart the phone. |
 
 ## 0. Before the round (the host, no phone needed)
@@ -49,13 +49,13 @@ Seed on the Mac, copy once, and give **every run its own library** (a turn or a 
 ```sh
 SEED=$(mktemp -d)/probe; I="cargo run -q -p ook-core --example import --"; C=$(cd ../ook && pwd)/corpus
 mk() { local d=$SEED/$1; $I --data-dir $d $2 >/dev/null && sqlite3 $d/library.sqlite3 "INSERT INTO positions (book_id, spine_index, anchor, updated_at) VALUES ((SELECT min(id) FROM books), $3, '$4', 0); pragma wal_checkpoint(TRUNCATE);" >/dev/null && rm -f $d/library.sqlite3-wal $d/library.sqlite3-shm; }
-for d in c1 c2 c3 d1 d2 d3 x1 x2 x3 lp t1 t2 k1 k2 h1 ps1 ps2 ps3 pt1 pt2 pt3 e1 e2 e3 e4 rr1 rr2 rr3 ra1 ra2 ra3 rc1 rc2 rc3 g1 g2 g3 tc1 tc2 tc3 m1 m2 m3 la1 la2 la3 lt; do
+for d in c1 c2 c3 d1 d2 d3 x1 x2 x3 lp t1 t2 k1 k2 h1 ps1 ps2 ps3 pt1 pt2 pt3 e1 e2 e3 e4 rr1 rr2 rr3 rp1 rp2 rp3 ra1 ra2 ra3 rc1 rc2 rc3 g1 g2 g3 tc1 tc2 tc3 m1 m2 m3 la1 la2 la3 lt; do
   mk $d fixtures/pg1661.epub 3 ':0'; done                                     # pg1661 at spine 3's start
 for n in 1 2 3; do mk fi$n $C/pgimg-1342.epub 2 '27/0:0'; mk fw$n $C/idpf-wasteland-otf-obf.epub 0 ':0'; done   # the illustrated plate; the font-embedding book
 du -sh $SEED                                                                   # ~170 MB
 ```
 
-`mk`'s position row is the recipe in `measuring-on-device.md` ("A library that opens on a given chapter"); checked on the Mac at `450515b` (`positions` reads `1|2|27/0:0|0` for `fi1`). The names: `c*` #289 at 1/30 s, 200/s · `d*` 20/s · `x*` the 1/20 s control · `lp` Low Power Mode · `t1`, `t2` the two traces · `k1` the caret trace, `k2` its coordinate check · `h1` 20 turns · `ps*`/`pt*` power, streamed/still · `e1`–`e3` edge taps, `e4` the slide tail · `rr*`, `ra*`, `rc*` rule 13's three plans · `g*`, `fi*`, `fw*` first open on pg1661, the illustrated book and the font-embedding book · `tc*` the ToC · `m*` memory · `la*` cold launches · `lt` the App Launch trace.
+`mk`'s position row is the recipe in `measuring-on-device.md` ("A library that opens on a given chapter"); checked on the Mac at `450515b` (`positions` reads `1|2|27/0:0|0` for `fi1`). The names: `c*` #289 at 1/30 s, 200/s · `d*` 20/s · `x*` the 1/20 s control · `lp` Low Power Mode · `t1`, `t2` the two traces · `k1` the caret trace, `k2` its coordinate check · `h1` 20 turns · `ps*`/`pt*` power, streamed/still · `e1`–`e3` edge taps, `e4` the slide tail · `rr*`, `rp*`, `ra*`, `rc*` rule 13's four plans · `g*`, `fi*`, `fw*` first open on pg1661, the illustrated book and the font-embedding book · `tc*` the ToC · `m*` memory · `la*` cold launches · `lt` the App Launch trace.
 
 ## 1. Helpers (paste once; zsh)
 
@@ -107,12 +107,12 @@ Run in this order: the console blocks first (they cost nothing, and a broken pro
 | **C4–C6** | **the control** `OOK_PROBE_DRAIN_MS=50` (1/20 s) at 200/s | 3 × 0.8 | 0 | record |
 | **C7** | **Low Power Mode (60 Hz)**, one run at 200/s. Ask first. If declined: "not measured" | 0.8 + 2 the user | 0 | record |
 | **L1** | **Cold launch**, 3 in-process launches (§3.4) | 3 × 0.4 | 0 | < 1 s; 0 keychain calls; 0 `ook-chat` threads |
-| **R** | **Rule 13**, plans A, B, C × 3 (§3.5): rest on the library, a still page, the panel, its listbox, Settings, Settings › AI, the chat idle, a selection | 3 × (2.2 + 1 + 0.6) | 0 | 0 / 0 on every row |
+| **R** | **Rule 13**, plans A1, A2, B, C × 3 (§3.5): rest on the library, a still page, the panel, its listbox, Settings, Settings › AI, the chat idle, a selection | 3 × (1.8 + 1 + 1 + 0.6) | 0 | 0 / 0 on every row |
 | **F** | **The whole first open** on a plain, an illustrated and a font-embedding book, 3 launches each (§3.6) | 9 × 0.4 | 0 | < 300 ms |
 | **E2** | **Edge tap**, 3 launches × 2 taps (§3.6); it also gives R3 | 3 × 0.8 | 0 | 516.7 ms |
 | **T1** | **Hitches trace, 200/s** (`t1`), 30 s | ~4 | **1.8 GB** | `gate 30` |
 | **T2** | **Hitches trace, 20/s** (`t2`), 30 s | ~4 | **1.8 GB** | `gate 30` |
-| **K1** | **Hitches trace, the caret window** (`k1`), 18 s | ~4 | **1.1 GB** | `gate 18` |
+| **K1** | **Hitches trace, the caret window** (`k1`), 19 s | ~4 | **1.1 GB** | `gate 19` |
 | **H1** | **Hitches trace, 20 edge-tap turns** (`h1`), 26 s | ~4 | **1.6 GB** | `gate 26` |
 | **P1–P3** | **Power Profiler, 60 s of a streamed reply at 200/s** (`ps*`), 3 traces of 75 s | 3 × ~4 | small, ≤ 1 GB | §3.3 |
 | **P4–P6** | **Power Profiler, 60 s on a still page** (`pt*`), 3 traces of 75 s | 3 × ~4 | small, ≤ 1 GB | §3.3 |
@@ -121,7 +121,7 @@ Run in this order: the console blocks first (they cost nothing, and a broken pro
 | **Z** | **Put the phone back** (§5): the walk's books, the clean Debug install, the checks | ~15 | | |
 | *H2* | *reserve Hitches trace, 30 s (the control or the 60 Hz run as a trace): only if a planned trace failed to save, and only while the count (≤ 6) and the gate allow* | | 1.8 GB | `gate 30` |
 
-**Hitches traces: 4 planned + 1 reserve = at most 5 of the 6.** Sum of the phone time: 33 min of console and set-up rows, 45 min of traces, 15 min to put it back: about 1 h 35.
+**Hitches traces: 4 planned + 1 reserve = at most 5 of the 6.** Sum of the phone time: 34 min of console and set-up rows, 45 min of traces, 15 min to put it back: about 1 h 35.
 
 ## 3. The plans
 
@@ -159,8 +159,8 @@ gate 30 && rec t1 'Animation Hitches' 30 t1 "$PLAN" OOK_PROBE_CHAT=long,200,20 &
 gate 30 && rec t2 'Animation Hitches' 30 t2 "$PLAN" OOK_PROBE_CHAT=long,20,20  && cost
 # K0 (no storage, once, before K1): the composer's frame on the phone. Ask AI with no selection, then a@ (it turns Rune's a11y host on for the rest of that process: it is its own run)
 run k2 20 k2 't@1500,101,237;t@6000,368,69;a@9500' OOK_PROBE_CHAT=md,20; grep 'id=input' out/k2.txt     # frame=x,y,w,h of the composer; tap its centre in K1
-# K1: the caret window: the composer focused, the keyboard up, 10 s. 18 s ≈ 1.1 GB. (160, 752) is inside the composer on a 390 × 844 pt phone (the simulator's 874 pt screen read frame=24,771,283,22; the phone's is ~30 pt higher); use K0's centre if it differs
-gate 18 && rec k1 'Animation Hitches' 18 k1 't@1500,101,237;t@4500,368,69;t@6500,160,752' OOK_PROBE_CHAT=md,20 && cost
+# K1: the caret window: the composer focused, the keyboard up, 10 s. 19 s ≈ 1.1 GB. (160, 752) is inside the composer on a 390 × 844 pt phone (the simulator's 874 pt screen read frame=24,771,283,22; the phone's is ~30 pt higher); use K0's centre if it differs
+gate 19 && rec k1 'Animation Hitches' 19 k1 't@1500,101,237;t@5000,368,69;t@7000,160,752' OOK_PROBE_CHAT=md,20 && cost
 # H1: 20 edge-tap turns 1 s apart: the hitches against #147's reading, and the 20 taps' presents (#241). 26 s ≈ 1.6 GB
 H='t@1500,101,237'; for i in $(seq 1 20); do H="$H;t@$((2500 + i*1000)),375,422"; done
 gate 26 && rec h1 'Animation Hitches' 26 h1 "$H" && cost
@@ -201,27 +201,24 @@ grep -h 'process-start\|app-entered\|first-view\|ook-chat\|REFUSED' out/la?.txt
 `q@ms,dur` counts main-thread run-loop wakeups in the window and prints their times: 0 is 0 frames and 0 passes. Start each window **at its input** and give it **16 s** (the post-idle reclaim burst comes ~10.3–10.6 s after the first input: once is a pass, a repeat is a bug). Never put an `m@`, a tap or any other step inside a window.
 
 ```sh
-# Plan A: still page → panel → Font listbox → Close (the library) → Settings → Settings › AI, one window each (103 s of plan)
-RA='t@1500,101,237;q@1500,16000;t@19000,288,69;q@19000,16000;t@36000,247,157;q@36000,16000;t@53000,22,69;q@53000,16000;t@70000,353,69;q@70000,16000;t@87000,121,158;q@87000,16000'
-for n in 1 2 3; do run rr$n 125 rr$n "$RA"; done
-# Plan B: a selection with its menu up, then the menu dismissed and the selection kept
-RB='t@1500,101,237;H@4000,180,287,250,470,700,600;q@4000,16000;x@21000;q@21000,16000'
-for n in 1 2 3; do run ra$n 50 ra$n "$RB"; done
-# Plan C: the chat panel open and empty, the composer unfocused (Ask AI with no selection)
-RC='t@1500,101,237;t@6000,368,69;q@6000,16000'
-for n in 1 2 3; do run rc$n 30 rc$n "$RC" OOK_PROBE_CHAT=md,20; done
-grep -h 'runloop' out/rr?.txt out/ra?.txt out/rc?.txt | cut -c1-140
+# Plan A1: still page → Close (the library) → the gear (Settings) → Settings › AI, one window each (87 s of plan). Nothing is open when Close is tapped
+RA='t@1500,101,237;q@1500,16000;t@19000,22,69;q@19000,16000;t@36000,353,69;q@36000,16000;t@53000,121,158;q@53000,16000'
+for n in 1 2 3; do run rr$n 100 rr$n "$RA"; done
+# Plan A2: the reading settings panel, then its Font listbox (the picker's tap opens the listbox; nothing is closed after)
+RP='t@1500,101,237;t@6000,288,69;q@6000,16000;t@23000,247,157;q@23000,16000'
+for n in 1 2 3; do run rp$n 50 rp$n "$RP"; done
+grep -h 'runloop' out/rr?.txt out/rp?.txt out/ra?.txt out/rc?.txt | cut -c1-140
 ```
 
 | Row | Window | Budget |
 |---|---|---|
-| R1 the library (after Close) | plan A, from Close | 0 / 0 |
-| R2 a still page | plan A, from the cover tap | 0 / 0 |
+| R1 the library (after Close) | plan A1, from Close | 0 / 0 |
+| R2 a still page | plan A1, from the cover tap | 0 / 0 |
 | R3 after an edge tap's turn | E2's second window (§3.6), from the second tap | 0 / 0 |
-| R4 the reading settings panel | plan A, from "Aa" | 0 / 0 |
-| R5 its Font listbox | plan A, from the picker | 0 / 0 |
-| R6 Settings | plan A, from the gear | 0 / 0 |
-| R7 Settings › AI | plan A, from the AI row | 0 / 0 |
+| R4 the reading settings panel | plan A2, from "Aa" | 0 / 0 |
+| R5 its Font listbox | plan A2, from the picker | 0 / 0 |
+| R6 Settings | plan A1, from the gear | 0 / 0 |
+| R7 Settings › AI | plan A1, from the AI row | 0 / 0 |
 | R8 the chat panel idle | plan C | 0 / 0 |
 | R9 a selection shown; kept after the menu is dismissed | plan B, both windows | 0 / 0 (one reclaim burst ~10 s after is noted, not a fail) |
 
