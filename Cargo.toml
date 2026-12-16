@@ -33,15 +33,19 @@ rune = { git = "https://github.com/anomalyco/rune", rev = "47afa678d439ccdc3161f
     # Every window exposes its elements to NSAccessibility / UIAccessibility.
     "accessibility",
     # Apple's own Metal backend, and wgpu's Metal fallback: iOS draws with wgpu unless it picks
-    # Metal, and a build without the fallback would drop wgpu-hal's Metal.
+    # Metal, and a build without the fallback would drop wgpu-hal's Metal. (`cpu-boot` is off
+    # too: it is also macOS's fallback with no Metal device, so a VM or runner without Metal
+    # can't open a window.)
     "metal-backend",
     "metal-wgsl-compiler",
     "wgpu-metal-fallback",
     # The Inter UI font, which Rune falls back to: Ook registers none for the chrome.
     "embedded-fonts",
-    # Book images: EPUB's core raster types (JPEG, PNG, GIF, WebP) and SVG (covers and inline
-    # drawings, `covers.rs`/`ook-layout`); `svg-raster` is for an SVG page wrapping a bitmap, the
-    # usual way a cover is stored. `icc` keeps tagged images' colour as it was.
+    # Book images and covers are decoded by `ook-layout` (`image` + `resvg`) and reach Rune as
+    # `Pixels::from_rgba`; the chat's Markdown draws an image as its alt text and fetches none.
+    # So no Rune call decodes them. These are what Rune's own text and icons still use, kept so
+    # nothing visible changes: `png` is colour-emoji bitmaps (`rune-text`), `svg` colour SVG icons.
+    # `jpeg`, `gif`, `webp`, `svg-raster` and `icc` are probably unused too: #309 checks them.
     "jpeg",
     "png",
     "gif",
