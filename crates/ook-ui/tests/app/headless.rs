@@ -260,12 +260,18 @@ fn at_spine(spine: usize) -> Runtime<ook_ui::State> {
     })
 }
 
-/// Turns forward to the current chapter's last page, one settled key press at a time.
+/// Turns forward to the current chapter's last page, one key press at a time, each press's
+/// layouts and rasters settled but not its slide: the slides add up and settle once at the end.
 fn to_last_page(rt: &mut Runtime<ook_ui::State>) {
     let count = rt.state.book().expect("a book").pages().len();
     for _ in 1..count {
-        press(rt, Key::Right, false);
+        rt.key(KeyEvent {
+            key: Key::Right,
+            mods: Mods::default(),
+        });
+        testing::settle_workers(rt);
     }
+    settle(rt);
     assert_eq!(rt.state.book().unwrap().current(), count - 1);
 }
 
