@@ -33,7 +33,9 @@ fn says_opening(rt: &Rt) -> bool {
 /// transparent pixels read as black.)
 fn ink(rt: &mut Rt) -> Option<(u8, [usize; 4])> {
     let ([_, top, _, height], _) = rt.presented("chrome").expect("the chrome shows while loading");
-    let below = ((top + height) * 3.0).ceil() as usize;
+    // Past the chrome group's soft shadow over the page's top margin (#318 §2: 3 pt down, 12 pt
+    // of blur), which the chrome paints over the page (`paint_order`): it isn't the page's.
+    let below = ((top + height + 16.0) * 3.0).ceil() as usize;
     let pixels = rt.capture_subtree_pixels("book").expect("the view draws");
     let (w, h, rgba) = pixels.to_rgba().expect("CPU pixels");
     let (w, h) = (w as usize, h as usize);

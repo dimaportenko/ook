@@ -4,13 +4,17 @@
 //! height. The page stays in view beside and below it, so a change shows as it's made. It's a
 //! **surface** (ADR-0005 rule 1): it takes every press on its area, its scrim takes the presses
 //! beside it (closing it, and nothing else), and while it's open the turn keys turn nothing. It
-//! and the ToC are never open together.
+//! and the ToC are never open together. Its surface is glass (#318 §5): a real blur of the page
+//! under it, opaque paper under Reduce Transparency ([`popover_glass`]).
 //!
-//! It holds the Theme picker, a rune-kit `Select` (Day, Sepia, Night), the Font picker, another
+//! It holds the **shared reading controls** (#318 §6, [`controls`]: the same component as the
+//! Settings screen's Reader theme): the Theme picker (Day, Sepia, Night), the Font picker
 //! (Publisher, Old style, Modern, Sans, Humanist: #205, ook-reader's labels in the UI font), and
 //! the four typography steppers (#204, [`stepper`](crate::stepper)): Font size, Line height,
-//! Margins and Line length. A listbox is a modal of its own over the panel: Escape or a press
-//! outside closes the listbox first, then the panel (`escape_closes_listbox_then_panel`).
+//! Margins and Line length, each a label and a washed capsule of one width, so their ends line
+//! up, and a picker's chevron sits on the axis of a stepper's +. A listbox is a modal of its own
+//! over the panel: Escape or a press outside closes the listbox first, then the panel
+//! (`escape_closes_listbox_then_panel`).
 //!
 //! For a library book, a **This book** group follows (#249, decision 6 on #244, as ook-reader's
 //! drawer): the book's **prompt template** editor ([`prompt_template`](crate::prompt_template)),
@@ -23,15 +27,12 @@
 //! ([`reveal_above_keyboard`]).
 
 use ook_core::{Choice, FontFamily, Theme, Typography};
-use rune::{El, Icon, Key, KeyEvent, TextStyle, Tx, col, row, text};
-use rune_kit::{
-    ControlSize, IconButton, IconButtonVariant, Placement, Popover, Select, SelectAppearance, SelectOption,
-    SelectState, popover,
-};
+use rune::{Color, El, Icon, Key, KeyEvent, TextStyle, Tx, col, el, icon, row, text};
+use rune_kit::{Placement, SelectOption, SelectState, headless, popover};
 
 use crate::prompt_template::{self, Which};
 use crate::stepper::{SETTINGS, stepper};
-use crate::theme::{ink, paper};
+use crate::theme::{FOCUS_RING, ink, popover_glass, roles};
 use crate::{State, choose_theme, choose_typography, turn_delta};
 
 /// The "Aa" button's glyph (fog: decision 2 on #201): a capital A and a small a, drawn as
@@ -42,12 +43,12 @@ static TEXT_STYLE: Icon = Icon {
     body: r#"<path d="M1.5 13L5.25 3L9 13M2.9 9.5H7.6M14.5 8.2V13M14.5 10.4C14.5 9 13.6 8.2 12.4 8.2C11.2 8.2 10.3 9.2 10.3 10.6C10.3 12 11.2 13 12.4 13C13.6 13 14.5 12.1 14.5 10.8" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>"#,
 };
 
-/// The panel's width: it fits an iPhone's in portrait (390 pt), with room either side (fog).
+/// The panel's width (#318 §5): it fits an iPhone's in portrait (390 pt), with room either side.
 pub(crate) const PANEL_WIDTH: f32 = 300.0;
 /// How far the panel sits below its button (the ToC's gap).
 const PANEL_GAP: f32 = 8.0;
-/// The width of a row's label column, so the controls line up.
-const LABEL_WIDTH: f32 = 96.0;
+/// The panel's padding, round its rows.
+const PANEL_PAD: f32 = 16.0;
 
 /// Closes the panel, and its listboxes with it, saving a book template edit that waits first (the
 /// editor goes with the panel, and Rune calls no blur for a field removed while focused). No
@@ -65,14 +66,10 @@ pub(crate) fn close(s: &mut State, tx: &mut Tx) {
 
 /// The "Aa" button, and the panel below it into `layer` while it's open, its list capped to
 /// `max_height` (the page's height less a gap above and below). The pickers' listboxes go into
-/// `layer` after the panel, so they're over it.
-pub(crate) fn settings_el(s: &State, max_height: f32, layer: &mut Vec<El>) -> El {
-    let (theme, kit) = (s.theme(), s.kit());
-    let trigger = IconButton::new(&TEXT_STYLE)
-        .variant(IconButtonVariant::Ghost)
-        .control_size(ControlSize::ExtraLarge)
-        .side(crate::CHROME_BUTTON)
-        .label("Reading settings")
+/// `layer` after the panel, so they're over it. Under Reduce Transparency (`reduced`) the panel
+/// and its listboxes are opaque.
+pub(crate) fn settings_el(s: &State, max_height: f32, reduced: bool, layer: &mut Vec<El>) -> El {
+    let trigger = crate::chrome_button(s, &TEXT_STYLE, "Reading settings")
         .on_press(|s: &mut State, tx: &mut Tx| {
             let open = !s.panel_open;
             close(s, tx);
@@ -85,67 +82,115 @@ pub(crate) fn settings_el(s: &State, max_height: f32, layer: &mut Vec<El>) -> El
             }
             tx.instant();
         })
-        .build(kit)
+        .build(s.kit())
+        .radius(crate::CHROME_BUTTON / 2.0)
         .key("chrome-settings");
-    let mut panel = Popover::new("reading-settings")
-        .trigger(trigger)
+    let mut panel = crate::glass_popover("reading-settings", trigger, PANEL_WIDTH, PANEL_GAP)
         .open(s.panel_open)
         .label("Reading settings")
-        .placement(Placement::BottomEnd)
-        .gutter(PANEL_GAP)
-        .padding(12.0)
-        .width(PANEL_WIDTH)
-        // On the paper, as the chrome is; its border and shadow lift it off the page.
-        .surface_fill(paper(theme))
         // A press outside (the scrim) closes it. Escape is `panel_key`'s, as the ToC's is.
         .on_close_tx(|s: &mut State, tx: &mut Tx| {
             close(s, tx);
         });
     let mut listbox = Vec::new();
     if s.panel_open {
-        panel = panel.child(rows(s, max_height, &mut listbox));
+        panel = panel.child(
+            popover_glass(
+                col()
+                    .key("reading-settings-glass")
+                    // Keyed for tests only: no node of its own to a screen reader.
+                    .role("none")
+                    .w_full()
+                    .max_h(max_height)
+                    .min_h(0.0)
+                    .shrink()
+                    .padding(PANEL_PAD),
+                s.theme(),
+                reduced,
+            )
+            .child(rows(s, max_height - 2.0 * PANEL_PAD, reduced, &mut listbox)),
+        );
     }
-    let panel = panel.build(kit, layer);
+    let panel = panel.build(s.kit(), layer);
     layer.extend(listbox);
     panel
 }
 
 /// The panel's rows, scrolling inside `max_height`: the controls, with the panel's keys.
-fn rows(s: &State, max_height: f32, layer: &mut Vec<El>) -> El {
+fn rows(s: &State, max_height: f32, reduced: bool, layer: &mut Vec<El>) -> El {
     // With focus elsewhere (nothing in the panel has it as it opens), the key layer hears
     // keys before anything else; with focus on a control, the control has them first (Space
     // and Return open the picker) and the rest come here.
-    let mut list = controls(s, "panel", layer);
+    let mut list = controls(s, "panel", ControlWidth::Fixed(AA_CONTROL), reduced, layer);
     if prompt_template::book_has_template(s) {
         list = list.child(prompt_template::group(s, Which::Book));
     }
     let list = list.key_layer(panel_key).on_key(panel_key);
-    popover::fit_scroll(list).max_h(max_height)
+    popover::fit_scroll(list).max_h(max_height.max(0.0))
+}
+
+/// The six controls' capsule (#318 §6): 44 pt high with round ends, the same for the two pickers
+/// and the four steppers, so their leading and trailing edges line up.
+pub(crate) const CAPSULE: f32 = 44.0;
+/// The capsule's width in the Aa panel and a compact Settings row (#318 §6: about 148).
+pub(crate) const AA_CONTROL: f32 = 148.0;
+/// A picker's text inset from its leading end (#318 §6).
+const PICKER_INSET: f32 = 18.0;
+/// A picker's chevron and a stepper's − and + (#318 §6: 18 pt). Each sits in a 44 pt box at its
+/// capsule's end, so its centre is 22 pt in: one axis for the chevron and the +.
+pub(crate) const GLYPH: f32 = 18.0;
+
+/// The pickers' chevron (#318 §6): 18 pt with a 2 pt stroke, drawn in the accent. Our own, as
+/// rune-kit's `Select` draws its own 16 pt in a 20 pt box, muted, with a 6 pt trailing pad.
+static CHEVRON: Icon = Icon {
+    name: "ook-chevron-down",
+    view: 18.0,
+    body: r#"<path d="M4.5 7L9 11.5L13.5 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>"#,
+};
+
+/// How wide the six capsules are: a fixed column (the Aa panel, a compact Settings row), or 45 %
+/// of a Settings row clamped to 150–218 (#318 §6).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum ControlWidth {
+    Fixed(f32),
+    ShareOfRow,
+}
+
+impl ControlWidth {
+    /// Sizes a capsule: every one of the six gets the same, so their ends line up.
+    pub(crate) fn apply(self, el: El) -> El {
+        match self {
+            ControlWidth::Fixed(w) => el.w(w).shrink_by(0.0),
+            ControlWidth::ShareOfRow => el.flex_basis_frac(0.45).min_w(150.0).max_w(218.0).shrink_by(0.0),
+        }
+    }
+}
+
+/// The capsule's wash, its hover and its press (#318 §6, the study's `--wash`): 6, 10 and 14 %
+/// ink, translucent, so on the glass they tint what's under them as they do on the paper.
+pub(crate) fn capsule_washes(theme: Theme) -> [Color; 3] {
+    [0.06, 0.10, 0.14].map(|a| Color { a, ..ink(theme) })
 }
 
 /// The reading settings' controls, one component for the panel and the Settings screen's Reader
-/// theme section (#206): Theme, Font, then the four steppers. `name` keys the column
-/// (`<name>-list`) and the two picker rows (`<name>-theme`, `<name>-font`); the listboxes go into
-/// `layer`.
-pub(crate) fn controls(s: &State, name: &'static str, layer: &mut Vec<El>) -> El {
+/// theme section (#206, #318 §6): Theme, Font, then the four steppers, each a label and a
+/// capsule `width` wide at the row's trailing end. `name` keys the column (`<name>-list`) and the
+/// two picker rows (`<name>-theme`, `<name>-font`); the listboxes go into `layer`, as glass
+/// (opaque under Reduce Transparency, `reduced`).
+pub(crate) fn controls(s: &State, name: &'static str, width: ControlWidth, reduced: bool, layer: &mut Vec<El>) -> El {
+    let theme = s.settings.theme;
     let options = Theme::ALL.iter().map(|t| SelectOption::new(t.slug(), t.label()));
-    let theme_picker = Select::options("theme", options)
-        .current(Some(s.settings.theme.slug()))
-        // The control's name; a screen reader reads the chosen theme as its value.
-        .label("Theme")
-        .appearance(SelectAppearance::Field)
-        .fill()
+    let theme_picker = picker(s, "theme", "Theme", (theme.slug(), theme.label()), width)
+        .options(options)
         .open_state(&s.theme_select, |s: &mut State| &mut s.theme_select)
-        .on_choose(|s: &mut State, slug: &str, tx: &mut Tx| choose_theme(s, Theme::from_slug(slug), tx))
-        .build(s.kit(), layer);
+        .on_choose(|s: &mut State, slug: &str, tx: &mut Tx| choose_theme(s, Theme::from_slug(slug), tx));
+    let theme_picker = with_listbox(s, theme_picker, width, reduced, layer);
     // A font change steps through the typography's path (#204): saved, a new layout key, a
     // restyle, the landing.
+    let font = s.settings.typography.font_family;
     let options = FontFamily::ALL.iter().map(|f| SelectOption::new(f.slug(), f.label()));
-    let font_picker = Select::options("font", options)
-        .current(Some(s.settings.typography.font_family.slug()))
-        .label("Font")
-        .appearance(SelectAppearance::Field)
-        .fill()
+    let font_picker = picker(s, "font", "Font", (font.slug(), font.label()), width)
+        .options(options)
         .open_state(&s.font_select, |s: &mut State| &mut s.font_select)
         .on_choose(|s: &mut State, slug: &str, tx: &mut Tx| {
             let typography = Typography {
@@ -153,20 +198,20 @@ pub(crate) fn controls(s: &State, name: &'static str, layer: &mut Vec<El>) -> El
                 ..s.settings.typography
             };
             choose_typography(s, typography, tx);
-        })
-        .build(s.kit(), layer);
+        });
+    let font_picker = with_listbox(s, font_picker, width, reduced, layer);
     col()
         .key(format!("{name}-list"))
         .w_full()
         .gap(8.0)
-        .child(picker_row(s, format!("{name}-theme"), "Theme", theme_picker))
-        .child(picker_row(s, format!("{name}-font"), "Font", font_picker))
-        .children(SETTINGS.map(|setting| stepper(s, setting, LABEL_WIDTH)))
+        .child(labelled_row(s, format!("{name}-theme"), "Theme", theme_picker))
+        .child(labelled_row(s, format!("{name}-font"), "Font", font_picker))
+        .children(SETTINGS.map(|setting| stepper(s, setting, width)))
 }
 
-/// A picker's row: its label, hidden from a screen reader (the picker carries the name), and the
-/// picker.
-fn picker_row(s: &State, key: String, label: &'static str, picker: El) -> El {
+/// A row of the six: its label, hidden from a screen reader (the control carries the name), then
+/// the control at the trailing end.
+pub(crate) fn labelled_row(s: &State, key: String, label: &'static str, control: El) -> El {
     row()
         .key(key)
         .w_full()
@@ -177,9 +222,133 @@ fn picker_row(s: &State, key: String, label: &'static str, picker: El) -> El {
                 .a11y_hidden()
                 .font(TextStyle::new(15.0, 400.0))
                 .color(ink(s.theme()))
-                .w(LABEL_WIDTH),
+                .truncate()
+                .grow(1.0)
+                .shrink(),
         )
-        .child(picker)
+        .child(control)
+}
+
+/// A picker (#318 §6): Rune's headless select (the native listbox's roles, keys, focus and
+/// dismissal) on our own capsule, so the whole pill is one target and one accessibility element
+/// (a combobox, its value the choice: `(id, label)` of `current`) and its chevron is only drawn:
+/// 18 pt in the accent, centred in the last 44 pt, the text 18 pt in from the leading end.
+fn picker(
+    s: &State,
+    key: &'static str,
+    label: &'static str,
+    (id, shown): (&str, &str),
+    width: ControlWidth,
+) -> headless::Select {
+    let theme = s.theme();
+    let r = roles(theme);
+    let [wash, hover, pressed] = capsule_washes(theme);
+    let capsule = width
+        .apply(row())
+        .h(CAPSULE)
+        .radius(CAPSULE / 2.0)
+        .pl(PICKER_INSET)
+        .items_center()
+        .fill(wash)
+        .hover_fill(hover)
+        .press_fill(pressed)
+        .focus_ring(FOCUS_RING.width, FOCUS_RING.offset, r.focus)
+        .child(
+            text(shown.to_owned())
+                .key(format!("{key}-value"))
+                .a11y_hidden()
+                .font(TextStyle::new(15.0, 400.0))
+                .color(r.ink)
+                .truncate()
+                .grow(1.0)
+                .shrink(),
+        )
+        .child(
+            el().key(format!("{key}-chevron"))
+                .size(CAPSULE, CAPSULE)
+                .shrink_by(0.0)
+                .center()
+                .a11y_hidden()
+                .child(icon(&CHEVRON, GLYPH).color(r.accent)),
+        );
+    headless::Select::new(key)
+        .current(Some(id))
+        // The control's name; a screen reader reads the chosen option as its value.
+        .label(label)
+        .placement(Placement::BottomEnd)
+        .gap(4.0)
+        .emit_active_descendant(false)
+        .trigger(capsule)
+}
+
+/// The listbox's tallest before it scrolls: five 44 pt rows (both lists, whole), their gaps and
+/// its padding.
+const LISTBOX_MAX: f32 = 5.0 * CAPSULE + 4.0 * 2.0 + 8.0;
+
+/// Builds a picker, and while it's open its listbox into `layer`: glass over the panel or the
+/// screen under it (a real blur, decision 5 on #318), its capsule's width, rows of 44 pt, the
+/// current option tinted, in the accent ink and checked, the keyboard's option ringed.
+fn with_listbox(s: &State, select: headless::Select, width: ControlWidth, reduced: bool, layer: &mut Vec<El>) -> El {
+    let theme = s.theme();
+    let r = roles(theme);
+    // As wide as its pill: the trigger's laid-out width (read only while open, as rune-kit's
+    // `MenuWidth::apply_listbox` reads it), else the fixed column. A share of the row can't size
+    // it: in the overlay a fraction resolves against the window, not the row.
+    let trigger = format!("{}-trigger", select.key());
+    let measured = select
+        .is_open()
+        .then(|| rune::memo::layout_with(&trigger, |[_, _, w, _]| w.to_bits()))
+        .flatten()
+        .map(f32::from_bits)
+        .filter(|w| w.is_finite() && *w > 0.0);
+    let fallback = match width {
+        ControlWidth::Fixed(w) => w,
+        ControlWidth::ShareOfRow => AA_CONTROL,
+    };
+    let surface = popover_glass(
+        col()
+            .w(measured.unwrap_or(fallback))
+            .max_h(LISTBOX_MAX)
+            .min_h(0.0)
+            .shrink(),
+        theme,
+        reduced,
+    );
+    let [_, hover, _] = capsule_washes(theme);
+    let (ink, accent_ink, current, focus) = (r.ink, r.accent_ink, r.current, r.focus);
+    select
+        .surface(surface)
+        .rows_container(col().key("rows").padding(4.0).gap(2.0).items_stretch())
+        .render_option(move |opt| {
+            let item = row()
+                .h(CAPSULE)
+                .pl(14.0)
+                .pr(10.0)
+                .gap(8.0)
+                .items_center()
+                .radius(18.0)
+                // A wash over the row's own fill, so the current option keeps its tint under it.
+                .hover(hover)
+                // Keyboard focus is a ring inside the row, apart from the current option's tint.
+                .focus_ring(FOCUS_RING.width, -FOCUS_RING.width, focus)
+                .child(
+                    text(opt.label.to_owned())
+                        .a11y_hidden()
+                        .font(TextStyle::new(15.0, if opt.selected { 600.0 } else { 400.0 }))
+                        .color(if opt.selected { accent_ink } else { ink })
+                        .truncate()
+                        .grow(1.0)
+                        .shrink(),
+                )
+                .child(
+                    icon(&rune_kit::glyphs::CHECK_SMALL, 14.0)
+                        .color(accent_ink)
+                        .opacity(if opt.selected { 1.0 } else { 0.0 })
+                        .a11y_hidden(),
+                );
+            if opt.selected { item.fill(current) } else { item }
+        })
+        .build_with(layer, popover::fit_scroll)
 }
 
 /// A key while the panel is open: Escape closes it, and the page-turn keys stay here and turn

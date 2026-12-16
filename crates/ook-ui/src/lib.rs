@@ -561,7 +561,8 @@ type Scene = (&'static str, fn(&mut State));
 /// The scenes `--snap --scene <name>` renders (#21: every screen registers one). The book
 /// scene is the app as it opens, its chrome always shown (#198), and book-toc is it with the ToC
 /// open; book-panel with the reading settings panel open (#203), and book-sepia and book-night
-/// under those themes (in memory: nothing is saved). The library scenes show the library in
+/// (and book-toc-… and book-panel-…) under those themes (in memory: nothing is saved). The library
+/// scenes show the library in
 /// `--data-dir` (a loose book given too isn't opened): library as it is, library-empty with its
 /// list emptied (on screen only).
 const SCENES: &[Scene] = &[
@@ -570,6 +571,23 @@ const SCENES: &[Scene] = &[
     ("book-panel", |s| s.panel_open = true),
     ("book-sepia", |s| adopt_settings(s, theme_only(Theme::Sepia))),
     ("book-night", |s| adopt_settings(s, theme_only(Theme::Night))),
+    // The ToC and the panel's glass in the other two themes (#324).
+    ("book-toc-sepia", |s| {
+        s.toc_open = true;
+        adopt_settings(s, theme_only(Theme::Sepia));
+    }),
+    ("book-toc-night", |s| {
+        s.toc_open = true;
+        adopt_settings(s, theme_only(Theme::Night));
+    }),
+    ("book-panel-sepia", |s| {
+        s.panel_open = true;
+        adopt_settings(s, theme_only(Theme::Sepia));
+    }),
+    ("book-panel-night", |s| {
+        s.panel_open = true;
+        adopt_settings(s, theme_only(Theme::Night));
+    }),
     ("library", library::show),
     ("library-edit", |s| {
         library::show(s);
@@ -1296,6 +1314,12 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     let safe = el()
         .pin(Some(left), Some(top + band + BAR_HEIGHT), Some(right), Some(bottom))
         .clip_soft(0.0)
+        // Under the chrome in paint (not in layout, focus or reading order): the chrome's group
+        // fills its 44 pt band, so a focus ring 3 pt out from a button and the group's soft
+        // shadow reach past the band's bottom, over the page's top margin, and are never cut off
+        // by the page (#318 §3: "no clipped ring"). The overlays (the ToC, Aa, the chat) come
+        // later in the tree and paint over both.
+        .paint_order(-1)
         .on_layout_tx(|s: &mut State, [x, y, width, height], tx| {
             s.page_rect = [x, y, width, height];
             let scale = tx.scale();
@@ -1337,7 +1361,16 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     // the panel's list above it, and `poll` reveals the focused editor in what's left. Read only
     // while the panel is open, so the keyboard re-runs no other view.
     s.keyboard.set(if s.panel_open { cx.keyboard_inset() } else { 0.0 });
-    let chrome = chrome_el(s, book, [left, top + band, right], page_height, &mut layer);
+    let window = cx.window_size().0;
+    let reduced = cx.system_reduced_transparency();
+    let chrome = chrome_el(
+        s,
+        book,
+        [left, top + band, right],
+        (window, page_height),
+        reduced,
+        &mut layer,
+    );
     // The chat panel over everything else (#266).
     chat::panel(s, cx, &mut layer);
     // The chrome first: a screen reader reads it before the page.
@@ -1418,7 +1451,9 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
                     .key("page-label")
                     // The page's document label says it already.
                     .a11y_hidden()
-                    .font(TextStyle::new(12.0, 400.0))
+                    // Quiet, 13 pt, in tabular figures (#318 §5): its width holds as it counts.
+                    .font(TextStyle::new(13.0, 400.0))
+                    .font_features([(*b"tnum", 1)])
                     .color(theme::folio(theme))
                     .absolute(0.0, page.height - LABEL_RISE)
                     .w(page.width)
@@ -1437,10 +1472,46 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
 /// The chrome's height. The page sits below it, so the page is this much shorter than the safe
 /// area below [`top_band`] (#198).
 const BAR_HEIGHT: f32 = 44.0;
-/// A chrome button's side: the kit's `ExtraLarge` square, set so the side slots' widths are known.
-pub(crate) const CHROME_BUTTON: f32 = 36.0;
-/// The gap between the chrome's controls and slots.
-const CHROME_GAP: f32 = 4.0;
+/// A chrome button's side (#318 §3: round icon controls are 44 square), the band's height, so the
+/// group's round ends hold Close and the last button exactly.
+pub(crate) const CHROME_BUTTON: f32 = 44.0;
+/// The gap between the chrome's controls (#318 §3, §5: 8 between related controls, tightened to
+/// 3 on a compact width).
+const CHROME_GAP: f32 = 8.0;
+const CHROME_GAP_COMPACT: f32 = 3.0;
+/// Narrower than this the chrome is compact (the study's `640px`): 3 pt gaps and a 14 pt label.
+const CHROME_COMPACT: f32 = 640.0;
+/// The chrome's group: this share of the band's width, centred, capped (#318 §5).
+const CHROME_SHARE: f32 = 0.94;
+const CHROME_MAX: f32 = 1050.0;
+/// The room the label keeps before Ask AI gives up its words (#318 §5: "truncate the label before
+/// dropping any action; … collapse Ask AI to its labelled icon if needed"). A 390 pt iPhone keeps
+/// the pill with 127 pt for the label; a 320 pt one would leave it 61, so Ask AI goes to its icon
+/// and the label gets 113 (#287: more than ~72).
+const CHROME_LABEL_MIN: f32 = 120.0;
+
+/// A chrome button (Close, Aa, the ToC): rune-kit's ghost icon button, 44 pt square, round.
+pub(crate) fn chrome_button(_s: &State, icon: &'static Icon, label: &str) -> IconButton {
+    IconButton::new(icon)
+        .variant(IconButtonVariant::Ghost)
+        .control_size(ControlSize::ExtraLarge)
+        .side(CHROME_BUTTON)
+        .label(label)
+}
+
+/// A popover of the chrome's (the ToC, Aa), `width` wide, `gap` below its `trigger` at its
+/// trailing end: rune-kit's (its scrim, focus return and fit to the window) with its own surface
+/// cleared, so the child it's given (`theme::popover_glass`) is the surface the reader sees.
+pub(crate) fn glass_popover(key: &str, trigger: El, width: f32, gap: f32) -> Popover {
+    Popover::new(key)
+        .trigger(trigger)
+        .placement(Placement::BottomEnd)
+        .gutter(gap)
+        .padding(0.0)
+        .width(width)
+        .surface_fill(rune::Color::TRANSPARENT)
+        .shadows(Vec::new())
+}
 
 /// AppKit's titlebar height with no toolbar: the band at the top of the macOS window where the
 /// traffic lights sit and from which AppKit drags the window (#78, #80).
@@ -1487,38 +1558,53 @@ pub(crate) fn close_book(s: &mut State, tx: &mut Tx) {
 /// button opens the reading settings panel (#203) and the ToC button the ToC popover (#66), each
 /// into `layer`, below it, its list fitting the page's `page_height` (the page sits right below
 /// the chrome and reaches the safe area's bottom). Opening either closes the other.
-fn chrome_el(s: &State, book: &Book, [left, top, right]: [f32; 3], page_height: f32, layer: &mut Vec<El>) -> El {
+fn chrome_el(
+    s: &State,
+    book: &Book,
+    [left, top, right]: [f32; 3],
+    (window_width, page_height): (f32, f32),
+    reduced: bool,
+    layer: &mut Vec<El>,
+) -> El {
     let (theme, kit) = (s.theme(), s.kit());
     let (stamp, toc_open) = (s.services.build_stamp, s.toc_open);
-    let button = |icon: &'static Icon, label: &str| {
-        IconButton::new(icon)
-            .variant(IconButtonVariant::Ghost)
-            .control_size(ControlSize::ExtraLarge)
-            .side(CHROME_BUTTON)
-            .label(label)
-    };
+    let button = |icon: &'static Icon, label: &str| chrome_button(s, icon, label);
     let close = button(&rune_kit::glyphs::CLOSE, "Close book")
         // Back to the library (#106): the `Book` goes, and its arbiter with it. The panel closes
         // first, saving its book template edit: a pointer can't reach Close past the panel's
         // scrim, but VoiceOver can (#262's review).
         .on_press(close_book)
         .build(kit)
+        .radius(CHROME_BUTTON / 2.0)
         .key("chrome-close");
+    // The group's geometry (#318 §5), from the band's width alone: no text is measured.
+    let band = (window_width - left - right).max(0.0);
+    let compact = band < CHROME_COMPACT;
+    let gap = if compact { CHROME_GAP_COMPACT } else { CHROME_GAP };
+    let group = (band * CHROME_SHARE).min(CHROME_MAX);
+    let has_toc = !book.toc().is_empty();
+    let icons = if has_toc { 2.0 } else { 1.0 };
+    let with_pill = icons * (CHROME_BUTTON + gap) + chat::ASK_AI_PILL;
+    let collapsed = group - CHROME_BUTTON - with_pill - 2.0 * gap < CHROME_LABEL_MIN;
+    let trailing_width = if collapsed {
+        icons * (CHROME_BUTTON + gap) + CHROME_BUTTON
+    } else {
+        with_pill
+    };
     let label = text(book.chapter_label().unwrap_or_default())
         .key("chapter-label")
-        .font(TextStyle::new(15.0, 600.0))
+        .font(TextStyle::new(if compact { 14.0 } else { 15.0 }, 600.0))
         .color(theme::ink(theme))
         .truncate()
-        .grow(1.0)
         .align(Align::Center);
-    // The label sits between two side slots of one width, so it's centred on the bar, not between
-    // the buttons (#283): each is as wide as the wider group, Close alone against the trailing
-    // ones (Aa, ToC, Ask AI), counted from the list built here. The stamp is out of the flow: its
-    // width would move the label.
+    // Two side slots that share the room the label leaves (grow 1 from nothing), each at least its
+    // buttons' width: while the label fits between two slots of the wider one's width it's centred
+    // on the bar exactly (#283); a longer one pushes the slot with less in it down to its buttons
+    // and fills the room between them (#287), and only then is cut short.
     let mut trailing = Vec::new();
     // Trailing, just before the ToC button (decision 2 on #201).
-    trailing.push(panel::settings_el(s, page_height - 2.0 * TOC_GAP, layer));
-    if !book.toc().is_empty() {
+    trailing.push(panel::settings_el(s, page_height - 2.0 * TOC_GAP, reduced, layer));
+    if has_toc {
         let current = book.toc_entry();
         let trigger = button(&TOC_ICON, "Table of contents")
             .on_press(move |s: &mut State, tx: &mut Tx| {
@@ -1537,17 +1623,13 @@ fn chrome_el(s: &State, book: &Book, [left, top, right]: [f32; 3], page_height: 
                 }
             })
             .build(kit)
+            .radius(CHROME_BUTTON / 2.0)
             .key("chrome-toc");
-        let mut popover = Popover::new("toc")
-            .trigger(trigger)
+        // Up to 340 wide, and inside a narrower window with the popover's 8 pt either side.
+        let width = TOC_WIDTH.min(window_width - 2.0 * TOC_GAP);
+        let mut popover = glass_popover("toc", trigger, width, TOC_GAP)
             .open(toc_open)
             .label("Table of contents")
-            .placement(Placement::BottomEnd)
-            .gutter(TOC_GAP)
-            .padding(4.0)
-            .width(TOC_WIDTH)
-            // On the paper, as the chrome is; its border and shadow lift it off the page.
-            .surface_fill(theme::paper(theme))
             // A press outside (the scrim) closes it. Escape doesn't reach this: see `toc_key`.
             .on_close_tx(|s: &mut State, tx: &mut Tx| {
                 s.toc_open = false;
@@ -1557,35 +1639,46 @@ fn chrome_el(s: &State, book: &Book, [left, top, right]: [f32; 3], page_height: 
             // The list's height is capped to the page's, which starts at the bar's bottom: a gap
             // below the bar and one above the page's bottom.
             let max_height = page_height - 2.0 * TOC_GAP;
-            popover = popover.child(toc_list(book.toc(), current, max_height, theme));
+            popover = popover.child(
+                theme::popover_glass(
+                    col()
+                        .key("toc-glass")
+                        .role("none")
+                        .w_full()
+                        .max_h(max_height)
+                        .min_h(0.0)
+                        .shrink()
+                        .padding(4.0),
+                    theme,
+                    reduced,
+                )
+                .child(toc_list(book.toc(), current, max_height - 8.0, theme)),
+            );
         }
         let popover = popover.build(kit, layer);
         trailing.push(popover);
     }
     // Last, trailing (#266, ook-reader's chat button's place).
-    trailing.push(chat::ask_ai_button(s));
-    let side = CHROME_BUTTON * trailing.len() as f32 + CHROME_GAP * (trailing.len() - 1) as f32;
-    // `shrink_by(0.0)` is defensive (no test squeezes a slot): the label's truncation takes any squeeze.
-    let slot = || row().w(side).shrink_by(0.0).h_full().gap(CHROME_GAP).items_center();
-    let mut bar = row()
-        .key("chrome")
-        .role("toolbar")
-        // Below the macOS traffic lights: Close sat under the red one (#121's review).
-        .pin(Some(left), Some(top), Some(right), None)
-        .h(BAR_HEIGHT)
-        .px(4.0)
-        .gap(CHROME_GAP)
-        .items_center()
-        .fill(theme::paper(theme))
-        // Rune passes a press through an element without a handler to the page under it.
-        .on_background_press(|_: &mut State| {})
-        .child(slot().child(close))
-        .child(label);
+    trailing.push(chat::ask_ai_button(s, collapsed, compact));
+    // `grow` shares the room from nothing (a flex basis of 0), and a slot never gets narrower than
+    // its buttons (its automatic minimum).
+    let slot = || row().grow(1.0).shrink_by(0.0).h_full().gap(gap).items_center();
+    // The group (#318 §5): the flat composite of glass (decision 5: the band is over paper alone,
+    // so no blur runs in a page-turn frame), its ends round on Close and the last button.
+    let mut group = theme::glass(
+        row().w(group).h_full().radius(BAR_HEIGHT / 2.0).gap(gap).items_center(),
+        theme,
+        theme::Layer::Control,
+        theme::Backdrop::Uniform,
+        reduced,
+    )
+    .child(slot().child(close))
+    .child(label);
     if let Some(stamp) = stamp {
-        // Pinned across the label's own span, along the bottom, inside the buttons' band: out of
-        // the row's flow, so its width moves nothing, and clear of every button.
-        let inset = side + CHROME_GAP + 4.0;
-        bar = bar.child(
+        // Pinned across the label's room, along the bottom: out of the row's flow, so its width
+        // moves nothing, and clear of every button.
+        let (lead, trail) = (CHROME_BUTTON + gap + 4.0, trailing_width + gap + 4.0);
+        group = group.child(
             text(stamp)
                 .key("build-stamp")
                 // A dev build's commit is for the eye, not the header's reading (#220's audit).
@@ -1594,20 +1687,43 @@ fn chrome_el(s: &State, book: &Book, [left, top, right]: [f32; 3], page_height: 
                 .color(theme::folio(theme))
                 .align(Align::Center)
                 .truncate()
-                .pin(Some(inset), None, Some(inset), Some(CHROME_GAP)),
+                .pin(Some(lead), None, Some(trail), Some(2.0)),
         );
     }
-    bar.child(slot().justify_end().children(trailing))
+    let group = group.child(slot().justify_end().children(trailing));
+    row()
+        .key("chrome")
+        .role("toolbar")
+        // Below the macOS traffic lights: Close sat under the red one (#121's review).
+        .pin(Some(left), Some(top), Some(right), None)
+        .h(BAR_HEIGHT)
+        .justify_center()
+        .items_center()
+        .fill(theme::paper(theme))
+        // The whole band takes presses, the paper beside the group and the glass between its
+        // controls too (#318 §5, ADR-0005 rule 1): it's above the page, not over it (#198), so a
+        // press on it never reaches the page's handlers
+        // (`presses_in_the_chrome_s_gaps_turn_and_open_nothing`).
+        .child(group)
 }
 
 /// How far the ToC sits below its button, and above the bottom of the page.
 const TOC_GAP: f32 = 8.0;
-/// The ToC's width: it fits an iPhone's in portrait (390 pt), with room either side.
+/// The ToC's width (#318 §5: up to 340).
 const TOC_WIDTH: f32 = 340.0;
 /// A ToC row's least height: a comfortable touch target (Apple's 44 pt).
 const TOC_ROW: f32 = 44.0;
-/// How far each level of the ToC is indented.
+/// A ToC row's leading inset, and how far each level of the ToC is indented past it (#318 §5).
+const TOC_LEAD: f32 = 12.0;
 const TOC_INDENT: f32 = 16.0;
+/// The deepest level indented: deeper entries line up with it, so a deep ToC keeps its text in a
+/// 340 pt popover (#318 §5: "cap indentation before it obscures text").
+const TOC_DEPTH_CAP: usize = 4;
+
+/// A ToC row's leading inset at `depth`: 12, and 16 more a level, to [`TOC_DEPTH_CAP`].
+fn toc_inset(depth: usize) -> f32 {
+    TOC_LEAD + TOC_INDENT * depth.min(TOC_DEPTH_CAP) as f32
+}
 
 /// The key of ToC entry `i`'s row.
 fn entry_key(i: usize) -> String {
@@ -1628,11 +1744,12 @@ fn toc_list(entries: &[TocEntry], current: Option<usize>, max_height: f32, theme
             .w_full()
             .min_h(TOC_ROW)
             .items_center()
-            .pl(12.0 + TOC_INDENT * entry.depth as f32)
+            .pl(toc_inset(entry.depth))
             .pr(12.0)
             .py(6.0)
-            .radius(6.0)
-            .hover(theme::toc_hover(theme))
+            .radius(18.0)
+            // A wash over the row (6 % ink, translucent): the current row keeps its tint under it.
+            .hover(panel::capsule_washes(theme)[0])
             .on_press(move |s: &mut State, tx: &mut Tx| {
                 s.toc_open = false;
                 tx.instant();
@@ -1642,9 +1759,16 @@ fn toc_list(entries: &[TocEntry], current: Option<usize>, max_height: f32, theme
             })
             .child(
                 text(entry.label.clone())
+                    .key(format!("toc-{i}-label"))
                     .a11y_hidden()
                     .font(TextStyle::new(15.0, if Some(i) == current { 600.0 } else { 400.0 }))
-                    .color(theme::ink(theme))
+                    // The current entry in the accent's ink on its tint (#318 §2, §5): weight,
+                    // tint and colour, apart from the hover's plain wash.
+                    .color(if Some(i) == current {
+                        theme::accent_ink(theme)
+                    } else {
+                        theme::ink(theme)
+                    })
                     .wrap()
                     .shrink(),
             );
@@ -1931,6 +2055,14 @@ mod stamp_rules;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A deep ToC's indent stops at its fourth level (#318 §5: "cap indentation before it
+    /// obscures text"), 76 pt in of a 340 pt popover; the levels the fixtures have (0 and 1) are
+    /// measured on screen in `chrome_and_controls::toc_rows_…`.
+    #[test]
+    fn a_deep_tocs_indent_is_capped() {
+        assert_eq!([0, 1, 4, 5, 9].map(toc_inset), [12.0, 28.0, 76.0, 76.0, 76.0]);
+    }
 
     /// "Opening…" is announced to a screen reader once, when it comes up (not before 300 ms, not
     /// again while the wait goes on). Rune's headless runtime has no reader for announcements, so

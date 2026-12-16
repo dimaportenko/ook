@@ -16,7 +16,7 @@ use std::sync::LazyLock;
 
 use ook_core::Theme;
 use rune::{BackdropBlur, Color, El, Shadow};
-use rune_kit::{FocusRingMetrics, Kit, PaletteFocus, PaletteSeed};
+use rune_kit::{FocusRingMetrics, Kit, PaletteFocus, PaletteSeed, PopoverMetrics};
 
 /// An sRGB colour, opaque.
 fn rgb([r, g, b]: [u8; 3]) -> Color {
@@ -249,12 +249,14 @@ pub(crate) enum Backdrop {
     Uniform,
 }
 
-/// Whether glass is a modal (a dialog) or a control: under Reduce Transparency a modal turns to
-/// paper and a control to an opaque wash. (The popovers' glass, a surface between the two, comes
-/// with #324.)
+/// Whether glass is a modal (a dialog), a popover (the ToC, Aa, a listbox) or a control: under
+/// Reduce Transparency a modal and a popover turn to paper and a control to an opaque wash. A
+/// popover takes §2's own thin tint (a modal the paper at 84 %): its text is the ink, which holds
+/// on that tint over a blurred page (`toc_rows_…_hold_contrast` measures the composites).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Layer {
     Modal,
+    Popover,
     Control,
 }
 
@@ -272,8 +274,8 @@ pub(crate) fn glass(el: El, theme: Theme, layer: Layer, backdrop: Backdrop, redu
     let g = &roles(theme).glass;
     let look = match (reduced, layer) {
         (false, Layer::Modal) => &g.modal,
-        (false, Layer::Control) => &g.clear,
-        (true, Layer::Modal) => &g.solid_surface,
+        (false, Layer::Popover | Layer::Control) => &g.clear,
+        (true, Layer::Modal | Layer::Popover) => &g.solid_surface,
         (true, Layer::Control) => &g.solid_control,
     };
     let el = if backdrop == Backdrop::Changing && !reduced {
@@ -342,7 +344,8 @@ pub(crate) fn toc_current(theme: Theme) -> Color {
     roles(theme).current
 }
 
-/// A ToC row under the pointer ([`Roles::hover`]), distinct from the current entry's tint.
+/// A Settings section row under the pointer, and the current one's fill ([`Roles::hover`]). (The
+/// ToC's rows take a translucent wash over their own fill, `panel::capsule_washes`.)
 pub(crate) fn toc_hover(theme: Theme) -> Color {
     roles(theme).hover
 }
@@ -374,7 +377,33 @@ pub(crate) fn kit(theme: Theme) -> Kit {
         PaletteFocus::Accent,
     );
     kit.metrics.focus_ring = Some(FOCUS_RING);
+    // The ToC and Aa are rune-kit popovers whose surface is our glass, a child of their own
+    // (`popover_glass`): the kit's own border would draw a second, squarer edge round it.
+    kit.metrics.popover = Some(PopoverMetrics {
+        border_width: 0.0,
+        ..PopoverMetrics::kit(&kit)
+    });
     kit
+}
+
+/// A popover's own surface (the ToC, Aa): the glass, its radius, real blur (the page under it
+/// changes, decision 5 on #318), and opaque paper under Reduce Transparency.
+pub(crate) fn popover_glass(el: El, theme: Theme, reduced: bool) -> El {
+    glass(
+        el.radius(POPOVER_RADIUS),
+        theme,
+        Layer::Popover,
+        Backdrop::Changing,
+        reduced,
+    )
+}
+
+/// The ToC's and Aa's corners (#318 §5: Aa's surface is rounded 20–26 pt; the ToC matches it).
+pub(crate) const POPOVER_RADIUS: f32 = 22.0;
+
+/// Text on an accent tint: the ToC's current entry, Ask AI's words ([`Roles::accent_ink`]).
+pub(crate) fn accent_ink(theme: Theme) -> Color {
+    roles(theme).accent_ink
 }
 
 #[cfg(test)]

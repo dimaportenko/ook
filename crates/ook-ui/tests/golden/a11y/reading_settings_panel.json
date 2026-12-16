@@ -15,9 +15,6 @@
       ],
       "children": [
         {
-          "actions": [
-            "click"
-          ],
           "bounds": [
             0.0,
             28.0,
@@ -31,10 +28,10 @@
                 "focus"
               ],
               "bounds": [
-                4.0,
-                32.0,
-                36.0,
-                36.0
+                24.0,
+                28.0,
+                44.0,
+                44.0
               ],
               "key": "chrome-close",
               "name": "Close book",
@@ -42,9 +39,9 @@
             },
             {
               "bounds": [
-                124.0,
+                346.8,
                 40.6,
-                552.0,
+                106.4,
                 18.8
               ],
               "key": "chapter-label",
@@ -53,10 +50,10 @@
             },
             {
               "bounds": [
-                680.0,
-                32.0,
-                36.0,
-                36.0
+                576.0,
+                28.0,
+                44.0,
+                44.0
               ],
               "children": [
                 {
@@ -66,10 +63,10 @@
                     "collapse"
                   ],
                   "bounds": [
-                    680.0,
-                    32.0,
-                    36.0,
-                    36.0
+                    576.0,
+                    28.0,
+                    44.0,
+                    44.0
                   ],
                   "key": "chrome-settings",
                   "name": "Reading settings",
@@ -85,10 +82,10 @@
             },
             {
               "bounds": [
-                720.0,
-                32.0,
-                36.0,
-                36.0
+                628.0,
+                28.0,
+                44.0,
+                44.0
               ],
               "children": [
                 {
@@ -98,10 +95,10 @@
                     "expand"
                   ],
                   "bounds": [
-                    720.0,
-                    32.0,
-                    36.0,
-                    36.0
+                    628.0,
+                    28.0,
+                    44.0,
+                    44.0
                   ],
                   "key": "chrome-toc",
                   "name": "Table of contents",
@@ -120,10 +117,10 @@
                 "focus"
               ],
               "bounds": [
-                760.0,
-                32.0,
-                36.0,
-                36.0
+                680.0,
+                28.0,
+                96.0,
+                44.0
               ],
               "key": "chrome-ask-ai",
               "name": "Ask AI",
@@ -154,18 +151,18 @@
         },
         {
           "bounds": [
-            416.0,
-            76.0,
+            320.0,
+            80.0,
             300.0,
-            515.0
+            512.0
           ],
           "children": [
             {
               "bounds": [
-                416.0,
-                76.0,
+                320.0,
+                80.0,
                 300.0,
-                515.0
+                512.0
               ],
               "children": [
                 {
@@ -175,10 +172,10 @@
                     "set-scroll-offset"
                   ],
                   "bounds": [
-                    428.0,
-                    88.0,
-                    276.0,
-                    491.0
+                    336.0,
+                    96.0,
+                    268.0,
+                    480.0
                   ],
                   "children": [
                     {
@@ -186,10 +183,10 @@
                         "scroll-into-view"
                       ],
                       "bounds": [
-                        428.0,
-                        88.0,
-                        276.0,
-                        570.3
+                        336.0,
+                        96.0,
+                        268.0,
+                        634.3
                       ],
                       "children": [
                         {
@@ -197,10 +194,10 @@
                             "scroll-into-view"
                           ],
                           "bounds": [
-                            428.0,
-                            88.0,
-                            276.0,
-                            28.0
+                            336.0,
+                            96.0,
+                            268.0,
+                            44.0
                           ],
                           "children": [
                             {
@@ -211,10 +208,10 @@
                                 "scroll-into-view"
                               ],
                               "bounds": [
-                                536.0,
-                                88.0,
-                                168.0,
-                                28.0
+                                456.0,
+                                96.0,
+                                148.0,
+                                44.0
                               ],
                               "hasPopup": "listbox",
                               "key": "theme-trigger",
@@ -234,10 +231,10 @@
                             "scroll-into-view"
                           ],
                           "bounds": [
-                            428.0,
-                            124.0,
-                            276.0,
-                            28.0
+                            336.0,
+                            148.0,
+                            268.0,
+                            44.0
                           ],
                           "children": [
                             {
@@ -248,10 +245,10 @@
                                 "scroll-into-view"
                               ],
                               "bounds": [
-                                536.0,
-                                124.0,
-                                168.0,
-                                28.0
+                                456.0,
+                                148.0,
+                                148.0,
+                                44.0
                               ],
                               "hasPopup": "listbox",
                               "key": "font-trigger",
@@ -271,10 +268,10 @@
                             "scroll-into-view"
                           ],
                           "bounds": [
-                            428.0,
-                            160.0,
-                            276.0,
-                            36.0
+                            336.0,
+                            200.0,
+                            268.0,
+                            44.0
                           ],
                           "children": [
                             {
@@ -282,10 +279,10 @@
                                 "scroll-into-view"
                               ],
                               "bounds": [
-                                528.0,
-                                160.0,
-                                36.0,
-                                36.0
+                                456.0,
+                                200.0,
+                                44.0,
+                                44.0
                               ],
                               "key": "font-size-down",
                               "name": "Decrease font size",
@@ -299,9 +296,9 @@
                                 "scroll-into-view"
                               ],
                               "bounds": [
-                                568.0,
-                                168.6,
-                                96.0,
+                                500.0,
+                                212.6,
+                                60.0,
                                 18.8
                               ],
                               "key": "font-size-value",
@@ -315,10 +312,10 @@
                                 "scroll-into-view"
                               ],
                               "bounds": [
-                                668.0,
-                                160.0,
-                                36.0,
-                                36.0
+                                560.0,
+                                200.0,
+                                44.0,
+                                44.0
                               ],
                               "key": "font-size-up",
                               "name": "Increase font size",
@@ -334,10 +331,10 @@
                             "scroll-into-view"
                           ],
                           "bounds": [
-                            428.0,
-                            204.0,
-                            276.0,
-                            36.0
+                            336.0,
+                            252.0,
+                            268.0,
+                            44.0
                           ],
                           "children": [
                             {
@@ -347,10 +344,10 @@
                                 "scroll-into-view"
                               ],
                               "bounds": [
-                                528.0,
-                                204.0,
-                                36.0,
-                                36.0
+                                456.0,
+                                252.0,
+                                44.0,
+                                44.0
                               ],
                               "key": "line-height-down",
                               "name": "Decrease line height",
@@ -361,9 +358,9 @@
                                 "scroll-into-view"
                               ],
                               "bounds": [
-                                568.0,
-                                212.6,
-                                96.0,
+                                500.0,
+                                264.6,
+                                60.0,
                                 18.8
                               ],
                               "key": "line-height-value",
@@ -377,10 +374,10 @@
                                 "scroll-into-view"
                               ],
                               "bounds": [
-                                668.0,
-                                204.0,
-                                36.0,
-                                36.0
+                                560.0,
+                                252.0,
+                                44.0,
+                                44.0
                               ],
                               "key": "line-height-up",
                               "name": "Increase line height",
@@ -396,10 +393,10 @@
                             "scroll-into-view"
                           ],
                           "bounds": [
-                            428.0,
-                            248.0,
-                            276.0,
-                            36.0
+                            336.0,
+                            304.0,
+                            268.0,
+                            44.0
                           ],
                           "children": [
                             {
@@ -409,10 +406,10 @@
                                 "scroll-into-view"
                               ],
                               "bounds": [
-                                528.0,
-                                248.0,
-                                36.0,
-                                36.0
+                                456.0,
+                                304.0,
+                                44.0,
+                                44.0
                               ],
                               "key": "margins-down",
                               "name": "Decrease margins",
@@ -423,9 +420,9 @@
                                 "scroll-into-view"
                               ],
                               "bounds": [
-                                568.0,
-                                256.6,
-                                96.0,
+                                500.0,
+                                316.6,
+                                60.0,
                                 18.8
                               ],
                               "key": "margins-value",
@@ -439,10 +436,10 @@
                                 "scroll-into-view"
                               ],
                               "bounds": [
-                                668.0,
-                                248.0,
-                                36.0,
-                                36.0
+                                560.0,
+                                304.0,
+                                44.0,
+                                44.0
                               ],
                               "key": "margins-up",
                               "name": "Increase margins",
@@ -458,10 +455,10 @@
                             "scroll-into-view"
                           ],
                           "bounds": [
-                            428.0,
-                            292.0,
-                            276.0,
-                            36.0
+                            336.0,
+                            356.0,
+                            268.0,
+                            44.0
                           ],
                           "children": [
                             {
@@ -471,10 +468,10 @@
                                 "scroll-into-view"
                               ],
                               "bounds": [
-                                528.0,
-                                292.0,
-                                36.0,
-                                36.0
+                                456.0,
+                                356.0,
+                                44.0,
+                                44.0
                               ],
                               "key": "line-length-down",
                               "name": "Decrease line length",
@@ -485,9 +482,9 @@
                                 "scroll-into-view"
                               ],
                               "bounds": [
-                                568.0,
-                                300.6,
-                                96.0,
+                                500.0,
+                                368.6,
+                                60.0,
                                 18.8
                               ],
                               "key": "line-length-value",
@@ -501,10 +498,10 @@
                                 "scroll-into-view"
                               ],
                               "bounds": [
-                                668.0,
-                                292.0,
-                                36.0,
-                                36.0
+                                560.0,
+                                356.0,
+                                44.0,
+                                44.0
                               ],
                               "key": "line-length-up",
                               "name": "Increase line length",
@@ -520,9 +517,9 @@
                             "scroll-into-view"
                           ],
                           "bounds": [
-                            428.0,
                             336.0,
-                            276.0,
+                            408.0,
+                            268.0,
                             322.3
                           ],
                           "children": [
@@ -531,9 +528,9 @@
                                 "scroll-into-view"
                               ],
                               "bounds": [
-                                428.0,
                                 336.0,
-                                276.0,
+                                408.0,
+                                268.0,
                                 29.3
                               ],
                               "key": "book-template-heading",
@@ -546,9 +543,9 @@
                                 "scroll-into-view"
                               ],
                               "bounds": [
-                                428.0,
-                                373.3,
-                                276.0,
+                                336.0,
+                                445.3,
+                                268.0,
                                 28.0
                               ],
                               "children": [
@@ -557,9 +554,9 @@
                                     "scroll-into-view"
                                   ],
                                   "bounds": [
-                                    428.0,
-                                    377.9,
-                                    170.3,
+                                    336.0,
+                                    449.9,
+                                    162.3,
                                     18.8
                                   ],
                                   "key": "book-template-status",
@@ -571,8 +568,8 @@
                                     "scroll-into-view"
                                   ],
                                   "bounds": [
-                                    610.3,
-                                    373.3,
+                                    510.3,
+                                    445.3,
                                     93.8,
                                     28.0
                                   ],
@@ -592,9 +589,9 @@
                                 "scroll-into-view"
                               ],
                               "bounds": [
-                                428.0,
-                                409.3,
-                                276.0,
+                                336.0,
+                                481.3,
+                                268.0,
                                 208.5
                               ],
                               "children": [
@@ -608,9 +605,9 @@
                                     "scroll-into-view"
                                   ],
                                   "bounds": [
-                                    436.0,
-                                    417.3,
-                                    260.0,
+                                    344.0,
+                                    489.3,
+                                    252.0,
                                     192.5
                                   ],
                                   "description": "Following global",
@@ -634,9 +631,9 @@
                                 "scroll-into-view"
                               ],
                               "bounds": [
-                                428.0,
-                                625.8,
-                                276.0,
+                                336.0,
+                                697.8,
+                                268.0,
                                 32.5
                               ],
                               "key": "book-template-hint",
@@ -657,7 +654,7 @@
                   "scroll": [
                     0.0,
                     0.0,
-                    79.3
+                    154.3
                   ],
                   "states": [
                     "clips"

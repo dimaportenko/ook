@@ -23,7 +23,7 @@ use rune_kit::{ControlSize, IconButton, IconButtonVariant, glyphs};
 
 use crate::State;
 use crate::ai_settings;
-use crate::panel;
+use crate::panel::{self, ControlWidth};
 use crate::prompt_template;
 use crate::theme::{folio, ink, paper, quiet, toc_current, toc_hover};
 
@@ -231,12 +231,21 @@ pub(crate) fn view(s: &State, cx: &mut Cx<State>) -> El {
         );
     }
 
-    // The listboxes of the Reader theme controls go over everything.
+    // The listboxes of the Reader theme controls go over everything, as glass (opaque under
+    // Reduce Transparency). The controls take 45 % of a row, 148 on a narrow window (#318 §6).
     let mut layer = Vec::new();
+    let look = (
+        if narrow {
+            ControlWidth::Fixed(panel::AA_CONTROL)
+        } else {
+            ControlWidth::ShareOfRow
+        },
+        cx.system_reduced_transparency(),
+    );
     let body = if list {
         section_list(s)
     } else if narrow {
-        content(s, current, &mut layer)
+        content(s, current, look, &mut layer)
     } else {
         row()
             .key("settings-body")
@@ -246,7 +255,7 @@ pub(crate) fn view(s: &State, cx: &mut Cx<State>) -> El {
             .gap(PAD)
             .px(PAD)
             .child(sidebar(s, current))
-            .child(content(s, current, &mut layer))
+            .child(content(s, current, look, &mut layer))
     };
     let screen = col()
         .key("settings")
@@ -352,7 +361,7 @@ fn entry(section: Section, theme: ook_core::Theme, chevron: bool) -> El {
 }
 
 /// The open section's content, in its own scroll.
-fn content(s: &State, section: Section, layer: &mut Vec<El>) -> El {
+fn content(s: &State, section: Section, (width, reduced): (ControlWidth, bool), layer: &mut Vec<El>) -> El {
     let theme = s.theme();
     let body = match section {
         Section::ReaderTheme => col()
@@ -369,7 +378,7 @@ fn content(s: &State, section: Section, layer: &mut Vec<El>) -> El {
                     .color(ink(theme))
                     .py(8.0),
             )
-            .child(panel::controls(s, "reader", layer)),
+            .child(panel::controls(s, "reader", width, reduced, layer)),
         Section::Ai => col()
             .key("section-content")
             .w_full()

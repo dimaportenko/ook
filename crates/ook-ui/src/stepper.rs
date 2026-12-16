@@ -11,10 +11,11 @@ use ook_core::settings::{
     FONT_SIZE_MAX, FONT_SIZE_MIN, LINE_HEIGHT_MAX, LINE_HEIGHT_MIN, MAX_LINE_LENGTH_MAX, MAX_LINE_LENGTH_MIN,
     PAGE_MARGINS_MAX, PAGE_MARGINS_MIN,
 };
-use rune::{Align, El, TextStyle, Tx, row, text};
-use rune_kit::{ControlSize, IconButton, IconButtonVariant, glyphs};
+use rune::{Align, El, Icon, TextStyle, Tx, el, icon, row, text};
+use rune_kit::glyphs;
 
-use crate::theme::ink;
+use crate::panel::{CAPSULE, ControlWidth, GLYPH, capsule_washes, labelled_row};
+use crate::theme::{FOCUS_RING, roles};
 use crate::{State, choose_typography};
 
 /// One of the four numbers a stepper steps.
@@ -88,14 +89,26 @@ pub(crate) const SETTINGS: [Setting; 4] = [
     },
 ];
 
-/// `setting`'s stepper over the reader's typography, its name in a column `label_width` wide.
-pub(crate) fn stepper(s: &State, setting: Setting, label_width: f32) -> El {
-    let (theme, kit, typography) = (s.theme(), s.kit(), s.settings.typography);
+/// `setting`'s stepper over the reader's typography (#318 §6): its name, then a washed capsule
+/// `width` wide (the pickers' width, so the six line up) holding a 44 pt − at its leading end, the
+/// value centred in tabular figures, and a 44 pt + at its trailing end, whose glyph's centre is
+/// on the pickers' chevron axis. Only the end at its limit is disabled, dimmed to half.
+pub(crate) fn stepper(s: &State, setting: Setting, width: ControlWidth) -> El {
+    let (theme, typography) = (s.theme(), s.settings.typography);
+    let r = roles(theme);
+    let [wash, hover, pressed] = capsule_washes(theme);
     let value = (setting.value)(&typography);
-    let button = |icon, label: &str, at_limit: bool, step: fn(&mut Typography)| {
-        IconButton::new(icon)
-            .variant(IconButtonVariant::Ghost)
-            .control_size(ControlSize::ExtraLarge)
+    let button = |glyph: &'static Icon, label: &str, at_limit: bool, step: fn(&mut Typography)| {
+        let end = el()
+            .size(CAPSULE, CAPSULE)
+            .shrink_by(0.0)
+            .radius(CAPSULE / 2.0)
+            .center()
+            .hover_fill(hover)
+            .press_fill(pressed)
+            .focus_ring(FOCUS_RING.width, FOCUS_RING.offset, r.focus)
+            .child(icon(glyph, GLYPH).color(r.accent).a11y_hidden());
+        rune_kit::headless::Button::new(if at_limit { end.layer_opacity(0.5) } else { end })
             .label(label)
             .disabled(at_limit)
             // A step from the typography as it is at the press: two presses in one frame make two.
@@ -104,23 +117,17 @@ pub(crate) fn stepper(s: &State, setting: Setting, label_width: f32) -> El {
                 step(&mut typography);
                 choose_typography(s, typography, tx);
             })
-            .build(kit)
+            .build()
     };
-    row()
-        .key(format!("stepper-{}", setting.key))
-        .role("group")
-        .label(setting.name)
-        .w_full()
-        .gap(4.0)
+    let capsule = width
+        .apply(row())
+        .key(format!("stepper-{}-capsule", setting.key))
+        // Keyed for tests only: the row is the stepper's group to a screen reader.
+        .role("none")
+        .h(CAPSULE)
+        .radius(CAPSULE / 2.0)
         .items_center()
-        .child(
-            text(setting.name)
-                // The group carries the name.
-                .a11y_hidden()
-                .font(TextStyle::new(15.0, 400.0))
-                .color(ink(theme))
-                .w(label_width),
-        )
+        .fill(wash)
         .child(
             button(&glyphs::MINUS, setting.decrease, value <= setting.min, setting.down)
                 .key(format!("{}-down", setting.key)),
@@ -129,12 +136,17 @@ pub(crate) fn stepper(s: &State, setting: Setting, label_width: f32) -> El {
             text((setting.shown)(&typography))
                 .key(format!("{}-value", setting.key))
                 .font(TextStyle::new(15.0, 400.0))
-                .color(ink(theme))
+                .font_features([(*b"tnum", 1)])
+                .color(r.ink)
                 .grow(1.0)
+                .shrink()
                 .align(Align::Center),
         )
         .child(
             button(&glyphs::PLUS, setting.increase, value >= setting.max, setting.up)
                 .key(format!("{}-up", setting.key)),
-        )
+        );
+    labelled_row(s, format!("stepper-{}", setting.key), setting.name, capsule)
+        .role("group")
+        .label(setting.name)
 }

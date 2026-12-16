@@ -160,7 +160,7 @@
                         272.0,
                         72.0,
                         420.0,
-                        289.0
+                        353.0
                       ],
                       "children": [
                         {
@@ -186,7 +186,7 @@
                             272.0,
                             121.0,
                             420.0,
-                            240.0
+                            304.0
                           ],
                           "children": [
                             {
@@ -197,7 +197,7 @@
                                 272.0,
                                 121.0,
                                 420.0,
-                                28.0
+                                44.0
                               ],
                               "children": [
                                 {
@@ -208,10 +208,10 @@
                                     "scroll-into-view"
                                   ],
                                   "bounds": [
-                                    380.0,
+                                    503.0,
                                     121.0,
-                                    312.0,
-                                    28.0
+                                    189.0,
+                                    44.0
                                   ],
                                   "hasPopup": "listbox",
                                   "key": "theme-trigger",
@@ -232,9 +232,9 @@
                               ],
                               "bounds": [
                                 272.0,
-                                157.0,
+                                173.0,
                                 420.0,
-                                28.0
+                                44.0
                               ],
                               "children": [
                                 {
@@ -245,10 +245,10 @@
                                     "scroll-into-view"
                                   ],
                                   "bounds": [
-                                    380.0,
-                                    157.0,
-                                    312.0,
-                                    28.0
+                                    503.0,
+                                    173.0,
+                                    189.0,
+                                    44.0
                                   ],
                                   "hasPopup": "listbox",
                                   "key": "font-trigger",
@@ -269,9 +269,9 @@
                               ],
                               "bounds": [
                                 272.0,
-                                193.0,
+                                225.0,
                                 420.0,
-                                36.0
+                                44.0
                               ],
                               "children": [
                                 {
@@ -281,10 +281,10 @@
                                     "scroll-into-view"
                                   ],
                                   "bounds": [
-                                    372.0,
-                                    193.0,
-                                    36.0,
-                                    36.0
+                                    503.0,
+                                    225.0,
+                                    44.0,
+                                    44.0
                                   ],
                                   "key": "font-size-down",
                                   "name": "Decrease font size",
@@ -295,9 +295,9 @@
                                     "scroll-into-view"
                                   ],
                                   "bounds": [
-                                    412.0,
-                                    201.6,
-                                    240.0,
+                                    547.0,
+                                    237.6,
+                                    101.0,
                                     18.8
                                   ],
                                   "key": "font-size-value",
@@ -311,10 +311,10 @@
                                     "scroll-into-view"
                                   ],
                                   "bounds": [
-                                    656.0,
-                                    193.0,
-                                    36.0,
-                                    36.0
+                                    648.0,
+                                    225.0,
+                                    44.0,
+                                    44.0
                                   ],
                                   "key": "font-size-up",
                                   "name": "Increase font size",
@@ -331,9 +331,9 @@
                               ],
                               "bounds": [
                                 272.0,
-                                237.0,
+                                277.0,
                                 420.0,
-                                36.0
+                                44.0
                               ],
                               "children": [
                                 {
@@ -343,10 +343,10 @@
                                     "scroll-into-view"
                                   ],
                                   "bounds": [
-                                    372.0,
-                                    237.0,
-                                    36.0,
-                                    36.0
+                                    503.0,
+                                    277.0,
+                                    44.0,
+                                    44.0
                                   ],
                                   "key": "line-height-down",
                                   "name": "Decrease line height",
@@ -357,9 +357,9 @@
                                     "scroll-into-view"
                                   ],
                                   "bounds": [
-                                    412.0,
-                                    245.6,
-                                    240.0,
+                                    547.0,
+                                    289.6,
+                                    101.0,
                                     18.8
                                   ],
                                   "key": "line-height-value",
@@ -373,10 +373,10 @@
                                     "scroll-into-view"
                                   ],
                                   "bounds": [
-                                    656.0,
-                                    237.0,
-                                    36.0,
-                                    36.0
+                                    648.0,
+                                    277.0,
+                                    44.0,
+                                    44.0
                                   ],
                                   "key": "line-height-up",
                                   "name": "Increase line height",
@@ -393,9 +393,9 @@
                               ],
                               "bounds": [
                                 272.0,
-                                281.0,
+                                329.0,
                                 420.0,
-                                36.0
+                                44.0
                               ],
                               "children": [
                                 {
@@ -405,10 +405,10 @@
                                     "scroll-into-view"
                                   ],
                                   "bounds": [
-                                    372.0,
-                                    281.0,
-                                    36.0,
-                                    36.0
+                                    503.0,
+                                    329.0,
+                                    44.0,
+                                    44.0
                                   ],
                                   "key": "margins-down",
                                   "name": "Decrease margins",
@@ -419,9 +419,9 @@
                                     "scroll-into-view"
                                   ],
                                   "bounds": [
-                                    412.0,
-                                    289.6,
-                                    240.0,
+                                    547.0,
+                                    341.6,
+                                    101.0,
                                     18.8
                                   ],
                                   "key": "margins-value",
@@ -435,10 +435,10 @@
                                     "scroll-into-view"
                                   ],
                                   "bounds": [
-                                    656.0,
-                                    281.0,
-                                    36.0,
-                                    36.0
+                                    648.0,
+                                    329.0,
+                                    44.0,
+                                    44.0
                                   ],
                                   "key": "margins-up",
                                   "name": "Increase margins",
@@ -455,9 +455,9 @@
                               ],
                               "bounds": [
                                 272.0,
-                                325.0,
+                                381.0,
                                 420.0,
-                                36.0
+                                44.0
                               ],
                               "children": [
                                 {
@@ -467,10 +467,10 @@
                                     "scroll-into-view"
                                   ],
                                   "bounds": [
-                                    372.0,
-                                    325.0,
-                                    36.0,
-                                    36.0
+                                    503.0,
+                                    381.0,
+                                    44.0,
+                                    44.0
                                   ],
                                   "key": "line-length-down",
                                   "name": "Decrease line length",
@@ -481,9 +481,9 @@
                                     "scroll-into-view"
                                   ],
                                   "bounds": [
-                                    412.0,
-                                    333.6,
-                                    240.0,
+                                    547.0,
+                                    393.6,
+                                    101.0,
                                     18.8
                                   ],
                                   "key": "line-length-value",
@@ -497,10 +497,10 @@
                                     "scroll-into-view"
                                   ],
                                   "bounds": [
-                                    656.0,
-                                    325.0,
-                                    36.0,
-                                    36.0
+                                    648.0,
+                                    381.0,
+                                    44.0,
+                                    44.0
                                   ],
                                   "key": "line-length-up",
                                   "name": "Increase line length",

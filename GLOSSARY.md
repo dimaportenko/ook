@@ -107,7 +107,7 @@ Anything drawn over or beside the **page** that takes every press on its own are
 _Avoid_: Overlay, layer, modal
 
 **Chrome**:
-The reader's controls in a row at the top of the book screen, above the **page**: close (back to the **library**), the chapter label, the "Aa" button (the **reading settings panel**) and the ToC button. Always shown (#198): the page sits below it and is laid out at the height left, and nothing on the page hides it.
+The reader's controls in a 44 pt band at the top of the book screen, above the **page**: a centred group of **glass** (drawn flat: it's over paper) holding close (back to the **library**), the chapter label, the "Aa" button (the **reading settings panel**), the ToC button and Ask AI (the **chat panel**). The label is centred while it fits and takes the room between the buttons when it doesn't; on a narrow width Ask AI gives up its words for its glyph (#318 §5, #287). The whole band takes presses. Always shown (#198): the page sits below it and is laid out at the height left, and nothing on the page hides it.
 _Avoid_: Toolbar, controls, HUD
 
 ## Styling a content document
@@ -129,7 +129,7 @@ The reader's choices (theme, font, size, line height, margins), which always win
 _Avoid_: User CSS, preferences
 
 **Reading settings panel**:
-The popover the book header's "Aa" button opens below it, holding the **reading settings**' controls, with the page still in view beside and below it so each change shows as it's made. For a book in the **library** it also holds the book's **prompt template** (the "This book" group, #249). It's a **surface**, and it and the ToC are never open together.
+The popover the book header's "Aa" button opens below it, holding the **reading settings**' controls, with the page still in view beside and below it (blurred under its **glass**) so each change shows as it's made. The controls are the shared reading controls, the same as the Settings screen's Reader theme: Theme and Font pickers and four steppers, each a washed capsule of one width, so their ends and their trailing glyphs (a picker's chevron, a stepper's +) line up (#318 §6). For a book in the **library** it also holds the book's **prompt template** (the "This book" group, #249). It's a **surface**, and it and the ToC are never open together.
 _Avoid_: Drawer, sheet, inspector
 
 **Theme**:

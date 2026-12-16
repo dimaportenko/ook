@@ -1140,8 +1140,13 @@ fn safe_area_insets_the_page() {
     );
     let (folio, _) = rt.presented("page-label").expect("the folio");
     assert!(inside(folio, safe), "the folio {folio:?} sits outside {safe:?}");
-    // The status bar's and home indicator's strips are plain paper.
-    assert_eq!(darkest(&mut rt, [0.0, 0.0, 390.0, 59.0]), day_paper());
+    // The status bar's and home indicator's strips are plain paper, but for the faint top of the
+    // chrome group's soft shadow just above it (#318 §2: 4 %, 12 pt): no text, no control.
+    assert_eq!(darkest(&mut rt, [0.0, 0.0, 390.0, 59.0 - 12.0]), day_paper());
+    assert!(
+        day_paper().abs_diff(darkest(&mut rt, [0.0, 47.0, 390.0, 12.0])) <= 6,
+        "only a shadow"
+    );
     assert_eq!(darkest(&mut rt, [0.0, 844.0 - 34.0, 390.0, 34.0]), day_paper());
 
     for _ in 0..4 {
@@ -1290,13 +1295,16 @@ fn centre_tap_does_nothing_and_the_chrome_stays() {
     assert_eq!(rt.state.book().unwrap().pages().as_ptr(), laid_out, "laid out again");
 }
 
-/// The chrome is a bar across the top of the safe area, on the paper, with the label in the ink:
-/// its colours are decided, not Rune's (CODING_STANDARDS.md).
+/// The chrome is a band across the top of the safe area, on the paper, and its controls are a
+/// group of glass in it (#318 §5): the flat composite of the theme's tint over the paper, with no
+/// blur (decision 5 on #318: the band is over paper alone, so a page turn runs none). The label is
+/// drawn in the ink, and so are its glyphs: the colours are decided, not Rune's
+/// (CODING_STANDARDS.md).
 #[test]
-fn chrome_bar_is_paper_with_ink() {
+fn chrome_is_a_flat_glass_group_on_the_paper() {
     let mut rt = phone(Services {
         spine: Some(3),
-        // The dev stamp's muted text hangs below the buttons' band, over the strip checked below.
+        // The dev stamp's muted text sits in the group's glass, along its bottom.
         build_stamp: None,
         ..testing::services()
     });
@@ -1309,18 +1317,55 @@ fn chrome_bar_is_paper_with_ink() {
         [safe[0], safe[1], safe[2]],
         "across the top of the safe area"
     );
-    // Below its buttons and label, across its whole width, it's plain paper.
-    let ([lx, ly, lw, lh], _) = rt.presented("chapter-label").expect("the label");
     let (close, _) = rt.presented("chrome-close").expect("the close button");
-    let below = close[1] + close[3];
-    assert!(bar[1] + bar[3] - below >= 3.0, "the buttons fill the bar");
-    let strip = [bar[0], below + 0.5, bar[2], bar[1] + bar[3] - below - 1.0];
-    assert_eq!(darkest(&mut rt, strip), day_paper(), "the bar's paper");
-    // The label is drawn in the ink, and so is the close glyph.
+    let mid = bar[1] + bar[3] * 0.5;
+    // Beside the group, the band's own paper.
+    // Beside the group, the band's own paper (at its edge, past the group's soft shadow).
+    let beside = [bar[0], mid - 4.0, 1.0, 8.0];
+    assert!(day_paper().abs_diff(darkest(&mut rt, beside)) <= 1, "the band's paper");
+    // In the group, right of Close: the Day tint (#FFFFFF at 0x9C) over the paper, no blur.
+    let flat = crate::theme::flat_glass(ook_core::Theme::Day);
+    let shot = rt.capture_subtree_pixels("book").expect("the view draws");
+    let (w, _, rgba) = shot.to_rgba().expect("CPU pixels");
+    let at = |x: f32, y: f32| {
+        let i = (((y * 3.0) as usize) * w as usize + (x * 3.0) as usize) * 4;
+        [rgba[i], rgba[i + 1], rgba[i + 2]]
+    };
+    let glass = at(close[0] + close[2] + 1.5, mid);
+    assert!(
+        (0..3).all(|c| glass[c].abs_diff(flat[c]) <= 2),
+        "the group's glass is {glass:?}, not the flat composite {flat:?}"
+    );
+    let blurred: Vec<String> = rt
+        .elements()
+        .into_iter()
+        .filter(|e| e.backdrop_blur > 0.0 && e.rect[1] < bar[1] + bar[3])
+        .map(|e| e.path)
+        .collect();
+    assert!(blurred.is_empty(), "the chrome blurs: {blurred:?}");
+    // The label is drawn in the ink, and so are the Close and ToC glyphs.
+    let ([lx, ly, lw, lh], _) = rt.presented("chapter-label").expect("the label");
     assert!(darkest(&mut rt, [lx, ly, lw, lh]) < 80, "the label's ink");
     assert!(darkest(&mut rt, close) < 120, "the close glyph");
     let (toc, _) = rt.presented("chrome-toc").expect("the ToC button");
     assert!(darkest(&mut rt, toc) < 120, "the ToC glyph");
+    // A keyboard's ring round Close, 2 pt with a 3 pt gap, isn't cut off by the page below the
+    // band (#318 §3: "no clipped ring"): the chrome paints over the page's top margin.
+    press(&mut rt, Key::Tab, false);
+    for _ in 0..PRESS_FEEDBACK_FRAMES {
+        rt.frame(1.0 / 60.0);
+    }
+    assert_eq!(rt.presented_focus_key(), Some("chrome-close"));
+    let shot = rt.capture_subtree_pixels("book").expect("the view draws");
+    let (w, _, rgba) = shot.to_rgba().expect("CPU pixels");
+    let below = close[1] + close[3] + 4.0;
+    let i = (((below * 3.0) as usize) * w as usize + ((close[0] + close[2] * 0.5) * 3.0) as usize) * 4;
+    let accent = ook_core::Theme::Day.accent();
+    assert!(
+        (0..3).all(|c| rgba[i + c].abs_diff(accent[c]) <= 24),
+        "the ring under Close is {:?}, not the accent",
+        &rgba[i..i + 3]
+    );
 }
 
 /// A dev build shows the commit it was built from, small and muted, in the chrome (#89): the
@@ -1381,49 +1426,98 @@ fn first_trailing_button(rt: &Runtime<ook_ui::State>) -> f32 {
         .fold(f32::MAX, f32::min)
 }
 
-/// #283: the chapter label is centred on the bar (the page's centre line), not between the
-/// buttons: Close alone leads and Aa, ToC and Ask AI trail, so the gap between them is off-centre.
-/// A dev build's stamp doesn't move it. A long label is cut short on both sides alike: its box
-/// stays clear of Close and of the first trailing button, on the narrowest iPhone (320 pt) and a
-/// narrow Mac window, where the label is the long "II. THE RED-HEADED LEAGUE".
+/// The chrome's label (#283, #287, #318 §5) between Close and the trailing buttons, in a group
+/// 94 % of the band wide (capped at 1050) and centred on it. A label that fits is centred on the
+/// bar exactly (the page's centre line, not between the buttons: Close alone leads, Aa, ToC and
+/// Ask AI trail). One that doesn't fills the room between the buttons, and only then is cut
+/// short; Ask AI gives up its words for its glyph (still named "Ask AI") before the label gets
+/// less than 120 pt. So on the narrowest iPhone (320 pt) and a narrow Mac window the long "II. THE
+/// RED-HEADED LEAGUE" shows more than the ~72 pt #287 found, and never runs under a button. A
+/// dev build's stamp doesn't move it.
 #[test]
-fn chapter_label_is_centred_on_the_bar_and_clears_the_buttons() {
+fn chapter_label_is_centred_when_it_fits_and_gets_the_room_when_it_doesnt() {
+    // (name, size, titlebar, whether the label fits centred, whether Ask AI is only its glyph)
     let sizes = [
-        ("iPad", (834.0, 1194.0), 0.0),
-        ("iPhone", PORTRAIT, 0.0),
-        ("narrowest iPhone", (320.0, 568.0), 0.0),
-        ("narrow Mac window", (360.0, 500.0), 28.0),
+        ("wide Mac window", (1280.0, 800.0), 28.0, true, false),
+        ("iPad", (834.0, 1194.0), 0.0, true, false),
+        ("Mac window", (800.0, 600.0), 28.0, true, false),
+        ("iPhone", PORTRAIT, 0.0, false, false),
+        ("narrowest iPhone", (320.0, 568.0), 0.0, false, true),
+        ("narrow Mac window", (360.0, 500.0), 28.0, false, true),
     ];
-    for (name, size, titlebar) in sizes {
-        for stamp in [Some(testing::STAMP), None] {
-            let mut rt = testing::headless(
-                Services {
-                    spine: Some(3),
-                    build_stamp: stamp,
-                    ..testing::services()
-                },
-                size,
-                2.0,
-            );
-            rt.set_titlebar_inset(titlebar);
-            settle(&mut rt);
-            let ctx = format!("{name}, stamp {stamp:?}");
-            let ([bx, _, bw, _], _) = rt.presented("chrome").expect("the chrome");
-            let ([lx, _, lw, _], _) = rt.presented("chapter-label").expect("the label");
-            let bar_centre = bx + bw / 2.0;
+    let open = |size, titlebar, stamp| {
+        let mut rt = testing::headless(
+            Services {
+                spine: Some(3),
+                build_stamp: stamp,
+                ..testing::services()
+            },
+            size,
+            // Geometry in points: 1× draws the pages a quarter as big.
+            1.0,
+        );
+        rt.set_titlebar_inset(titlebar);
+        settle(&mut rt);
+        rt
+    };
+    for (name, size, titlebar, centred, collapsed) in sizes {
+        let rt = open(size, titlebar, Some(testing::STAMP));
+        let ([bx, _, bw, _], _) = rt.presented("chrome").expect("the chrome");
+        let ([lx, _, lw, _], _) = rt.presented("chapter-label").expect("the label");
+        let (close, _) = rt.presented("chrome-close").expect("Close");
+        let (ask, _) = rt.presented("chrome-ask-ai").expect("Ask AI");
+        let bar_centre = bx + bw / 2.0;
+        // The group runs from Close's leading end to Ask AI's trailing end.
+        let group = ask[0] + ask[2] - close[0];
+        assert!(
+            (group - (bw * 0.94).min(1050.0)).abs() <= 0.5 && (close[0] + group / 2.0 - bar_centre).abs() <= 0.5,
+            "{name}: the group is {group} pt from {} in a {bw} pt band",
+            close[0]
+        );
+        if centred {
             assert!(
                 (lx + lw / 2.0 - bar_centre).abs() <= 0.5,
-                "{ctx}: the label's centre {} is off the bar's {bar_centre}",
+                "{name}: the label's centre {} is off the bar's {bar_centre}",
                 lx + lw / 2.0
             );
-            let (close, _) = rt.presented("chrome-close").expect("Close");
-            let first_trailing = first_trailing_button(&rt);
-            assert!(lx >= close[0] + close[2], "{ctx}: the label runs under Close");
-            assert!(
-                lx + lw <= first_trailing,
-                "{ctx}: the label runs under a trailing button"
+        }
+        assert!(lx >= close[0] + close[2], "{name}: the label runs under Close");
+        assert!(
+            lx + lw <= first_trailing_button(&rt),
+            "{name}: the label runs under a trailing button"
+        );
+        assert!(lw > 72.0, "{name}: the label has {lw} pt");
+        // Compact (under 640 pt): 3 pt gaps and a 14 pt label; else 8 and 15 (#318 §5).
+        let compact = bw < 640.0;
+        let ([ax, _, aw, _], _) = rt.presented("chrome-settings").expect("Aa");
+        let ([tx, ..], _) = rt.presented("chrome-toc").expect("the ToC button");
+        let label_size = rt
+            .elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some("chapter-label"))
+            .and_then(|e| e.text_style)
+            .map(|t| t.size);
+        assert_eq!(
+            (tx - (ax + aw), label_size),
+            if compact { (3.0, Some(14.0)) } else { (8.0, Some(15.0)) },
+            "{name}: the gap and the label's size"
+        );
+        let words = rt.presented("chrome-ask-ai-words").is_some();
+        assert_eq!(
+            (ask[2], words),
+            if collapsed { (44.0, false) } else { (96.0, true) },
+            "{name}: Ask AI"
+        );
+        let a11y = rt.accessibility_json();
+        let node = a11y_node(&a11y, "chrome-ask-ai").expect("Ask AI is accessible");
+        assert_eq!(node["name"], "Ask AI", "{name}: {node}");
+        if name == "Mac window" {
+            let plain = open(size, titlebar, None);
+            assert_eq!(
+                plain.presented("chapter-label").map(|(r, _)| r),
+                rt.presented("chapter-label").map(|(r, _)| r),
+                "the stamp moved the label"
             );
-            assert!(lw > 40.0, "{ctx}: the label has {lw} pt");
         }
     }
 }
@@ -1899,7 +1993,7 @@ fn toc_keys_go_to_the_list() {
 }
 
 /// On the iPhone the ToC opens inside the safe area with its current entry scrolled into view
-/// and marked, to the eye and to accessibility, and every row is a 44 pt touch target (#58).
+/// and marked to accessibility, its surface glass, and every row is a 44 pt touch target (#58).
 #[test]
 fn toc_opens_on_current_entry() {
     // The licence, whose entry is the ToC's last: the list is taller than the safe area.
@@ -1933,35 +2027,15 @@ fn toc_opens_on_current_entry() {
         assert!(h >= 44.0, "row {i} is {h} pt tall");
     }
 
-    // Marked: the current row's fill is darker than its neighbour's, past the label's end.
-    let [rx, ry, rw, rh] = row;
-    let fill = |rt: &mut Runtime<ook_ui::State>, y: f32| darkest(rt, [rx + rw - 12.0, y + 2.0, 8.0, rh - 4.0]);
-    let (marked, plain) = (fill(&mut rt, ry), fill(&mut rt, ry - rh));
-    // The popover's edge: on the paper as it is, its border (rune-kit's, a decision: about 220 on 246
-    // paper, with its shadow outside) sets it off from the page; inside the border, paper.
-    let [lx, ly, _, lh] = list;
-    let edge = darkest(&mut rt, [lx, ly + lh * 0.25, 1.0, lh * 0.5]);
-    assert!(edge < 240, "the ToC's border {edge} is lost on the paper");
-    assert_eq!(
-        darkest(&mut rt, [lx + 1.5, ly + 12.0, 2.0, lh - 24.0]),
-        day_paper(),
-        "the ToC's paper"
-    );
-    // A row under the pointer is filled too, lighter than the current one.
-    let (hx, hy) = (rx + rw * 0.5, ry - rh * 0.5);
-    rt.pointer_move(hx, hy);
-    for _ in 0..PRESS_FEEDBACK_FRAMES {
-        rt.frame(1.0 / 60.0);
-    }
-    let hovered = fill(&mut rt, ry - rh);
-    assert!(
-        marked < hovered && hovered < plain.saturating_sub(4),
-        "the hovered row's fill {hovered} vs the current {marked} and the plain {plain}"
-    );
-    assert!(
-        marked + 8 < plain,
-        "the current row's fill {marked} vs its neighbour's {plain}"
-    );
+    // Its surface is glass (#318 §5, decision 5): a real blur, 22 pt corners. Its look (the current
+    // row's tint, a hovered row's wash) is `chrome_and_controls::toc_rows_…_hold_their_contrast`'s,
+    // read at 1× (here, at 3×, the blur would cost most of the test).
+    let glass = rt
+        .elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some("toc-glass"))
+        .expect("the ToC's glass");
+    assert_eq!((glass.backdrop_blur, glass.radius), (20.0, 22.0), "the ToC's glass");
     let a11y = rt.accessibility_json();
     let node = a11y_node(&a11y, &format!("toc-{current}")).expect("the current entry is accessible");
     assert_eq!(node["current"], "location", "{node}");
