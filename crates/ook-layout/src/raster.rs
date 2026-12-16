@@ -120,8 +120,8 @@ pub fn raster(
         ]
     });
     let mut rgba = vec![0u8; coverage.len() * 4];
-    for (px, &a) in rgba.chunks_exact_mut(4).zip(&coverage) {
-        px.copy_from_slice(&colours[a as usize]);
+    for (px, &a) in rgba.as_chunks_mut::<4>().0.iter_mut().zip(&coverage) {
+        *px = colours[a as usize];
     }
     let mut out = Raster {
         width: w as u32,
