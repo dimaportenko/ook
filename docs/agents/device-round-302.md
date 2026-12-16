@@ -14,7 +14,7 @@ The rules are `measuring-on-device.md`'s (the storage rule above all), `running-
 
 | | |
 |---|---|
-| **Phone time** | **about 1 h 30 min** plugged in, unlocked and untouched; **1 h 45 min** with the optional E rows. The user's hands-on part is about 5 min at the start (restart, plug in, unlock, Auto-Lock) and 2 min at the end (restart). With Low Power Mode asked for (C7) it is one more minute at each end. If the clock runs short, Power's runs 2–3 (P2, P3, P5, P6) are the first to drop: −12 min. |
+| **Phone time** | **about 1 h 35 min** plugged in, unlocked and untouched; **1 h 50 min** with the optional E rows. The user's hands-on part is about 5 min at the start (restart, plug in, unlock, Auto-Lock) and 2 min at the end (restart). With Low Power Mode asked for (C7) it is one more minute at each end. If the clock runs short, Power's runs 2–3 (P2, P3, P5, P6) are the first to drop: −12 min. |
 | **Animation Hitches traces** | **4** planned (T1, T2, K1, H1), **1 reserve** (H2), never more than **6**. Each ≤ 45 s; the planned ones are 30, 30, 18 and 26 s. |
 | **Storage** | The four Hitches traces: 104 s × 0.06 GB/s = **~6.2 GB** (with the reserve ~8.0 GB). Power Profiler (6 × 75 s) and App Launch (1) traces: a few MB each on the Mac, stop at 1 GB each by the rule. Console runs cost nothing. The seeds are ~170 MB. |
 | **Ask the user for** | **Before:** restart the phone (then plug it in and unlock it), and set Auto-Lock to Never (a locked phone ends a run quietly: restore it after). **Optional (C7):** Low Power Mode on for one run, off after. **After:** restart the phone. |
@@ -40,7 +40,7 @@ timeout 3000 xcodebuild build -quiet -project apps/ios/Ook.xcodeproj -scheme Ook
   DEVELOPMENT_TEAM=F2MP7G7FM5 SWIFT_ACTIVE_COMPILATION_CONDITIONS=OOK_PROBE
 ```
 
-It lands in `target/xcode-probe/Build/Products/Release-iphoneos/Ook.app`. A cold Rust build is ~15–20 min, so build it before asking for the phone. The probe build reads the `.dev` library (`OOK_DEV_BUILD=1` is in its `build-rust.sh`), prints `ook: 9e43c5c-dirty` (the stamp: the probe's local commit), and **refuses every keychain call** (`[PROBE] keychain … REFUSED`; a launch must print none). Since #307 Rune's dev flags (`--snap`, `--tree`) need `--features devtools`; the probe build doesn't use them.
+It lands in `target/xcode-probe/Build/Products/Release-iphoneos/Ook.app`. A cold Rust build is ~15–20 min, so build it before asking for the phone, and **build the clean Debug app for the way back too** (§5, step 0): both take the same time, and neither needs the phone. The probe build reads the `.dev` library (`OOK_DEV_BUILD=1` is in its `build-rust.sh`), prints `ook: 9e43c5c-dirty` (the stamp: the probe's local commit), and **refuses every keychain call** (`[PROBE] keychain … REFUSED`; a launch must print none). Since #307 Rune's dev flags (`--snap`, `--tree`) need `--features devtools`; the probe build doesn't use them.
 
 ### The libraries
 
@@ -118,10 +118,10 @@ Run in this order: the console blocks first (they cost nothing, and a broken pro
 | **P4–P6** | **Power Profiler, 60 s on a still page** (`pt*`), 3 traces of 75 s | 3 × ~4 | small, ≤ 1 GB | §3.3 |
 | **L2** | **One App Launch trace** (`lt`), 15 s | ~3 | small | §3.3 |
 | **E1, E3, E4** | optional, console only (§3.7) | ~15 | 0 | |
-| **Z** | **Put the phone back** (§5) | ~10 | | |
+| **Z** | **Put the phone back** (§5): the walk's books, the clean Debug install, the checks | ~15 | | |
 | *H2* | *reserve Hitches trace, 30 s (the control or the 60 Hz run as a trace): only if a planned trace failed to save, and only while the count (≤ 6) and the gate allow* | | 1.8 GB | `gate 30` |
 
-**Hitches traces: 4 planned + 1 reserve = at most 5 of the 6.** Sum of the phone time: 33 min of console and set-up rows, 45 min of traces, 10 min to put it back: about 1 h 30.
+**Hitches traces: 4 planned + 1 reserve = at most 5 of the 6.** Sum of the phone time: 33 min of console and set-up rows, 45 min of traces, 15 min to put it back: about 1 h 35.
 
 ## 3. The plans
 
@@ -258,11 +258,15 @@ Write **"Slice 12. The device round at Rune `47afa67` (#302)"** in `docs/measure
 
 ## 5. After the round (Z)
 
-1. `DEVICECTL_CHILD_OOK_PROBE_CLEAN=1 timeout 8 xcrun devicectl device process launch --device $U --terminate-existing --console $BID` (removes `com.dimaportenko.ook.dev/probe`, `zz` included).
-2. Build a clean `main` Release from a detached `origin/main` worktree (no probe, no `OOK_DEV_BUILD`) and install it over the probe build (never uninstall). #303 or #304 may want a clean **Debug** build of the sign-off commit instead (it shows the stamp, and reads the `.dev` library the walk's books are in): ask the coordinator which. Check the stamp: `ook: <commit>`, no `-dirty`.
-3. `xcrun devicectl device info files --device $U --domain-type appDataContainer --domain-identifier $BID | grep "Application Support"`: nothing of the probe's is left, and no `com.dimaportenko.ook/` folder written by you. Leave Ook not running (`xcrun devicectl device info processes --device $U | grep Ook.app/Ook`). The seeded dev library stays (say so in the section).
-4. Ask the coordinator to have the user **restart the phone**, put Auto-Lock back and turn Low Power Mode off.
-5. Delete the `.trace` files on the Mac, and `git worktree remove ../ook-302-probe` once the section is written.
+The phone doesn't go back to a Release build: [#304](https://github.com/dimaportenko/ook/issues/304) (the walk) and `docs/parity-signoff.md` expect, after this round, **a clean Debug build of the commit under test (`450515b`)** over the app, its stamp checked, and **the walk's books in the dev library**. So:
+
+0. **Before the round, on the Mac** (the Debug build takes ~15–20 min cold): `git worktree add --detach ../ook-302-debug 450515b && cd ../ook-302-debug && cp -c -R ../ook-walk/target . && xcodegen generate --quiet --spec apps/ios/project.yml && timeout 3400 xcodebuild build -quiet -project apps/ios/Ook.xcodeproj -scheme Ook -configuration Debug -destination 'generic/platform=iOS' -derivedDataPath target/xcode-dev -allowProvisioningUpdates DEVELOPMENT_TEAM=F2MP7G7FM5` (the app lands in `target/xcode-dev/Build/Products/Debug-iphoneos/Ook.app`; a detached `450515b`, no `corpus` link, so the stamp reads `ook: 450515b` with no `-dirty`). If `main` has moved with a code change, ask the coordinator which commit the walk tests (docs-only commits don't change the binary).
+1. **The walk's books into the dev library, with the probe build still installed** (`measuring-on-device.md`, "Books into the dev library itself"). First see which are there: with Ook not running, `xcrun devicectl device copy from --device $U --domain-type appDataContainer --domain-identifier $BID --source "Library/Application Support/com.dimaportenko.ook.dev/library.sqlite3" --destination out/dev-library.sqlite3` (read-only, one file; add `-wal` and `-shm` beside it if they exist) and `sqlite3 out/dev-library.sqlite3 'select id, title from books'`. The dev library held pg1661 (twice) and *The Time Machine* after #271. Then put the missing public-domain books of #304's "Before you start" in a folder, e.g. `walk-src/` (`fixtures/links.epub`, `fixtures/images.epub`, `fixtures/embedded-font.epub`, `corpus/pgimg-1342.epub`, `corpus/se-t-s-eliot-poetry.epub`, … whatever #304's iPhone line lists), copy it to `Library/Application Support/com.dimaportenko.ook.dev/probe/walk-src`, and launch with `DEVICECTL_CHILD_OOK_PROBE_IMPORT="Library/Application Support/com.dimaportenko.ook.dev/probe/walk-src" DEVICECTL_CHILD_OOK_PROBE="t@2000,44,69"` and **no** `OOK_PROBE_DIR` (the tap on Add imports them into `.dev` beside what's there; the console shows `import start <n>` and `import run ended`). Never copy a seeded `library.sqlite3` over `.dev`'s.
+2. `DEVICECTL_CHILD_OOK_PROBE_CLEAN=1 timeout 8 xcrun devicectl device process launch --device $U --terminate-existing --console $BID` (removes `com.dimaportenko.ook.dev/probe`: the seeds, `walk-src` and `zz`).
+3. **Install the clean Debug build over the probe build** (never uninstall): `timeout 300 xcrun devicectl device install app --device $U ../ook-302-debug/target/xcode-dev/Build/Products/Debug-iphoneos/Ook.app`, then `timeout 12 xcrun devicectl device process launch --device $U --terminate-existing --console $BID` and check the console's stamp: `ook: 450515b`, no `-dirty`.
+4. `xcrun devicectl device info files --device $U --domain-type appDataContainer --domain-identifier $BID | grep "Application Support"`: no `probe/` folder is left, and no `com.dimaportenko.ook/` folder written by you. Leave Ook not running (`xcrun devicectl device info processes --device $U | grep Ook.app/Ook`; `… process terminate --pid`). The seeded dev library stays (say so in the section), with the walk's books now in it.
+5. Ask the coordinator to have the user **restart the phone**, put Auto-Lock back and turn Low Power Mode off, and tell #304 the iPhone half is ready (its "Before you start" line is #303's to update).
+6. Delete the `.trace` files on the Mac, then `git worktree remove ../ook-302-probe` and `../ook-302-debug` once the section is written.
 
 ## 6. Stop conditions
 
