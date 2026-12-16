@@ -54,6 +54,18 @@ After every Rune bump, read what `scripts/ios-stack-frames.py` prints in `just c
 
 Before drafting any upstream issue (Rune, parley, fontique), search that tracker, open and closed, for the same ask and for nearby ones, and cite them in the draft. In slice 7 both memory drafts (#186) asked for things Rune already half had (`frame_latency`, `with_gpu_only`); the reviewer found the issues and the asks became narrower ones (rune#6664, #6665).
 
+## Real windows and file panels
+
+**An agent doesn't open a real Mac window of the app or a native file panel: that's where the user's walk begins, and a panel sits in the user's way.** Headless runs (`--snap`, `--tree`, `--script`) and the simulator are the agent's. The by-hand bullets in `running-the-app.md` that drive a real window ("Drive a real window", "Ook.app", "The open panel") are for the user, or for the one exception below.
+
+**The slice 13 exception (the user's decision on #318).** The glass's backdrop blur draws only on the GPU, so no headless run can see it. For slice 13's work only, an agent may open **short runs of its own dev-build window** (`cargo run -p ook-macos --features devtools -- --data-dir "$DIR" …`, `DIR` a fresh `"$(mktemp -d)"` seeded from `fixtures/`) and screenshot it. The limits are in `running-the-app.md`, "Slice 13's agent-owned Mac window". In short:
+- never `Ook.app`, never the user's library, keychain or books, never `../ook-walk-data`;
+- **never press Add** (a native file panel);
+- **don't open Settings › AI or the chat panel in your own window: they query the login keychain (ADR-0007).** Take those from the simulator with a made-up key, or leave them to the walk;
+- one scenario per run, under `timeout 60`, the window closed at the end; capture only your own window.
+
+Put these in the brief of every slice-13 implementer and measurement agent. The exception doesn't extend to other slices' work or to the iPhone (the phone stays the user's to lend, under `measuring-on-device.md`).
+
 ## Handing a check to the user
 
 The user does only what needs a person: a finger on the phone, rotating it, a real title-bar drag, judging by eye. Everything else is a subagent's first: the check recipes, the window script (`running-the-app.md`), and every device number (`measuring-on-device.md`). In slices 2 and 3 the user skipped the Instruments half of the walks, and an agent measured it all afterwards.

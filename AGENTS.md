@@ -16,7 +16,7 @@ Single-context: `GLOSSARY.md` and `docs/adr/` at the repo root, created lazily. 
 
 ### Running the app
 
-Checking behaviour in a real window, the iOS simulator or a device, measuring on the iPhone, or reading Rune's source at the pinned rev: see `docs/agents/running-the-app.md`.
+Checking behaviour in a real window, the iOS simulator or a device, measuring on the iPhone, or reading Rune's source at the pinned rev: see `docs/agents/running-the-app.md` (a real window: only under the slice 13 exception in `delegating.md`).
 
 ### Delegating
 
