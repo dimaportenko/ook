@@ -30,7 +30,7 @@ The hand-off spec for the native rewrite of `ook-reader`. It orders the work int
 | 10 | AI keys, models and prompt templates | macOS, iOS | 4, 8 |
 | 11 | Chat | macOS, iOS | 9, 10 |
 | 12 | Parity sign-off | macOS, iOS | 1–11 |
-| 13 | Paper & Glass: Ook's UI and design system (after parity) | macOS, iOS | 11 |
+| 13 | Paper & Glass: Ook's UI and design system (post-parity) | macOS, iOS | 11 |
 
 Why this order:
 - Slices 1 and 2 build the riskiest part first: our own layout drawn through Rune and kept still at rest, on both platforms, with the device numbers measured before anything is built on top.
@@ -626,7 +626,7 @@ Parity is reached when the sign-off passes.
 
 **Tests.** The headless runtime's pixel assertions on regions and the existing a11y goldens, re-blessed with reviewed diffs. No screen-sized PNG goldens: "pixel goldens of the UI chrome" stay on the cut list. The palette re-blesses the Day and Night `ook-layout` goldens (11 of 12; `p1_sepia_fira.png` stays). The test loop's budget applies.
 
-**By hand.** An agent measures what needs no phone (#328): binary sizes, headless frames at rest on every surface, the simulator's iOS trees, and screenshots of the GPU glass from the simulator and from a short run of its own dev-build Mac window (see `docs/agents/running-the-app.md`, "Slice 13's agent-owned Mac window"). These are interim evidence: the simulator doesn't count for iOS. **Postponed by the user**, after #302:
+**By hand.** An agent measures what needs no phone (#328): binary sizes, headless frames at rest on every surface, the simulator's iOS trees, and screenshots of the GPU glass from the simulator and from a short run of its own dev-build Mac window on a temp data folder (`docs/agents/running-the-app.md`, "Slice 13's agent-owned Mac window"). Settings › AI and the chat panel come from the simulator with a made-up key, never from that window: they query the login keychain (ADR-0007). These are interim evidence: the simulator doesn't count for iOS. **Postponed by the user**, after #302:
 - the iPhone round under `measuring-on-device.md`'s storage rule (#329): frames at rest on every surface, the cold launch, hitches, the stop after a turn or a popover, and the streaming bound;
 - the user's visual walk on the Mac and the iPhone, with no VoiceOver (#330).
 
