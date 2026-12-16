@@ -371,12 +371,12 @@ fn chrome_follows_theme() {
             glyph.abs_diff(lightest(ink)) < glyph.abs_diff(lightest(paper)),
             "{theme:?}: the Close glyph ({glyph}) is nearer the paper than the ink"
         );
-        // The folio is quieter: 60% of the way from the paper to the ink.
+        // The folio is the quiet text: 68% of the way from the paper to the ink (#318 §2).
         let (folio, _) = rt.presented("page-label").expect("the folio");
         let (lo, hi) = span(&shot, 2.0, folio);
         let quiet = if theme == Theme::Night { hi } else { lo };
         let expected = (0..3)
-            .map(|c| (paper[c] as f32 + (ink[c] as f32 - paper[c] as f32) * 0.6).round() as u8)
+            .map(|c| (paper[c] as f32 + (ink[c] as f32 - paper[c] as f32) * 0.68).round() as u8)
             .max()
             .unwrap();
         assert!(
@@ -461,38 +461,51 @@ fn toc_and_panel_follow_theme() {
     assert!(hi >= 0xc0, "the ToC's entries aren't in Night's ink: {hi}");
 }
 
-/// The library follows the theme too (#18): its paper, its title's ink and a placeholder cover's
-/// tint, with the settings read from its database as it opens.
+/// The library follows the theme too (#18), in each theme: its paper, its title's ink and a
+/// placeholder cover's tint, with the settings read from its database as it opens; and so does
+/// the window's own background, which Rune keeps at the root's paper (`clear_color`, what it
+/// gives AppKit's `NSWindow.backgroundColor`, #318 §2): a Day launch shows the Day paper.
 #[test]
 fn library_follows_theme() {
-    let library = TestLibrary::new();
-    let id = library.seed("book", &crate::library::epub("Night Book", "An Author"));
-    library
-        .library()
-        .save_settings(&ook_core::ReadingSettings {
-            theme: Theme::Night,
-            ..ook_core::ReadingSettings::default()
-        })
-        .unwrap();
-    let mut rt = testing::headless(library.services(), (800.0, 600.0), 2.0);
-    settle(&mut rt);
-    assert_eq!(rt.state.theme(), Theme::Night);
-    let shot = capture(&mut rt, "library");
-    assert_eq!(
-        paper_of(pixel(&shot, 2.0, (400.0, 590.0))),
-        Some(Theme::Night),
-        "the paper"
-    );
-    let (title, _) = rt.presented("library-title").expect("the heading");
-    let (_, hi) = span(&shot, 2.0, title);
-    assert!(hi >= 0xc0, "the heading isn't in Night's ink: {hi}");
-    let ([x, y, w, h], _) = rt.presented(&format!("cover-{id}")).expect("the cover");
-    let tint = pixel(&shot, 2.0, (x + w * 0.5, y + h - 6.0));
-    assert!(
-        tint.iter().all(|&c| c < 0x40) && paper_of(tint).is_none(),
-        "the placeholder isn't a Night tint: {tint:?}"
-    );
-    assert_eq!(rt.system_chrome().status_bar_style, StatusBarStyle::Light);
+    for theme in Theme::ALL {
+        let library = TestLibrary::new();
+        let id = library.seed("book", &crate::library::epub("A Book", "An Author"));
+        library
+            .library()
+            .save_settings(&ook_core::ReadingSettings {
+                theme,
+                ..ook_core::ReadingSettings::default()
+            })
+            .unwrap();
+        let mut rt = testing::headless(library.services(), (800.0, 600.0), 2.0);
+        settle(&mut rt);
+        assert_eq!(rt.state.theme(), theme);
+        let shot = capture(&mut rt, "library");
+        let (paper, ink) = theme.colors();
+        assert_eq!(pixel(&shot, 2.0, (400.0, 590.0)), paper, "{theme:?}: the paper");
+        let clear = rt.clear_color();
+        assert!(
+            (0..3).all(|c| (clear[c] * 255.0 - paper[c] as f32).abs() < 0.5),
+            "{theme:?}: the window's background is {clear:?}"
+        );
+        let (title, _) = rt.presented("library-title").expect("the heading");
+        let (lo, hi) = span(&shot, 2.0, title);
+        let drawn = if theme.is_dark() { hi } else { lo };
+        let ink = ink.into_iter().max().unwrap();
+        assert!(drawn.abs_diff(ink) <= 12, "{theme:?}: the heading's ink is {drawn}");
+        let ([x, y, w, h], _) = rt.presented(&format!("cover-{id}")).expect("the cover");
+        let tint = pixel(&shot, 2.0, (x + w * 0.5, y + h - 6.0));
+        assert!(
+            paper_of(tint).is_none() && tint.iter().zip(paper).all(|(t, p)| t.abs_diff(p) < 0x30),
+            "{theme:?}: the placeholder isn't a tint of the paper: {tint:?}"
+        );
+        let status = if theme.is_dark() {
+            StatusBarStyle::Light
+        } else {
+            StatusBarStyle::Dark
+        };
+        assert_eq!(rt.system_chrome().status_bar_style, status, "{theme:?}");
+    }
 }
 
 /// The settings picked are saved and the app reopens in them (#203, #204): a new runtime on the

@@ -909,10 +909,11 @@ fn chat_panel_paints_each_theme() {
         assert!(near(panel, paper, 2), "{theme:?}: the panel's paper is {panel:?}");
         let ([bx, by, _, _], _) = rt.presented("chat-message-0").unwrap();
         let bubble = pixel(&shot, 2.0, (bx + 4.0, by + 4.0));
-        assert!(
-            near(bubble, mixed(0.1), 3),
-            "{theme:?}: the reader's bubble is {bubble:?}"
-        );
+        // The 10 % accent wash (#318 §8).
+        let accent = theme.accent();
+        let wash: [u8; 3] =
+            std::array::from_fn(|c| (paper[c] as f32 + (accent[c] as f32 - paper[c] as f32) * 0.1).round() as u8);
+        assert!(near(bubble, wash, 3), "{theme:?}: the reader's bubble is {bubble:?}");
     }
 }
 

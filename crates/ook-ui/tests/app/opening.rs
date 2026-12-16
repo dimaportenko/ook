@@ -39,11 +39,13 @@ fn ink(rt: &mut Rt) -> Option<(u8, [usize; 4])> {
     let (w, h) = (w as usize, h as usize);
     assert_eq!((w, h), (1170, 2532), "the view is drawn at 3x");
     let mut found: Option<(u8, [usize; 4])> = None;
+    // The Day paper's darkest channel: what plain paper reads.
+    let paper = ook_core::Theme::Day.colors().0.into_iter().min().unwrap();
     for y in below..h {
         for x in 0..w {
             let i = (y * w + x) * 4;
             let min = rgba[i].min(rgba[i + 1]).min(rgba[i + 2]);
-            if min == 255 {
+            if min == paper {
                 continue;
             }
             let (darkest, [x0, y0, x1, y1]) = found.get_or_insert((min, [x, y, x, y]));

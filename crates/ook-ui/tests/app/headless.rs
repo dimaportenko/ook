@@ -1084,8 +1084,14 @@ fn inside([x, y, w, h]: [f32; 4], [ox, oy, ow, oh]: [f32; 4]) -> bool {
     x >= ox && y >= oy && x + w <= ox + ow && y + h <= oy + oh
 }
 
+/// The Day paper's darkest channel: what [`darkest`] reads over plain paper.
+fn day_paper() -> u8 {
+    let [r, g, b] = ook_core::Theme::Day.colors().0;
+    r.min(g).min(b)
+}
+
 /// The smallest of any channel over a rect (window points) of the whole view as drawn, at scale
-/// 3: 255 where it's all white paper, lower wherever ink or another colour shows.
+/// 3: [`day_paper`] where it's all Day paper, lower wherever ink or another colour shows.
 fn darkest(rt: &mut Runtime<ook_ui::State>, [x, y, rw, rh]: [f32; 4]) -> u8 {
     let pixels = rt.capture_subtree_pixels("book").expect("the view draws");
     let (w, _, rgba) = pixels.to_rgba().expect("CPU pixels");
@@ -1135,8 +1141,8 @@ fn safe_area_insets_the_page() {
     let (folio, _) = rt.presented("page-label").expect("the folio");
     assert!(inside(folio, safe), "the folio {folio:?} sits outside {safe:?}");
     // The status bar's and home indicator's strips are plain paper.
-    assert_eq!(darkest(&mut rt, [0.0, 0.0, 390.0, 59.0]), 255);
-    assert_eq!(darkest(&mut rt, [0.0, 844.0 - 34.0, 390.0, 34.0]), 255);
+    assert_eq!(darkest(&mut rt, [0.0, 0.0, 390.0, 59.0]), day_paper());
+    assert_eq!(darkest(&mut rt, [0.0, 844.0 - 34.0, 390.0, 34.0]), day_paper());
 
     for _ in 0..4 {
         tap(&mut rt, 380.0, 400.0);
@@ -1155,8 +1161,8 @@ fn safe_area_insets_the_page() {
         inside(folio, safe_rect(LANDSCAPE, LANDSCAPE_INSETS)),
         "the folio {folio:?}"
     );
-    assert_eq!(darkest(&mut rt, [0.0, 0.0, 59.0, 390.0]), 255);
-    assert_eq!(darkest(&mut rt, [844.0 - 59.0, 0.0, 59.0, 390.0]), 255);
+    assert_eq!(darkest(&mut rt, [0.0, 0.0, 59.0, 390.0]), day_paper());
+    assert_eq!(darkest(&mut rt, [844.0 - 59.0, 0.0, 59.0, 390.0]), day_paper());
     // The edge zones are the page's, inside the insets: 620 pt is in the centre of a page that
     // spans 59 to 785 pt, so a tap there doesn't turn.
     tap(&mut rt, 620.0, 200.0);
@@ -1309,7 +1315,7 @@ fn chrome_bar_is_paper_with_ink() {
     let below = close[1] + close[3];
     assert!(bar[1] + bar[3] - below >= 3.0, "the buttons fill the bar");
     let strip = [bar[0], below + 0.5, bar[2], bar[1] + bar[3] - below - 1.0];
-    assert_eq!(darkest(&mut rt, strip), 255, "the bar's paper");
+    assert_eq!(darkest(&mut rt, strip), day_paper(), "the bar's paper");
     // The label is drawn in the ink, and so is the close glyph.
     assert!(darkest(&mut rt, [lx, ly, lw, lh]) < 80, "the label's ink");
     assert!(darkest(&mut rt, close) < 120, "the close glyph");
@@ -1931,14 +1937,14 @@ fn toc_opens_on_current_entry() {
     let [rx, ry, rw, rh] = row;
     let fill = |rt: &mut Runtime<ook_ui::State>, y: f32| darkest(rt, [rx + rw - 12.0, y + 2.0, 8.0, rh - 4.0]);
     let (marked, plain) = (fill(&mut rt, ry), fill(&mut rt, ry - rh));
-    // The popover's edge: on the paper as it is, its border (rune-kit's, a decision: 225 on 255
+    // The popover's edge: on the paper as it is, its border (rune-kit's, a decision: about 220 on 246
     // paper, with its shadow outside) sets it off from the page; inside the border, paper.
     let [lx, ly, _, lh] = list;
     let edge = darkest(&mut rt, [lx, ly + lh * 0.25, 1.0, lh * 0.5]);
     assert!(edge < 240, "the ToC's border {edge} is lost on the paper");
     assert_eq!(
         darkest(&mut rt, [lx + 1.5, ly + 12.0, 2.0, lh - 24.0]),
-        255,
+        day_paper(),
         "the ToC's paper"
     );
     // A row under the pointer is filled too, lighter than the current one.
