@@ -44,12 +44,12 @@ Where a row says "no headless seam", Rune keeps the API crate-private or the che
 | Reading settings: 3 themes, 5 fonts, size, line height, margins, line length; persisted; a live reflow keeps the anchor | **same** (slice 8); the fonts are bundled faces (#18) | `the_font_size_steps_and_clamps`, `the_line_height_steps_and_clamps`, `the_page_margins_step_and_clamp`, `the_measure_steps_and_clamps` (ook-core `settings`); `font_size_change_keeps_anchor`, `font_choice_change_keeps_anchor`, `stepper_disables_at_its_limit`, `typography_change_never_draws_a_blank_page` (typography.rs); `theme_change_swaps_page_and_chrome_in_one_frame`, `settings_persist_across_restart`, `chrome_follows_theme` (theme.rs); the goldens `p1_night_literata.png`, `p1_sepia_fira.png`, `p1_day_charter_large.png`; [`a11y/reading_settings_panel.json`](../crates/ook-ui/tests/golden/a11y/reading_settings_panel.json) (`a11y_reading_settings_panel`); [snap `library-book-panel.png`](parity-signoff/library-book-panel.png) | Mac 6; iPhone 14 |
 | The reading settings drawer also edits the book's prompt template ("Following global" / "Custom template" / "Use global") | **same** (#249) | `book_template_follows_global_until_edited`, `use_global_clears_override`, `book_template_keys_never_turn_the_page`, `loose_book_has_no_book_template` (book_template.rs) | iPhone 17, 18 (the editors) |
 | iOS safe areas | **same** (slices 2, 3) | `safe_area_insets_the_page`, `rotation_keeps_anchor` (headless.rs); `library_reflows_on_rotation` (library.rs). No headless seam for the real insets | iPhone 2, 4 |
-| macOS window frame autosave | **same** (slice 4): `ook-main` through Rune's `frame_autosave` | `no_path_opens_the_library`, `a_path_opens_a_loose_book_beside_the_library` ([`apps/macos/src/main.rs`](../apps/macos/src/main.rs): the launch asks for the `ook-main` autosave). No headless seam for AppKit's own save | Mac 9 |
+| macOS window frame autosave | **same** (slice 4): `ook-main`, asked of Rune's frame autosave (by hand: Mac 9) | `no_path_opens_the_library`, `a_path_opens_a_loose_book_beside_the_library` ([`apps/macos/src/main.rs`](../apps/macos/src/main.rs): the launch asks for the `ook-main` autosave). No headless seam for AppKit's own save | Mac 9 |
 | Selection (native in WebKit) and taking the selection for chat | **changed**: our own selection model, Rune's handles and edit menu with Copy, Look Up, Search Web and Ask AI (slices 9, 11) | `drag_selection_across_blocks_reads_source_text`, `copy_of_hyphenated_word_is_whole` (headless.rs); `double_tap_selects_word`, `double_click_selects_word`, `three_quick_edge_taps_select_then_clear`, `selection_maps_to_anchor_range`, `selection_range_survives_relayout` (selection.rs); `selection_menu_offers_copy`, `selection_menu_offers_look_up_and_search_web` (selection.rs); `selection_menu_ask_ai_sends_the_selection` (chat_passage.rs); `copy_from_a_reply` (chat_panel.rs) | Mac 7; iPhone 15 |
 
 ### AI chat
 
-The chat rows were walked in #272 at Rune `c329937`, before the bump. The new pin gets the smoke checks only (Mac 10, iPhone 19).
+The chat rows were walked in #272 at Rune `c329937`, before the bump. The new pin gets the smoke checks only (Mac 10, iPhone 19). Mac 10b and iPhone 20 are #306's skipped-gate checks.
 
 | Inventory §1 item | Ook | Evidence (agent) | Person (#304) |
 |---|---|---|---|
@@ -58,6 +58,12 @@ The chat rows were walked in #272 at Rune `c329937`, before the bump. The new pi
 | Model picker saved; falls back when the saved model is no longer offered | **changed**: it falls back to Luna, the first catalogue entry (#244 decision 2) | `picker_lists_models_grouped_by_provider`, `picking_a_model_saves_it`, `the_next_message_uses_the_new_model` (chat_model.rs); `the_default_chat_model_is_luna`, `the_catalogue_offers_luna_then_gemini_flash_lite_then_flash` (ook-core `ai.rs`); `a_pick_the_catalogue_no_longer_offers_falls_back_to_the_default`, `the_chosen_chat_model_round_trips_and_the_latest_pick_wins` (ook-core) | — |
 | API keys in the OS keychain; *Key set* / *Not set* / *Secret store unavailable*; Save / Forget | **same** (slice 10), through Rune's `credentials` (ADR-0007); the keychain is never read at launch | `save_and_forget_key`, `saved_key_is_trimmed`, `key_status_unavailable_disables_save_and_forget`, `launch_never_reads_the_keychain`, `key_field_is_secure_and_never_in_the_tree`, `gemini_key_saves_and_forgets_on_its_own` (ai_settings.rs); `launch_starts_no_chat_runtime` (chat.rs); `saving_a_key_stores_it_trimmed_and_hands_it_back`, `each_provider_keeps_its_key_in_its_own_entry` (ook-core `secrets`). The real keychain was walked in #252 | iPhone 16 (secure entry) |
 | Settings screen sections "Reader theme" and "AI" | **same**, plus Acknowledgements | as the Library row above | Mac 11 |
+
+### Smoke checks (#306)
+
+| Inventory §1 item | Ook | Evidence (agent) | Person (#304) |
+|---|---|---|---|
+| Smoke checks after the Rune bump: windowing, IME and accents, the status-bar tap (#306) | **same** (Rune's own AppKit windowing and text input; rune#7461's status-bar scroll) | no headless seam | Mac 10b; iPhone 20 (smoke: windowing, IME, status-bar tap, #306) |
 
 ### Accessibility
 
@@ -104,6 +110,9 @@ A headless-only name differs by design: `settings-back` reads "Back to settings"
 | [#275](https://github.com/dimaportenko/ook/issues/275), [#293](https://github.com/dimaportenko/ook/issues/293) | VoiceOver gaps. VoiceOver checks are paused (#298), so they can't be verified |
 | [#287](https://github.com/dimaportenko/ook/issues/287) | The chapter label on 320 pt phones. The user's phone is 390 pt |
 | [#197](https://github.com/dimaportenko/ook/issues/197), [#233](https://github.com/dimaportenko/ook/issues/233) | Memory improvements, not behaviour |
+| [#309](https://github.com/dimaportenko/ook/issues/309) | A binary-size experiment on Rune's default features (#308 trimmed the rest). Not behaviour |
+| [#310](https://github.com/dimaportenko/ook/issues/310), [#311](https://github.com/dimaportenko/ook/issues/311) | iOS tree gaps, seen in the simulator only (VoiceOver is paused) |
+| [#312](https://github.com/dimaportenko/ook/issues/312) | Docs only |
 | The import from ook-reader | The user doesn't need their old data moved for now. Its design and three findings are in #300's "Deferred: the import" |
 
 ## Open decisions and the sign-off box
