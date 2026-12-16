@@ -24,13 +24,16 @@ dirname "$(cargo metadata --format-version 1 | jq -r '.packages[] | select(.name
   - **Never press Add** (or run a script that clicks `library-add`): it opens a native file panel.
   - **Don't open Settings › AI or the chat panel in your own window.** A real dev window uses `Credentials::system()`, the login keychain (ADR-0007), and those screens query it. Take them from the simulator with a made-up key (below), or leave them to the walk. Never a chat send, never a real key.
   - **Short:** one scenario per run, under `timeout 60`, the window closed at the end (the timeout, or ⌘Q by script).
-  - **Capture only your own window.** Get the window ID of your own process, then `screencapture -l`:
+  - **Capture only your own window.** Build first, run the binary itself (not `cargo run`, so `$!` is the app's own PID), and look up the window ID for that PID only. Never search by process name (`pgrep`): it could find the user's own window.
     ```sh
-    cargo run … &            # the run above, backgrounded; wait for the window to appear
-    WID=$(osascript -l JavaScript -e 'ObjC.import("CoreGraphics"); function run(a){var p=parseInt(a[0]);return ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo($.kCGWindowListOptionOnScreenOnly,0))).filter(w=>w.kCGWindowOwnerPID===p&&w.kCGWindowLayer===0).map(w=>w.kCGWindowNumber).join("\n")}' "$(pgrep -nx ook-macos)" | head -1)
+    cargo build -p ook-macos --features devtools
+    timeout 60 target/debug/ook-macos --data-dir "$DIR" [--window-script FILE] fixtures/<book>.epub &
+    PID=$!                   # wait for the window to appear
+    WID=$(osascript -l JavaScript -e 'ObjC.import("CoreGraphics"); function run(a){var p=parseInt(a[0]);return ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo($.kCGWindowListOptionOnScreenOnly,0))).filter(w=>w.kCGWindowOwnerPID===p&&w.kCGWindowLayer===0).map(w=>w.kCGWindowNumber).join("\n")}' "$PID" | head -1)
     screencapture -l "$WID" -o out.png
     ```
-    (`pgrep -nx ook-macos` is the newest process with that name, the binary itself, not `cargo`; `-o` leaves out the window's shadow.) Check that `out.png` shows only the app before committing it. Public-domain fixtures only on screen; never commit or upload a screenshot that shows one of the user's own books.
+    (`-o` leaves out the window's shadow.) Check that `out.png` shows only the app before committing it. Public-domain fixtures only on screen; never commit or upload a screenshot that shows one of the user's own books.
+  - **`screencapture -l` needs Screen Recording permission for the terminal.** If the capture is blank or fails, stop and tell the coordinator. Never change system permissions.
   - Leave the window's autosaved frame and every `defaults` key alone (a bare `cargo run` saves under `ook-macos`).
   The simulator's screenshots are interim evidence too. Neither replaces the device check (`CODING_STANDARDS.md`, hosts) nor the user's walk.
 - **Look:** `cargo run -p ook-macos --features devtools -- --snap out.png --scene book --settle fixtures/pg1661.epub [--spine 3]` renders headless to a PNG and prints Rune's frame stats (`at-rest frames 0`). The library scenes render the library in `--data-dir`: `cargo run -p ook-macos --features devtools -- --snap out.png --scene library --data-dir DIR` (or `library-empty`).
