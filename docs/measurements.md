@@ -1385,7 +1385,7 @@ Made by an agent on 2026-12-16 at `main` @ `450515b` (Rune `47afa67`), before th
 | · frames stop after a swipe, a tap, a cancelled drag, three quick taps | ≤ ~800 ms | l. 373–376, 462–465, 591–594 | Reading | **ROUND** E2, E3 |
 | · frames and passes over 10 s at rest after a turn | 0 / 0 | l. 377–379, 466; l. 1268 at `c329937` | Final pin | **ROUND** R3 |
 | · Animation Hitches over 21 swipes / 20 taps | record; flag any hitch | l. 371–372, 467, 596 (Rune `dc94252`, `f178aae`) | Reading, old pin | **ROUND** H1 (hitches over 20 turns, #147's reading) |
-| · Power Profiler, a swipe / a tap every 10 s | baseline | l. 381–382; not re-run at later pins (l. 453, 475, 600) | Reading, old pin | **ROUND** P2 (the still page). The turn power isn't re-read: no budget |
+| · Power Profiler, a swipe / a tap every 10 s | baseline | l. 381–382; not re-run at later pins (l. 453, 475, 600) | Reading, old pin | **ROUND** P4–P6 (the still page). The turn power isn't re-read: no budget |
 | · Reduce Motion: the turn lands in ≤ 3 frames | ≤ 3 frames | **not measured** (l. 383): a system setting, no host switch | **Gap, owned** | Walk item 11 ([#304](https://github.com/dimaportenko/ook/issues/304)) |
 | · a real finger's swipe, flick, catch mid-slide | — | l. 391–394 | Walk | Walk item 10 |
 | **Slice 6 (#155)** · layout on the iPhone: Eliot's `poetry.xhtml`, Leviathan | record; > 500 ms → ticket | 500–501: pass (Rune `f178aae`) | Reading; `paginate` is inside the first-open span, which the round re-reads | **ROUND** F (the `paginate` sub-span) |
