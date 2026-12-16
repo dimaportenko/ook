@@ -123,6 +123,12 @@ The user settled #300's five decisions ("confirm"), so nothing is open there. Wh
 - **Any item above that should block?** Say which. By default none does.
 - **Sign-off:** a comment on #304: `parity reached, VoiceOver not verified by ear`, once every walk step passes and the list above is accepted.
 
+### Signed
+
+**Parity reached, VoiceOver not verified by ear.** Signed by the user on [#304](https://github.com/dimaportenko/ook/issues/304) on 2026-12-16, at Ook `450515b` (Rune `47afa67`), after both walks passed (Mac: "mac walk lgtm"; iPhone, 20 items: "phone walk 304 lgtm"). Retro: [#300](https://github.com/dimaportenko/ook/issues/300).
+
+Accepted as after parity, none blocking: #290, #291, #292, #297, #275, #293, #287 (fixed by slice 13, #334), #197, #233, #309, #310, #311, and the import from ook-reader. Still the user's call: whether #289's ≤ 30 frames budget counts the chat panel's opening second.
+
 ## Findings
 
 Each is an issue (not fixed here), none blocks parity.

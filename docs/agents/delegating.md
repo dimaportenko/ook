@@ -86,5 +86,6 @@ Each worktree's `target/` is 3–27 GB (Rune's graphics stack is big). Parallel 
 
 1. Runs `just tidy` after merges and before spawning a batch of parallel worktrees. It is a dry run that lists what would go and why the rest stays; `just tidy --yes` removes. It removes only finished worktrees (merged PR, or branch deleted on origin) and keeps any that are dirty, unpushed or have a process inside.
 2. Checks free space first (`tidy` prints it). Under ~30 GB, tidy before spawning, and spawn fewer at once.
+3. Paces builds: at most one heavy build (`cargo` or `xcodebuild`) at a time on this Mac. Every other agent builds under `nice -n 10`. An agent told to pause must kill its own background builds first, because a pause alone doesn't stop them (three agents building at once took the load to 30–130 in slice 12).
 
 The main checkout's `target/` stays: it is the warm cache that keeps builds fast. `just tidy --trim-incremental` drops only its `incremental/` dirs (a few GB, rebuilt on the next build) when space is tight.

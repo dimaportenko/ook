@@ -29,7 +29,7 @@ The hand-off spec for the native rewrite of `ook-reader`. It orders the work int
 | 9 | Selection and VoiceOver | macOS, iOS | 5 |
 | 10 | AI keys, models and prompt templates | macOS, iOS | 4, 8 |
 | 11 | Chat | macOS, iOS | 9, 10 |
-| 12 | Parity sign-off | macOS, iOS | 1–11 |
+| 12 | Parity sign-off (**done**, 2026-12-16) | macOS, iOS | 1–11 |
 | 13 | Paper & Glass: Ook's UI and design system (post-parity) | macOS, iOS | 11 |
 
 Why this order:
@@ -566,6 +566,8 @@ The user walks (#272):
 ## Slice 12. Parity sign-off
 
 **Platforms:** macOS, iOS. **Depends on:** 1–11.
+
+**Done, and parity is reached.** The user signed "parity reached, VoiceOver not verified by ear" on [#304](https://github.com/dimaportenko/ook/issues/304) on 2026-12-16, at `450515b` (Rune `47afa67`), after both walks passed (Mac, and the iPhone's 20 items). The retro is on [#300](https://github.com/dimaportenko/ook/issues/300); the table and the accepted after-parity list are in [`parity-signoff.md`](parity-signoff.md). Slice 13 is next.
 
 **Scope.** Spec: [#300](https://github.com/dimaportenko/ook/issues/300). Its tickets are #301–#304: #301 (the Rune bump) first; then #302 (the device round and the measurements audit, agent) and #303 (the sign-off's setup, agent) in parallel; then #304 (the walk, human). The one-time import from ook-reader was taken out of this slice (the user doesn't need it for now). It's on the cut list, and #300's "Deferred: the import" holds its design and three findings against #11.
 - **Rune (#301):** one bump comes first, to a rev with `dd9ea02` (anomalyco/rune#7951, which fixes rune#7932, merged 2026-12-15). It puts the chat's drain back to 1/30 s (#289) and re-models `streaming_lets_the_ios_display_link_rest` for Rune's new keep-link rule. The sign-off judges that pin.
