@@ -466,6 +466,53 @@ fn reduce_transparency_with_the_toc_aa_or_a_listbox_open_goes_opaque_in_place() 
     }
 }
 
+/// The ToC's, Aa's and a listbox's glass blurs the page on every frame it's drawn, from the press
+/// that opens it (#333): nothing that holds it is ever below full opacity, fading or not. Such an
+/// ancestor draws the glass into a layer of its own, and a backdrop blur inside one samples only
+/// that layer (Rune's Backdrop Root), so the glass would show its thin fill over a sharp page, as
+/// the delete dialog did for its whole fade (`paper_and_glass::only_the_dialog_panel_fades_…`).
+/// The glass's own opacity may fade: that fades its blur with it. (rune-kit's popover lands
+/// entrances inside it at once today, so nothing in it fades in.)
+#[test]
+fn nothing_holding_the_toc_aa_or_a_listbox_glass_fades() {
+    let mut rt = league((800.0, 600.0));
+    let surfaces = [
+        ("the ToC", "chrome-toc", "toc-glass"),
+        ("Aa", "chrome-settings", "reading-settings-glass"),
+        ("a listbox", "theme-trigger", "theme-content"),
+    ];
+    for (what, opener, glass) in surfaces {
+        let (x, y) = centre(&rt, opener);
+        // Pressed without `settle`, so the frames after it play as a window's would.
+        rt.pointer_move(x, y);
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        let mut drawn = 0;
+        for frame in 0..60 {
+            rt.frame(1.0 / 60.0);
+            let elements = rt.elements();
+            let Some(surface) = elements.iter().find(|e| e.key.as_deref() == Some(glass)) else {
+                continue;
+            };
+            drawn += 1;
+            assert_eq!(surface.backdrop_blur, 20.0, "{what}, frame {frame}: no blur");
+            let within = format!("{}/", surface.path);
+            let parent = |e: &&rune::ElementInfo| e.path != surface.path && within.starts_with(&format!("{}/", e.path));
+            let faded: Vec<_> = elements
+                .iter()
+                .filter(parent)
+                .filter(|e| e.opacity < 1.0)
+                .map(|e| (e.path.clone(), e.opacity))
+                .collect();
+            assert!(faded.is_empty(), "{what}, frame {frame}: an ancestor fades: {faded:?}");
+        }
+        assert!(drawn > 0, "{what} didn't open");
+        if what == "the ToC" {
+            key(&mut rt, Key::Escape);
+        }
+    }
+}
+
 /// The chrome's band takes every press on it (ADR-0005 rule 1, #318 §5), the new geometry's too:
 /// on the narrowest iPhone the 3 pt gaps between its buttons, the glass between Close and the
 /// label, and the paper beside the group, each above an edge zone or beside one. A tap or a click

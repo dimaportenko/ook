@@ -326,6 +326,82 @@ fn reduce_transparency_with_the_dialog_open_goes_opaque_in_place() {
     }
 }
 
+/// For each frame from an input to 60 frames later on which the dialog's glass is drawn: the
+/// lowest opacity of anything holding it (its ancestors, by element path: rune-kit's dialog
+/// layer and whatever might sit between), the glass's own and its backdrop blur. The glass is the
+/// dialog's element that blurs (the panel today, whatever wraps it).
+fn dialog_frames(rt: &mut Rt, input: impl FnOnce(&mut Rt)) -> Vec<(f32, f32, f32)> {
+    input(rt);
+    (0..60)
+        .filter_map(|_| {
+            rt.frame(1.0 / 60.0);
+            let elements = rt.elements();
+            let panel = elements
+                .iter()
+                .find(|e| e.path.starts_with("library/delete-dialog-layer/") && e.backdrop_blur > 0.0)?;
+            let within = format!("{}/", panel.path);
+            let holders = elements
+                .iter()
+                .filter(|e| e.path != panel.path && within.starts_with(&format!("{}/", e.path)))
+                .map(|e| e.opacity)
+                .fold(1.0_f32, f32::min);
+            Some((holders, panel.opacity, panel.backdrop_blur))
+        })
+        .collect()
+}
+
+fn press_at(rt: &mut Rt, (x, y): (f32, f32)) {
+    rt.pointer_move(x, y);
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+}
+
+/// The dialog's glass blurs the covers on every frame it's drawn, its fade in included (#333).
+/// Only the panel fades, never what holds it: a fading ancestor draws the panel into a layer of
+/// its own, and a backdrop blur inside one samples only that layer (Rune's Backdrop Root), so
+/// for the container's default fade (0.3 s and its tail, ~0.7 s) the GPU drew the glass's thin
+/// fill over sharp covers. The panel's own fade fades the blur with it. Closing (Escape,
+/// Cancel) takes it away whole. Opened by a click and by a tap.
+#[test]
+fn only_the_dialog_panel_fades_so_its_glass_always_blurs_the_covers() {
+    let presses: [(&str, Press); 2] = [("a click", click), ("a tap", tap)];
+    for (how, press) in presses {
+        let (library, ids) = library(4, Some("#2a7fc1"));
+        let mut rt = runtime(&library, (MAC, 2.0));
+        let edit = centre(&rt, "edit-toggle");
+        press(&mut rt, edit);
+        let badge = centre(&rt, &format!("delete-{}", ids[0]));
+        // Pressed without `settle`, so the frames after it play as a window's would.
+        let opening = dialog_frames(&mut rt, |rt| press_at(rt, badge));
+        assert!(!opening.is_empty(), "{how}: the dialog didn't open");
+        assert!(
+            opening.iter().all(|&(holders, _, blur)| holders == 1.0 && blur == 20.0),
+            "{how}: (lowest ancestor opacity, panel opacity, blur) {opening:?}"
+        );
+        assert!(
+            opening.first().is_some_and(|&(_, panel, _)| panel < 1.0),
+            "{how}: the panel doesn't fade in: {opening:?}"
+        );
+        assert_eq!(opening.last().map(|f| f.1), Some(1.0), "{how}: the fade didn't end");
+
+        let closing = dialog_frames(&mut rt, |rt| {
+            rt.key(KeyEvent {
+                key: Key::Escape,
+                mods: Mods::default(),
+            })
+        });
+        assert!(closing.is_empty(), "{how}: Escape faded the dialog out: {closing:?}");
+        assert!(rt.presented(PANEL).is_none(), "{how}: Escape left the dialog open");
+
+        let badge = centre(&rt, &format!("delete-{}", ids[0]));
+        press(&mut rt, badge);
+        let cancel = centre(&rt, "delete-cancel");
+        let closing = dialog_frames(&mut rt, |rt| press_at(rt, cancel));
+        assert!(closing.is_empty(), "{how}: Cancel faded the dialog out: {closing:?}");
+        assert!(rt.presented(PANEL).is_none(), "{how}: Cancel left the dialog open");
+    }
+}
+
 /// Both pills are 44 pt high with fully round, matching ends, in a panel 410 pt wide or 92 % of a
 /// narrower window, with 26 pt corners (#318 §4), on the Mac and on the phone's compact width.
 #[test]
