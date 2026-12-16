@@ -62,7 +62,7 @@ Before drafting any upstream issue (Rune, parley, fontique), search that tracker
 - never `Ook.app`, never the user's library, keychain or books, never `../ook-walk-data`;
 - **never press Add** (a native file panel);
 - **don't open Settings › AI or the chat panel in your own window: they query the login keychain (ADR-0007).** Take those from the simulator with a made-up key, or leave them to the walk;
-- one scenario per run, under `timeout 60`, the window closed at the end; capture only your own window.
+- one scenario per run, at most 60 s (killed by PID, as `running-the-app.md` shows: under `timeout 60 … &`, `$!` is `timeout`'s PID, not the app's), the window closed at the end; capture only your own window.
 
 Put these in the brief of every slice-13 implementer and measurement agent. The exception doesn't extend to other slices' work or to the iPhone (the phone stays the user's to lend, under `measuring-on-device.md`).
 

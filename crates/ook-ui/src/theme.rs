@@ -63,9 +63,14 @@ pub(crate) fn contrast(a: [u8; 3], b: [u8; 3]) -> f32 {
 /// `from` moved toward `toward` in small steps until it holds `ratio` against `against`: the
 /// accent ink on its wash (#318 §2, "contrast wins over copying a colour").
 fn until_contrast(from: [u8; 3], toward: [u8; 3], against: [u8; 3], ratio: f32) -> [u8; 3] {
+    until_contrasts(from, toward, &[(against, ratio)])
+}
+
+/// [`until_contrast`] against several backgrounds at once, each with its own ratio.
+fn until_contrasts(from: [u8; 3], toward: [u8; 3], against: &[([u8; 3], f32)]) -> [u8; 3] {
     (0..=50)
         .map(|step| mix_rgb(from, toward, step as f32 / 50.0))
-        .find(|c| contrast(*c, against) >= ratio)
+        .find(|c| against.iter().all(|(on, ratio)| contrast(*c, *on) >= *ratio))
         .unwrap_or(toward)
 }
 
@@ -102,8 +107,13 @@ pub(crate) struct Roles {
     pub(crate) paper: Color,
     pub(crate) ink: Color,
     pub(crate) accent: Color,
-    /// Quieter text: 68 % ink over the paper.
+    /// Quieter text: 68 % ink over the paper, moved toward the ink until it holds 4.5:1 on the
+    /// paper (#318 §2, "strengthen quiet text toward ink": Sepia's 68 % is 3.57:1).
     pub(crate) quiet: Color,
+    /// Quiet text on a modal's glass (the delete dialog's message): [`Roles::quiet`] moved
+    /// toward the ink until it holds 4.5:1 on the glass over dimmed art, which is darker (Night:
+    /// lighter) than the paper.
+    pub(crate) quiet_on_glass: Color,
     /// Hairlines between rows: 13 %.
     pub(crate) separator: Color,
     /// A control under the pointer: 6 % ink.
@@ -114,8 +124,9 @@ pub(crate) struct Roles {
     pub(crate) current: Color,
     /// Ask AI and the reader's own messages: 10 % accent.
     pub(crate) wash: Color,
-    /// Text on an accent tint: the accent moved toward the ink until it holds 4.5:1 on
-    /// [`Roles::current`] (Day's accent alone is 3.99:1 there, #318 §2).
+    /// Text on an accent tint: the accent moved toward the ink until it holds 5:1 on
+    /// [`Roles::current`] (Day's accent alone is 3.99:1 there, #318 §2, whose example `#A33E1F`
+    /// is 5.28:1) and 4.5:1 on a current row under the pointer (the hover's 6 % ink over it).
     pub(crate) accent_ink: Color,
     /// A destructive action's fill (`#C83930`), its hover and press (`#AD3029`), and its label.
     pub(crate) destructive: Color,
@@ -186,17 +197,23 @@ impl Roles {
         // what a control's edge on it holds 3:1 against, with a little to spare.
         let dimmed = mix_rgb(paper, ink, 0.18);
         let away = if night { [0xff; 3] } else { [0x00; 3] };
+        let quiet = until_contrast(mix_rgb(paper, ink, 0.68), ink, paper, 4.5);
         Roles {
             paper: rgb(paper),
             ink: rgb(ink),
             accent: rgb(accent),
-            quiet: mix(paper, ink, 0.68),
+            quiet: rgb(quiet),
+            quiet_on_glass: rgb(until_contrast(quiet, ink, dimmed, 4.6)),
             separator: mix(paper, ink, 0.13),
             hover: mix(paper, ink, 0.06),
             pressed: mix(paper, ink, 0.12),
             current: rgb(current),
             wash: mix(paper, accent, 0.10),
-            accent_ink: rgb(until_contrast(accent, ink, current, 4.5)),
+            accent_ink: rgb(until_contrasts(
+                accent,
+                ink,
+                &[(current, 5.0), (mix_rgb(current, ink, 0.06), 4.5)],
+            )),
             destructive: rgb(destructive),
             destructive_pressed: rgb([0xad, 0x30, 0x29]),
             on_destructive: Color::WHITE,
@@ -371,16 +388,43 @@ mod tests {
         (la.max(lb) + 0.05) / (la.min(lb) + 0.05)
     }
 
-    /// Text on an accent tint holds 4.5:1 in every theme, where Day's accent alone wouldn't
-    /// (#318 §2: 3.99:1 on its tint).
+    /// Text on an accent tint holds 5:1 in every theme, and 4.5:1 with the hover's wash over the
+    /// tint, where Day's accent alone wouldn't hold 4.5 (#318 §2: 3.99:1 on its tint).
     #[test]
     fn accent_ink_holds_text_contrast_on_its_tint() {
         for theme in Theme::ALL {
             let r = roles(theme);
             let ratio = contrast_of(r.accent_ink, r.current);
-            assert!(ratio >= 4.5, "{theme:?}: the accent ink is {ratio:.2}:1 on its tint");
+            assert!(ratio >= 5.0, "{theme:?}: the accent ink is {ratio:.2}:1 on its tint");
+            let (_, ink) = theme.colors();
+            let tint = srgb_bytes(r.current);
+            let hovered = rgb(mix_rgb(tint, ink, 0.06));
+            let ratio = contrast_of(r.accent_ink, hovered);
+            assert!(
+                ratio >= 4.5,
+                "{theme:?}: the accent ink is {ratio:.2}:1 on a hovered tint"
+            );
         }
         let day = roles(Theme::Day);
         assert!(contrast_of(day.accent, day.current) < 4.5);
+    }
+
+    /// Quiet text holds 4.5:1 on the paper in every theme (#318 §2): Sepia's 68 % mix alone is
+    /// 3.57:1.
+    #[test]
+    fn quiet_text_holds_text_contrast_on_the_paper() {
+        for theme in Theme::ALL {
+            let r = roles(theme);
+            let ratio = contrast_of(r.quiet, r.paper);
+            assert!(ratio >= 4.5, "{theme:?}: quiet text is {ratio:.2}:1 on the paper");
+        }
+        let (paper, ink) = Theme::Sepia.colors();
+        assert!(contrast(mix_rgb(paper, ink, 0.68), paper) < 4.5);
+    }
+
+    /// A role's colour back in sRGB bytes.
+    fn srgb_bytes(c: Color) -> [u8; 3] {
+        let e = |v: f32| (rune::color::srgb_encode(v) * 255.0).round() as u8;
+        [e(c.r), e(c.g), e(c.b)]
     }
 }

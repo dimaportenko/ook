@@ -744,7 +744,7 @@ fn confirm_dialog(
             text(message.clone())
                 .key("delete-message")
                 .font(TextStyle::new(14.0, 400.0).lh(21.0))
-                .color(r.quiet)
+                .color(r.quiet_on_glass)
                 .wrap()
                 .w_full(),
         );

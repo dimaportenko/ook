@@ -972,6 +972,43 @@ fn tab_then_space_deletes_through_the_dialog() {
     assert_eq!(rt.presented_focus_key(), Some("edit-toggle"));
 }
 
+/// Focus after Delete goes to the nearest edit control left (#318 §4): with three books, deleting
+/// the middle one lands on the trash of the book now in its place (the next), and deleting the
+/// last in the grid lands on the trash of the book before it.
+#[test]
+fn focus_after_delete_goes_to_the_next_book_else_the_one_before() {
+    let library = TestLibrary::new();
+    // Newest first: the grid reads third, second, first.
+    let ids: Vec<i64> = ["first", "second", "third"]
+        .iter()
+        .enumerate()
+        .map(|(i, name)| {
+            library.set_now(100 + i as i64);
+            library.seed(name, &epub(&format!("{name} book"), "A. Writer"))
+        })
+        .collect();
+    let (first, second, third) = (ids[0], ids[1], ids[2]);
+    let mut rt = mac(&library);
+    let edit = centre_of(&rt, "edit-toggle");
+    act(&mut rt, click, edit);
+    let delete = |rt: &mut Rt, id: i64| {
+        let badge = centre_of(rt, &delete_badge(id));
+        act(rt, click, badge);
+        let confirm = centre_of(rt, "delete-confirm");
+        act(rt, click, confirm);
+    };
+    // The middle one: the next book (first) takes its place.
+    delete(&mut rt, second);
+    assert_eq!(
+        rt.presented_focus_key(),
+        Some(delete_badge(first).as_str()),
+        "the middle"
+    );
+    // The last in the grid (first): the book before it (third).
+    delete(&mut rt, first);
+    assert_eq!(rt.presented_focus_key(), Some(delete_badge(third).as_str()), "the last");
+}
+
 /// An entry whose managed copy is already gone can still be cleared (ADR-0006, ook-reader's
 /// `remove_succeeds_when_the_managed_copy_is_already_missing`, through the screen).
 #[test]

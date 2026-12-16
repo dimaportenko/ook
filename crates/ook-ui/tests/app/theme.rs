@@ -8,6 +8,7 @@ use ook_ui::testing::{self, TestLibrary, settle};
 use rune::a11y::Action;
 use rune::{GesturePhase, Key, StatusBarStyle, WheelEvent};
 
+use crate::paper_and_glass::contrast;
 use crate::settings::{Rt, at, centre_of, click, league, open_panel, panel_open, press, tap, toc_open};
 
 /// The view as drawn at `scale`: its width and RGBA bytes.
@@ -371,17 +372,14 @@ fn chrome_follows_theme() {
             glyph.abs_diff(lightest(ink)) < glyph.abs_diff(lightest(paper)),
             "{theme:?}: the Close glyph ({glyph}) is nearer the paper than the ink"
         );
-        // The folio is the quiet text: 68% of the way from the paper to the ink (#318 §2).
+        // The folio is the quiet text (#318 §2): quieter than the ink, but text, at 4.5:1 on the
+        // paper (Sepia's is stronger than a 68 % mix to hold it).
         let (folio, _) = rt.presented("page-label").expect("the folio");
-        let (lo, hi) = span(&shot, 2.0, folio);
-        let quiet = if theme == Theme::Night { hi } else { lo };
-        let expected = (0..3)
-            .map(|c| (paper[c] as f32 + (ink[c] as f32 - paper[c] as f32) * 0.68).round() as u8)
-            .max()
-            .unwrap();
+        let drawn = crate::paper_and_glass::strongest(&shot, 2.0, folio, paper);
+        let (quiet, full) = (contrast(drawn, paper), contrast(ink, paper));
         assert!(
-            quiet.abs_diff(expected) <= 6,
-            "{theme:?}: the folio is {quiet}, not the quiet {expected}"
+            (4.5..full - 1.0).contains(&quiet),
+            "{theme:?}: the folio is {quiet:.2}:1 on the paper, the ink {full:.2}:1"
         );
         let status = if theme == Theme::Night {
             StatusBarStyle::Light
@@ -494,10 +492,14 @@ fn library_follows_theme() {
         let ink = ink.into_iter().max().unwrap();
         assert!(drawn.abs_diff(ink) <= 12, "{theme:?}: the heading's ink is {drawn}");
         let ([x, y, w, h], _) = rt.presented(&format!("cover-{id}")).expect("the cover");
+        // The placeholder: 11 % accent over the paper (#318 §2).
         let tint = pixel(&shot, 2.0, (x + w * 0.5, y + h - 6.0));
+        let accent = theme.accent();
+        let current: [u8; 3] =
+            std::array::from_fn(|c| (paper[c] as f32 + (accent[c] as f32 - paper[c] as f32) * 0.11).round() as u8);
         assert!(
-            paper_of(tint).is_none() && tint.iter().zip(paper).all(|(t, p)| t.abs_diff(p) < 0x30),
-            "{theme:?}: the placeholder isn't a tint of the paper: {tint:?}"
+            (0..3).all(|c| tint[c].abs_diff(current[c]) <= 3),
+            "{theme:?}: the placeholder is {tint:?}, not {current:?}"
         );
         let status = if theme.is_dark() {
             StatusBarStyle::Light

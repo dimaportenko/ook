@@ -138,147 +138,192 @@ fn ring_along(shot: &Shot, scale: f32, edge: (f32, f32), dir: (f32, f32), rgb: [
     (width, middle - width * 0.5)
 }
 
-/// The ring round Cancel shows as the dialog opens, after a click on the Mac and a tap on the
-/// phone (`focus_ring_always`), in each theme: 2 pt of the accent with a 3 pt gap, within a device
-/// pixel, along the pill's straight top edge and at its round end (#318 §3, §4).
-#[test]
-fn delete_ring_is_2pt_with_a_3pt_gap_after_a_click_or_a_tap() {
-    let ways: [(&str, Press, Display); 2] = [("a click", click, (MAC, 2.0)), ("a tap", tap, (PHONE, 3.0))];
-    for (how, press, display) in ways {
-        let (library, ids) = library(2, None);
-        let mut rt = runtime(&library, display);
-        open_dialog(&mut rt, press, ids[0]);
-        assert_eq!(rt.presented_focus_key(), Some("delete-cancel"), "{how}");
-        let scale = display.1;
-        for theme in Theme::ALL {
-            testing::choose_theme(&mut rt, theme);
-            rest(&mut rt);
-            let shot = capture(&mut rt, "library");
-            let [x, y, w, h] = rect(&rt, "delete-cancel");
-            let r = h * 0.5;
-            let diagonal = std::f32::consts::FRAC_1_SQRT_2;
-            let rays = [
-                ("the top edge", (x + w * 0.5, y), (0.0, -1.0)),
-                (
-                    "the round end",
-                    (x + r - r * diagonal, y + h - r + r * diagonal),
-                    (-diagonal, diagonal),
-                ),
-            ];
-            for (side, edge, dir) in rays {
-                let (width, gap) = ring_along(&shot, scale, edge, dir, theme.accent());
-                assert!(
-                    (width - 2.0 * scale).abs() <= 1.0 && (gap - 3.0 * scale).abs() <= 1.0,
-                    "{how}, {theme:?}, {side}: the ring is {width:.2} px wide with a {gap:.2} px gap at {scale}×"
-                );
-            }
-        }
+/// Asserts the ring round Cancel in `shot` is 2 pt of `theme`'s accent with a 3 pt gap, within a
+/// device pixel, along the pill's straight top edge and at its round end (#318 §3, §4).
+fn assert_cancel_ring(rt: &Rt, shot: &Shot, scale: f32, theme: Theme, case: &str) {
+    let [x, y, w, h] = rect(rt, "delete-cancel");
+    let r = h * 0.5;
+    let diagonal = std::f32::consts::FRAC_1_SQRT_2;
+    let rays = [
+        ("the top edge", (x + w * 0.5, y), (0.0, -1.0)),
+        (
+            "the round end",
+            (x + r - r * diagonal, y + h - r + r * diagonal),
+            (-diagonal, diagonal),
+        ),
+    ];
+    for (side, edge, dir) in rays {
+        let (width, gap) = ring_along(shot, scale, edge, dir, theme.accent());
+        assert!(
+            (width - 2.0 * scale).abs() <= 1.0 && (gap - 3.0 * scale).abs() <= 1.0,
+            "{case}, {side}: the ring is {width:.2} px wide with a {gap:.2} px gap at {scale}×"
+        );
     }
 }
 
+/// The ring round Cancel shows as the dialog opens from a tap on the phone, at 3×
+/// (`focus_ring_always`: a touch focuses with no ring of its own). After a click on the Mac, in
+/// every theme, it's checked in [`delete_dialog_holds_contrast_over_a_light_cover`].
+#[test]
+fn delete_ring_is_2pt_with_a_3pt_gap_after_a_tap() {
+    let (library, ids) = library(2, None);
+    let mut rt = runtime(&library, (PHONE, 3.0));
+    open_dialog(&mut rt, tap, ids[0]);
+    assert_eq!(rt.presented_focus_key(), Some("delete-cancel"));
+    let shot = capture(&mut rt, "library");
+    assert_cancel_ring(&rt, &shot, 3.0, Theme::Day, "a tap");
+}
+
+/// WCAG's relative luminance of an sRGB colour, from a table of the 256 channel values (a debug
+/// build's `powf` per pixel is most of a region scan's time).
+fn luminance([r, g, b]: [u8; 3]) -> f32 {
+    static LINEAR: std::sync::LazyLock<[f32; 256]> =
+        std::sync::LazyLock::new(|| std::array::from_fn(|v| rune::color::srgb_decode(v as f32 / 255.0)));
+    0.2126 * LINEAR[r as usize] + 0.7152 * LINEAR[g as usize] + 0.0722 * LINEAR[b as usize]
+}
+
 /// WCAG's contrast ratio of two sRGB colours.
-fn contrast(a: [u8; 3], b: [u8; 3]) -> f32 {
-    let lum = |[r, g, b]: [u8; 3]| {
-        let c = |v: u8| rune::color::srgb_decode(v as f32 / 255.0);
-        0.2126 * c(r) + 0.7152 * c(g) + 0.0722 * c(b)
-    };
-    let (la, lb) = (lum(a), lum(b));
+pub(crate) fn contrast(a: [u8; 3], b: [u8; 3]) -> f32 {
+    let (la, lb) = (luminance(a), luminance(b));
     (la.max(lb) + 0.05) / (la.min(lb) + 0.05)
 }
 
 /// The pixel in `[x, y, w, h]` (points) that contrasts most with `against`.
-fn strongest(shot: &Shot, scale: f32, [x, y, w, h]: [f32; 4], against: [u8; 3]) -> [u8; 3] {
-    let mut best = against;
+pub(crate) fn strongest(shot: &Shot, scale: f32, [x, y, w, h]: [f32; 4], against: [u8; 3]) -> [u8; 3] {
+    let (width, rgba) = shot;
+    let (mut best, mut most) = (against, 1.0);
     for py in (y * scale) as usize..((y + h) * scale) as usize {
         for px in (x * scale) as usize..((x + w) * scale) as usize {
-            let p = pixel(shot, scale, (px as f32 / scale, py as f32 / scale));
-            if contrast(p, against) > contrast(best, against) {
-                best = p;
+            let i = (py * width + px) * 4;
+            let p = [rgba[i], rgba[i + 1], rgba[i + 2]];
+            let ratio = contrast(p, against);
+            if ratio > most {
+                (best, most) = (p, ratio);
             }
         }
     }
     best
 }
 
-/// The pills' final composites hold their contrast over a light cover and a dark one behind the
-/// dialog's glass, in each theme (#318 §2, "contrast wins"): each label 4.5:1 on its pill, each
-/// pill's edge 3:1 on the glass beside it, and Cancel's ring 3:1 on the glass.
+/// The dialog's final composites hold their contrast over a light cover, a dark one and a
+/// saturated mid-tone behind its glass, in each theme (#318 §2, "contrast wins"): its message and
+/// each pill's label 4.5:1, each pill's edge 3:1 on the glass beside it, and Cancel's ring 3:1 on
+/// the glass. Over the light cover, opened by a click, the ring is also measured: 2 pt with a 3 pt
+/// gap ([`assert_cancel_ring`]). One test per cover, to keep each under a second.
 #[test]
-fn delete_pills_hold_contrast_over_light_and_dark_covers() {
-    for colour in ["#f4f1ea", "#1d2024"] {
-        // Ten books: two rows of five, the dialog's actions over the second.
-        let (library, ids) = library(10, Some(colour));
-        let mut rt = runtime(&library, (MAC, 2.0));
-        open_dialog(&mut rt, click, ids[0]);
-        for theme in Theme::ALL {
-            testing::choose_theme(&mut rt, theme);
-            rest(&mut rt);
-            let shot = capture(&mut rt, "library");
-            let at = |p: (f32, f32)| pixel(&shot, 2.0, p);
-            let case = format!("{theme:?} over {colour}");
-            for pill in ["delete-cancel", "delete-confirm"] {
-                let [x, y, _, h] = rect(&rt, pill);
-                let mid = y + h * 0.5;
-                // The pill's own fill, in its padding left of the label.
-                let fill = at((x + 6.0, mid));
-                let label = rect(&rt, &format!("{pill}-label"));
-                let ink = strongest(&shot, 2.0, label, fill);
-                let text = contrast(ink, fill);
-                assert!(
-                    text >= 4.5,
-                    "{case}: {pill}'s label is {text:.2}:1 ({ink:?} on {fill:?})"
-                );
-                let (edge, glass) = (at((x + 0.5, mid)), at((x - 1.5, mid)));
-                let ratio = contrast(edge, glass);
-                assert!(
-                    ratio >= 3.0,
-                    "{case}: {pill}'s edge is {ratio:.2}:1 on the glass ({edge:?} on {glass:?}, x {x})"
-                );
-            }
-            let [x, y, _, h] = rect(&rt, "delete-cancel");
-            let (ring, glass) = (at((x - 4.0, y + h * 0.5)), at((x - 1.5, y + h * 0.5)));
-            let focus = contrast(ring, glass);
-            assert!(focus >= 3.0, "{case}: the focus ring is {focus:.2}:1 on the glass");
+fn delete_dialog_holds_contrast_over_a_light_cover() {
+    assert_contrast_over("#f4f1ea");
+}
+
+#[test]
+fn delete_dialog_holds_contrast_over_a_dark_cover() {
+    assert_contrast_over("#1d2024");
+}
+
+#[test]
+fn delete_dialog_holds_contrast_over_a_saturated_cover() {
+    assert_contrast_over("#2a7fc1");
+}
+
+fn assert_contrast_over(colour: &str) {
+    // Ten books: two rows of five, the dialog's actions over the second.
+    let (library, ids) = library(10, Some(colour));
+    let mut rt = runtime(&library, (MAC, 2.0));
+    open_dialog(&mut rt, click, ids[0]);
+    for theme in Theme::ALL {
+        testing::choose_theme(&mut rt, theme);
+        rest(&mut rt);
+        let shot = capture(&mut rt, "library");
+        let at = |p: (f32, f32)| pixel(&shot, 2.0, p);
+        let case = format!("{theme:?} over {colour}");
+        for pill in ["delete-cancel", "delete-confirm"] {
+            let [x, y, _, h] = rect(&rt, pill);
+            let mid = y + h * 0.5;
+            // The pill's own fill, in its padding left of the label.
+            let fill = at((x + 6.0, mid));
+            let label = rect(&rt, &format!("{pill}-label"));
+            let ink = strongest(&shot, 2.0, label, fill);
+            let text = contrast(ink, fill);
+            assert!(
+                text >= 4.5,
+                "{case}: {pill}'s label is {text:.2}:1 ({ink:?} on {fill:?})"
+            );
+            let (edge, glass) = (at((x + 0.5, mid)), at((x - 1.5, mid)));
+            let ratio = contrast(edge, glass);
+            assert!(
+                ratio >= 3.0,
+                "{case}: {pill}'s edge is {ratio:.2}:1 on the glass ({edge:?} on {glass:?}, x {x})"
+            );
+        }
+        let [x, y, _, h] = rect(&rt, "delete-cancel");
+        let (ring, glass) = (at((x - 4.0, y + h * 0.5)), at((x - 1.5, y + h * 0.5)));
+        let focus = contrast(ring, glass);
+        assert!(focus >= 3.0, "{case}: the focus ring is {focus:.2}:1 on the glass");
+        // The message, on the glass just left of it (in the panel's padding).
+        let message = rect(&rt, "delete-message");
+        let glass = at((message[0] - 6.0, message[1] + message[3] * 0.5));
+        let ink = strongest(&shot, 2.0, message, glass);
+        let text = contrast(ink, glass);
+        assert!(text >= 4.5, "{case}: the message is {text:.2}:1 ({ink:?} on {glass:?})");
+        if colour == "#f4f1ea" {
+            assert_cancel_ring(&rt, &shot, 2.0, theme, &format!("{case}, a click"));
         }
     }
 }
 
-/// Reduce Transparency turned on with the dialog open (#318 §2): the blur goes, the glass turns to
-/// opaque paper (no cover shows through its padding), and nothing moves: the panel and both pills
-/// keep their bounds, and Cancel keeps focus. Turned off again, the glass comes back.
+/// Reduce Transparency turned on with the dialog open (#318 §2), in Day and in Night: the blur
+/// goes, the glass turns to opaque paper (no cover shows through its padding), and nothing moves:
+/// the panel and both pills keep their bounds, and Cancel keeps focus. Turned off again, the glass
+/// comes back.
 #[test]
 fn reduce_transparency_with_the_dialog_open_goes_opaque_in_place() {
-    let (library, ids) = library(10, Some("#1d2024"));
-    let mut rt = runtime(&library, (MAC, 2.0));
-    open_dialog(&mut rt, click, ids[0]);
     let keys = [PANEL, "delete-cancel", "delete-confirm"];
-    let bounds = keys.map(|k| rect(&rt, k));
     let padding = |rt: &mut Rt| {
         let [x, y, w, _] = rect(rt, PANEL);
         pixel(&capture(rt, "library"), 2.0, (x + w * 0.5, y + 8.0))
     };
-    let paper = Theme::Day.colors().0;
-    let near_paper = |p: [u8; 3]| (0..3).all(|c| p[c].abs_diff(paper[c]) <= 2);
-    let glass = info(&rt, PANEL);
-    assert_eq!(glass.backdrop_blur, 20.0, "the dialog's glass doesn't blur");
-    assert!(glass.fill.a < 1.0, "the glass is opaque: {:?}", glass.fill);
-    assert!(!near_paper(padding(&mut rt)), "no cover shows through the glass");
+    // Covers that differ from each theme's paper: dark under Day, light under Night.
+    for (theme, cover) in [(Theme::Day, "#1d2024"), (Theme::Night, "#f4f1ea")] {
+        let (library, ids) = library(10, Some(cover));
+        let mut rt = runtime(&library, (MAC, 2.0));
+        open_dialog(&mut rt, click, ids[0]);
+        testing::choose_theme(&mut rt, theme);
+        rest(&mut rt);
+        let bounds = keys.map(|k| rect(&rt, k));
+        let paper = theme.colors().0;
+        let near_paper = |p: [u8; 3]| (0..3).all(|c| p[c].abs_diff(paper[c]) <= 2);
+        let glass = info(&rt, PANEL);
+        assert_eq!(glass.backdrop_blur, 20.0, "{theme:?}: the dialog's glass doesn't blur");
+        assert!(glass.fill.a < 1.0, "{theme:?}: the glass is opaque: {:?}", glass.fill);
+        assert!(
+            !near_paper(padding(&mut rt)),
+            "{theme:?}: no cover shows through the glass"
+        );
 
-    rt.set_system_reduced_transparency(true);
-    settle(&mut rt);
-    rest(&mut rt);
-    let solid = info(&rt, PANEL);
-    assert_eq!(solid.backdrop_blur, 0.0, "it still blurs");
-    assert_eq!(solid.fill.a, 1.0, "the fill isn't opaque: {:?}", solid.fill);
-    let drawn = padding(&mut rt);
-    assert!(near_paper(drawn), "the padding is {drawn:?}, not the paper");
-    assert_eq!(keys.map(|k| rect(&rt, k)), bounds, "the hit bounds moved");
-    assert_eq!(rt.presented_focus_key(), Some("delete-cancel"), "focus moved");
+        rt.set_system_reduced_transparency(true);
+        settle(&mut rt);
+        rest(&mut rt);
+        let solid = info(&rt, PANEL);
+        assert_eq!(solid.backdrop_blur, 0.0, "{theme:?}: it still blurs");
+        assert_eq!(solid.fill.a, 1.0, "{theme:?}: the fill isn't opaque: {:?}", solid.fill);
+        let drawn = padding(&mut rt);
+        assert!(near_paper(drawn), "{theme:?}: the padding is {drawn:?}, not the paper");
+        assert_eq!(keys.map(|k| rect(&rt, k)), bounds, "{theme:?}: the hit bounds moved");
+        assert_eq!(
+            rt.presented_focus_key(),
+            Some("delete-cancel"),
+            "{theme:?}: focus moved"
+        );
 
-    rt.set_system_reduced_transparency(false);
-    settle(&mut rt);
-    rest(&mut rt);
-    assert_eq!(info(&rt, PANEL).backdrop_blur, 20.0, "the glass didn't come back");
+        rt.set_system_reduced_transparency(false);
+        settle(&mut rt);
+        rest(&mut rt);
+        assert_eq!(
+            info(&rt, PANEL).backdrop_blur,
+            20.0,
+            "{theme:?}: the glass didn't come back"
+        );
+    }
 }
 
 /// Both pills are 44 pt high with fully round, matching ends, in a panel 410 pt wide or 92 % of a
