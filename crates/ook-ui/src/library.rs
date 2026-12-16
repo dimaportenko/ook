@@ -19,7 +19,7 @@ use ook_core::library::{self, Library};
 use ook_core::{Position, Theme};
 use ook_layout::ImageBox;
 use rune::{
-    Align, Color, Cx, El, FileDialogFilesResult, FileDialogOptions, Icon, Key, KeyEvent, Pixels, ScrollSpec,
+    Align, Anim, Color, Cx, El, FileDialogFilesResult, FileDialogOptions, Icon, Key, KeyEvent, Pixels, ScrollSpec,
     SurfaceFit, TextStyle, Tx, col, el, row, text,
 };
 use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Kit};
@@ -764,7 +764,18 @@ fn confirm_dialog(
         .label("Delete book?")
         .description(message)
         .scrim(el().fill(r.scrim))
-        .layer_box(col().padding(margin).center())
+        // The panel fades in (Rune's default), what holds it doesn't (#333). A fading ancestor
+        // draws the panel into a layer of its own, and a backdrop blur inside one samples only
+        // that layer (Rune's `El::backdrop_blur`: CSS's Backdrop Root), so for the whole fade
+        // (0.3 s and its tail, ~0.75 s) the glass was its thin fill over sharp covers. The
+        // panel's own fade fades the blur with it and still blurs the covers. Instant out too:
+        // the dialog goes whole.
+        .layer_box(
+            col()
+                .padding(margin)
+                .center()
+                .transition_motion(Anim::INSTANT, Anim::INSTANT),
+        )
         .content(panel)
         .on_close(cancel)
         .build(layer);

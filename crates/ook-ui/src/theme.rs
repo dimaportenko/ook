@@ -270,6 +270,11 @@ pub(crate) fn glass_blur() -> BackdropBlur {
 /// (`reduced`) it's opaque, with a stronger edge, and no blur: Rune would skip the blur on its
 /// own, but would keep a translucent fill (#318 §2). The geometry is the same either way, so a
 /// change moves no hit bounds.
+///
+/// Nothing that holds blurred glass may be below full opacity, a default enter or exit fade
+/// included (#333): Rune draws such an ancestor as a layer, and the blur inside it samples only
+/// that layer, so the glass shows its thin fill over sharp content. The glass's own fade is
+/// fine (the blur fades with it). The delete dialog's container is instant for that reason.
 pub(crate) fn glass(el: El, theme: Theme, layer: Layer, backdrop: Backdrop, reduced: bool) -> El {
     let g = &roles(theme).glass;
     let look = match (reduced, layer) {
