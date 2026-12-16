@@ -2995,13 +2995,9 @@ Used by:
   Copyright holder (Cargo.toml authors): Mads Marquart. Source: https://github.com/madsmtm/objc2
 * objc2-app-kit 0.3.2
   Copyright holder (Cargo.toml authors): no authors in Cargo.toml. Source: https://github.com/madsmtm/objc2
-* objc2-av-foundation 0.3.2
-  Copyright holder (Cargo.toml authors): no authors in Cargo.toml. Source: https://github.com/madsmtm/objc2
 * objc2-core-foundation 0.3.2
   Copyright holder (Cargo.toml authors): no authors in Cargo.toml. Source: https://github.com/madsmtm/objc2
 * objc2-core-graphics 0.3.2
-  Copyright holder (Cargo.toml authors): no authors in Cargo.toml. Source: https://github.com/madsmtm/objc2
-* objc2-core-media 0.3.2
   Copyright holder (Cargo.toml authors): no authors in Cargo.toml. Source: https://github.com/madsmtm/objc2
 * objc2-core-text 0.3.2
   Copyright holder (Cargo.toml authors): no authors in Cargo.toml. Source: https://github.com/madsmtm/objc2
@@ -3010,8 +3006,6 @@ Used by:
 * objc2-encode 4.1.0
   Copyright holder (Cargo.toml authors): Mads Marquart. Source: https://github.com/madsmtm/objc2
 * objc2-foundation 0.3.2
-  Copyright holder (Cargo.toml authors): no authors in Cargo.toml. Source: https://github.com/madsmtm/objc2
-* objc2-io-surface 0.3.2
   Copyright holder (Cargo.toml authors): no authors in Cargo.toml. Source: https://github.com/madsmtm/objc2
 * objc2-metal 0.3.2
   Copyright holder (Cargo.toml authors): no authors in Cargo.toml. Source: https://github.com/madsmtm/objc2
@@ -3121,7 +3115,6 @@ Licence: MIT License (MIT)
 
 Used by:
 * cfg-if 1.0.5
-* rustc-demangle 0.1.28
 * socket2 0.6.7
 
 Copyright (c) 2014 Alex Crichton
@@ -4805,12 +4798,10 @@ Used by:
 * rune-kit 0.0.1
 * rune-kit-core 0.0.1
 * rune-mac 0.0.1
-* rune-media 0.0.1
 * rune-motion 0.1.0
 * rune-notify 0.0.1
 * rune-paint 0.0.1
 * rune-present 0.0.1
-* rune-preview 0.0.1
 * rune-render 0.0.1
 * rune-spell 0.0.1
 * rune-staging 0.0.1

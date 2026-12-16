@@ -73,9 +73,6 @@ targets:
       # Since Rune `4007e61` (#202): its network reachability watch (`rune::platform::network`,
       # rune#6335) uses `nw_path_monitor_*`. It needs no entitlement or Info.plist string.
       - sdk: Network.framework
-      # Since Rune `47afa67` (#301): rune-media's iOS video player (its default `ios-media`, which
-      # `rune`'s default features turn on) imports CoreMedia's `CMTime*`/`CMSampleBuffer*`.
-      - sdk: CoreMedia.framework
 schemes:
   Ook:
     build:

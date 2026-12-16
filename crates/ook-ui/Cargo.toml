@@ -42,8 +42,10 @@ testing = ["dep:ook-testkit", "dep:tempfile", "ook-layout/testing", "ook-ai/test
 # This crate's own tests use `testing`.
 ook-ui = { workspace = true, features = ["testing"] }
 ook-testkit.workspace = true
-# `Tx::at` and `Tx::requested`, for the one test that reads what `poll` asked of Rune.
-rune = { workspace = true, features = ["test-support"] }
+# `Tx::at` and `Tx::requested`, for the one test that reads what `poll` asked of Rune; `cpu-boot`
+# is the software renderer the headless runtime draws with, `json` the a11y tree the goldens read
+# (#307: the apps link neither).
+rune = { workspace = true, features = ["test-support", "cpu-boot", "json"] }
 serde_json.workspace = true
 tempfile.workspace = true
 rusqlite.workspace = true

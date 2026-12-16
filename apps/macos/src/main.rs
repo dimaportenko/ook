@@ -3,7 +3,7 @@
 //! to the library.
 //!
 //! Rune takes its own flags first (`--snap out.png --scene book` renders headless in debug
-//! builds); the rest are ours.
+//! builds with `--features devtools`); the rest are ours.
 
 use std::path::PathBuf;
 use std::process::ExitCode;
