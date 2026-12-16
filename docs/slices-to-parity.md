@@ -119,7 +119,7 @@ parley follows the version the pinned Rune uses (0.12 with the spike's pin). `oo
   - examples: `anchor_in_non_rendered_content_resolves_forward`, `anchor_past_end_is_last_page`, `unresolvable_anchor_is_chapter_start`, `top_margin_dropped_at_page_top`, `entities_decode_before_parse`, `doctype_is_accepted`.
   - golden PNGs at scale 2: `golden/red_headed_league_p1_day.png` and `golden/giant_paragraph_p3_day.png`.
   - perf, `#[ignore]`: `layout_red_headed_league_under_200ms` (release), with raster time per page printed.
-- `ook-ui` (headless runtime): `key_turns_forward_and_back`, `edge_click_turns`, `centre_click_does_not_turn`, `no_turn_past_chapter_ends`, `not_animating_after_turn`, `not_animating_on_still_page` (frames over a virtual 10 s), `resize_keeps_anchor`, `drag_selection_across_blocks_reads_source_text` (ported from the spike's `criteria.rs`), and the a11y JSON golden `a11y/book_page.json`.
+- `ook-ui` (headless runtime): `key_turns_forward_and_back`, `edge_click_turns`, `centre_click_does_not_turn`, `no_turn_past_chapter_ends` (superseded by #12: renamed `no_turn_past_book_ends`), `not_animating_after_turn`, `not_animating_on_still_page` (frames over a virtual 10 s), `resize_keeps_anchor`, `drag_selection_across_blocks_reads_source_text` (ported from the spike's `criteria.rs`), and the a11y JSON golden `a11y/book_page.json`.
 
 ### By hand (macOS)
 - `cargo run -p ook-macos -- fixtures/pg1661.epub`: the chapter reads correctly, keys and edge clicks turn pages, and a mouse drag across paragraphs selects text that Cmd-C copies without soft-wrap newlines.
