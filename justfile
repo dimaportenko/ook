@@ -2,7 +2,9 @@
 
 # Ignored tests come in three kinds: the corpus sweep (named `corpus_*`, `just corpus`), Rune-gap
 # tests that fail until a Rune bump brings the fix (named `rune_gap_*`, skipped everywhere), and
-# timings (everything else ignored, `just perf`).
+# timings (everything else ignored, `just perf`). Two more kinds are ignored and run by hand: the live
+# provider tests (`live_*`, `just smoke`) and the snapshot writers (`snap_*`, `OOK_CHAT_SNAPS`);
+# `just perf` skips both.
 
 default: check
 
@@ -28,9 +30,12 @@ sim-signed:
     xcodegen generate --quiet --spec apps/ios/project.yml
     xcodebuild build -quiet -project apps/ios/Ook.xcodeproj -scheme Ook -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath target/xcode-signed -allowProvisioningUpdates DEVELOPMENT_TEAM=F2MP7G7FM5
 
-# Timing tests (ignored, release): they print their numbers and gate nothing.
+# Timing tests (ignored, release): they print their numbers and gate nothing. `--ignored` also
+# selects the live provider tests (`live_*`, `just smoke`) and the snapshot writers (`snap_*`, which
+# need `OOK_CHAT_SNAPS`), so both are skipped by name, and the provider keys are unset so nothing
+# here can send a real request (#315).
 perf:
-    cargo test --workspace --release -- --ignored --nocapture --skip corpus_ --skip rune_gap_
+    env -u OPENAI_API_KEY -u GEMINI_API_KEY -u ANTHROPIC_API_KEY cargo test --workspace --release -- --ignored --nocapture --skip corpus_ --skip rune_gap_ --skip live_ --skip snap_
 
 # Deep property runs.
 soak:
