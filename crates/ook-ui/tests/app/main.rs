@@ -9,6 +9,7 @@ mod chat_links;
 mod chat_model;
 mod chat_panel;
 mod chat_passage;
+mod chrome_and_controls;
 mod first_open;
 mod fonts;
 mod headless;

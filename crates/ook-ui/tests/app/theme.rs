@@ -32,15 +32,29 @@ pub(crate) fn paper_of(rgb: [u8; 3]) -> Option<Theme> {
     })
 }
 
-/// The colour of the chrome's paper (its bottom edge, below its buttons and label) and of the
-/// page's (its top-left margin, from its raster), in the frame last drawn.
+/// The colour of the chrome's paper (the band's, beside its glass group: 3 % of the width either
+/// side) and of the page's (its top-left margin, from its raster), in the frame last drawn.
 fn papers(rt: &mut Rt) -> (Option<Theme>, Option<Theme>) {
-    let shot = capture(rt, "book");
-    let ([x, y, w, h], _) = rt.presented("chrome").expect("the chrome");
-    let bar = pixel(&shot, 2.0, (x + w * 0.5, y + h - 1.5));
-    let [px, py] = testing::page_origin(rt);
-    let page = pixel(&shot, 2.0, (px + 4.0, py + 4.0));
+    // Each from its own subtree: the whole view would draw the Aa panel's blur every time, which
+    // the CPU painter makes the slowest part of a frame by far.
+    let ([.., h], _) = rt.presented("chrome").expect("the chrome");
+    let bar = pixel(&capture(rt, "chrome"), 2.0, (4.0, h * 0.5));
+    let page = format!("page-{}", rt.state.book().expect("a book").current());
+    let page = pixel(&capture(rt, &page), 2.0, (4.0, 4.0));
     (paper_of(bar), paper_of(page))
+}
+
+/// The chrome's glass as drawn over the paper (#318 §2, decision 5's flat composite): the theme's
+/// tint over its paper, blended as Rune's painter blends a fill, on the sRGB values.
+pub(crate) fn flat_glass(theme: Theme) -> [u8; 3] {
+    let (tint, alpha) = match theme {
+        Theme::Day => ([0xff, 0xff, 0xff], 0x9c),
+        Theme::Sepia => ([0xff, 0xfa, 0xf0], 0xba),
+        Theme::Night => ([0x39, 0x39, 0x38], 0xbd),
+    };
+    let (paper, _) = theme.colors();
+    let a = alpha as f32 / 255.0;
+    std::array::from_fn(|c| (paper[c] as f32 * (1.0 - a) + tint[c] as f32 * a).round() as u8)
 }
 
 /// Whether the page on screen has its raster to draw.
@@ -267,9 +281,9 @@ fn worker_failing_mid_swap_draws_the_new_theme() {
         assert!(matches!(status, ook_ui::Status::Failed(_)), "{status:?}");
         assert_eq!(rt.state.theme(), theme);
         let shot = capture(rt, "book");
-        let ([x, y, w, h], _) = rt.presented("chrome").expect("the chrome");
+        let ([x, y, _, h], _) = rt.presented("chrome").expect("the chrome");
         assert_eq!(
-            paper_of(pixel(&shot, 2.0, (x + w * 0.5, y + h - 1.5))),
+            paper_of(pixel(&shot, 2.0, (x + 4.0, y + h * 0.5))),
             Some(theme),
             "the chrome"
         );
@@ -360,9 +374,11 @@ fn chrome_follows_theme() {
             ink_end.abs_diff(lightest(ink)) <= 12,
             "{theme:?}: the label's ink is {ink_end}"
         );
+        // The label sits on the chrome's glass: the flat composite of the tint over the paper.
+        let glass = flat_glass(theme);
         assert!(
-            paper_end.abs_diff(lightest(paper)) <= 2,
-            "{theme:?}: the label's paper {paper_end}"
+            paper_end.abs_diff(lightest(glass)) <= 2,
+            "{theme:?}: the label's glass {paper_end}, not {glass:?}"
         );
         // The Close glyph is the kit's (rune-kit's icon colour), built from the theme's ink.
         let (close, _) = rt.presented("chrome-close").expect("the Close button");
@@ -390,12 +406,12 @@ fn chrome_follows_theme() {
     }
 }
 
-/// Selected text on Night paper is highlighted with Night's own, stronger selection (#203,
-/// `Theme::selection`: 45% where Day and Sepia have 30%), so it reads on the dark paper.
+/// Selected text is highlighted in #318 §7's selection blue over each theme's paper (#203,
+/// `Theme::selection`: #007AFF at 30 % on Day and Sepia, 45 % on Night, so it shows on the dark
+/// paper), and the selected words stay readable on it: their ink holds 4.5:1 on the highlight.
 #[test]
 fn selection_follows_theme() {
     let mut rt = league(testing::services());
-    testing::choose_theme(&mut rt, Theme::Night);
     let book = rt.state.book().unwrap();
     let page = &book.pages()[book.current()];
     let from = page.text.find("Holmes pulled").unwrap();
@@ -412,38 +428,58 @@ fn selection_follows_theme() {
     rt.pointer_move(x1, y);
     rt.pointer_up(x1, y);
     settle(&mut rt);
-    assert_eq!(rt.selected_text().as_deref(), Some("Holmes pulled"));
-    let shot = capture(&mut rt, "book");
-    let (mut blue, mut n) = (0.0, 0.0);
-    for px in ((x0 + 3.0) * 2.0) as usize..((x1 - 3.0) * 2.0) as usize {
-        for py in ((top + 1.0) * 2.0) as usize..((top + height - 1.0) * 2.0) as usize {
-            blue += shot.1[(py * shot.0 + px) * 4 + 2] as f32;
-            n += 1.0;
-        }
+    // A theme change keeps the selection: the page's text is the same, only its colours change.
+    for theme in [Theme::Sepia, Theme::Night, Theme::Day] {
+        testing::choose_theme(&mut rt, theme);
+        assert_eq!(rt.selected_text().as_deref(), Some("Holmes pulled"), "{theme:?}");
+        let shot = capture(&mut rt, "book");
+        // #318 §7: #007AFF at 30 % on Day and Sepia, 45 % on Night.
+        let (blue, alpha) = ([0x00, 0x7a, 0xff], if theme == Theme::Night { 0.45 } else { 0.30 });
+        let (paper, _) = theme.colors();
+        let highlight: [u8; 3] =
+            std::array::from_fn(|c| (paper[c] as f32 + (blue[c] as f32 - paper[c] as f32) * alpha).round() as u8);
+        let region = [x0 + 3.0, top + 1.0, x1 - x0 - 6.0, height - 2.0];
+        // The highlight shows between the letters.
+        let (width, rgba) = &shot;
+        let nearest = (((top + 1.0) * 2.0) as usize..((top + height - 1.0) * 2.0) as usize)
+            .flat_map(|py| (((x0 + 3.0) * 2.0) as usize..((x1 - 3.0) * 2.0) as usize).map(move |px| (px, py)))
+            .map(|(px, py)| {
+                let i = (py * width + px) * 4;
+                (0..3).map(|c| rgba[i + c].abs_diff(highlight[c])).max().unwrap()
+            })
+            .min()
+            .unwrap();
+        assert!(
+            nearest <= 3,
+            "{theme:?}: no pixel is the highlight {highlight:?} (nearest by {nearest})"
+        );
+        let ink = crate::paper_and_glass::strongest(&shot, 2.0, region, highlight);
+        let ratio = contrast(ink, highlight);
+        assert!(
+            ratio >= 4.5,
+            "{theme:?}: the selected words are {ratio:.2}:1 on the highlight"
+        );
     }
-    // The words' line box averages 143 in blue under Night's 45%, 112 under Day's 30%.
-    let blue = blue / n;
-    assert!(
-        blue > 128.0,
-        "the selected words' blue is {blue:.1}: not Night's highlight"
-    );
 }
 
-/// The ToC and the panel are drawn on the theme's paper, with its ink (#203).
+/// The ToC and the panel are drawn in the theme: Night's glass over Night's page, with its ink
+/// (#203, #318 §2).
 #[test]
 fn toc_and_panel_follow_theme() {
     let mut rt = league(testing::services());
     pick(&mut rt, Theme::Night);
     run_out(&mut rt);
-    // The panel's surface, just inside its padding below the Theme row.
-    let shot = capture(&mut rt, "book");
+    // The panel's glass, between the Theme and Font rows: Night's dark tint. Drawn alone (the page
+    // under it, blurred, would cost most of the test): the tint is what's checked here.
+    let shot = capture(&mut rt, "reading-settings-glass");
+    let ([gx, gy, ..], _) = rt.presented("reading-settings-glass").expect("the panel's glass");
     let ([x, y, w, h], _) = rt.presented("panel-theme").expect("the Theme row");
-    assert_eq!(
-        paper_of(pixel(&shot, 2.0, (x + w * 0.5, y + h + 6.0))),
-        Some(Theme::Night)
+    let glass = pixel(&shot, 2.0, (x - gx + w * 0.25, y - gy + h + 4.0));
+    assert!(
+        glass.iter().all(|&c| c <= 0x40),
+        "the panel's glass isn't Night's: {glass:?}"
     );
-    let (label, _) = rt.presented("panel-theme").unwrap();
-    let (_, hi) = span(&shot, 2.0, [label[0], label[1], 80.0, label[3]]);
+    let (_, hi) = span(&shot, 2.0, [x - gx, y - gy, 80.0, h]);
     assert!(hi >= 0xc0, "the Theme label isn't in Night's ink: {hi}");
 
     press(&mut rt, Key::Escape);
@@ -451,11 +487,12 @@ fn toc_and_panel_follow_theme() {
     tap(&mut rt, toc);
     run_out(&mut rt);
     assert!(toc_open(&rt));
-    let shot = capture(&mut rt, "book");
+    let shot = capture(&mut rt, "toc-glass");
+    let ([gx, gy, ..], _) = rt.presented("toc-glass").expect("the ToC's glass");
     let ([x, y, w, h], _) = rt.presented("toc-list").expect("the ToC");
     // Below the current entry's fill (the first rows are above it here): a plain row's gap.
-    let (lo, hi) = span(&shot, 2.0, [x + 4.0, y + 2.0, w - 8.0, h - 4.0]);
-    assert!(lo <= 0x20, "the ToC's paper isn't Night's: {lo}");
+    let (lo, hi) = span(&shot, 2.0, [x - gx + 4.0, y - gy + 2.0, w - 8.0, h - 4.0]);
+    assert!(lo <= 0x40, "the ToC's glass isn't Night's: {lo}");
     assert!(hi >= 0xc0, "the ToC's entries aren't in Night's ink: {hi}");
 }
 
