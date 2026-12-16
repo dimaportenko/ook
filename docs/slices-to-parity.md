@@ -30,6 +30,7 @@ The hand-off spec for the native rewrite of `ook-reader`. It orders the work int
 | 10 | AI keys, models and prompt templates | macOS, iOS | 4, 8 |
 | 11 | Chat | macOS, iOS | 9, 10 |
 | 12 | Parity sign-off | macOS, iOS | 1–11 |
+| 13 | Paper & Glass: Ook's UI and design system (after parity) | macOS, iOS | 11 |
 
 Why this order:
 - Slices 1 and 2 build the riskiest part first: our own layout drawn through Rune and kept still at rest, on both platforms, with the device numbers measured before anything is built on top.
@@ -38,6 +39,7 @@ Why this order:
 - AI comes last: settings and keys (10), then chat (11).
 - The parity sign-off (12) comes last. The one-time import of ook-reader's data was planned for slice 12 too, because it fills tables from slices 4, 8 and 10. The user doesn't need it for now, so it's on the cut list as a candidate after parity ([#300](https://github.com/dimaportenko/ook/issues/300), "Deferred: the import"; the design is [#11](https://github.com/dimaportenko/ook/issues/11)).
 - Slices 5 and 6 depend only on 3 and may run in parallel, as may 7 and 8.
+- Paper & Glass (13) restyles what slices 1–11 built and is the first slice after parity. It needs only slice 11's code, so the user started it before slice 12's walk (#304) was signed (see slice 13).
 
 ---
 
@@ -607,6 +609,25 @@ The user walks (#304):
 - **The sign-off box:** "parity reached, VoiceOver not verified by ear".
 
 Parity is reached when the sign-off passes.
+
+---
+
+## Slice 13. Paper & Glass: Ook's UI and design system
+
+**Platforms:** macOS, iOS. **Depends on:** 11 (the code it restyles). It comes after parity, but **the user started it before slice 12's walk (#304) was signed**, with every phone step and every step that needs a person postponed (slice 12's #302 and #304 included).
+
+**Scope.** Spec: [#318](https://github.com/dimaportenko/ook/issues/318), reconciled with `main` at `32ed569` in its comment. Paper carries content; glass marks controls. It gives one visual language to the library, the book's chrome, the ToC, the reading settings panel, the chat panel and Settings. It adds no new feature, gesture, setting, storage or crate.
+- **The palette (#318 §2)** replaces #18 and #201's Day and Night colours (Sepia keeps its three). Saved slugs, the Day default and the whole-app scope stay, and there's no migration. This changes a decision on the map, so it waits for the user's confirmation on #318.
+- **Glass** is Rune's `El::backdrop_blur` (20 pt, 1.55× saturation) with a tint, a rim and soft shadows, one per control group or floating surface. Under Reduce Transparency it's an opaque fill. **Rune stays at `47afa67`**, the pin slice 12 judges: no bump in this slice. Everything #318 relies on was checked in that rev's source.
+- **Accessibility:** focus rings are 2 pt in the accent with a 3 pt gap, and Cancel shows its ring at once (`focus_ring_always`). VoiceOver by ear is paused (`docs/agents/delegating.md`): the headless a11y goldens and the simulator's iOS tree are the checks.
+
+**Tests.** The headless runtime's pixel assertions on regions and the existing a11y goldens, re-blessed with reviewed diffs. No screen-sized PNG goldens: "pixel goldens of the UI chrome" stay on the cut list. The palette re-blesses the Day and Night `ook-layout` goldens (11 of 12; `p1_sepia_fira.png` stays). The test loop's budget applies, and it's already over (#314).
+
+**By hand.** An agent measures what needs no phone: binary sizes, headless frames at rest on every surface, the simulator's iOS trees, and simulator screenshots of the GPU glass (interim evidence only: the simulator doesn't count for iOS). **Postponed by the user**, after #302:
+- the iPhone round under `measuring-on-device.md`'s storage rule: frames at rest on every surface, the cold launch, hitches, the stop after a turn or a popover, and the streaming bound;
+- the user's visual walk on the Mac and the iPhone, with no VoiceOver.
+
+**Slice 12's sign-off and slice 13:** if #304 is signed at the commit it names (`450515b`), slice 13's changes on `main` need no re-check there. If #304 moves to a later commit, #303's evidence, snaps and iOS trees and #302's frames at rest are redone on the new look (#318's comment lists them).
 
 ---
 
