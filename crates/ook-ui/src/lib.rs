@@ -1748,7 +1748,8 @@ fn toc_list(entries: &[TocEntry], current: Option<usize>, max_height: f32, theme
             .pr(12.0)
             .py(6.0)
             .radius(18.0)
-            .hover(theme::toc_hover(theme))
+            // A wash over the row (6 % ink, translucent): the current row keeps its tint under it.
+            .hover(panel::capsule_washes(theme)[0])
             .on_press(move |s: &mut State, tx: &mut Tx| {
                 s.toc_open = false;
                 tx.instant();

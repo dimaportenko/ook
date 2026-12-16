@@ -344,7 +344,8 @@ pub(crate) fn toc_current(theme: Theme) -> Color {
     roles(theme).current
 }
 
-/// A ToC row under the pointer ([`Roles::hover`]), distinct from the current entry's tint.
+/// A Settings section row under the pointer, and the current one's fill ([`Roles::hover`]). (The
+/// ToC's rows take a translucent wash over their own fill, `panel::capsule_washes`.)
 pub(crate) fn toc_hover(theme: Theme) -> Color {
     roles(theme).hover
 }

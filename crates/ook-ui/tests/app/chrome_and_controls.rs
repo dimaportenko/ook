@@ -242,9 +242,45 @@ fn shared_controls_line_up_and_the_whole_pill_opens_one_listbox() {
             rt.presented("reading-settings-glass").is_some(),
             "{how} closed the panel"
         );
+        assert_eq!(
+            rect(&rt, "theme-content")[2],
+            rect(&rt, "theme-trigger")[2],
+            "{how}: the listbox isn't its pill's width"
+        );
         key(&mut rt, Key::Escape);
         assert!(rt.presented("theme-option-day").is_none(), "{how}: Escape left it open");
     }
+
+    // By the keyboard: Down opens the listbox on the current option (AppKit's pop-up), Down again
+    // moves to Sepia. Its row shows the focus ring (the accent, inside its edge), and Day, the
+    // current option, keeps its tint: focus and the current option look apart (#318 §6).
+    rt.focus_by_role_in("panel-list", "combobox", "Theme");
+    key(&mut rt, Key::Down);
+    assert_eq!(rt.presented_focus_key(), Some("theme-option-day"), "Down opens on Day");
+    key(&mut rt, Key::Down);
+    assert_eq!(rt.presented_focus_key(), Some("theme-option-sepia"), "Down's focus");
+    let list = capture(&mut rt, "theme-content");
+    let [lx, ly, ..] = rect(&rt, "theme-content");
+    let at = |rt: &Rt, option: &str, dx: f32| {
+        let [x, y, _, h] = rect(rt, option);
+        pixel(&list, 2.0, (x - lx + dx, y - ly + h * 0.5))
+    };
+    let (night, accent) = (at(&rt, "theme-option-night", 4.0), Theme::Day.accent());
+    let ring = at(&rt, "theme-option-sepia", 1.0);
+    assert!(
+        coverage(ring, night, accent) > 0.5,
+        "no ring on the focused option: {ring:?}"
+    );
+    let day = at(&rt, "theme-option-day", 4.0);
+    assert!(
+        coverage(day, night, accent) > 0.05,
+        "the current option {day:?} lost its tint to the focus"
+    );
+    assert!(
+        coverage(at(&rt, "theme-option-day", 1.0), night, accent) < 0.5,
+        "the current option is ringed too"
+    );
+    key(&mut rt, Key::Escape);
 
     // Settings' Reader theme, from the library's gear: a wide window's row.
     let library = TestLibrary::new();
@@ -257,6 +293,14 @@ fn shared_controls_line_up_and_the_whole_pill_opens_one_listbox() {
     assert!(
         (width - (row * 0.45).clamp(150.0, 218.0)).abs() <= 1.0,
         "Settings' column is {width} of a {row} pt row"
+    );
+    // Its listbox is its pill's width too (a share of the row would resolve against the window).
+    let trigger = centre(&rt, "theme-trigger");
+    click(&mut rt, trigger);
+    assert_eq!(
+        rect(&rt, "theme-content")[2],
+        rect(&rt, "theme-trigger")[2],
+        "Settings' listbox isn't its pill's width"
     );
 }
 
@@ -320,6 +364,16 @@ fn toc_rows_are_44pt_and_indented_and_hold_their_contrast() {
     assert!(
         marked + 4 < hovered && hovered + 4 < unhovered,
         "the current row {marked}, a hovered row {hovered}, a plain row {unhovered}"
+    );
+    // Under the pointer the current row keeps its tint: the wash goes over it.
+    let (cx, cy) = centre(&rt, &format!("toc-{current}"));
+    rt.pointer_move(cx, cy);
+    rest(&mut rt);
+    let shot = capture(&mut rt, "book");
+    let hovered_current = fill_at(&rt, &shot, current);
+    assert!(
+        hovered_current <= marked,
+        "a hovered current row {hovered_current} lost its tint {marked}"
     );
     rt.pointer_move(1.0, 590.0);
     rest(&mut rt);

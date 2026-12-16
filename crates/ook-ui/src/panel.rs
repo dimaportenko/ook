@@ -291,17 +291,31 @@ const LISTBOX_MAX: f32 = 5.0 * CAPSULE + 4.0 * 2.0 + 8.0;
 fn with_listbox(s: &State, select: headless::Select, width: ControlWidth, reduced: bool, layer: &mut Vec<El>) -> El {
     let theme = s.theme();
     let r = roles(theme);
+    // As wide as its pill: the trigger's laid-out width (read only while open, as rune-kit's
+    // `MenuWidth::apply_listbox` reads it), else the fixed column. A share of the row can't size
+    // it: in the overlay a fraction resolves against the window, not the row.
+    let trigger = format!("{}-trigger", select.key());
+    let measured = select
+        .is_open()
+        .then(|| rune::memo::layout_with(&trigger, |[_, _, w, _]| w.to_bits()))
+        .flatten()
+        .map(f32::from_bits)
+        .filter(|w| w.is_finite() && *w > 0.0);
+    let fallback = match width {
+        ControlWidth::Fixed(w) => w,
+        ControlWidth::ShareOfRow => AA_CONTROL,
+    };
     let surface = popover_glass(
-        width
-            .apply(col())
-            .min_w(AA_CONTROL)
+        col()
+            .w(measured.unwrap_or(fallback))
             .max_h(LISTBOX_MAX)
             .min_h(0.0)
             .shrink(),
         theme,
         reduced,
     );
-    let (ink, accent_ink, current, hover, focus) = (r.ink, r.accent_ink, r.current, r.hover, r.focus);
+    let [_, hover, _] = capsule_washes(theme);
+    let (ink, accent_ink, current, focus) = (r.ink, r.accent_ink, r.current, r.focus);
     select
         .surface(surface)
         .rows_container(col().key("rows").padding(4.0).gap(2.0).items_stretch())
@@ -313,7 +327,8 @@ fn with_listbox(s: &State, select: headless::Select, width: ControlWidth, reduce
                 .gap(8.0)
                 .items_center()
                 .radius(18.0)
-                .hover_fill(hover)
+                // A wash over the row's own fill, so the current option keeps its tint under it.
+                .hover(hover)
                 // Keyboard focus is a ring inside the row, apart from the current option's tint.
                 .focus_ring(FOCUS_RING.width, -FOCUS_RING.width, focus)
                 .child(

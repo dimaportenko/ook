@@ -943,8 +943,9 @@ pub(crate) fn ask_ai_button(s: &State, collapsed: bool, compact: bool) -> El {
         .items_center()
         .gap(6.0)
         .fill(r.wash)
-        .hover_fill(r.current)
-        .press_fill(r.current)
+        // Washes over the pill's own (#318 §3): hover 6 % ink, a press deepens it to 12 %.
+        .hover(rune::Color { a: 0.06, ..r.ink })
+        .press(rune::Color { a: 0.12, ..r.ink })
         .focus_ring(crate::theme::FOCUS_RING.width, crate::theme::FOCUS_RING.offset, r.focus)
         .child(rune::icon(&ASK_AI_ICON, 18.0).color(r.accent_ink).a11y_hidden());
     if !collapsed {
