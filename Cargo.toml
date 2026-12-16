@@ -25,7 +25,37 @@ ook-testkit = { path = "crates/ook-testkit" }
 
 # Rune `dev`, pinned. A bump must pass `just check` and a manual iOS-simulator run (ADR-0004),
 # and the [patch.crates-io] block below must be re-copied from the same rev.
-rune = { git = "https://github.com/anomalyco/rune", rev = "47afa678d439ccdc3161f0fc96f65ed477732d58" }
+#
+# Only the default features Ook uses (#307; `rune`'s defaults also link a media player, PDF preview,
+# BMP/ICO decoders, the Linux/Windows/web backends and the devtools, ~1.6 MiB of #306's growth).
+# A new Rune feature is off until a ticket needs it. Check `rune`'s `[features]` when bumping.
+rune = { git = "https://github.com/anomalyco/rune", rev = "47afa678d439ccdc3161f0fc96f65ed477732d58", default-features = false, features = [
+    # Every window exposes its elements to NSAccessibility / UIAccessibility.
+    "accessibility",
+    # Apple's own Metal backend, and wgpu's Metal fallback: iOS draws with wgpu unless it picks
+    # Metal, and a build without the fallback would drop wgpu-hal's Metal. (`cpu-boot` is off
+    # too: it is also macOS's fallback with no Metal device, so a VM or runner without Metal
+    # can't open a window.)
+    "metal-backend",
+    "metal-wgsl-compiler",
+    "wgpu-metal-fallback",
+    # The Inter UI font, which Rune falls back to: Ook registers none for the chrome.
+    "embedded-fonts",
+    # Book images and covers are decoded by `ook-layout` (`image` + `resvg`) and reach Rune as
+    # `Pixels::from_rgba`; the chat's Markdown draws an image as its alt text and fetches none.
+    # So no Rune call decodes them. These are what Rune's own text and icons still use, kept so
+    # nothing visible changes: `png` is colour-emoji bitmaps (`rune-text`), `svg` colour SVG icons.
+    # `jpeg`, `gif`, `webp`, `svg-raster` and `icc` are probably unused too: #309 checks them.
+    "jpeg",
+    "png",
+    "gif",
+    "webp",
+    "svg",
+    "svg-raster",
+    "icc",
+    # The Edit and Window menus (⌘C, ⌘W, ⌘M) on macOS.
+    "macos-standard-menus",
+] }
 # Rune's components, from the same rev as `rune` (#58): the book chrome's icon buttons, and the
 # chat's `Markdown` (#267). No syntax highlighter: a reply's code is plain monospace (decision 5 on
 # #264), and the reader draws none.

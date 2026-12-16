@@ -22,7 +22,7 @@ html-escape = "0.2"
 # built for parley's segmenter, at the version and with the compiled data it uses.
 icu_properties = { version = "2.4", default-features = false, features = ["compiled_data"] }
 # The image decoder (#104), at the versions Rune already builds and only the formats the reader
-# reads. Rune turns on bmp and ico as well; `image.rs` refuses them by format, not by feature.
+# reads. Rune doesn't decode BMP or ICO either (#307); `image.rs` refuses them by format.
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "webp"] }
 # As Rune has it: no text (no font database) and no raster images inside an SVG.
 resvg = { version = "0.50", default-features = false }
@@ -59,6 +59,6 @@ ook-testkit.workspace = true
 insta.workspace = true
 proptest.workspace = true
 tempfile.workspace = true
-# bmp on in tests only, as Rune has it on in the apps: `corrupt_image_is_an_error`'s BMP is then
+# bmp on in tests only: `corrupt_image_is_an_error`'s BMP is then
 # refused by `image.rs`'s format check, not by a missing decoder, under `-p ook-layout` too.
 image = { version = "0.25", default-features = false, features = ["bmp"] }

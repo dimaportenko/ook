@@ -15,3 +15,11 @@ ook-ui.workspace = true
 # The open panel behind Add (#107): rfd's NSOpenPanel, filtered by extension. No headless test
 # reaches it; #112's walk checks that Add opens the panel and greys out non-EPUBs.
 rune = { workspace = true, features = ["native-file-dialog"] }
+
+[features]
+# Rune's dev flags in a debug build (`--snap`, `--tree`, `--script`, `--window-script`; see
+# docs/agents/running-the-app.md) and the software renderer `--snap` draws with. Off by default
+# since #307: `rune`'s `devtools` and `cpu-boot` are ~1.1 MiB of the release binary. Without
+# `cpu-boot` a Mac with no Metal device (a VM, a CI runner) can't open a window. Run them with
+# `cargo run -p ook-macos --features devtools -- --snap …`.
+devtools = ["rune/devtools", "rune/cpu-boot"]
