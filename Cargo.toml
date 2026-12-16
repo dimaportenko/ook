@@ -25,17 +25,19 @@ ook-testkit = { path = "crates/ook-testkit" }
 
 # Rune `dev`, pinned. A bump must pass `just check` and a manual iOS-simulator run (ADR-0004),
 # and the [patch.crates-io] block below must be re-copied from the same rev.
-rune = { git = "https://github.com/anomalyco/rune", rev = "c32993719b769af859af569bf619a01e6c1896c2" }
+rune = { git = "https://github.com/anomalyco/rune", rev = "47afa678d439ccdc3161f0fc96f65ed477732d58" }
 # Rune's components, from the same rev as `rune` (#58): the book chrome's icon buttons, and the
 # chat's `Markdown` (#267). No syntax highlighter: a reply's code is plain monospace (decision 5 on
 # #264), and the reader draws none.
-rune-kit = { git = "https://github.com/anomalyco/rune", rev = "c32993719b769af859af569bf619a01e6c1896c2", default-features = false, features = ["markdown"] }
+rune-kit = { git = "https://github.com/anomalyco/rune", rev = "47afa678d439ccdc3161f0fc96f65ed477732d58", default-features = false, features = ["markdown"] }
 # Rune's macOS helpers (`remember_frame`), from the same rev: part of Rune, a no-op off macOS.
-rune-mac = { git = "https://github.com/anomalyco/rune", rev = "c32993719b769af859af569bf619a01e6c1896c2" }
+rune-mac = { git = "https://github.com/anomalyco/rune", rev = "47afa678d439ccdc3161f0fc96f65ed477732d58" }
 # Rune's motion maths (`Spring`, `VelocityTracker`, `rubber_band`), from the same rev: part of Rune,
 # pure maths with no runtime, so the gesture arbiter and the slide stay Rune-free (ADR-0005, #135).
-rune-motion = { git = "https://github.com/anomalyco/rune", rev = "c32993719b769af859af569bf619a01e6c1896c2" }
-# parley at the version the pinned Rune uses; book text gets no system fonts (ADR-0001).
+rune-motion = { git = "https://github.com/anomalyco/rune", rev = "47afa678d439ccdc3161f0fc96f65ed477732d58" }
+# parley for the book text, which gets no system fonts (ADR-0001). Ook's own since Rune `47afa67`
+# retired its parley (#301), so it builds the published parley_engine, without Rune's old patch
+# (bidi rule L1 for trailing whitespace, cached segmenters and font metrics).
 parley = { version = "0.12", default-features = false, features = ["std"] }
 swash = "0.2.10"
 roxmltree = "0.21"
@@ -77,12 +79,9 @@ proptest = { version = "1", default-features = false, features = ["std"] }
 # Rune's own [patch.crates-io] block at the pinned rev: Rune patches these crates in-tree and
 # "apps that build Rune patch it too". Keep the rev in step with `rune` above.
 [patch.crates-io]
-wgpu = { git = "https://github.com/anomalyco/rune", rev = "c32993719b769af859af569bf619a01e6c1896c2" }
-wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "c32993719b769af859af569bf619a01e6c1896c2" }
-naga = { git = "https://github.com/anomalyco/rune", rev = "c32993719b769af859af569bf619a01e6c1896c2" }
-winit = { git = "https://github.com/anomalyco/rune", rev = "c32993719b769af859af569bf619a01e6c1896c2" }
-sctk-adwaita = { git = "https://github.com/anomalyco/rune", rev = "c32993719b769af859af569bf619a01e6c1896c2" }
-parley_engine = { git = "https://github.com/anomalyco/rune", rev = "c32993719b769af859af569bf619a01e6c1896c2" }
+wgpu = { git = "https://github.com/anomalyco/rune", rev = "47afa678d439ccdc3161f0fc96f65ed477732d58" }
+wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "47afa678d439ccdc3161f0fc96f65ed477732d58" }
+naga = { git = "https://github.com/anomalyco/rune", rev = "47afa678d439ccdc3161f0fc96f65ed477732d58" }
 
 [profile.dev.package."*"]
 opt-level = 2

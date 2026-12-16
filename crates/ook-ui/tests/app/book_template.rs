@@ -386,7 +386,7 @@ fn closing_the_book_by_voiceover_saves_to_its_own_book() {
     retype(&mut rt, click, "First {selection}");
     assert!(testing::book_template_waiting(&rt));
 
-    assert!(rt.accessibility_action("chrome-close", rune::accesskit::Action::Click, None));
+    assert!(rt.accessibility_action("chrome-close", rune::a11y::Action::Click, None));
     settle(&mut rt);
     assert!(rt.state.book().is_none(), "Close book went back to the library");
     // Saved as Close went, not by the wake 0.5 s on.

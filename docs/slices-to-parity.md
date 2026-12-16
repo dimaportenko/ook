@@ -495,7 +495,7 @@ The order is sequential from #267 on. The user accepted the spec's 12 decisions 
   - `ook-ui` links `ook-ai`.
   - One current-thread tokio runtime on its own thread, built at the first send, never at launch.
   - One task per reply, aborted by Stop, Reset or closing the panel or the book, with a generation number so late pieces are dropped.
-  - The task wakes the app only when the inbox goes from empty to not empty. `poll` drains it at most every 1/20 s on a keyed wake (Rune's frame clock), and returns `true` only on a change. (1/30 s until #289: on the iPhone a wake that close kept Rune's display link running, ~115 frames a second.)
+  - The task wakes the app only when the inbox goes from empty to not empty. `poll` drains it at most every 1/30 s on a keyed wake (Rune's frame clock), and returns `true` only on a change. (1/20 s from #289 to #301: on the iPhone, Rune `c329937` kept its display link running for a wake that close, ~115 frames a second, until anomalyco/rune#7951.)
   - The fake is a **scripted provider** (`ook-ai`'s `testing` feature): it replays recorded transcripts through the real `read_stream`, with chunks released by the test.
   - The key is read in the send's task (`provider_for`), never on the UI thread or at launch.
 - **Ask AI** in the chrome, trailing, after the ToC button.
@@ -543,7 +543,7 @@ The order is sequential from #267 on. The user accepted the spec's 12 decisions 
 
 An agent (#271) measures on the iPhone, against the spec's budgets, with a probe build's scripted replies (never the network, never a key):
 - Ask AI to the panel within 2 frames;
-- a piece to the present, p95 ≤ 1/20 s + 1 frame (58.3 ms at 120 Hz, 66.7 ms at 60 Hz; it was 1/30 s + 1 frame until #289's drain change);
+- a piece to the present, p95 ≤ 1/30 s + 1 frame (41.7 ms at 120 Hz, 50 ms at 60 Hz; 1/20 s + 1 frame from #289's drain change until #301 put the drain back);
 - **≤ 30 fps** while a reply streams;
 - the frame's cost on a long Markdown reply (p95 ≤ 8 ms);
 - 0 frames at rest with the panel idle, after a reply, after Stop and after an error, and none while waiting for the first piece;

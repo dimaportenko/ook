@@ -901,7 +901,7 @@ fn template_saved_when_the_screen_closes() {
         // VoiceOver activates the entry without moving the keyboard focus, so the editor never
         // hears a blur: the section's change saves.
         ("another section by VoiceOver", |rt| {
-            assert!(rt.accessibility_action("section-reader-theme", rune::accesskit::Action::Click, None));
+            assert!(rt.accessibility_action("section-reader-theme", rune::a11y::Action::Click, None));
             settle(rt);
         }),
     ];

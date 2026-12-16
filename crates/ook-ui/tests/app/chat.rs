@@ -251,39 +251,43 @@ pub(crate) fn long_reply(n: usize) -> Script {
     Script::new(Provider::OpenAi, chunks)
 }
 
-/// Rune's keep-link threshold (`KEEP_LINK_WAKE_THRESHOLD_SECS`, `c329937`).
-const KEEP_LINK: f64 = 2.0 / 60.0;
-/// A drawing frame's main-thread work on the iPhone 13 Pro while a reply streams: p95 11.2–13.4 ms
-/// (#271). The model charges it to every frame.
-const FRAME_WORK: f64 = 0.013;
-// The drain interval leaves the modelled frame its room before the 2/60 s threshold (#289).
+/// Rune's keep-link factor (`KEEP_LINK_WAKE_FACTOR`, `platform/ios/machine.rs`, since rune#7951):
+/// the link stays on for a wake within this many refresh periods of the frame's clock.
+const KEEP_LINK_FACTOR: f64 = 1.25;
+/// The refresh rates the model runs at: ProMotion's 120 Hz, and 60 Hz (Low Power Mode, or a
+/// 60 Hz iPhone; #296's "known risk: 60 Hz devices").
+pub(crate) const IOS_REFRESH_RATES: [u32; 2] = [120, 60];
+// The drain's wake is further off than the keep-link span at its largest, the span at any rate
+// (Rune clamps the period to ≤ 1/60 s: 1.25 × 1/60 s, ~20.8 ms), so the link pauses between drains
+// at either rate (#289, rune#7951).
 const _: () = assert!(
-    testing::CHAT_DRAIN_EVERY - KEEP_LINK >= FRAME_WORK,
-    "the drain interval leaves its frame less than FRAME_WORK"
+    testing::CHAT_DRAIN_EVERY > KEEP_LINK_FACTOR / 60.0,
+    "the drain's wake is within Rune's keep-link span at its largest"
 );
 
 /// The frames Rune's iOS host draws while `script`'s pieces are released evenly over 1 s of virtual
-/// time, as #289 read the host at Rune `c329937`: a 120 Hz `CADisplayLink`. After each frame the
-/// link keeps running, a frame at every refresh, while the app animates or its next wake is at most
-/// 2/60 s from the frame's end (`platform/ios/machine.rs`, `KEEP_LINK_WAKE_THRESHOLD_SECS`; the
-/// end is the frame's clock + its work, `embed_frame.rs`'s `wake_after_secs`). Else the link
-/// pauses, and a frame comes only for a wake that's due (a strict timer, rune#6972) or a `Waker`
-/// call since the last frame. Returns the frames drawn and how many of them were animating.
+/// time, on a `CADisplayLink` at `hz`, as Rune `47afa67` decides it (rune#7951, `dd9ea02`). After
+/// each frame the link keeps running, a frame at every refresh, while the app animates or its next
+/// wake is at most `1.25 ×` the refresh period from the frame's own clock (`platform/ios/machine.rs`,
+/// `keep_link_wake_threshold_secs`; the span is `embed_frame.rs`'s `wake_from_clock_secs`, the
+/// deadline − `rt.clock`, so the frame's work doesn't shrink it). Else the link pauses, and a frame
+/// comes only for a wake that's due (a strict timer, rune#6972) or a `Waker` call since the last
+/// frame. Returns the frames drawn and how many of them were animating.
 ///
-/// **Every frame is charged the same cost** (`FRAME_WORK`), so the model can't judge the margin: a
-/// drain frame that runs longer than the interval's headroom keeps the link on, and only the
-/// device sees those (the share of drain frames over 16.7 ms, #296). What it does pin is the
-/// interval's arithmetic, asserted at compile time above: `DRAIN_EVERY - 2/60 >= FRAME_WORK`.
-pub(crate) fn frames_on_ios_link(rt: &mut Rt, script: &Script) -> (usize, usize) {
-    const VSYNC: f64 = 1.0 / 120.0;
+/// Rune's rule is on the frame clock, so the model charges frames no work: a slow drain frame no
+/// longer keeps the link on (it did at `c329937`, where the span ran from the frame's end, #289).
+pub(crate) fn frames_on_ios_link(rt: &mut Rt, script: &Script, hz: u32) -> (usize, usize) {
+    let refreshes = hz as usize;
+    let vsync = 1.0 / f64::from(hz);
+    let keep_link = KEEP_LINK_FACTOR * vsync;
     let pieces = script.len();
     let start = rt.clock();
     let mut last_frame = start;
     let mut wakes = testing::chat_wakes(rt);
     let (mut released, mut drawn, mut animating, mut link) = (0, 0, 0, false);
-    for vsync in 1..=120 {
-        let now = start + vsync as f64 * VSYNC;
-        let due = (vsync * pieces / 120).min(pieces);
+    for refresh in 1..=refreshes {
+        let now = start + refresh as f64 * vsync;
+        let due = (refresh * pieces / refreshes).min(pieces);
         if due > released {
             script.release(due - released);
             released = due;
@@ -297,18 +301,23 @@ pub(crate) fn frames_on_ios_link(rt: &mut Rt, script: &Script) -> (usize, usize)
             wakes = testing::chat_wakes(rt);
             drawn += 1;
             animating += usize::from(rt.animating);
-            link = rt.animating || rt.wake_deadline().is_some_and(|d| d - (now + FRAME_WORK) <= KEEP_LINK);
+            let clock = rt.clock();
+            link = rt.animating || rt.wake_deadline().is_some_and(|d| d - clock <= keep_link);
         }
     }
     (drawn, animating)
 }
 
 /// The budget's frame count on the iPhone (#20, #264, #289): 600 pieces released evenly over 1 s
-/// draw ≤ 30 frames on Rune's iOS display link ([`frames_on_ios_link`]): each drain's wake is far
-/// enough off for the link to pause until it. Each frame drawn is counted. The composer is
+/// draw ≤ 31 frames on Rune's iOS display link ([`frames_on_ios_link`]), at `hz`: each drain's wake
+/// is far enough off for the link to pause until it. Each frame drawn is counted. The composer is
 /// unfocused, so no caret blink is counted.
-#[test]
-fn streaming_lets_the_ios_display_link_rest() {
+///
+/// 31, not 30, as `wakes_coalesced_to_30hz` allowed before #289: the 1 s window holds the first
+/// piece's frame, the next piece's (woken before the drain's wake was set; the second frame draws
+/// nothing new), then 29 drains 1/30 s apart. The steady rate is 30. Set `DRAIN_EVERY` under
+/// `1.25 × 1/60 s` and the link stays on at 60 Hz (60 frames).
+fn link_rests_while_streaming(hz: u32) {
     const PIECES: usize = 600;
     let script = long_reply(PIECES);
     let mut rt = mac_with(keyed(), [script.clone()]);
@@ -317,15 +326,30 @@ fn streaming_lets_the_ios_display_link_rest() {
     blur(&mut rt);
     testing::reply_waits(&rt, &script);
 
-    let (drawn, _) = frames_on_ios_link(&mut rt, &script);
-    assert!(drawn <= 30, "{PIECES} pieces over 1 s drew {drawn} frames");
-    assert!(drawn >= 15, "the reply should draw as it streams, drew {drawn}");
+    let (drawn, _) = frames_on_ios_link(&mut rt, &script, hz);
+    assert!(drawn <= 31, "{hz} Hz: {PIECES} pieces over 1 s drew {drawn} frames");
+    assert!(
+        drawn >= 15,
+        "{hz} Hz: the reply should draw as it streams, drew {drawn}"
+    );
     let shown = reply_shown(&rt).unwrap_or_default();
     assert!(
         shown.split_whitespace().count() > 550,
-        "the reply kept up: {} words",
+        "{hz} Hz: the reply kept up: {} words",
         shown.split_whitespace().count()
     );
+}
+
+/// [`link_rests_while_streaming`] on a 120 Hz ProMotion display.
+#[test]
+fn streaming_lets_the_ios_display_link_rest() {
+    link_rests_while_streaming(120);
+}
+
+/// [`link_rests_while_streaming`] at 60 Hz (Low Power Mode, or a 60 Hz iPhone; #296).
+#[test]
+fn streaming_lets_the_ios_display_link_rest_at_60_hz() {
+    link_rests_while_streaming(60);
 }
 
 /// Once the reply settles nothing is drawn: no wake left, no animation, on the Mac and the phone.
@@ -483,11 +507,11 @@ fn the_book_under_the_chat_is_out_of_reach() {
     open_chat(&mut rt);
 
     assert!(
-        !rt.accessibility_action("chrome-close", rune::accesskit::Action::Click, None),
+        !rt.accessibility_action("chrome-close", rune::a11y::Action::Click, None),
         "VoiceOver pressed Close book past the chat"
     );
     assert!(
-        !rt.accessibility_action("chrome-ask-ai", rune::accesskit::Action::Click, None),
+        !rt.accessibility_action("chrome-ask-ai", rune::a11y::Action::Click, None),
         "VoiceOver pressed Ask AI past the chat: `ask_about`'s panel-open branch (#268) is reachable"
     );
     blur(&mut rt);
@@ -640,7 +664,7 @@ fn ask_ai_closes_the_reading_settings_panel() {
     rt.frame(0.0);
     assert!(testing::book_template_waiting(&rt));
 
-    assert!(rt.accessibility_action("chrome-ask-ai", rune::accesskit::Action::Click, None));
+    assert!(rt.accessibility_action("chrome-ask-ai", rune::a11y::Action::Click, None));
     settle(&mut rt);
     assert!(!panel_open(&rt), "Ask AI closed the panel");
     assert!(testing::chat_open(&rt));
@@ -650,7 +674,7 @@ fn ask_ai_closes_the_reading_settings_panel() {
     let toc = centre_of(&rt, "chrome-toc");
     click(&mut rt, toc);
     assert!(toc_open(&rt));
-    assert!(rt.accessibility_action("chrome-ask-ai", rune::accesskit::Action::Click, None));
+    assert!(rt.accessibility_action("chrome-ask-ai", rune::a11y::Action::Click, None));
     settle(&mut rt);
     assert!(!toc_open(&rt), "Ask AI closed the ToC");
     assert!(testing::chat_open(&rt));
