@@ -1,0 +1,136 @@
+# iOS accessibility trees, `Ook iPhone 16 Pro` (iOS 27.2), signed Debug build of 450515b (`just sim-signed`)
+# `idb ui describe-all`, VoiceOver off; role, key (AXUniqueId), label, frame x,y wxh in points. Walk library (public-domain books); labels cut at 60 chars.
+
+## Library
+Application None                       Ook                                                            0,0 402x874
+Button      library-add                Add books                                                      8,72 71x24
+Heading     library-title              Library                                                        87,73 58x21
+Button      edit-toggle                Edit library                                                   294,72 48x24
+Button      library-settings           Settings                                                       350,66 36x36
+Button      cover-4                    Open Embedded fonts                                            16,122 177x266
+Button      cover-3                    Open Images                                                    209,122 177x266
+Button      cover-2                    Open Links                                                     16,404 177x266
+Button      cover-7                    Open Poetry                                                    209,404 177x266
+Button      cover-6                    Open Pride and Prejudice                                       16,685 177x155
+Button      cover-1                    Open The Adventures of Sherlock Holmes                         209,685 177x155
+
+## A book page (The Adventures of Sherlock Holmes, spine 5)
+Application None                       Ook                                                            0,0 402x874
+Button      chrome-close               Close book                                                     4,66 36x36
+StaticText  chapter-label              IV. THE BOSCOMBE VALLEY MYSTERY                                124,75 154x19
+Button      chrome-settings            Reading settings                                               322,66 36x36
+Button      chrome-toc                 Table of contents                                              322,66 36x36
+Button      chrome-ask-ai              Ask AI                                                         362,66 36x36
+Button      turn-previous              Previous page                                                  0,106 80x734
+StaticText  text-18-0                  naturally did not wish to do anything like that yet. So t...   0,106 402x93
+StaticText  text-18-1                  “And your father?” asked Holmes. “Was he in favour of suc...   0,199 402x49
+StaticText  text-18-2                  “No, he was averse to it also. No one but Mr. McCarthy wa...   0,248 402x116
+StaticText  text-18-3                  “Thank you for this information,” said he. “May I see you...   0,364 402x49
+StaticText  text-18-4                  “I am afraid the doctor won’t allow it.”                       0,413 402x26
+StaticText  text-18-5                  “The doctor?”                                                  0,439 402x26
+StaticText  text-18-6                  “Yes, have you not heard? Poor father has never been stro...   0,466 402x183
+StaticText  text-18-7                  “Ha! In Victoria! That is important.”                          0,649 402x26
+StaticText  text-18-8                  “Yes, at the mines.”                                           0,675 402x26
+StaticText  text-18-9                  “Quite so; at the gold-mines, where, as I understand, Mr....   0,702 402x49
+StaticText  text-18-10                 “Yes, certainly.”                                              0,750 402x90
+Button      turn-next                  Next page                                                      322,106 80x734
+
+## Reading settings panel open over the page
+Application None                       Ook                                                            0,0 402x874
+Button      chrome-close               Close book                                                     4,66 36x36
+StaticText  chapter-label              IV. THE BOSCOMBE VALLEY MYSTERY                                124,75 154x19
+Button      chrome-settings            Reading settings                                               282,66 36x36
+Button      chrome-toc                 Table of contents                                              322,66 36x36
+Button      chrome-ask-ai              Ask AI                                                         362,66 36x36
+StaticText  text-18-0                  naturally did not wish to do anything like that yet. So t...   0,106 402x93
+StaticText  text-18-1                  “And your father?” asked Holmes. “Was he in favour of suc...   0,199 402x49
+StaticText  text-18-2                  “No, he was averse to it also. No one but Mr. McCarthy wa...   0,248 402x116
+StaticText  text-18-3                  “Thank you for this information,” said he. “May I see you...   0,364 402x49
+StaticText  text-18-4                  “I am afraid the doctor won’t allow it.”                       0,413 402x26
+StaticText  text-18-5                  “The doctor?”                                                  0,439 402x26
+StaticText  text-18-6                  “Yes, have you not heard? Poor father has never been stro...   0,466 402x183
+StaticText  text-18-7                  “Ha! In Victoria! That is important.”                          0,649 402x26
+StaticText  text-18-8                  “Yes, at the mines.”                                           0,675 402x26
+StaticText  text-18-9                  “Quite so; at the gold-mines, where, as I understand, Mr....   0,702 402x49
+StaticText  text-18-10                 “Yes, certainly.”                                              0,750 402x90
+Button      theme-trigger              Theme                                                          138,122 168x28
+Button      font-trigger               Font                                                           138,158 168x28
+Button      font-size-down             Decrease font size                                             130,194 36x36
+StaticText  font-size-value            100%                                                           170,203 96x19
+Button      font-size-up               Increase font size                                             270,194 36x36
+Button      line-height-down           Decrease line height                                           130,238 36x36
+StaticText  line-height-value          1.40                                                           170,247 96x19
+Button      line-height-up             Increase line height                                           270,238 36x36
+Button      margins-down               Decrease margins                                               130,282 36x36
+StaticText  margins-value              1.00                                                           170,291 96x19
+Button      margins-up                 Increase margins                                               270,282 36x36
+Button      line-length-down           Decrease line length                                           130,326 36x36
+StaticText  line-length-value          70                                                             170,335 96x19
+Button      line-length-up             Increase line length                                           270,326 36x36
+Heading     book-template-heading      This book                                                      30,370 276x29
+StaticText  book-template-status       Following global                                               30,412 170x19
+Button      book-template-reset        Use global                                                     212,407 94x28
+TextArea    input                      Book prompt template                                           38,451 260x192
+StaticText  book-template-hint         Placeholders: {title} {author} {chapter} {selection}           30,660 276x32
+
+## Settings (narrow: the list of sections)
+Application None                       Ook                                                            0,0 402x874
+Button      settings-back              Back to library                                                8,66 36x36
+Heading     settings-title             Settings                                                       52,73 285x21
+StaticText  build-stamp                450515b                                                        345,78 41x12
+Button      section-reader-theme       Reader theme                                                   32,106 338x44
+Button      section-ai                 AI                                                             32,151 338x44
+Button      section-acknowledgements   Acknowledgements                                               32,196 338x44
+
+## Settings > AI (no key)
+Application None                       Ook                                                            0,0 402x874
+Button      settings-back              Back to settings                                               8,66 36x36
+Heading     settings-title             Settings                                                       52,73 285x21
+StaticText  build-stamp                450515b                                                        345,78 41x12
+Heading     section-heading            AI                                                             16,106 370x41
+Heading     openai-heading             OpenAI                                                         16,155 370x29
+StaticText  openai-key-status          Not set                                                        335,192 51x19
+TextArea    input                      OpenAI API key                                                 24,225 288x16
+Button      openai-key-save            Save                                                           328,219 58x28
+StaticText  openai-note                OpenAI keeps API requests for 30 days by default.              16,255 370x16
+Heading     gemini-heading             Gemini                                                         16,279 370x29
+StaticText  gemini-key-status          Not set                                                        335,316 51x19
+TextArea    input                      Gemini API key                                                 24,349 288x16
+Button      gemini-key-save            Save                                                           328,343 58x28
+Heading     template-heading           Prompt template                                                16,379 370x29
+StaticText  template-status            Default                                                        16,421 232x19
+Button      template-reset             Reset to default                                               260,416 126x28
+TextArea    input                      Global prompt template                                         24,460 354x175
+StaticText  template-hint              Placeholders: {title} {author} {chapter} {selection}           16,652 370x16
+
+## Settings > AI after saving a made-up key (never sent; forgotten after)
+Application None                       Ook                                                            0,0 402x874
+Button      settings-back              Back to settings                                               8,66 36x36
+Heading     settings-title             Settings                                                       52,73 285x21
+StaticText  build-stamp                450515b                                                        345,78 41x12
+Heading     section-heading            AI                                                             16,106 370x41
+Heading     openai-heading             OpenAI                                                         16,155 370x29
+StaticText  openai-key-status          Key set                                                        334,192 52x19
+TextArea    input                      OpenAI API key                                                 24,225 212x16
+Button      openai-key-save            Save                                                           328,219 58x28
+Button      openai-key-forget          Forget                                                         318,219 68x28
+StaticText  openai-note                OpenAI keeps API requests for 30 days by default.              16,255 370x16
+Heading     gemini-heading             Gemini                                                         16,279 370x29
+StaticText  gemini-key-status          Not set                                                        335,316 51x19
+TextArea    input                      Gemini API key                                                 24,349 288x16
+Button      gemini-key-save            Save                                                           328,343 58x28
+Heading     template-heading           Prompt template                                                16,379 370x29
+StaticText  template-status            Default                                                        16,421 232x19
+Button      template-reset             Reset to default                                               260,416 126x28
+TextArea    input                      Global prompt template                                         24,460 354x175
+StaticText  template-hint              Placeholders: {title} {author} {chapter} {selection}           16,652 370x16
+
+## Chat panel, idle (no messages; nothing sent)
+Application None                       Ook                                                            0,0 402x874
+Heading     chat-title                 Chat                                                           16,73 213x21
+Button      chat-model-trigger         Model                                                          237,70 105x28
+Button      chat-close                 Close chat                                                     350,66 36x36
+StaticText  chat-empty                 No messages yet.                                               16,114 370x19
+TextArea    input                      Message                                                        24,771 283x22
+Button      chat-reset                 Reset                                                          323,760 63x28
+Button      chat-send                  Send                                                           323,796 63x28
