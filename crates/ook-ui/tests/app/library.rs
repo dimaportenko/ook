@@ -559,6 +559,12 @@ fn placeholder_cover_shows_title_and_author() {
         );
         assert!(ink_in(&mut rt, 2.0, r) < 128, "{want:?} has no ink in its rect");
     }
+    // The study's padding: the title 45 pt down (clear of the 44 pt trash target), 16 in.
+    let title = texts.iter().find(|(t, _)| t == "Placeholder Title").unwrap().1;
+    assert!(
+        title[1] - cell[1] >= 45.0 && title[1] - cell[1] < 50.0 && (title[0] - cell[0] - 16.0).abs() <= 0.5,
+        "the title at {title:?} isn't 45 down and 16 in from the cover {cell:?}"
+    );
     // Below the text the cover is its tint, not the paper.
     let [x, y, w, h] = cell;
     let below = [x + 4.0, y + h - 20.0, w - 8.0, 12.0];
@@ -2444,6 +2450,12 @@ fn columns_follow_the_width_on_both_sides_of_each_breakpoint() {
         assert!(
             (first[3] - first[2] * 1.5).abs() <= 1.0,
             "{width} pt: a cover slot {first:?} isn't 2:3"
+        );
+        // The header's 30 (24 compact) under its tools is the whole gap to the first row.
+        let header = rect(&rt, "library-header");
+        assert!(
+            (first[1] - (header[1] + header[3])).abs() <= 0.5,
+            "{width} pt: the first row {first:?} isn't flush with the header {header:?}"
         );
         let last = rect(&rt, &cover(ids[columns - 1]));
         let span = last[0] + last[2] - first[0];
