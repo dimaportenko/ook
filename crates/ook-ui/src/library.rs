@@ -738,21 +738,27 @@ pub(crate) fn register_heading_faces(tx: &mut Tx) {
 }
 
 /// A pill's shape (#318 §3): 44 high with round ends, its padding (13 compact, else 19) and its
-/// ring, 2 pt in the accent 3 pt out, showing however it was focused. The header's tools and the
-/// delete dialog's two buttons share it; the caller adds the fill, the label and the press.
-fn pill_shape(compact: bool, ring: Color) -> El {
+/// ring, 2 pt in the accent 3 pt out, on keyboard focus. The chat's Reset, Send and Stop are
+/// pills (#325); the caller adds the fill, the label and the press.
+pub(crate) fn pill(compact: bool, ring: Color) -> El {
     row()
         .h(PILL)
         .px(if compact { 13.0 } else { 19.0 })
         .radius(PILL / 2.0)
         .items_center()
         .focus_ring(FOCUS_RING.width, FOCUS_RING.offset, ring)
-        .focus_ring_always()
+}
+
+/// A [`pill`] whose ring shows however it was focused (a click or a tap too): the header's tools
+/// and the delete dialog's two buttons, so the dialog opens with Cancel's ring showing.
+fn pill_shape(compact: bool, ring: Color) -> El {
+    pill(compact, ring).focus_ring_always()
 }
 
 /// The header's hover and press washes over a tool's glass (#318 §3: 6 % and 12 % ink): they
-/// tint what's under them, so the press doesn't move the hit box.
-fn washed(tool: El, theme: Theme) -> El {
+/// tint what's under them, so the press doesn't move the hit box. The chat's glass controls take
+/// them too.
+pub(crate) fn washed(tool: El, theme: Theme) -> El {
     let r = roles(theme);
     tool.hover(Color { a: 0.06, ..r.ink }).press(Color { a: 0.12, ..r.ink })
 }

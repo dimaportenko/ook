@@ -706,12 +706,18 @@ fn ask_ai_drops_held_tap() {
     );
 }
 
-/// The chat's `--snap`-style PNGs for the PR (#266): the panel with a replayed reply, wide and
-/// narrow; and the missing-key note in its place with no key (#269). By hand:
-/// `OOK_CHAT_SNAPS=DIR cargo test -p ook-ui --test app -- --ignored chat::snap`.
+/// The chat's PNGs for the PR and the walk (#266, #267, #271, #325), headless (the CPU painter:
+/// the glass's blur is the simulator's to show): every state, wide (800×600 at 2×) and narrow
+/// (390×844 at 3×), in each theme. The states: empty, missing key, unavailable store, Thinking,
+/// streaming (scrolled up, so the reply is under the composer's opaque glass), stopped, failed,
+/// settled (the plain reply), the long Markdown reply (`openai/markdown.sse`) settled and scrolled
+/// up under the composer, and the picker open. Then the long reply in the reader's own type, Sans
+/// at 150 % / 180 % (decision 13). By hand:
+/// `OOK_CHAT_SNAPS=DIR cargo test -p ook-ui --test app -- --ignored chat::snap_chat_panel`.
 #[test]
 #[ignore = "writes PNGs for the PR, by hand"]
 fn snap_chat_panel() {
+    const MARKDOWN_SSE: &[u8] = include_bytes!("../../../ook-ai/tests/transcripts/openai/markdown.sse");
     let dir = std::path::PathBuf::from(std::env::var("OOK_CHAT_SNAPS").expect("set OOK_CHAT_SNAPS to a folder"));
     let write = |rt: &mut Rt, name: &str| {
         let (width, rgba) = crate::theme::capture(rt, "book");
@@ -720,38 +726,123 @@ fn snap_chat_panel() {
             .write_png(&dir.join(format!("{name}.png")))
             .expect("the PNG is written");
     };
-    for (name, phone) in [("chat-wide", false), ("chat-narrow", true)] {
-        let script = plain();
+    // Up the list, so what's under the composer's row shows.
+    let scroll_up = |rt: &mut Rt, by: f32| {
+        let (x, y) = centre_of(rt, "chat-list");
+        rt.wheel_event(rune::WheelEvent::new(0.0, by).at(x, y));
+        run_out(rt);
+    };
+    let states = [
+        "empty",
+        "missing-key",
+        "unavailable",
+        "thinking",
+        "streaming",
+        "stopped",
+        "failed",
+        "settled",
+        "markdown",
+        "picker",
+    ];
+    let runs = ook_core::Theme::ALL
+        .into_iter()
+        .flat_map(|theme| [("wide", false, theme), ("narrow", true, theme)])
+        .flat_map(|run| states.map(|state| (run, state)));
+    for ((size, phone, theme), state) in runs {
+        let script = match state {
+            "streaming" | "markdown" => Script::events(Provider::OpenAi, MARKDOWN_SSE),
+            "failed" => Script::events(Provider::OpenAi, MARKDOWN_SSE).fail_after(40),
+            _ => plain(),
+        };
+        let store: Secrets = match state {
+            "missing-key" => Arc::new(Memory::default()),
+            "unavailable" => Arc::new(testing::UnavailableStore),
+            _ => keyed(),
+        };
+        let mut rt = if phone {
+            phone_with(store, [script.clone()])
+        } else {
+            mac_with(store, [script.clone()])
+        };
+        testing::choose_theme(&mut rt, theme);
+        settle(&mut rt);
+        open_chat(&mut rt);
+        match state {
+            "thinking" => {
+                ask(&mut rt, "Which city?");
+                testing::reply_waits(&rt, &script);
+                blur(&mut rt);
+            }
+            "streaming" => {
+                ask(&mut rt, "Explain this passage");
+                script.release(400);
+                testing::take_reply(&mut rt, &script);
+                blur(&mut rt);
+                scroll_up(&mut rt, 120.0);
+            }
+            "stopped" => {
+                ask(&mut rt, "Which city?");
+                script.release(3);
+                testing::take_reply(&mut rt, &script);
+                let stop = centre_of(&rt, "chat-stop");
+                click(&mut rt, stop);
+                blur(&mut rt);
+            }
+            "failed" => {
+                ask(&mut rt, "Explain this passage");
+                script.release_all();
+                testing::wait_no_reply(&rt);
+                blur(&mut rt);
+            }
+            "settled" | "markdown" => {
+                ask(&mut rt, "Which city?");
+                script.release_all();
+                testing::take_reply(&mut rt, &script);
+                blur(&mut rt);
+                if state == "markdown" {
+                    scroll_up(&mut rt, 500.0);
+                }
+            }
+            "picker" => {
+                let picker = centre_of(&rt, "chat-model-trigger");
+                click(&mut rt, picker);
+            }
+            _ => {}
+        }
+        run_out(&mut rt);
+        write(&mut rt, &format!("chat-{state}-{size}-{}", ook_core::Choice::slug(theme)));
+        if state == "streaming" {
+            // Let the reply end before the runtime goes.
+            script.release_all();
+            testing::wait_no_reply(&rt);
+        }
+    }
+    // The reader's own type, large and in a non-default face (decision 13).
+    let big = ook_core::Typography {
+        font_family: ook_core::FontFamily::Sans,
+        font_size: 150,
+        line_height: 180,
+        ..ook_core::Typography::default()
+    };
+    for (name, phone, theme) in [
+        ("chat-markdown-sans-150-wide-day", false, ook_core::Theme::Day),
+        ("chat-markdown-sans-150-narrow-sepia", true, ook_core::Theme::Sepia),
+    ] {
+        let script = Script::events(Provider::OpenAi, MARKDOWN_SSE);
         let mut rt = if phone {
             phone_with(keyed(), [script.clone()])
         } else {
             mac_with(keyed(), [script.clone()])
         };
+        testing::choose_theme(&mut rt, theme);
+        testing::choose_typography(&mut rt, big);
+        settle(&mut rt);
         open_chat(&mut rt);
-        let composer = centre_of(&rt, "chat-composer");
-        click(&mut rt, composer);
-        ask(&mut rt, "Which city?");
+        ask(&mut rt, "Explain this passage");
         script.release_all();
         testing::take_reply(&mut rt, &script);
         blur(&mut rt);
+        scroll_up(&mut rt, 500.0);
         write(&mut rt, name);
     }
-    for (name, phone) in [("chat-key-note-wide", false), ("chat-key-note-narrow", true)] {
-        let store: Secrets = Arc::new(Memory::default());
-        let mut rt = if phone {
-            phone_with(store, [])
-        } else {
-            mac_with(store, [])
-        };
-        open_chat(&mut rt);
-        run_out(&mut rt);
-        write(&mut rt, name);
-    }
-    // The picker's listbox, grouped by provider.
-    let mut rt = mac_with(keyed(), []);
-    open_chat(&mut rt);
-    let picker = centre_of(&rt, "chat-model-trigger");
-    click(&mut rt, picker);
-    run_out(&mut rt);
-    write(&mut rt, "chat-picker-open");
 }

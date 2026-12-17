@@ -147,14 +147,14 @@ fn a_reply_s_image_is_alt_text() {
         !text_of(&rt, "chat-message-1").contains("example.invalid"),
         "the image's address is drawn"
     );
-    // The alt text alone, at the reply's leading edge: no broken-image glyph before it.
+    // The alt text alone, at the reply's text's leading edge: no broken-image glyph before it.
     fn alt_label_x(v: &serde_json::Value) -> Option<f64> {
         if v["role"] == "label" && v["name"] == "A map of the old town" {
             return v["bounds"][0].as_f64();
         }
         v.get("children")?.as_array()?.iter().find_map(alt_label_x)
     }
-    let reply = node(&rt, "chat-message-1").expect("the reply");
+    let reply = node(&rt, "chat-message-1-text").expect("the reply's text");
     let left = reply["bounds"][0].as_f64().unwrap();
     assert_eq!(alt_label_x(&reply), Some(left), "a glyph sits before the alt text");
 }
@@ -879,8 +879,8 @@ fn not_animating_with_the_chat_open_and_idle() {
     assert_still_for(&mut rt, 5.0, "after Stop");
 }
 
-/// The panel in each theme: the scrim dims the book (darker than its paper, in the theme's ink),
-/// the panel is on the paper, and the reader's message sits on a quiet shade of it.
+/// The panel in each theme: the scrim dims the book (#318 §2's `#17131135`), the panel is on the
+/// paper, and the reader's message sits on the 10 % accent wash.
 #[test]
 fn chat_panel_paints_each_theme() {
     for theme in Theme::ALL {
@@ -894,25 +894,25 @@ fn chat_panel_paints_each_theme() {
         testing::take_reply(&mut rt, &script);
         blur(&mut rt);
         let shot = capture(&mut rt, "book");
-        let (paper, ink) = theme.colors();
+        let (paper, _) = theme.colors();
         let dimmed = pixel(&shot, 2.0, (20.0, 590.0));
-        let mixed = |amount: f32| -> [u8; 3] {
-            std::array::from_fn(|c| (paper[c] as f32 + (ink[c] as f32 - paper[c] as f32) * amount).round() as u8)
+        let mixed = |over: [u8; 3], amount: f32| -> [u8; 3] {
+            std::array::from_fn(|c| (paper[c] as f32 + (over[c] as f32 - paper[c] as f32) * amount).round() as u8)
         };
         let near = |a: [u8; 3], b: [u8; 3], by: u8| (0..3).all(|c| a[c].abs_diff(b[c]) <= by);
+        let scrim = mixed([0x17, 0x13, 0x11], 0x35 as f32 / 255.0);
         assert!(
-            near(dimmed, mixed(0.25), 6),
-            "{theme:?}: the scrim over the book is {dimmed:?}, not the ink at a quarter over {paper:?}"
+            near(dimmed, scrim, 3),
+            "{theme:?}: the scrim over the book is {dimmed:?}, not #17131135 over {paper:?} ({scrim:?})"
         );
         let ([x, y, w, _], _) = rt.presented("chat-panel").unwrap();
         let panel = pixel(&shot, 2.0, (x + w - 4.0, y + 4.0));
         assert!(near(panel, paper, 2), "{theme:?}: the panel's paper is {panel:?}");
         let ([bx, by, _, _], _) = rt.presented("chat-message-0").unwrap();
-        let bubble = pixel(&shot, 2.0, (bx + 4.0, by + 4.0));
+        // Past its 18 pt corner.
+        let bubble = pixel(&shot, 2.0, (bx + 20.0, by + 4.0));
         // The 10 % accent wash (#318 §8).
-        let accent = theme.accent();
-        let wash: [u8; 3] =
-            std::array::from_fn(|c| (paper[c] as f32 + (accent[c] as f32 - paper[c] as f32) * 0.1).round() as u8);
+        let wash = mixed(theme.accent(), 0.1);
         assert!(near(bubble, wash, 3), "{theme:?}: the reader's bubble is {bubble:?}");
     }
 }
@@ -982,121 +982,6 @@ fn chat_frame_long_reply() {
     );
 }
 
-/// The chat's PNGs for the PR (#267): the panel wide (800×600 at 2×) and narrow (390×844 at 3×),
-/// in each theme, with the long Markdown reply settled, and in Sans at 150 % / 180 % (decision 13). By hand:
-/// `OOK_CHAT_SNAPS=DIR cargo test -p ook-ui --test app -- --ignored chat_panel::snap`.
-#[test]
-#[ignore = "writes PNGs for the PR, by hand"]
-fn snap_chat_panel_markdown() {
-    const MARKDOWN_SSE: &[u8] = include_bytes!("../../../ook-ai/tests/transcripts/openai/markdown.sse");
-    let dir = std::path::PathBuf::from(std::env::var("OOK_CHAT_SNAPS").expect("set OOK_CHAT_SNAPS to a folder"));
-    let default = ook_core::Typography::default();
-    let runs = Theme::ALL
-        .into_iter()
-        .flat_map(|theme| [("wide", false, theme, default), ("narrow", true, theme, default)])
-        // Decision 13: the reader's own type, large and in a non-default face.
-        .chain([
-            ("wide-sans-150", false, Theme::Day, big_sans()),
-            ("narrow-sans-150", true, Theme::Sepia, big_sans()),
-        ]);
-    for (name, phone, theme, typography) in runs {
-        {
-            let script = Script::events(Provider::OpenAi, MARKDOWN_SSE);
-            let mut rt = if phone {
-                phone_with(keyed(), [script.clone()])
-            } else {
-                mac_with(keyed(), [script.clone()])
-            };
-            testing::choose_theme(&mut rt, theme);
-            testing::choose_typography(&mut rt, typography);
-            settle(&mut rt);
-            let ask_ai = centre_of(&rt, "chrome-ask-ai");
-            tap(&mut rt, ask_ai);
-            let composer = centre_of(&rt, "chat-composer");
-            tap(&mut rt, composer);
-            ask(&mut rt, "Explain this passage");
-            script.release_all();
-            testing::take_reply(&mut rt, &script);
-            blur(&mut rt);
-            // Partway up the reply: a table and a code block near its end.
-            let (x, y) = centre_of(&rt, "chat-list");
-            rt.wheel_event(WheelEvent::new(0.0, 500.0).at(x, y));
-            run_out(&mut rt);
-            let (width, rgba) = capture(&mut rt, "book");
-            let height = rgba.len() / 4 / width;
-            ook_testkit::Image::new(width as u32, height as u32, rgba)
-                .write_png(&dir.join(format!("chat-{name}-{}.png", ook_core::Choice::slug(theme))))
-                .expect("the PNG is written");
-        }
-    }
-}
-
-/// The walk's PNGs (#271): the panel in each state (empty, streaming, settled, failed, missing
-/// key), wide (800×600 at 2×) and narrow (390×844 at 3×), in each theme, from the long Markdown
-/// reply. By hand: `OOK_CHAT_SNAPS=DIR cargo test -p ook-ui --test app -- --ignored chat_panel::snap`.
-#[test]
-#[ignore = "writes PNGs for the walk, by hand"]
-fn snap_chat_panel_states() {
-    const MARKDOWN_SSE: &[u8] = include_bytes!("../../../ook-ai/tests/transcripts/openai/markdown.sse");
-    let dir = std::path::PathBuf::from(std::env::var("OOK_CHAT_SNAPS").expect("set OOK_CHAT_SNAPS to a folder"));
-    for theme in Theme::ALL {
-        for (size, phone) in [("wide", false), ("narrow", true)] {
-            for state in ["empty", "streaming", "settled", "failed", "missing-key"] {
-                let script = match state {
-                    "failed" => Script::events(Provider::OpenAi, MARKDOWN_SSE).fail_after(150),
-                    _ => Script::events(Provider::OpenAi, MARKDOWN_SSE),
-                };
-                let store: ook_ui::Secrets = if state == "missing-key" {
-                    std::sync::Arc::new(ook_core::secrets::Memory::default())
-                } else {
-                    keyed()
-                };
-                let mut rt = if phone {
-                    phone_with(store, [script.clone()])
-                } else {
-                    mac_with(store, [script.clone()])
-                };
-                testing::choose_theme(&mut rt, theme);
-                settle(&mut rt);
-                open_chat(&mut rt);
-                match state {
-                    "streaming" => {
-                        ask(&mut rt, "Explain this passage");
-                        script.release(200);
-                        testing::take_reply(&mut rt, &script);
-                        blur(&mut rt);
-                    }
-                    "settled" => {
-                        ask(&mut rt, "Explain this passage");
-                        script.release_all();
-                        testing::take_reply(&mut rt, &script);
-                        blur(&mut rt);
-                        run_out(&mut rt);
-                    }
-                    "failed" => {
-                        ask(&mut rt, "Explain this passage");
-                        script.release_all();
-                        testing::wait_no_reply(&rt);
-                        blur(&mut rt);
-                        run_out(&mut rt);
-                    }
-                    _ => run_out(&mut rt),
-                }
-                let (width, rgba) = capture(&mut rt, "book");
-                let height = rgba.len() / 4 / width;
-                ook_testkit::Image::new(width as u32, height as u32, rgba)
-                    .write_png(&dir.join(format!("state-{state}-{size}-{}.png", ook_core::Choice::slug(theme))))
-                    .expect("the PNG is written");
-                if state == "streaming" {
-                    // Let the reply end before the runtime goes.
-                    script.release_all();
-                    testing::wait_no_reply(&rt);
-                }
-            }
-        }
-    }
-}
-
 /// Every node under the one keyed `key`, depth first: (role, name, [x, y, w, h]).
 fn boxes_in(rt: &Rt, key: &str) -> Vec<(String, String, [f64; 4])> {
     fn walk(v: &serde_json::Value, out: &mut Vec<(String, String, [f64; 4])>) {
@@ -1152,21 +1037,26 @@ fn big_sans() -> ook_core::Typography {
     }
 }
 
-/// The chat reads in the reader's own type (decision 13): a message's lines are the reading size
-/// times its line spacing (24 pt × 1.8 at Sans 150 % / 180 %, as the page's), its headings scale
-/// from that size (1.3 × for `#`, ook-reader's), and its code stays monospace at 0.9 × the size.
+/// The chat reads in the reader's own type (decision 13), at two sizes and two line spacings (#325):
+/// a message's lines are the reading size times its line spacing (16 pt × 1.4 at the defaults, 24
+/// pt × 1.8 at Sans 150 % / 180 %, as the page's), its headings scale from that size (1.3 × for
+/// `#`, ook-reader's), and its code stays monospace at 0.9 × the size.
 #[test]
 fn chat_follows_the_reading_size_and_spacing() {
-    let rt = chat_in(big_sans());
-    let near = |got: f64, want: f64, what: &str| assert!((got - want).abs() < 0.6, "{what}: {got}, not {want}");
-    let [_, _, _, h] = box_of(&rt, "chat-message-0-text", "label", "Describe the city");
-    near(h, 24.0 * 1.8, "the reader's message's line");
-    let [_, _, _, h] = box_of(&rt, "chat-message-1-text", "label", "It is old and loud.");
-    near(h, 24.0 * 1.8, "the reply's line");
-    let [_, _, _, h] = box_of(&rt, "chat-message-1-text", "heading", "The city");
-    near(h, 24.0 * 1.3 * 1.3, "the heading's line");
-    let [_, _, _, h] = box_of(&rt, "chat-message-1-text", "label", "let river = \"thick\";");
-    near(h, 24.0 * 0.9 * 1.4, "the code's line");
+    for (typography, size, spacing) in [(ook_core::Typography::default(), 16.0, 1.4), (big_sans(), 24.0, 1.8)] {
+        let rt = chat_in(typography);
+        let near = |got: f64, want: f64, what: &str| {
+            assert!((got - want).abs() < 0.6, "{size} pt × {spacing}: {what}: {got}, not {want}")
+        };
+        let [_, _, _, h] = box_of(&rt, "chat-message-0-text", "label", "Describe the city");
+        near(h, size * spacing, "the reader's message's line");
+        let [_, _, _, h] = box_of(&rt, "chat-message-1-text", "label", "It is old and loud.");
+        near(h, size * spacing, "the reply's line");
+        let [_, _, _, h] = box_of(&rt, "chat-message-1-text", "heading", "The city");
+        near(h, size * 1.3 * 1.3, "the heading's line");
+        let [_, _, _, h] = box_of(&rt, "chat-message-1-text", "label", "let river = \"thick\";");
+        near(h, size * 0.9 * 1.4, "the code's line");
+    }
 }
 
 /// The chat reads in the reader's own family (decision 13): the same words draw differently in
