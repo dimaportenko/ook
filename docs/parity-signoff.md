@@ -127,7 +127,7 @@ The user settled #300's five decisions ("confirm"), so nothing is open there. Wh
 
 **Parity reached, VoiceOver not verified by ear.** Signed by the user on [#304](https://github.com/dimaportenko/ook/issues/304) on 2026-12-16, at Ook `450515b` (Rune `47afa67`), after both walks passed (Mac: "mac walk lgtm"; iPhone, 20 items: "phone walk 304 lgtm"). Retro: [#300](https://github.com/dimaportenko/ook/issues/300).
 
-Accepted as after parity, none blocking: #290, #291, #292, #297, #275, #293, #287 (fixed by slice 13, #334), #197, #233, #309, #310, #311, and the import from ook-reader. Still the user's call: whether #289's ≤ 30 frames budget counts the chat panel's opening second.
+Accepted as after parity, none blocking: #290, #291, #292, #297, #275, #293, #287 (fixed by slice 13, #334), #197, #233, #309, #310, #311, and the import from ook-reader. #289's ≤ 30 frames budget counts the stream only, not the chat panel's opening second (the user, on #289, 2026-12-17), so it passes.
 
 ## Findings
 
