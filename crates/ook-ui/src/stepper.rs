@@ -129,6 +129,8 @@ pub(crate) fn stepper(s: &State, setting: Setting, width: ControlWidth, rows: Ro
         .radius(CAPSULE / 2.0)
         .items_center()
         .fill(wash)
+        // Increase Contrast's ink edge (#327), as the pickers'.
+        .border(1.0, r.strong_edge)
         .child(
             button(&glyphs::MINUS, setting.decrease, value <= setting.min, setting.down)
                 .key(format!("{}-down", setting.key)),

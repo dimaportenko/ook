@@ -335,7 +335,8 @@ pub struct State {
     /// The page strip's motion (#135).
     strip: strip::Strip,
     /// Whether the system asks for reduced motion, as the view last read it (`Cx` has the reader,
-    /// `Tx` doesn't): the strip lands turns at once then, as Rune would jump its spring.
+    /// `Tx` doesn't): the strip lands turns at once then, as Rune would jump its spring, and the
+    /// listboxes show and go at once (#327, [`panel::with_listbox`]).
     reduced_motion: std::cell::Cell<bool>,
     /// Whether the window's frame autosave is set up (`Services::frame_autosave`, macOS only).
     #[cfg(target_os = "macos")]
@@ -1302,6 +1303,12 @@ fn focus_follows(s: &mut State, tx: &mut Tx) {
 /// fills the rest, below it (#198): nothing of the page is drawn under the chrome, and the chrome
 /// comes before the page in the accessibility order. With no book open the screen is the library.
 fn view(s: &State, cx: &mut Cx<State>) -> El {
+    // Every screen's colours come from Increase Contrast's role table while it's on (#327).
+    theme::set_increased_contrast(cx.system_increased_contrast());
+    // `poll` runs before the view, so a change of the setting reaches the strip a frame late:
+    // the turn of that frame slides (or lands) as the old setting said. Rune's own reader is
+    // `Cx`'s; `Tx` has none (gap 3 in #135).
+    s.reduced_motion.set(cx.is_reduced_motion());
     let Some(book) = &s.book else {
         return if s.settings_screen.is_some() {
             settings_screen::view(s, cx)
@@ -1309,10 +1316,6 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
             library::view(s, cx)
         };
     };
-    // `poll` runs before the view, so a change of the setting reaches the strip a frame late:
-    // the turn of that frame slides (or lands) as the old setting said. Rune's own reader is
-    // `Cx`'s; `Tx` has none (gap 3 in #135).
-    s.reduced_motion.set(cx.is_reduced_motion());
     let theme = s.theme();
     let [top, right, bottom, left] = cx.safe_area();
     let band = top_band(cx);
@@ -1809,7 +1812,11 @@ fn toc_list(entries: &[TocEntry], current: Option<usize>, max_height: f32, theme
                     .shrink(),
             );
         if Some(i) == current {
-            row = row.current(Current::Location).fill(theme::toc_current(theme));
+            row = row
+                .current(Current::Location)
+                .fill(theme::toc_current(theme))
+                // Increase Contrast's ink edge round the tint (#327).
+                .border(1.0, theme::roles(theme).strong_edge);
         }
         row
     });

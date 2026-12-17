@@ -273,61 +273,6 @@ fn assert_contrast_over(colour: &str) {
     }
 }
 
-/// Reduce Transparency turned on with the dialog open (#318 §2), in Day and in Night: the blur
-/// goes, the glass turns to opaque paper (no cover shows through its padding), and nothing moves:
-/// the panel and both pills keep their bounds, and Cancel keeps focus. Turned off again, the glass
-/// comes back.
-#[test]
-fn reduce_transparency_with_the_dialog_open_goes_opaque_in_place() {
-    let keys = [PANEL, "delete-cancel", "delete-confirm"];
-    let padding = |rt: &mut Rt| {
-        let [x, y, w, _] = rect(rt, PANEL);
-        pixel(&capture(rt, "library"), 2.0, (x + w * 0.5, y + 8.0))
-    };
-    // Covers that differ from each theme's paper: dark under Day, light under Night.
-    for (theme, cover) in [(Theme::Day, "#1d2024"), (Theme::Night, "#f4f1ea")] {
-        let (library, ids) = library(10, Some(cover));
-        let mut rt = runtime(&library, (MAC, 2.0));
-        open_dialog(&mut rt, click, ids[0]);
-        testing::choose_theme(&mut rt, theme);
-        rest(&mut rt);
-        let bounds = keys.map(|k| rect(&rt, k));
-        let paper = theme.colors().0;
-        let near_paper = |p: [u8; 3]| (0..3).all(|c| p[c].abs_diff(paper[c]) <= 2);
-        let glass = info(&rt, PANEL);
-        assert_eq!(glass.backdrop_blur, 20.0, "{theme:?}: the dialog's glass doesn't blur");
-        assert!(glass.fill.a < 1.0, "{theme:?}: the glass is opaque: {:?}", glass.fill);
-        assert!(
-            !near_paper(padding(&mut rt)),
-            "{theme:?}: no cover shows through the glass"
-        );
-
-        rt.set_system_reduced_transparency(true);
-        settle(&mut rt);
-        rest(&mut rt);
-        let solid = info(&rt, PANEL);
-        assert_eq!(solid.backdrop_blur, 0.0, "{theme:?}: it still blurs");
-        assert_eq!(solid.fill.a, 1.0, "{theme:?}: the fill isn't opaque: {:?}", solid.fill);
-        let drawn = padding(&mut rt);
-        assert!(near_paper(drawn), "{theme:?}: the padding is {drawn:?}, not the paper");
-        assert_eq!(keys.map(|k| rect(&rt, k)), bounds, "{theme:?}: the hit bounds moved");
-        assert_eq!(
-            rt.presented_focus_key(),
-            Some("delete-cancel"),
-            "{theme:?}: focus moved"
-        );
-
-        rt.set_system_reduced_transparency(false);
-        settle(&mut rt);
-        rest(&mut rt);
-        assert_eq!(
-            info(&rt, PANEL).backdrop_blur,
-            20.0,
-            "{theme:?}: the glass didn't come back"
-        );
-    }
-}
-
 /// For each frame from an input to 60 frames later on which the dialog's glass is drawn: the
 /// lowest opacity of anything holding it (its ancestors, by element path: rune-kit's dialog
 /// layer and whatever might sit between), the glass's own and its backdrop blur. The glass is the

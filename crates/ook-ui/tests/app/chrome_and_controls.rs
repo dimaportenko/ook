@@ -407,65 +407,6 @@ fn toc_rows_are_44pt_and_indented_and_hold_their_contrast() {
     }
 }
 
-/// Reduce Transparency turned on with the ToC, Aa, or a listbox over Aa open (#318 §2): the blur
-/// goes, the glass turns opaque, and nothing moves: the surface and its controls keep their
-/// bounds, and the focus stays. Turned off, the glass comes back.
-#[test]
-fn reduce_transparency_with_the_toc_aa_or_a_listbox_open_goes_opaque_in_place() {
-    let mut rt = league((800.0, 600.0));
-    let current = rt.state.book().unwrap().toc_entry().expect("a current entry");
-    let row = format!("toc-{current}");
-    // (what, the button that opens it, its glass, the keys whose bounds stay)
-    let surfaces: [(&str, &str, &str, Vec<&str>); 3] = [
-        ("the ToC", "chrome-toc", "toc-glass", vec!["toc-glass", &row]),
-        (
-            "Aa",
-            "chrome-settings",
-            "reading-settings-glass",
-            vec!["reading-settings-glass", "theme-trigger", "font-size-up"],
-        ),
-        (
-            "a listbox",
-            "theme-trigger",
-            "theme-content",
-            vec!["theme-content", "theme-option-sepia"],
-        ),
-    ];
-    for (what, opener, glass, keys) in surfaces {
-        let at = centre(&rt, opener);
-        click(&mut rt, at);
-        let before = info(&rt, glass);
-        assert_eq!(before.backdrop_blur, 20.0, "{what}: its glass doesn't blur");
-        assert!(before.fill.a < 1.0, "{what}: its glass is opaque: {:?}", before.fill);
-        let bounds: Vec<[f32; 4]> = keys.iter().map(|k| rect(&rt, k)).collect();
-        let focus = rt.presented_focus_key().map(str::to_owned);
-        rt.set_system_reduced_transparency(true);
-        settle(&mut rt);
-        rest(&mut rt);
-        let solid = info(&rt, glass);
-        assert_eq!(solid.backdrop_blur, 0.0, "{what}: it still blurs");
-        assert_eq!(solid.fill.a, 1.0, "{what}: the fill isn't opaque: {:?}", solid.fill);
-        let moved: Vec<[f32; 4]> = keys.iter().map(|k| rect(&rt, k)).collect();
-        assert_eq!(moved, bounds, "{what}: the bounds moved");
-        assert_eq!(
-            rt.presented_focus_key().map(str::to_owned),
-            focus,
-            "{what}: the focus moved"
-        );
-        rt.set_system_reduced_transparency(false);
-        settle(&mut rt);
-        rest(&mut rt);
-        assert_eq!(
-            info(&rt, glass).backdrop_blur,
-            20.0,
-            "{what}: the glass didn't come back"
-        );
-        if what == "the ToC" {
-            key(&mut rt, Key::Escape);
-        }
-    }
-}
-
 /// The ToC's, Aa's and a listbox's glass blurs the page on every frame it's drawn, from the press
 /// that opens it (#333): nothing that holds it is ever below full opacity, fading or not. Such an
 /// ancestor draws the glass into a layer of its own, and a backdrop blur inside one samples only

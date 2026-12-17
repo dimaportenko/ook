@@ -768,9 +768,11 @@ pub(crate) fn pill_label(key: &str, words: &'static str, compact: bool, color: C
 }
 
 /// A neutral pill on `shape` (a [`pill`]): glass's flat composite (it sits on paper or flat
-/// glass), with the hover and press washes. A `disabled` one keeps its place, its words muted to
-/// half (#318 §3): the glass keeps its edge. The chat's Reset and Stop, Settings' Reset to default
-/// and Use global.
+/// glass), with the hover and press washes, and the delete dialog's Cancel's edge: one that holds
+/// 3:1 against the glass or paper round it (#318 §2, "essential control boundaries"; the study's
+/// white rim alone is about 1.1:1; decided for every neutral pill at once in #327). A `disabled`
+/// one keeps its place, its words muted to half (#318 §3): the glass keeps its edge. The chat's
+/// Reset and Stop, Settings' Reset to default and Use global.
 pub(crate) fn neutral_pill(
     shape: El,
     key: &str,
@@ -793,7 +795,8 @@ pub(crate) fn neutral_pill(
             Layer::Control,
             Backdrop::Uniform,
             reduced,
-        ),
+        )
+        .border(1.0, r.control_edge),
         theme,
     );
     rune_kit::headless::Button::new(look).label(words).disabled(disabled)
@@ -946,7 +949,10 @@ const PILL: f32 = 44.0;
 /// presses Cancel. Escape and a press outside are Cancel too, and Rune's modal hands focus back to
 /// the book's delete button. Focus stays on one of the two pills while it's open (a click on its
 /// words moves none), so Return always presses one of them. Under Reduce Transparency (`reduced`)
-/// it's opaque.
+/// it's opaque. Under Reduce Motion it shows whole at once, scrim and all (#327): the trash's press
+/// commits instantly. Otherwise the panel and the scrim fade in, and Rune's Reduce Motion only
+/// shortens that fade, the glass's blur building up with it (Apple: no animating into and out of
+/// blurs). It always goes at once (the container's instant exit).
 fn confirm_dialog(
     book: &library::Book,
     theme: Theme,
@@ -1217,7 +1223,14 @@ fn cover(book: &library::Book, art: Option<&Pixels>, (width, height): (f32, f32)
                 .size(DELETE_HIT, DELETE_HIT)
                 .center()
                 .pin(None, Some(0.0), Some(0.0), None)
-                .on_press(move |s: &mut State| s.shelf.set_mode(Mode::Deleting(id)))
+                .on_press(move |s: &mut State, tx: &mut Tx| {
+                    s.shelf.set_mode(Mode::Deleting(id));
+                    // Under Reduce Motion the dialog shows whole at once, its scrim, words and
+                    // pills too, not fading in (#327): see `confirm_dialog`.
+                    if s.reduced_motion.get() {
+                        tx.instant();
+                    }
+                })
                 .child(disc),
         );
     }

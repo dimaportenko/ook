@@ -10,7 +10,8 @@
 //! listboxes, the delete dialog, the chat's controls), the flat composite of the same tint, rim
 //! and shadows elsewhere, and an opaque fill with a stronger edge under Reduce Transparency.
 //! Both glass looks are in the role table, so a Reduce Transparency change picks the other one
-//! and builds nothing.
+//! and builds nothing. Increase Contrast picks a second role table, built once too
+//! ([`set_increased_contrast`], #327).
 
 use std::sync::LazyLock;
 
@@ -101,9 +102,15 @@ pub(crate) struct Glass {
 }
 
 /// The role table (#318 §2): every colour a screen draws, derived once per theme from its paper,
-/// ink and accent. The mixes are opaque (a reading surface needs no blending).
+/// ink and accent. The mixes are opaque (a reading surface needs no blending). Each theme has a
+/// second table for the system's Increase Contrast (#327): see [`Roles::increased`].
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Roles {
+    /// The table for Increase Contrast (#327; Apple's "an increased contrast option for each
+    /// variant"): every glass opaque, as under Reduce Transparency, its rim and every control's
+    /// edge in ink, quiet text in ink, firmer hairlines, and an ink edge round the six capsules
+    /// and the current row ([`Roles::strong_edge`]).
+    pub(crate) increased: bool,
     pub(crate) paper: Color,
     pub(crate) ink: Color,
     pub(crate) accent: Color,
@@ -114,8 +121,17 @@ pub(crate) struct Roles {
     /// toward the ink until it holds 4.5:1 on the glass over dimmed art, which is darker (Night:
     /// lighter) than the paper.
     pub(crate) quiet_on_glass: Color,
-    /// Hairlines between rows: 13 %.
+    /// Hairlines between rows: 13 %. Under Increase Contrast, moved toward the ink until it holds
+    /// 3:1 on the paper.
     pub(crate) separator: Color,
+    /// A hairline on glass (Settings' groups, the narrow list, the notices' breaks): the ink at
+    /// 13 %, translucent so it tints the glass under it; under Increase Contrast, the opaque
+    /// [`Roles::separator`] (the glass is opaque then too).
+    pub(crate) rule: Color,
+    /// An edge that only Increase Contrast draws (#327): round the six capsules and the current
+    /// row or option, whose washes alone hold no 3:1 against what's beside them. Transparent
+    /// otherwise; Rune draws a border inside the box, so either way nothing moves.
+    pub(crate) strong_edge: Color,
     /// A control under the pointer: 6 % ink.
     pub(crate) hover: Color,
     /// A control held down: 12 % ink.
@@ -151,7 +167,7 @@ pub(crate) const FOCUS_RING: FocusRingMetrics = FocusRingMetrics {
 };
 
 impl Roles {
-    fn new(theme: Theme) -> Roles {
+    fn new(theme: Theme, increased: bool) -> Roles {
         let (paper, ink) = theme.colors();
         let accent = theme.accent();
         let current = mix_rgb(paper, accent, 0.11);
@@ -184,8 +200,9 @@ impl Roles {
             fill: Color { a: 0.84, ..rgb(paper) },
             ..clear
         };
-        // The opaque looks' stronger edge: 30 % ink, past a separator's 13 %.
-        let edge = mix(paper, ink, 0.30);
+        // The opaque looks' stronger edge: 30 % ink, past a separator's 13 %; the ink itself
+        // under Increase Contrast.
+        let edge = if increased { rgb(ink) } else { mix(paper, ink, 0.30) };
         let solid = |fill: Color| GlassLook {
             fill,
             rim: edge,
@@ -197,14 +214,42 @@ impl Roles {
         // what a control's edge on it holds 3:1 against, with a little to spare.
         let dimmed = mix_rgb(paper, ink, 0.18);
         let away = if night { [0xff; 3] } else { [0x00; 3] };
-        let quiet = until_contrast(mix_rgb(paper, ink, 0.68), ink, paper, 4.5);
+        // Under Increase Contrast quiet text is the ink (#327): 8:1 in Sepia, about 15:1 in Day
+        // and Night, past the 7:1 Apple asks small text to aim for. (Without it, 7:1 would be
+        // 95 % ink in Sepia: no quieter than the ink.)
+        let quiet = if increased {
+            ink
+        } else {
+            until_contrast(mix_rgb(paper, ink, 0.68), ink, paper, 4.5)
+        };
+        let separator = if increased {
+            until_contrast(mix_rgb(paper, ink, 0.13), ink, paper, 3.0)
+        } else {
+            mix_rgb(paper, ink, 0.13)
+        };
+        // A control's edge holds 3:1 on the glass round it; under Increase Contrast it's the ink.
+        // (A destructive one is the same under it: its red holds 4.9:1 on Day's paper, the opaque
+        // modal's, and Night's lightened edge 5:1 on Night's.)
+        let control_edge = if increased {
+            ink
+        } else {
+            until_contrast(paper, ink, dimmed, 3.2)
+        };
+        let destructive_edge = until_contrast(destructive, away, dimmed, 3.2);
         Roles {
+            increased,
             paper: rgb(paper),
             ink: rgb(ink),
             accent: rgb(accent),
             quiet: rgb(quiet),
             quiet_on_glass: rgb(until_contrast(quiet, ink, dimmed, 4.6)),
-            separator: mix(paper, ink, 0.13),
+            separator: rgb(separator),
+            rule: if increased {
+                rgb(separator)
+            } else {
+                Color { a: 0.13, ..rgb(ink) }
+            },
+            strong_edge: if increased { rgb(ink) } else { Color::TRANSPARENT },
             hover: mix(paper, ink, 0.06),
             pressed: mix(paper, ink, 0.12),
             current: rgb(current),
@@ -217,8 +262,8 @@ impl Roles {
             destructive: rgb(destructive),
             destructive_pressed: rgb([0xad, 0x30, 0x29]),
             on_destructive: Color::WHITE,
-            destructive_edge: rgb(until_contrast(destructive, away, dimmed, 3.2)),
-            control_edge: rgb(until_contrast(paper, ink, dimmed, 3.2)),
+            destructive_edge: rgb(destructive_edge),
+            control_edge: rgb(control_edge),
             scrim: rgba([0x17, 0x13, 0x11, 0x35]),
             glass: Glass {
                 clear,
@@ -231,12 +276,32 @@ impl Roles {
     }
 }
 
-/// The role table of each theme, built the first time it's asked for and kept.
-static ROLES: LazyLock<[Roles; 3]> = LazyLock::new(|| Theme::ALL.map(Roles::new));
+/// The role table of each theme, the usual one then Increase Contrast's, built the first time
+/// it's asked for and kept.
+static ROLES: LazyLock<[[Roles; 3]; 2]> =
+    LazyLock::new(|| [false, true].map(|increased| Theme::ALL.map(|theme| Roles::new(theme, increased))));
 
-/// The theme's role table.
+thread_local! {
+    /// Whether the view being built is drawn for Increase Contrast: [`set_increased_contrast`].
+    static INCREASED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Picks the role tables the view's builders read from here on: Increase Contrast's while `on`.
+/// The app's view sets it first thing on every run, from `Cx::system_increased_contrast` (which
+/// re-runs the view and its memos when it changes), so every builder in a run reads the same
+/// table without each taking a flag. Per thread: Rune builds a window's view on the thread it runs
+/// on, and each headless test's runtime runs on its own.
+pub(crate) fn set_increased_contrast(on: bool) {
+    INCREASED.with(|c| c.set(on));
+}
+
+/// The theme's role table, the one for Increase Contrast while the view is drawn for it.
 pub(crate) fn roles(theme: Theme) -> &'static Roles {
-    &ROLES[Theme::ALL.iter().position(|t| *t == theme).unwrap_or(0)]
+    roles_for(theme, INCREASED.with(|c| c.get()))
+}
+
+fn roles_for(theme: Theme, increased: bool) -> &'static Roles {
+    &ROLES[increased as usize][Theme::ALL.iter().position(|t| *t == theme).unwrap_or(0)]
 }
 
 /// Where a piece of glass sits, which decides whether it really blurs (decision 5 on #318).
@@ -276,8 +341,12 @@ pub(crate) fn glass_blur() -> BackdropBlur {
 /// rotation. Each is one of Rune's Backdrop Roots: the blur inside it samples only that layer, so
 /// the glass shows its thin fill over sharp content. The glass's own fade is fine (the blur
 /// fades with it). The delete dialog's container is instant for that reason.
+///
+/// Under Increase Contrast it's opaque as under Reduce Transparency, with a rim in ink (#327).
 pub(crate) fn glass(el: El, theme: Theme, layer: Layer, backdrop: Backdrop, reduced: bool) -> El {
-    let g = &roles(theme).glass;
+    let r = roles(theme);
+    let g = &r.glass;
+    let reduced = reduced || r.increased;
     let look = match (reduced, layer) {
         (false, Layer::Modal) => &g.modal,
         (false, Layer::Popover | Layer::Control) => &g.clear,
@@ -392,7 +461,11 @@ pub(crate) fn quiet(theme: Theme) -> Color {
 /// is dark when the ink is lighter than the paper (Night). Its focus rings are the accent's, 2 pt
 /// wide and 3 pt out (#318 §3, [`FOCUS_RING`]).
 pub(crate) fn kit(theme: Theme) -> Kit {
-    let r = roles(theme);
+    // The usual table, whatever the view was last drawn for: the kit is built in handlers too
+    // (a theme change), and Increase Contrast's edges are drawn by our own looks, not the kit's.
+    // Of the kit's colours, only quiet text and rules are overridden from Increase Contrast's
+    // table where they're drawn (the chat's Markdown `muted` and rules, our own text and lines).
+    let r = roles_for(theme, false);
     let mut kit = Kit::from_palette_focus(
         PaletteSeed {
             bg: r.paper,
