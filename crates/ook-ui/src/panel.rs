@@ -246,10 +246,7 @@ pub(crate) fn controls(
         // Each hairline is the next row's top edge, inside its height (the study's border-box
         // `border-top`), so the rows stay `min_h` apart.
         Rows::Group { min_h } => {
-            let rule = Color {
-                a: 0.13,
-                ..ink(s.theme())
-            };
+            let rule = roles(s.theme()).rule;
             col()
                 .key(format!("{name}-list"))
                 .w_full()
@@ -329,6 +326,8 @@ pub(crate) fn picker(
         .fill(wash)
         .hover_fill(hover)
         .press_fill(pressed)
+        // Increase Contrast's ink edge (#327): the wash alone holds no 3:1 on the glass.
+        .border(1.0, r.strong_edge)
         .focus_ring(FOCUS_RING.width, FOCUS_RING.offset, r.focus)
         .child(
             text(shown.to_owned())
@@ -406,6 +405,19 @@ pub(crate) fn with_listbox(
     );
     let [_, hover, _] = capsule_washes(theme);
     let (ink, accent_ink, current, focus, quiet) = (r.ink, r.accent_ink, r.current, r.focus, r.quiet);
+    let edge = r.strong_edge;
+    // Under Reduce Motion it shows and goes at once (#327): rune-kit's listbox fades in and out
+    // otherwise (about a quarter of a second), and under Reduce Motion it still fades, with the
+    // blur building up as it does (Apple: no animating into and out of blurs). Its surface goes
+    // at once however it closes (a choice, Escape, a press outside), and the press that opens it
+    // lands it whole, its rows too (they'd each take Rune's short entrance fade).
+    let select = if s.reduced_motion.get() {
+        select
+            .transition(rune::Transition::none())
+            .on_toggle_tx(|_: &mut State, tx: &mut Tx| tx.instant())
+    } else {
+        select
+    };
     select
         .surface(surface)
         // On the options' text (10 in, the rows' own), above the rows it names.
@@ -446,7 +458,11 @@ pub(crate) fn with_listbox(
                         .opacity(if opt.selected { 1.0 } else { 0.0 })
                         .a11y_hidden(),
                 );
-            if opt.selected { item.fill(current) } else { item }
+            if opt.selected {
+                item.fill(current).border(1.0, edge)
+            } else {
+                item
+            }
         })
         .build_with(layer, popover::fit_scroll)
 }

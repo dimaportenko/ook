@@ -443,8 +443,7 @@ fn type_lines(rt: &mut Rt, n: usize) {
 /// The composer's row's glass is the flat composite (decision 5 on #318, amended for the chat on
 /// #344): the tint, rim and shadows over the paper, no blur, at rest and while a reply streams;
 /// nothing in the panel blurs but the picker's listbox, which is off meanwhile, and looks it
-/// (#318 §3: muted to half). Under Reduce Transparency the glass is opaque, and nothing moves or
-/// loses the focus.
+/// (#318 §3: muted to half). Reduce Transparency on it: `preferences::the_book_s_and_chat_s_…`.
 #[test]
 fn the_composer_s_row_is_flat_glass_and_only_the_listbox_blurs() {
     let script = long_reply(500);
@@ -492,38 +491,6 @@ fn the_composer_s_row_is_flat_glass_and_only_the_listbox_blurs() {
         near(glass, tint, 2),
         "the composer is {glass:?}, not the tint over the paper {tint:?}"
     );
-
-    // Reduce Transparency turned on with the chat open (#318 §2): the composer's glass is
-    // opaque, Close's too, and nothing moves or loses the focus; turned off, it's glass again.
-    let at = centre_of(&rt, "chat-composer");
-    click(&mut rt, at);
-    run_out(&mut rt);
-    let keys = [
-        "chat-header",
-        "chat-model-trigger",
-        "chat-close",
-        "chat-composer",
-        "chat-reset",
-        "chat-send",
-    ];
-    let bounds = keys.map(|k| rect(&rt, k));
-    let focus = rt.presented_focus_key().map(str::to_owned);
-    let close = |rt: &Rt| info(rt, "chat-close");
-    assert!(info(&rt, "chat-composer").fill.a < 1.0);
-    assert!(close(&rt).fill.a < 1.0);
-
-    rt.set_system_reduced_transparency(true);
-    settle(&mut rt);
-    run_out(&mut rt);
-    assert_eq!(info(&rt, "chat-composer").fill.a, 1.0, "the composer isn't opaque");
-    assert_eq!(close(&rt).fill.a, 1.0, "Close isn't opaque");
-    assert_eq!(keys.map(|k| rect(&rt, k)), bounds, "the bounds moved");
-    assert_eq!(rt.presented_focus_key().map(str::to_owned), focus, "the focus moved");
-
-    rt.set_system_reduced_transparency(false);
-    settle(&mut rt);
-    run_out(&mut rt);
-    assert!(info(&rt, "chat-composer").fill.a < 1.0, "the glass didn't come back");
 
     let at = centre_of(&rt, "chat-model-trigger");
     click(&mut rt, at);

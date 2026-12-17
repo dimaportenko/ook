@@ -378,7 +378,7 @@ fn sidebar(s: &State, current: Section, frame: Frame) -> El {
 /// (#318 §9), 60 apart: a narrow window's way in.
 fn section_list(s: &State, reduced: bool) -> El {
     let theme = s.theme();
-    let rule = Color { a: 0.13, ..ink(theme) };
+    let rule = roles(theme).rule;
     let entries = Section::ALL.iter().enumerate().flat_map(|(i, &section)| {
         let line = (i > 0).then(|| {
             el().key(format!("divider-{}", section.stem()))
@@ -458,7 +458,10 @@ fn entry(section: Section, theme: Theme, current: bool, in_list: bool) -> El {
         entry = entry.px(14.0).radius(16.0);
     }
     if current {
-        entry = entry.current(rune::Current::Page).fill(r.current);
+        entry = entry
+            .current(rune::Current::Page)
+            .fill(r.current)
+            .border(1.0, r.strong_edge);
     }
     entry
 }
@@ -656,7 +659,7 @@ fn notice_row(s: &State, i: usize) -> El {
             .key(format!("notice-{i}"))
             .w_full()
             .h(1.0)
-            .fill(Color { a: 0.13, ..ink(theme) })
+            .fill(roles(theme).rule)
             .my(16.0)
             .a11y_hidden(),
         // The first row is the file's title: the section's heading, as the others' are.
