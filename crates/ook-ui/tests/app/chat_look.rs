@@ -92,6 +92,13 @@ fn the_panel_takes_the_study_s_geometry() {
         "no drop beside the panel: {beside:?} against {away:?}"
     );
 
+    // Full width below 720 (the study's `max-width: 719px`), 672 from it.
+    for (window, width) in [(719.0, 719.0), (720.0, 672.0)] {
+        rt.set_viewport((window, 600.0), 2.0);
+        run_out(&mut rt);
+        assert_eq!(rect(&rt, "chat-panel")[2], width, "the panel in a window {window} wide");
+    }
+
     // Night: the rim on the paper (the study's `dialog` edge, #ffffff30).
     let mut rt = settled_mac(Theme::Night);
     let shot = capture(&mut rt, "book");
@@ -157,9 +164,13 @@ fn the_header_is_the_title_the_shared_picker_and_close() {
     assert_eq!(listbox.backdrop_blur, 20.0, "the listbox's glass doesn't blur");
     let option = rect(&rt, &format!("chat-model-option-{}", ook_core::ai::ChatModel::luna().key()));
     assert_eq!(option[3], 44.0, "an option's row");
-    let group = info_in(&rt, "chat-model-content", "group0");
+    let group = rt
+        .elements()
+        .into_iter()
+        .find(|e| e.text.as_deref() == Some("OpenAI"))
+        .expect("the provider's name");
     let label = info_in(&rt, "chat-model-content", "option-label-gpt-6-luna");
-    close_to(group.rect[0] + 10.0, label.rect[0], "the provider's name on the options' text");
+    close_to(group.rect[0], label.rect[0], "the provider's name on the options' text");
 }
 
 /// The messages (#318 §8, the study's `#messages`): the reader's on the 10 % accent wash, its
@@ -192,7 +203,10 @@ fn messages_take_the_study_s_spacing() {
     let shot = capture(&mut rt, "book");
     let (paper, _) = Theme::Day.colors();
     let wash = mix(paper, Theme::Day.accent(), 0.1);
-    assert!(near(pixel(&shot, 2.0, (you[0] + 1.5, you[1] + 1.5)), paper, 2), "the wash's corner isn't round");
+    // An 18 pt corner: 4 pt in along its diagonal is past the arc, 7 pt in isn't (a 10 pt one
+    // would cover both).
+    assert!(near(pixel(&shot, 2.0, (you[0] + 4.0, you[1] + 4.0)), paper, 2), "the wash's corner isn't 18");
+    assert!(near(pixel(&shot, 2.0, (you[0] + 7.5, you[1] + 7.5)), wash, 3), "the wash's corner is over 18");
     assert!(near(pixel(&shot, 2.0, (you[0] + 20.0, you[1] + 1.5)), wash, 3), "the reader's wash");
     assert!(
         near(pixel(&shot, 2.0, (reply[0] + 1.0, reply[1] + 1.0)), paper, 2),
@@ -338,6 +352,8 @@ fn the_composer_s_glass_blurs_a_settled_reply_but_never_a_streaming_one() {
         .collect();
     assert!(blurred.is_empty(), "a blur while the reply streams: {blurred:?}");
     assert_eq!(info(&rt, "chat-composer").fill.a, 1.0, "the composer's see-through while streaming");
+    // The picker's off meanwhile, and looks it (#318 §3: muted to half).
+    assert_eq!(info(&rt, "chat-model-trigger").opacity, 0.5, "the picker isn't muted while off");
     let streaming = spread(&mut rt, composer);
     assert!(streaming <= 1, "the streaming reply shows through the composer: {streaming}");
 
@@ -350,6 +366,7 @@ fn the_composer_s_glass_blurs_a_settled_reply_but_never_a_streaming_one() {
         reply[1] < composer[1] && reply[1] + reply[3] > composer[1] + composer[3],
         "the reply isn't under the composer once it settled"
     );
+    assert_eq!(info(&rt, "chat-model-trigger").opacity, 1.0, "the picker's still muted");
     let glass = info(&rt, "chat-composer");
     assert_eq!(glass.backdrop_blur, 20.0, "the composer doesn't blur the settled reply");
     assert!(glass.fill.a < 1.0, "the composer's glass is opaque at rest");
