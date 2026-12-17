@@ -463,6 +463,8 @@ pub(crate) fn quiet(theme: Theme) -> Color {
 pub(crate) fn kit(theme: Theme) -> Kit {
     // The usual table, whatever the view was last drawn for: the kit is built in handlers too
     // (a theme change), and Increase Contrast's edges are drawn by our own looks, not the kit's.
+    // Of the kit's colours, only quiet text and rules are overridden from Increase Contrast's
+    // table where they're drawn (the chat's Markdown `muted` and rules, our own text and lines).
     let r = roles_for(theme, false);
     let mut kit = Kit::from_palette_focus(
         PaletteSeed {

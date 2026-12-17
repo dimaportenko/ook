@@ -128,6 +128,24 @@ fn assert_goes_opaque_in_place(rt: &mut Rt, surface: &Surface, root: &str) {
     }
 }
 
+/// A reply with a thematic break between two short lines: a rule in the chat's Markdown look.
+fn ruled_reply() -> ook_ui::testing::Script {
+    let chunk =
+        |text: &str| format!("data: {{\"choices\":[{{\"index\":0,\"delta\":{{\"content\":\"{text}\"}}}}]}}\n\n");
+    let chunks = [chunk("Above\\n\\n---\\n\\nBelow"), "data: [DONE]\n\n".to_owned()];
+    ook_ui::testing::Script::new(ook_core::ai::Provider::OpenAi, chunks.map(String::into_bytes))
+}
+
+/// The rim of the glass keyed `key` against its own fill: half a point and 3 pt inside its top
+/// edge's middle.
+fn rim_ratio(shot: &(usize, Vec<u8>), rt: &Rt, key: &str) -> f32 {
+    let [x, y, w, _] = rect(rt, key);
+    contrast(
+        pixel(shot, 2.0, (x + w * 0.5, y + 0.5)),
+        pixel(shot, 2.0, (x + w * 0.5, y + 3.0)),
+    )
+}
+
 /// The edge of the control keyed `key` against `outside` pt beyond it (to its left, mid-height):
 /// the 1 pt edge read half a point in.
 fn edge_ratio(shot: &(usize, Vec<u8>), rt: &Rt, key: &str, outside: f32) -> f32 {
@@ -147,7 +165,8 @@ fn edge_ratio(shot: &(usize, Vec<u8>), rt: &Rt, key: &str, outside: f32) -> f32 
 /// them.
 #[test]
 fn the_book_s_and_chat_s_glass_goes_opaque_in_place() {
-    let mut rt = mac_with(keyed(), []);
+    let reply = ruled_reply();
+    let mut rt = mac_with(keyed(), [reply.clone()]);
     let current = rt.state.book().unwrap().toc_entry().expect("a current entry");
     let row = format!("toc-{current}");
     let chrome = Surface {
@@ -188,6 +207,11 @@ fn the_book_s_and_chat_s_glass_goes_opaque_in_place() {
         keys: &["theme-content", "theme-option-sepia"],
     };
     assert_goes_opaque_in_place(&mut rt, &listbox, "book");
+    // Under Increase Contrast the current option's tint has an edge (it's 1.1:1 on the glass).
+    prefer(&mut rt, Opaque::IncreaseContrast, true);
+    let ratio = edge_ratio(&capture(&mut rt, "book"), &rt, "theme-option-day", 2.0);
+    assert!(ratio >= 3.0, "the current option's edge is {ratio:.2}:1 on the listbox");
+    prefer(&mut rt, Opaque::IncreaseContrast, false);
     key(&mut rt, Key::Escape);
 
     // Increase Contrast in each theme, Aa open: the capsules' edges on its glass, the folio.
@@ -207,13 +231,48 @@ fn the_book_s_and_chat_s_glass_goes_opaque_in_place() {
         let ink = strongest(&shot, 2.0, rect(&rt, "page-label"), paper);
         let ratio = contrast(ink, paper);
         assert!(ratio >= 7.0, "{theme:?}: the folio is {ratio:.2}:1 on the paper");
+        let ratio = rim_ratio(&shot, &rt, "reading-settings-glass");
+        assert!(ratio >= 4.5, "{theme:?}: Aa's rim is {ratio:.2}:1");
     }
+    // Both settings at once: still opaque, the rim still ink.
+    prefer(&mut rt, Opaque::ReduceTransparency, true);
+    let glass = info(&rt, "reading-settings-glass");
+    assert!(
+        glass.fill.a == 1.0 && glass.backdrop_blur == 0.0,
+        "both on: Aa's glass {glass:?}"
+    );
+    let ratio = rim_ratio(&capture(&mut rt, "book"), &rt, "reading-settings-glass");
+    assert!(ratio >= 4.5, "both on: Aa's rim is {ratio:.2}:1");
+    prefer(&mut rt, Opaque::ReduceTransparency, false);
     testing::choose_theme(&mut rt, Theme::Day);
     prefer(&mut rt, Opaque::IncreaseContrast, false);
     key(&mut rt, Key::Escape);
 
     crate::chat::open_chat(&mut rt);
+    crate::chat::ask(&mut rt, "Which city?");
+    reply.release_all();
+    testing::take_reply(&mut rt, &reply);
+    crate::chat::blur(&mut rt);
     run_out(&mut rt);
+    // The reply's rule follows Increase Contrast both ways (the chat caches its Markdown look).
+    let rule = |rt: &mut Rt| {
+        let [x, y, w, h] = rect(rt, "chat-message-1");
+        let shot = capture(rt, "book");
+        let paper = Theme::Day.colors().0;
+        // Down the reply's middle: only the rule crosses it (its words are short).
+        contrast(strongest(&shot, 2.0, [x + w * 0.5, y, 1.0, h], paper), paper)
+    };
+    let usual = rule(&mut rt);
+    assert!(usual > 1.05 && usual < 3.0, "no usual rule in the reply: {usual:.2}:1");
+    prefer(&mut rt, Opaque::IncreaseContrast, true);
+    let firm = rule(&mut rt);
+    assert!(firm >= 3.0, "under Increase Contrast the reply's rule is {firm:.2}:1");
+    prefer(&mut rt, Opaque::IncreaseContrast, false);
+    let back = rule(&mut rt);
+    assert!(
+        (back - usual).abs() < 0.05,
+        "the rule is {back:.2}:1 after, {usual:.2}:1 before"
+    );
     let chat = Surface {
         what: "the chat's composer",
         glass: "chat-composer",

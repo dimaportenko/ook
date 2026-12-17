@@ -1320,6 +1320,8 @@ fn swipe(s: &mut State, d: &mut Drag, tx: &mut Tx) {
 struct Look {
     theme: Theme,
     typography: Typography,
+    /// Built from Increase Contrast's role table (#327): its quiet text and rules differ.
+    increased: bool,
     markdown: MarkdownStyle,
     /// The kit with the composer's type set to the reading type.
     composer: Kit,
@@ -1352,7 +1354,7 @@ const HEADING_SCALE: [f32; 4] = [1.3, 1.18, 1.08, 1.0];
 const CODE_SCALE: f32 = 0.9;
 const CODE_LINE: f32 = 1.4;
 
-/// The [`Look`] for `theme` and the chat's typography: the kit's Markdown look, in the theme's ink
+/// The [`Look`] for `theme`, the chat's typography and Increase Contrast (cached on all three): the kit's Markdown look, in the theme's ink
 /// and quiet text; the body in the reading type; headings in it too, bold, scaled from the body;
 /// code in Rune's monospace, scaled from the body (plain: decision 5), on a quiet shade of the
 /// paper; the page's own selection colour. The composer's text is in the reading type too.
@@ -1361,6 +1363,7 @@ fn look(chat: &Chat, theme: Theme, kit: &Kit) -> Look {
     if let Some(look) = cached.as_ref()
         && look.theme == theme
         && look.typography == chat.typography
+        && look.increased == roles(theme).increased
     {
         return look.clone();
     }
@@ -1403,6 +1406,7 @@ fn look(chat: &Chat, theme: Theme, kit: &Kit) -> Look {
     let look = Look {
         theme,
         typography: chat.typography,
+        increased: roles(theme).increased,
         markdown,
         composer,
     };
