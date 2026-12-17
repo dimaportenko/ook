@@ -19,33 +19,15 @@
             0.0,
             28.0,
             800.0,
-            44.0
+            116.0
           ],
           "children": [
             {
-              "actions": [
-                "click",
-                "focus"
-              ],
               "bounds": [
-                8.0,
-                38.0,
-                71.2,
-                24.0
-              ],
-              "key": "library-add",
-              "name": "Add books",
-              "role": "button",
-              "states": [
-                "focused"
-              ]
-            },
-            {
-              "bounds": [
-                87.2,
-                39.4,
-                58.0,
-                21.3
+                32.0,
+                68.0,
+                153.8,
+                46.0
               ],
               "key": "library-title",
               "level": 1,
@@ -54,10 +36,10 @@
             },
             {
               "bounds": [
-                153.2,
-                41.9,
-                483.3,
-                16.3
+                195.8,
+                82.3,
+                281.1,
+                17.5
               ],
               "key": "library-status",
               "name": "Imported 1 book",
@@ -72,10 +54,28 @@
                 "focus"
               ],
               "bounds": [
-                692.4,
-                38.0,
-                47.6,
-                24.0
+                544.8,
+                69.0,
+                94.1,
+                44.0
+              ],
+              "key": "library-add",
+              "name": "Add books",
+              "role": "button",
+              "states": [
+                "focused"
+              ]
+            },
+            {
+              "actions": [
+                "click",
+                "focus"
+              ],
+              "bounds": [
+                648.8,
+                69.0,
+                65.2,
+                44.0
               ],
               "key": "edit-toggle",
               "name": "Edit library",
@@ -87,10 +87,10 @@
                 "focus"
               ],
               "bounds": [
-                748.0,
-                32.0,
-                36.0,
-                36.0
+                724.0,
+                69.0,
+                44.0,
+                44.0
               ],
               "key": "library-settings",
               "name": "Settings",
@@ -108,9 +108,9 @@
           ],
           "bounds": [
             0.0,
-            72.0,
+            144.0,
             800.0,
-            528.0
+            456.0
           ],
           "children": [
             {
@@ -120,10 +120,10 @@
                 "scroll-into-view"
               ],
               "bounds": [
-                16.0,
-                88.0,
-                140.5,
-                211.0
+                32.0,
+                152.0,
+                161.5,
+                243.0
               ],
               "key": "cover-2",
               "name": "Open Second Book",
@@ -136,10 +136,10 @@
                 "scroll-into-view"
               ],
               "bounds": [
-                172.5,
-                88.0,
-                140.5,
-                211.0
+                222.9,
+                152.0,
+                161.5,
+                243.0
               ],
               "key": "cover-1",
               "name": "Open First Book",

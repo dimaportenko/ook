@@ -84,8 +84,10 @@ fn library(n: usize, colour: Option<&str>) -> (TestLibrary, Vec<i64>) {
                 &crate::library::epub_with_cover(&title, "A. Writer", cover),
             )
         })
-        .collect();
-    (library, ids)
+        .collect::<Vec<i64>>();
+    // Newest first, as the grid lists them: `ids[0]` is the first cover (#323: with four columns
+    // in an 800 pt window the oldest of ten is off the screen).
+    (library, ids.into_iter().rev().collect())
 }
 
 fn runtime(library: &TestLibrary, (size, scale): Display) -> Rt {

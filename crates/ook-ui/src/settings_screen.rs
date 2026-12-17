@@ -21,6 +21,8 @@ use std::sync::OnceLock;
 use rune::{Align, Cx, El, GrowthSpec, Icon, Key, KeyEvent, ScrollSpec, TextStyle, Tx, col, el, row, text};
 use rune_kit::{ControlSize, IconButton, IconButtonVariant, glyphs};
 
+use ook_core::Theme;
+
 use crate::State;
 use crate::ai_settings;
 use crate::panel::{self, ControlWidth};
@@ -94,18 +96,16 @@ const PAD: f32 = 16.0;
 static GEAR: Icon = Icon {
     name: "ook-gear",
     view: 16.0,
-    body: r#"<path d="M8 3.8A4.2 4.2 0 1 0 8 12.2A4.2 4.2 0 1 0 8 3.8ZM8 6.4A1.6 1.6 0 1 0 8 9.6A1.6 1.6 0 1 0 8 6.4ZM12.6 8L14.6 8M11.25 11.25L12.67 12.67M8 12.6L8 14.6M4.75 11.25L3.33 12.67M3.4 8L1.4 8M4.75 4.75L3.33 3.33M8 3.4L8 1.4M11.25 4.75L12.67 3.33" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>"#,
+    body: r#"<path d="M8 3.8A4.2 4.2 0 1 0 8 12.2A4.2 4.2 0 1 0 8 3.8ZM8 6.4A1.6 1.6 0 1 0 8 9.6A1.6 1.6 0 1 0 8 6.4ZM12.6 8L14.6 8M11.25 11.25L12.67 12.67M8 12.6L8 14.6M4.75 11.25L3.33 12.67M3.4 8L1.4 8M4.75 4.75L3.33 3.33M8 3.4L8 1.4M11.25 4.75L12.67 3.33" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>"#,
 };
 
-/// The library header's Settings button: a gear, labelled "Settings".
-pub(crate) fn gear_button(kit: &rune_kit::Kit) -> El {
-    IconButton::new(&GEAR)
-        .variant(IconButtonVariant::Ghost)
-        // The header's own height: a touch target (the chrome's buttons are this size).
-        .control_size(ControlSize::ExtraLarge)
+/// The library header's Settings button: a gear in a 44 pt circle of flat glass, labelled
+/// "Settings".
+pub(crate) fn gear_button(theme: Theme, reduced: bool) -> El {
+    rune_kit::headless::Button::new(crate::library::round_tool(theme, reduced, &GEAR))
         .label("Settings")
         .on_press(crate::library::open_settings)
-        .build(kit)
+        .build()
         .key("library-settings")
 }
 
