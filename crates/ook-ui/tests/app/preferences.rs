@@ -86,14 +86,22 @@ fn assert_goes_opaque_in_place(rt: &mut Rt, surface: &Surface, root: &str) {
     rt.pointer_move(1.0, 1.0);
     run_out(rt);
     let before = info(rt, glass);
-    assert!(before.fill.a < 1.0, "{what}: its glass is opaque already: {:?}", before.fill);
+    assert!(
+        before.fill.a < 1.0,
+        "{what}: its glass is opaque already: {:?}",
+        before.fill
+    );
     let bounds: Vec<[f32; 4]> = keys.iter().map(|k| rect(rt, k)).collect();
     let focus = rt.presented_focus_key().map(str::to_owned);
     for pref in OPAQUE {
         prefer(rt, pref, true);
         let solid = info(rt, glass);
         assert_eq!(solid.backdrop_blur, 0.0, "{what} under {pref:?}: it still blurs");
-        assert_eq!(solid.fill.a, 1.0, "{what} under {pref:?}: its fill {:?} isn't opaque", solid.fill);
+        assert_eq!(
+            solid.fill.a, 1.0,
+            "{what} under {pref:?}: its fill {:?} isn't opaque",
+            solid.fill
+        );
         let [x, y, w, _] = rect(rt, glass);
         let shot = capture(rt, root);
         let inside = pixel(&shot, 2.0, (x + w * 0.5, y + 3.0));
@@ -159,7 +167,10 @@ fn the_book_s_and_chat_s_glass_goes_opaque_in_place() {
     // Under Increase Contrast the current entry's tint has an edge (it's 1.1:1 on the glass).
     prefer(&mut rt, Opaque::IncreaseContrast, true);
     let ratio = edge_ratio(&capture(&mut rt, "book"), &rt, &row, 2.0);
-    assert!(ratio >= 3.0, "the current entry's edge is {ratio:.2}:1 on the ToC's glass");
+    assert!(
+        ratio >= 3.0,
+        "the current entry's edge is {ratio:.2}:1 on the ToC's glass"
+    );
     prefer(&mut rt, Opaque::IncreaseContrast, false);
     key(&mut rt, Key::Escape);
 
@@ -187,7 +198,10 @@ fn the_book_s_and_chat_s_glass_goes_opaque_in_place() {
         let shot = capture(&mut rt, "book");
         for capsule in ["theme-trigger", "stepper-font-size-capsule"] {
             let ratio = edge_ratio(&shot, &rt, capsule, 2.0);
-            assert!(ratio >= 3.0, "{theme:?}: {capsule}'s edge is {ratio:.2}:1 on Aa's glass");
+            assert!(
+                ratio >= 3.0,
+                "{theme:?}: {capsule}'s edge is {ratio:.2}:1 on Aa's glass"
+            );
         }
         let paper = theme.colors().0;
         let ink = strongest(&shot, 2.0, rect(&rt, "page-label"), paper);
@@ -203,7 +217,14 @@ fn the_book_s_and_chat_s_glass_goes_opaque_in_place() {
     let chat = Surface {
         what: "the chat's composer",
         glass: "chat-composer",
-        keys: &["chat-header", "chat-composer", "chat-close", "chat-model-trigger", "chat-reset", "chat-send"],
+        keys: &[
+            "chat-header",
+            "chat-composer",
+            "chat-close",
+            "chat-model-trigger",
+            "chat-reset",
+            "chat-send",
+        ],
     };
     assert_goes_opaque_in_place(&mut rt, &chat, "book");
     let close = Surface {
@@ -306,9 +327,15 @@ fn the_library_s_and_settings_glass_goes_opaque_in_place() {
     let ratio = edge_ratio(&shot, &rt, "section-reader-theme", 2.0);
     assert!(ratio >= 3.0, "the open section's edge is {ratio:.2}:1 beside it");
     let [x, y, w, _] = rect(&rt, "reader-rule-1");
-    let (line, glass) = (pixel(&shot, 2.0, (x + w * 0.5, y + 0.5)), pixel(&shot, 2.0, (x + w * 0.5, y + 4.0)));
+    let (line, glass) = (
+        pixel(&shot, 2.0, (x + w * 0.5, y + 0.5)),
+        pixel(&shot, 2.0, (x + w * 0.5, y + 4.0)),
+    );
     let ratio = contrast(line, glass);
-    assert!(ratio >= 3.0, "a hairline is {ratio:.2}:1 on the group ({line:?} on {glass:?})");
+    assert!(
+        ratio >= 3.0,
+        "a hairline is {ratio:.2}:1 on the group ({line:?} on {glass:?})"
+    );
     prefer(&mut rt, Opaque::IncreaseContrast, false);
     press(&mut rt, "theme-trigger");
     let listbox = Surface {
@@ -330,7 +357,10 @@ fn the_library_s_and_settings_glass_goes_opaque_in_place() {
         run_out(&mut rt);
         let shot = capture(&mut rt, "settings-screen");
         let ratio = edge_ratio(&shot, &rt, "template-reset", 2.0);
-        assert!(ratio >= 3.0, "{theme:?}: Reset to default's edge is {ratio:.2}:1 on the glass");
+        assert!(
+            ratio >= 3.0,
+            "{theme:?}: Reset to default's edge is {ratio:.2}:1 on the glass"
+        );
     }
 }
 
