@@ -375,7 +375,7 @@ fn sidebar(s: &State, current: Section, frame: Frame) -> El {
 }
 
 /// The sections as a list on a group of glass, each with a trailing chevron, hairlines between
-/// (#318 §9): a narrow window's way in.
+/// (#318 §9), 60 apart: a narrow window's way in.
 fn section_list(s: &State, reduced: bool) -> El {
     let theme = s.theme();
     let rule = Color { a: 0.13, ..ink(theme) };
@@ -387,7 +387,11 @@ fn section_list(s: &State, reduced: bool) -> El {
                 .fill(rule)
                 .a11y_hidden()
         });
-        line.into_iter().chain([entry(section, theme, false, true)])
+        // The hairline is the next row's top edge, inside its 60 (the study's border-box
+        // `border-top`), so the rows stay 60 apart.
+        let entry = entry(section, theme, false, true);
+        let entry = if i > 0 { entry.h(ENTRY_NARROW - 1.0) } else { entry };
+        line.into_iter().chain([entry])
     });
     col()
         .key("settings-list")

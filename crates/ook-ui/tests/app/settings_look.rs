@@ -220,8 +220,13 @@ fn settings_fit_every_width_and_keep_the_section_through_a_resize() {
                 let back = centre_of(&rt, "settings-back");
                 tap(&mut rt, back);
                 let list = rect(&rt, "settings-list-glass");
-                let entry = rect(&rt, &format!("section-{section}"));
-                assert_eq!(entry[3], 60.0, "{place}: the list's rows");
+                // Rows 60 apart, each hairline inside the next one's 60 (the study's border-box).
+                let (first, last) = (rect(&rt, "section-reader-theme"), rect(&rt, "section-acknowledgements"));
+                assert_eq!(
+                    (first[3], bottom(last) - first[1]),
+                    (60.0, 180.0),
+                    "{place}: the list's rows"
+                );
                 assert!((list[0] - side).abs() <= 0.5, "{place}: the list at {list:?}");
                 let at = centre_of(&rt, &format!("section-{section}"));
                 tap(&mut rt, at);
@@ -365,7 +370,17 @@ fn settings_groups_fields_and_pills_take_the_study_s_look() {
         (24.0, 2.0),
         "the group's padding"
     );
-    assert_eq!(theme_row[3], 74.0, "a row's height");
+    // Rows 74 apart, each hairline inside the next row's 74 (the study's border-box `border-top`).
+    let size = rect(&rt, "stepper-font-size");
+    assert_eq!(
+        (
+            theme_row[3],
+            bottom(font_row) - bottom(theme_row),
+            bottom(size) - bottom(font_row)
+        ),
+        (74.0, 74.0, 74.0),
+        "the rows' pitch"
+    );
     // Its label in 15 pt medium: "Line length" measures this wide.
     let label = rect(&rt, "stepper-line-length-label")[2];
     assert!(
@@ -580,7 +595,17 @@ fn a_narrow_settings_list_and_its_groups_take_the_study_s_look() {
     );
     let list = rect(&rt, "settings-list-glass");
     let (first, second) = (rect(&rt, "section-reader-theme"), rect(&rt, "section-ai"));
-    assert_eq!((first[0] - list[0], first[3]), (15.0, 60.0), "the list's rows");
+    assert_eq!(
+        (first[0] - list[0], first[3], bottom(second) - bottom(first)),
+        (15.0, 60.0, 60.0),
+        "the list's rows, 60 apart with the hairline inside"
+    );
+    // The list's glass is only drawn: no node of its own between the navigation and its rows.
+    let tree = rt.accessibility_json().to_string();
+    assert!(
+        !tree.contains("settings-list-glass"),
+        "the list's glass is a node to a screen reader"
+    );
     let divider = rect(&rt, "divider-ai");
     assert_eq!(
         (divider[1], divider[3], second[1]),

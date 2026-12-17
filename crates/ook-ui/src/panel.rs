@@ -243,7 +243,9 @@ pub(crate) fn controls(
         Rows::Panel => col().key(format!("{name}-list")).w_full().gap(8.0).children(list),
         // Hairlines between the rows (the study's `.appearance .bar + .bar`): 13 % ink over the
         // group's glass.
-        Rows::Group { .. } => {
+        // Each hairline is the next row's top edge, inside its height (the study's border-box
+        // `border-top`), so the rows stay `min_h` apart.
+        Rows::Group { min_h } => {
             let rule = Color {
                 a: 0.13,
                 ..ink(s.theme())
@@ -259,6 +261,7 @@ pub(crate) fn controls(
                             .fill(rule)
                             .a11y_hidden()
                     });
+                    let row = if i > 0 { row.min_h(min_h - 1.0) } else { row };
                     line.into_iter().chain([row])
                 }))
         }
