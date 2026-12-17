@@ -1040,9 +1040,11 @@ fn big_sans() -> ook_core::Typography {
 /// The chat reads in the reader's own type (decision 13), at two sizes and two line spacings (#325):
 /// a message's lines are the reading size times its line spacing (16 pt × 1.4 at the defaults, 24
 /// pt × 1.8 at Sans 150 % / 180 %, as the page's), its headings scale from that size (1.3 × for
-/// `#`, ook-reader's), and its code stays monospace at 0.9 × the size.
+/// `#`, ook-reader's), and its code stays monospace at 0.9 × the size. The composer's two lines are
+/// taller at the larger, by two lines' difference.
 #[test]
 fn chat_follows_the_reading_size_and_spacing() {
+    let mut composer = Vec::new();
     for (typography, size, spacing) in [(ook_core::Typography::default(), 16.0, 1.4), (big_sans(), 24.0, 1.8)] {
         let rt = chat_in(typography);
         let near = |got: f64, want: f64, what: &str| {
@@ -1059,7 +1061,11 @@ fn chat_follows_the_reading_size_and_spacing() {
         near(h, size * 1.3 * 1.3, "the heading's line");
         let [_, _, _, h] = box_of(&rt, "chat-message-1-text", "label", "let river = \"thick\";");
         near(h, size * 0.9 * 1.4, "the code's line");
+        composer.push(rt.presented("chat-composer").expect("the composer").0[3]);
     }
+    let lines = 2.0 * (24.0 * 1.8 - 16.0 * 1.4);
+    let grew = composer[1] - composer[0];
+    assert!((grew - lines).abs() < 1.0, "the composer grew {grew} for {lines}");
 }
 
 /// The chat reads in the reader's own family (decision 13): the same words draw differently in
@@ -1098,23 +1104,6 @@ fn chat_follows_the_reading_family() {
     assert_ne!(
         sans.2, humanist.2,
         "the composer draws its text in one family whatever the setting"
-    );
-}
-
-/// The composer's text is in the reading size and spacing (decision 13): its two lines are
-/// taller at Sans 150 % / 180 % than at the defaults, by two lines' difference.
-#[test]
-fn composer_follows_the_reading_type() {
-    let height = |typography| {
-        let rt = chat_in(typography);
-        rt.presented("chat-composer").expect("the composer").0[3]
-    };
-    let (normal, big) = (height(ook_core::Typography::default()), height(big_sans()));
-    let lines = 2.0 * (24.0 * 1.8 - 16.0 * 1.4);
-    assert!(
-        (big - normal - lines).abs() < 1.0,
-        "the composer grew {} for {lines}",
-        big - normal
     );
 }
 

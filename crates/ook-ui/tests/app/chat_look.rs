@@ -293,7 +293,9 @@ fn messages_take_the_study_s_spacing() {
 
 /// The composer (#318 §8): glass with corners 20, its text 15 × 17 in, the accent's ring 3 pt out
 /// while it has the focus, growing to six lines and no further. In a short window (480 pt or less
-/// once the keyboard's room is off it) it's 10 × 14 in and grows to three.
+/// once the keyboard's room is off it) it's 10 × 14 in and grows to three. Send, the primary
+/// action, is ink with paper lettering (#318 §3); off, it's muted halfway to the paper, opaque,
+/// and an off Reset mutes its words.
 #[test]
 fn the_composer_takes_the_study_s_shape() {
     let script = plain();
@@ -327,6 +329,47 @@ fn the_composer_takes_the_study_s_shape() {
         "the ring sits on the composer: {gap:?}"
     );
 
+    // Send, the primary action, is ink with paper lettering (#318 §3). Off (a blank draft) it's
+    // muted halfway to the paper, opaque, and off Reset (an empty chat) mutes only its words.
+    blur(&mut rt);
+    let (paper, ink) = Theme::Day.colors();
+    let send = rect(&rt, "chat-send");
+    let shot = capture(&mut rt, "book");
+    let off = pixel(&shot, 2.0, (send[0] + 8.0, send[1] + send[3] / 2.0));
+    assert!(near(off, mix(ink, paper, 0.5), 2), "an off Send is {off:?}");
+    let reset = info(&rt, "chat-reset");
+    assert_eq!(reset.opacity, 1.0, "an off Reset fades its glass");
+    // Its words' darkest pixel, as drawn on its glass.
+    let [rx, ry, rw, rh] = rect(&rt, "chat-reset");
+    let mut muted = 255;
+    let mut y = ry + 4.0;
+    while y < ry + rh - 4.0 {
+        let mut x = rx + 12.0;
+        while x < rx + rw - 12.0 {
+            muted = muted.min(pixel(&shot, 2.0, (x, y))[0]);
+            x += 0.5;
+        }
+        y += 0.5;
+    }
+    assert!(
+        muted > ink[0] + 60,
+        "an off Reset's words are {muted}, the ink's {}",
+        ink[0]
+    );
+
+    let composer = centre_of(&rt, "chat-composer");
+    click(&mut rt, composer);
+    rt.key(KeyEvent {
+        key: Key::Text("Why?".to_owned()),
+        mods: Mods::default(),
+    });
+    blur(&mut rt);
+    let shot = capture(&mut rt, "book");
+    let on = pixel(&shot, 2.0, (send[0] + 8.0, send[1] + send[3] / 2.0));
+    assert!(near(on, ink, 3), "Send is {on:?}, not the ink");
+
+    let at = centre_of(&rt, "chat-composer");
+    click(&mut rt, at);
     let height = |rt: &Rt| rect(rt, "chat-composer")[3];
     let line = 16.0 * 1.4;
     let empty = height(&rt);
@@ -397,55 +440,11 @@ fn type_lines(rt: &mut Rt, n: usize) {
     run_out(rt);
 }
 
-/// Send, the primary action, is ink with paper lettering (#318 §3). Off (a blank draft) it's muted
-/// halfway to the paper, opaque, and off Reset (an empty chat) mutes only its words: the messages
-/// under the composer's row never show through a control.
-#[test]
-fn send_is_ink_and_off_controls_stay_opaque() {
-    let mut rt = mac_with(keyed(), []);
-    open_chat(&mut rt);
-    blur(&mut rt);
-    let (paper, ink) = Theme::Day.colors();
-    let send = rect(&rt, "chat-send");
-    let shot = capture(&mut rt, "book");
-    let off = pixel(&shot, 2.0, (send[0] + 8.0, send[1] + send[3] / 2.0));
-    assert!(near(off, mix(ink, paper, 0.5), 2), "an off Send is {off:?}");
-    let reset = info(&rt, "chat-reset");
-    assert_eq!(reset.opacity, 1.0, "an off Reset fades its glass");
-    // Its words' darkest pixel, as drawn on its glass.
-    let [rx, ry, rw, rh] = rect(&rt, "chat-reset");
-    let mut muted = 255;
-    let mut y = ry + 4.0;
-    while y < ry + rh - 4.0 {
-        let mut x = rx + 12.0;
-        while x < rx + rw - 12.0 {
-            muted = muted.min(pixel(&shot, 2.0, (x, y))[0]);
-            x += 0.5;
-        }
-        y += 0.5;
-    }
-    assert!(
-        muted > ink[0] + 60,
-        "an off Reset's words are {muted}, the ink's {}",
-        ink[0]
-    );
-
-    let composer = centre_of(&rt, "chat-composer");
-    click(&mut rt, composer);
-    rt.key(KeyEvent {
-        key: Key::Text("Why?".to_owned()),
-        mods: Mods::default(),
-    });
-    blur(&mut rt);
-    let shot = capture(&mut rt, "book");
-    let on = pixel(&shot, 2.0, (send[0] + 8.0, send[1] + send[3] / 2.0));
-    assert!(near(on, ink, 3), "Send is {on:?}, not the ink");
-}
-
 /// The composer's row's glass is the flat composite (decision 5 on #318, amended for the chat on
 /// #344): the tint, rim and shadows over the paper, no blur, at rest and while a reply streams;
 /// nothing in the panel blurs but the picker's listbox, which is off meanwhile, and looks it
-/// (#318 §3: muted to half).
+/// (#318 §3: muted to half). Under Reduce Transparency the glass is opaque, and nothing moves or
+/// loses the focus.
 #[test]
 fn the_composer_s_row_is_flat_glass_and_only_the_listbox_blurs() {
     let script = long_reply(500);
@@ -494,20 +493,10 @@ fn the_composer_s_row_is_flat_glass_and_only_the_listbox_blurs() {
         "the composer is {glass:?}, not the tint over the paper {tint:?}"
     );
 
-    let at = centre_of(&rt, "chat-model-trigger");
+    // Reduce Transparency turned on with the chat open (#318 §2): the composer's glass is
+    // opaque, Close's too, and nothing moves or loses the focus; turned off, it's glass again.
+    let at = centre_of(&rt, "chat-composer");
     click(&mut rt, at);
-    run_out(&mut rt);
-    let listbox = info(&rt, "chat-model-content");
-    assert_eq!(blurred(&rt), [listbox.path], "the picker's listbox is the one blur");
-}
-
-/// Reduce Transparency turned on with the chat open (#318 §2): the composer's glass is opaque,
-/// Close's too, and nothing moves or loses the focus; turned off, it's glass again.
-#[test]
-fn reduce_transparency_with_the_chat_open() {
-    let mut rt = settled_mac(Theme::Sepia);
-    let composer = centre_of(&rt, "chat-composer");
-    click(&mut rt, composer);
     run_out(&mut rt);
     let keys = [
         "chat-header",
@@ -535,4 +524,10 @@ fn reduce_transparency_with_the_chat_open() {
     settle(&mut rt);
     run_out(&mut rt);
     assert!(info(&rt, "chat-composer").fill.a < 1.0, "the glass didn't come back");
+
+    let at = centre_of(&rt, "chat-model-trigger");
+    click(&mut rt, at);
+    run_out(&mut rt);
+    let listbox = info(&rt, "chat-model-content");
+    assert_eq!(blurred(&rt), [listbox.path], "the picker's listbox is the one blur");
 }
