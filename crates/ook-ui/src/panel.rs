@@ -312,7 +312,13 @@ const LISTBOX_MAX: f32 = 5.0 * CAPSULE + 4.0 * 2.0 + 2.0 * LISTBOX_PAD;
 /// screen under it (a real blur, decision 5 on #318), its capsule's width, rows of 44 pt, the
 /// current option tinted, in the accent ink and checked, the keyboard's option ringed. Options in
 /// groups (the chat's models, under their providers) follow their group's name, quiet and small.
-pub(crate) fn with_listbox(s: &State, select: headless::Select, width: ControlWidth, reduced: bool, layer: &mut Vec<El>) -> El {
+pub(crate) fn with_listbox(
+    s: &State,
+    select: headless::Select,
+    width: ControlWidth,
+    reduced: bool,
+    layer: &mut Vec<El>,
+) -> El {
     let theme = s.theme();
     let r = roles(theme);
     // As wide as its pill: the trigger's laid-out width (read only while open, as rune-kit's
@@ -344,11 +350,12 @@ pub(crate) fn with_listbox(s: &State, select: headless::Select, width: ControlWi
         .surface(surface)
         // On the options' text (10 in, the rows' own), above the rows it names.
         .render_group(move |i, name| {
-            row().key(format!("group{i}")).pl(10.0).pt(8.0).pb(4.0).child(
-                text(name.to_owned())
-                    .font(TextStyle::new(13.0, 600.0))
-                    .color(quiet),
-            )
+            row()
+                .key(format!("group{i}"))
+                .pl(10.0)
+                .pt(8.0)
+                .pb(4.0)
+                .child(text(name.to_owned()).font(TextStyle::new(13.0, 600.0)).color(quiet))
         })
         .rows_container(col().key("rows").padding(LISTBOX_PAD).gap(2.0).items_stretch())
         .render_option(move |opt| {

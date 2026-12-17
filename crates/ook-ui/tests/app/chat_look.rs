@@ -68,7 +68,11 @@ fn settled_mac(theme: Theme) -> Rt {
 fn the_panel_takes_the_study_s_geometry() {
     let mut rt = settled_mac(Theme::Day);
     let panel = rect(&rt, "chat-panel");
-    assert_eq!((panel[0], panel[2]), (800.0 - 672.0, 672.0), "wide: 672 at the trailing edge");
+    assert_eq!(
+        (panel[0], panel[2]),
+        (800.0 - 672.0, 672.0),
+        "wide: 672 at the trailing edge"
+    );
     let [hx, hy, hw, hh] = rect(&rt, "chat-header");
     let [_, ly, _, _] = rect(&rt, "chat-list");
     let [_, cy, _, ch] = rect(&rt, "chat-compose");
@@ -83,7 +87,10 @@ fn the_panel_takes_the_study_s_geometry() {
     // The rounded corner shows what's beside the panel (dimmed), the edge below it the paper.
     let corner = pixel(&shot, 2.0, (panel[0] + 2.0, 2.0));
     assert!(!near(corner, paper, 20), "the leading corner is square: {corner:?}");
-    assert!(near(pixel(&shot, 2.0, (panel[0] + 4.0, 300.0)), paper, 3), "the panel's paper");
+    assert!(
+        near(pixel(&shot, 2.0, (panel[0] + 4.0, 300.0)), paper, 3),
+        "the panel's paper"
+    );
     // Its drop darkens the scrim beside it.
     let beside = pixel(&shot, 2.0, (panel[0] - 3.0, 10.0));
     let away = pixel(&shot, 2.0, (20.0, 10.0));
@@ -127,7 +134,10 @@ fn the_panel_takes_the_study_s_geometry() {
     close_to(PHONE.1 - 34.0 - (cy + ch), 18.0, "the phone's bottom padding");
     let shot = capture(&mut rt, "book");
     let (paper, _) = Theme::Day.colors();
-    assert!(near(pixel(&shot, 3.0, (1.0, 1.0)), paper, 3), "the phone's panel has a round corner");
+    assert!(
+        near(pixel(&shot, 3.0, (1.0, 1.0)), paper, 3),
+        "the phone's panel has a round corner"
+    );
 }
 
 /// The header (#318 §3, §8): the title is the study's 29 pt dialog heading in the UI face; the
@@ -162,7 +172,10 @@ fn the_header_is_the_title_the_shared_picker_and_close() {
     run_out(&mut rt);
     let listbox = info(&rt, "chat-model-content");
     assert_eq!(listbox.backdrop_blur, 20.0, "the listbox's glass doesn't blur");
-    let option = rect(&rt, &format!("chat-model-option-{}", ook_core::ai::ChatModel::luna().key()));
+    let option = rect(
+        &rt,
+        &format!("chat-model-option-{}", ook_core::ai::ChatModel::luna().key()),
+    );
     assert_eq!(option[3], 44.0, "an option's row");
     let group = rt
         .elements()
@@ -184,7 +197,11 @@ fn messages_take_the_study_s_spacing() {
     let you_text = rect(&rt, "chat-message-0-text");
     close_to(you_text[0] - you[0], 16.0, "the reader's text, from the side");
     close_to(you_text[1] - you[1], 13.0, "the reader's text, from the top");
-    close_to(you[1] + you[3] - (you_text[1] + you_text[3]), 13.0, "the reader's text, from the bottom");
+    close_to(
+        you[1] + you[3] - (you_text[1] + you_text[3]),
+        13.0,
+        "the reader's text, from the bottom",
+    );
     let reply = rect(&rt, "chat-message-1");
     let reply_text = rect(&rt, "chat-message-1-text");
     close_to(reply[1] - (you[1] + you[3]), 18.0, "between the messages");
@@ -196,9 +213,18 @@ fn messages_take_the_study_s_spacing() {
     let wash = mix(paper, Theme::Day.accent(), 0.1);
     // An 18 pt corner: 4 pt in along its diagonal is past the arc, 7 pt in isn't (a 10 pt one
     // would cover both).
-    assert!(near(pixel(&shot, 2.0, (you[0] + 4.0, you[1] + 4.0)), paper, 2), "the wash's corner isn't 18");
-    assert!(near(pixel(&shot, 2.0, (you[0] + 7.5, you[1] + 7.5)), wash, 3), "the wash's corner is over 18");
-    assert!(near(pixel(&shot, 2.0, (you[0] + 20.0, you[1] + 1.5)), wash, 3), "the reader's wash");
+    assert!(
+        near(pixel(&shot, 2.0, (you[0] + 4.0, you[1] + 4.0)), paper, 2),
+        "the wash's corner isn't 18"
+    );
+    assert!(
+        near(pixel(&shot, 2.0, (you[0] + 7.5, you[1] + 7.5)), wash, 3),
+        "the wash's corner is over 18"
+    );
+    assert!(
+        near(pixel(&shot, 2.0, (you[0] + 20.0, you[1] + 1.5)), wash, 3),
+        "the reader's wash"
+    );
     assert!(
         near(pixel(&shot, 2.0, (reply[0] + 1.0, reply[1] + 1.0)), paper, 2),
         "the reply isn't on the paper"
@@ -216,9 +242,20 @@ fn messages_take_the_study_s_spacing() {
     let reply = rect(&rt, "chat-message-1");
     let compose = rect(&rt, "chat-compose");
     let list = rect(&rt, "chat-list");
-    close_to(compose[1] - (reply[1] + reply[3]), 16.0, "the end of the reply to the composer");
-    assert!(list[1] + list[3] > compose[1] + 24.0, "the list ends above the composer's row");
-    close_to(compose[1] + compose[3] - (list[1] + list[3]), 22.0, "the list's end above the row's");
+    close_to(
+        compose[1] - (reply[1] + reply[3]),
+        16.0,
+        "the end of the reply to the composer",
+    );
+    assert!(
+        list[1] + list[3] > compose[1] + 24.0,
+        "the list ends above the composer's row"
+    );
+    close_to(
+        compose[1] + compose[3] - (list[1] + list[3]),
+        22.0,
+        "the list's end above the row's",
+    );
 }
 
 /// The composer (#318 §8): glass with corners 20, its text 15 × 17 in, the accent's ring 3 pt out
@@ -233,15 +270,29 @@ fn the_composer_takes_the_study_s_shape() {
     let composer = info(&rt, "chat-composer");
     assert_eq!(composer.radius, 20.0, "the composer's corners");
     let input = info_in(&rt, "chat-composer", "input");
-    close_to(input.rect[0] - composer.rect[0], 17.0, "the composer's text, from the side");
-    close_to(input.rect[1] - composer.rect[1], 15.0, "the composer's text, from the top");
+    close_to(
+        input.rect[0] - composer.rect[0],
+        17.0,
+        "the composer's text, from the side",
+    );
+    close_to(
+        input.rect[1] - composer.rect[1],
+        15.0,
+        "the composer's text, from the top",
+    );
     // Focused on open (the Mac): its ring, 2 pt in the accent with a 3 pt gap, above its top.
     let [x, y, w, _] = composer.rect;
     let shot = capture(&mut rt, "book");
     let ring = pixel(&shot, 2.0, (x + w / 2.0, y - 4.0));
-    assert!(near(ring, Theme::Day.accent(), 40), "no ring above the composer: {ring:?}");
+    assert!(
+        near(ring, Theme::Day.accent(), 40),
+        "no ring above the composer: {ring:?}"
+    );
     let gap = pixel(&shot, 2.0, (x + w / 2.0, y - 1.5));
-    assert!(!near(gap, Theme::Day.accent(), 80), "the ring sits on the composer: {gap:?}");
+    assert!(
+        !near(gap, Theme::Day.accent(), 80),
+        "the ring sits on the composer: {gap:?}"
+    );
 
     let height = |rt: &Rt| rect(rt, "chat-composer")[3];
     let line = 16.0 * 1.4;
@@ -252,10 +303,22 @@ fn the_composer_takes_the_study_s_shape() {
     run_out(&mut rt);
     let composer = info(&rt, "chat-composer");
     let input = info_in(&rt, "chat-composer", "input");
-    close_to(input.rect[0] - composer.rect[0], 14.0, "a short window's composer text, from the side");
-    close_to(input.rect[1] - composer.rect[1], 10.0, "a short window's composer text, from the top");
+    close_to(
+        input.rect[0] - composer.rect[0],
+        14.0,
+        "a short window's composer text, from the side",
+    );
+    close_to(
+        input.rect[1] - composer.rect[1],
+        10.0,
+        "a short window's composer text, from the top",
+    );
     type_lines(&mut rt, 10);
-    close_to(height(&rt), 3.0 * line + 20.0, "a short window's composer, at its tallest");
+    close_to(
+        height(&rt),
+        3.0 * line + 20.0,
+        "a short window's composer, at its tallest",
+    );
 
     rt.set_viewport((800.0, 600.0), 2.0);
     run_out(&mut rt);
@@ -315,7 +378,11 @@ fn send_is_ink_and_off_controls_stay_opaque() {
         }
         y += 0.5;
     }
-    assert!(muted > ink[0] + 60, "an off Reset's words are {muted}, the ink's {}", ink[0]);
+    assert!(
+        muted > ink[0] + 60,
+        "an off Reset's words are {muted}, the ink's {}",
+        ink[0]
+    );
 
     let composer = centre_of(&rt, "chat-composer");
     click(&mut rt, composer);
@@ -358,11 +425,22 @@ fn the_composer_s_glass_blurs_a_settled_reply_but_never_a_streaming_one() {
         .map(|e| e.path)
         .collect();
     assert!(blurred.is_empty(), "a blur while the reply streams: {blurred:?}");
-    assert_eq!(info(&rt, "chat-composer").fill.a, 1.0, "the composer's see-through while streaming");
+    assert_eq!(
+        info(&rt, "chat-composer").fill.a,
+        1.0,
+        "the composer's see-through while streaming"
+    );
     // The picker's off meanwhile, and looks it (#318 §3: muted to half).
-    assert_eq!(info(&rt, "chat-model-trigger").opacity, 0.5, "the picker isn't muted while off");
+    assert_eq!(
+        info(&rt, "chat-model-trigger").opacity,
+        0.5,
+        "the picker isn't muted while off"
+    );
     let streaming = spread(&mut rt, composer);
-    assert!(streaming <= 1, "the streaming reply shows through the composer: {streaming}");
+    assert!(
+        streaming <= 1,
+        "the streaming reply shows through the composer: {streaming}"
+    );
 
     script.release_all();
     testing::take_reply(&mut rt, &script);
@@ -378,7 +456,10 @@ fn the_composer_s_glass_blurs_a_settled_reply_but_never_a_streaming_one() {
     assert_eq!(glass.backdrop_blur, 20.0, "the composer doesn't blur the settled reply");
     assert!(glass.fill.a < 1.0, "the composer's glass is opaque at rest");
     let settled = spread(&mut rt, composer);
-    assert!(settled > 3, "nothing of the reply shows in the composer's glass: {settled}");
+    assert!(
+        settled > 3,
+        "nothing of the reply shows in the composer's glass: {settled}"
+    );
 }
 
 /// How much the colour varies across the composer's empty right-hand part (clear of its
@@ -411,7 +492,14 @@ fn reduce_transparency_with_the_chat_open() {
     let composer = centre_of(&rt, "chat-composer");
     click(&mut rt, composer);
     run_out(&mut rt);
-    let keys = ["chat-header", "chat-model-trigger", "chat-close", "chat-composer", "chat-reset", "chat-send"];
+    let keys = [
+        "chat-header",
+        "chat-model-trigger",
+        "chat-close",
+        "chat-composer",
+        "chat-reset",
+        "chat-send",
+    ];
     let bounds = keys.map(|k| rect(&rt, k));
     let focus = rt.presented_focus_key().map(str::to_owned);
     let close = |rt: &Rt| info(rt, "chat-close");
@@ -431,7 +519,11 @@ fn reduce_transparency_with_the_chat_open() {
     rt.set_system_reduced_transparency(false);
     settle(&mut rt);
     run_out(&mut rt);
-    assert_eq!(info(&rt, "chat-composer").backdrop_blur, 20.0, "the blur didn't come back");
+    assert_eq!(
+        info(&rt, "chat-composer").backdrop_blur,
+        20.0,
+        "the blur didn't come back"
+    );
 }
 
 /// The composer's glass blurs the messages on every frame it's drawn, from the press on Ask AI:

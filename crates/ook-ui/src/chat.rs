@@ -99,7 +99,9 @@ use rune::{
     el, row, text,
 };
 use rune_kit::markdown::Rendered;
-use rune_kit::{Kit, Markdown, MarkdownStyle, MissingImage, SelectOption, SelectState, TextArea, TextAreaMetrics, glyphs};
+use rune_kit::{
+    Kit, Markdown, MarkdownStyle, MissingImage, SelectOption, SelectState, TextArea, TextAreaMetrics, glyphs,
+};
 use rune_motion::VelocityTracker;
 
 use crate::State;
@@ -1319,9 +1321,17 @@ fn neutral_pill(
     let r = roles(theme);
     // Off, only its words are muted: the glass stays as it is, so what it covers doesn't show
     // through it.
-    let ink = if disabled { Color { a: DISABLED, ..r.ink } } else { r.ink };
+    let ink = if disabled {
+        Color { a: DISABLED, ..r.ink }
+    } else {
+        r.ink
+    };
     let look = crate::library::pill(narrow, r.focus).child(pill_label(
-        if key == "chat-stop" { "chat-stop-label" } else { "chat-reset-label" },
+        if key == "chat-stop" {
+            "chat-stop-label"
+        } else {
+            "chat-reset-label"
+        },
         words,
         narrow,
         ink,
@@ -1360,17 +1370,10 @@ fn model_picker(s: &State, reduced: bool, popups: &mut Vec<El>) -> El {
         .map(|model| SelectOption::new(model.key(), model.id.clone()).group(model.provider.label()))
         .collect();
     let width = crate::panel::ControlWidth::Fixed(PICKER_WIDTH);
-    let select = crate::panel::picker(
-        s,
-        PICKER,
-        "Model",
-        (&current.key(), &current.id),
-        width,
-        busy(&s.chat),
-    )
-    .options(options)
-    .open_state(&s.chat.picker, |s: &mut State| &mut s.chat.picker)
-    .on_choose(pick);
+    let select = crate::panel::picker(s, PICKER, "Model", (&current.key(), &current.id), width, busy(&s.chat))
+        .options(options)
+        .open_state(&s.chat.picker, |s: &mut State| &mut s.chat.picker)
+        .on_choose(pick);
     crate::panel::with_listbox(s, select, width, reduced, popups)
 }
 

@@ -1046,7 +1046,10 @@ fn chat_follows_the_reading_size_and_spacing() {
     for (typography, size, spacing) in [(ook_core::Typography::default(), 16.0, 1.4), (big_sans(), 24.0, 1.8)] {
         let rt = chat_in(typography);
         let near = |got: f64, want: f64, what: &str| {
-            assert!((got - want).abs() < 0.6, "{size} pt × {spacing}: {what}: {got}, not {want}")
+            assert!(
+                (got - want).abs() < 0.6,
+                "{size} pt × {spacing}: {what}: {got}, not {want}"
+            )
         };
         let [_, _, _, h] = box_of(&rt, "chat-message-0-text", "label", "Describe the city");
         near(h, size * spacing, "the reader's message's line");

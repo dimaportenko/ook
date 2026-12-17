@@ -810,7 +810,10 @@ fn snap_chat_panel() {
             _ => {}
         }
         run_out(&mut rt);
-        write(&mut rt, &format!("chat-{state}-{size}-{}", ook_core::Choice::slug(theme)));
+        write(
+            &mut rt,
+            &format!("chat-{state}-{size}-{}", ook_core::Choice::slug(theme)),
+        );
         if state == "streaming" {
             // Let the reply end before the runtime goes.
             script.release_all();
