@@ -19,15 +19,15 @@ use ook_core::library::{self, Library};
 use ook_core::{Position, Theme};
 use ook_layout::ImageBox;
 use rune::{
-    Align, Anim, Color, Cx, El, FileDialogFilesResult, FileDialogOptions, Icon, Key, KeyEvent, Pixels, ScrollSpec,
-    SurfaceFit, TextStyle, Tx, col, el, row, text,
+    Align, Anim, Color, Cx, El, Family, FileDialogFilesResult, FileDialogOptions, Icon, Key, KeyEvent, Pixels,
+    ScrollSpec, Shadow, SurfaceFit, TextStyle, Tx, col, el, icon, row, text,
 };
-use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Kit};
+use rune_kit::{Button, ButtonVariant, Kit};
 
 use crate::book::Opening;
 use crate::covers::Covers;
 use crate::import::{Holds, Imports};
-use crate::theme::{Backdrop, FOCUS_RING, Layer, cover_fill, folio, glass, ink, paper, quiet, roles};
+use crate::theme::{Backdrop, FOCUS_RING, Layer, cover_fill, cover_shadows, folio, glass, ink, paper, quiet, roles};
 use crate::{Source, State};
 
 /// What the reader is doing on the library screen (#109).
@@ -512,13 +512,61 @@ fn delete_confirmed(s: &mut State, tx: &mut Tx) {
     tx.focus(next, ring);
 }
 
-/// The header row's height.
-const HEADER: f32 = 44.0;
-/// The grid's margin and the gap between covers.
-const PAD: f32 = 16.0;
-const GAP: f32 = 16.0;
-/// A cover is at least this wide: two columns on an iPhone in portrait, more as the window widens.
-const MIN_COVER: f32 = 140.0;
+/// The grid's geometry at a usable width (#318 §4's table): its share of the width (capped),
+/// the columns, the gap between them as a share of the grid, and the gap between rows.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Columns {
+    /// The grid's (and the header's) width, centred in the usable width.
+    width: f32,
+    count: usize,
+    gap: f32,
+    row_gap: f32,
+}
+
+impl Columns {
+    /// The table's rows: above 1050 points of usable width, 851–1050, 701–850, 496–700, and up to
+    /// 495.
+    fn at(usable: f32) -> Columns {
+        let (share, cap, count, gap, row_gap) = if usable > 1050.0 {
+            (0.89, 1180.0, 6, 0.031, 40.0)
+        } else if usable > 850.0 {
+            (0.92, f32::MAX, 5, 0.031, 30.0)
+        } else if usable > 700.0 {
+            (0.92, f32::MAX, 4, 0.04, 28.0)
+        } else if usable > COMPACT {
+            (0.92, f32::MAX, 3, 0.05, 24.0)
+        } else {
+            (0.92, f32::MAX, 2, 0.06, 24.0)
+        };
+        let width = (usable * share).min(cap);
+        Columns {
+            width,
+            count,
+            gap: gap * width,
+            row_gap,
+        }
+    }
+}
+
+/// A window this wide or narrower has the header's compact look (#318 §3, §4: the screen heading
+/// at 34/38, 24/24 above and below, 6 between the tools, pills with 13 of padding at 14 pt).
+const HEADER_COMPACT: f32 = 700.0;
+/// The room under the grid's last row, for its shadows and the reader's thumb.
+const GRID_BOTTOM: f32 = 64.0;
+/// A cover's corner radius (#318 §4: 3–7 pt).
+const COVER_RADIUS: f32 = 5.0;
+/// A tool's glyph: the plus and the gear (#318 §3: line glyphs of about 21).
+const TOOL_GLYPH: f32 = 21.0;
+/// "Library" in the screen heading's Literata, 42 pt, tracked: this wide (153.75), for the status line's
+/// choice between free space and a line of its own (an estimate: nothing is measured here).
+const TITLE_WIDTH: f32 = 154.0;
+/// The tools' widest (Add, Done and the gear with their gaps) and the gear alone (a failed
+/// library), for that choice.
+const TOOLS_WIDTH: f32 = 250.0;
+const GEAR_WIDTH: f32 = 44.0;
+/// An average character of the status line (14 pt), for that choice.
+const STATUS_CHAR: f32 = 7.0;
+
 /// The library screen: the header, then the grid (or what's there instead), inside the safe
 /// area with the paper filling the whole view.
 pub(crate) fn view(s: &State, cx: &mut Cx<State>) -> El {
@@ -526,52 +574,115 @@ pub(crate) fn view(s: &State, cx: &mut Cx<State>) -> El {
     // Below the macOS window's own controls, so a title-bar drag starts on empty paper (#78).
     let band = crate::top_band(cx);
     let (window_width, _) = cx.window_size();
-    let width = (window_width - left - right).max(0.0);
+    let usable = (window_width - left - right).max(0.0);
+    let columns = Columns::at(usable);
+    let side = ((usable - columns.width) / 2.0).max(0.0);
+    let compact = usable <= HEADER_COMPACT;
+    let reduced = cx.system_reduced_transparency();
     // Every colour here is the theme's (#203): the screen is drawn in the one `State` shows.
-    let (theme, kit) = (s.theme(), s.kit());
-    // The status line takes the room between the heading and the stamp, cut short to fit.
-    let status = match s.shelf.status() {
-        Some(line) => text(line.to_owned())
+    let theme = s.theme();
+    let mode = s.shelf.mode();
+    let open = matches!(s.shelf, Shelf::Open { .. });
+    let r = roles(theme);
+
+    // The heading, in Literata (registered by `register_heading_faces`, before the first layout).
+    let (size, line, tracking) = if compact {
+        (34.0, 38.0, -1.1)
+    } else {
+        (42.0, 46.0, -1.4)
+    };
+    let title = text("Library")
+        .key("library-title")
+        .role("heading")
+        .level(1)
+        .font(
+            TextStyle::new(size, 600.0)
+                .lh(line)
+                .tracking(tracking)
+                .family(Family::Named("Literata")),
+        )
+        .color(r.ink);
+
+    // The tools: Add, Edit (Done) and the gear, each its own piece of glass over the paper (the
+    // flat composite: no blur runs here, decision 5 on #318). Only an open library takes books: one
+    // that failed to open shows why, and nothing else here works until it's fixed by hand (#102).
+    // The gear is there whatever the library's state: the settings work without a database.
+    let gap = if compact { 6.0 } else { 10.0 };
+    let mut tools = row()
+        .key("library-tools")
+        // Not a node of its own: the tools are the header's controls to a screen reader.
+        .role("presentation")
+        .flex_wrap()
+        .grow(1.0)
+        .justify_end()
+        .items_center()
+        .gap(gap);
+    if open {
+        tools = tools
+            .child(
+                rune_kit::headless::Button::new(tool_look(
+                    theme,
+                    reduced,
+                    compact,
+                    "Add",
+                    Some(&rune_kit::glyphs::PLUS),
+                    true,
+                ))
+                .label("Add books")
+                .on_press(add)
+                .build()
+                .key("library-add"),
+            )
+            .child(edit_toggle(mode, theme, reduced, compact));
+    }
+    tools = tools.child(crate::settings_screen::gear_button(theme, reduced));
+
+    // The batch status takes the free room beside the heading, and a line of its own when it
+    // doesn't fit there (always, on a compact width).
+    let status = s.shelf.status().map(|line| {
+        let free = columns.width - TITLE_WIDTH - if open { TOOLS_WIDTH } else { GEAR_WIDTH } - 2.0 * gap;
+        let inline = !compact && line.chars().count() as f32 * STATUS_CHAR <= free;
+        let words = text(line.to_owned())
             .key("library-status")
             .role("status")
-            .font(TextStyle::new(13.0, 400.0))
-            .color(quiet(theme))
-            .truncate()
-            .grow(1.0)
-            .min_w(0.0),
-        None => el().grow(1.0),
+            .font(TextStyle::new(14.0, 400.0))
+            .color(r.quiet);
+        (
+            inline,
+            if inline {
+                words.truncate().grow(1.0).min_w(0.0)
+            } else {
+                words.wrap().w_full()
+            },
+        )
+    });
+    let (inline, own_line) = match status {
+        Some((true, words)) => (Some(words), None),
+        Some((false, words)) => (None, Some(words)),
+        None => (None, None),
     };
-    let mut header = row()
+    let mut header = col()
         .key("library-header")
         .w_full()
-        .h(HEADER)
-        .pl(PAD - 8.0)
-        .pr(PAD)
-        .gap(8.0)
-        .items_center();
-    // Only an open library takes books: one that failed to open shows why, and nothing else here
-    // works until it's fixed by hand (#102).
-    if matches!(s.shelf, Shelf::Open { .. }) {
-        header = header.child(
-            Button::new("Add")
-                .variant(ButtonVariant::Ghost)
-                .icon(&rune_kit::glyphs::PLUS)
-                .on_press(add)
-                .build(kit)
-                .key("library-add")
-                .label("Add books"),
-        );
-    }
-    header = header
+        // The paper behind the tools: the grid scrolls below this, never under it.
+        .fill(r.paper)
+        .px(side)
+        .pt(if compact { 24.0 } else { 40.0 })
+        .pb(if compact { 24.0 } else { 30.0 })
+        .gap(gap)
         .child(
-            text("Library")
-                .key("library-title")
-                .role("heading")
-                .level(1)
-                .font(TextStyle::new(17.0, 600.0))
-                .color(ink(theme)),
+            row()
+                .key("library-heading")
+                .role("presentation")
+                .w_full()
+                .flex_wrap()
+                .items_center()
+                .gap(gap)
+                .child(title)
+                .children(inline)
+                .child(tools),
         )
-        .child(status);
+        .children(own_line);
     if let Some(stamp) = s.services.build_stamp {
         header = header.child(
             text(stamp)
@@ -579,16 +690,10 @@ pub(crate) fn view(s: &State, cx: &mut Cx<State>) -> El {
                 // A dev build's commit is for the eye, not the header's reading (#229's review).
                 .a11y_hidden()
                 .font(TextStyle::new(10.0, 400.0))
-                .color(folio(theme)),
+                .color(folio(theme))
+                .pin(Some(side), Some(2.0), None, None),
         );
     }
-    let mode = s.shelf.mode();
-    if matches!(s.shelf, Shelf::Open { .. }) {
-        header = header.child(edit_toggle(mode, kit));
-    }
-    // The gear is last, as in ook-reader's header. It's there whatever the library's state: the
-    // settings work without a database (kept in memory).
-    header = header.child(crate::settings_screen::gear_button(kit));
     let body = match &s.shelf {
         Shelf::Closed => el().grow(1.0),
         Shelf::Failed(message) => notice(message.clone(), theme),
@@ -596,10 +701,11 @@ pub(crate) fn view(s: &State, cx: &mut Cx<State>) -> El {
         Shelf::Open { books, covers, .. } => grid(
             books,
             covers,
-            width,
+            columns,
+            side,
             cx.env().scale,
             mode != Mode::Browsing,
-            (theme, kit),
+            theme,
         ),
     };
     let screen = col()
@@ -611,13 +717,7 @@ pub(crate) fn view(s: &State, cx: &mut Cx<State>) -> El {
     if let Mode::Deleting(id) = mode
         && let Some(book) = s.shelf.books().iter().find(|b| b.id == id)
     {
-        confirm_dialog(
-            book,
-            theme,
-            cx.window_size(),
-            cx.system_reduced_transparency(),
-            &mut layer,
-        );
+        confirm_dialog(book, theme, cx.window_size(), reduced, &mut layer);
     }
     el().key("library")
         .w_full()
@@ -627,11 +727,85 @@ pub(crate) fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(layer)
 }
 
-/// Edit, or Done while in edit mode: the header's trailing end.
-fn edit_toggle(mode: Mode, kit: &Kit) -> El {
+/// Registers the faces the heading is set in, Literata's (the default reading face), with Rune. The
+/// app's `poll` calls it once, in the first frame and before that frame's layout, so the heading
+/// is never drawn in a fallback face first. Rune's font collection is process-wide and keeps each
+/// face once, so a second call costs nothing.
+pub(crate) fn register_heading_faces(tx: &mut Tx) {
+    for face in ook_layout::reading_faces(ook_core::FontFamily::Publisher).1 {
+        tx.add_static_font(face);
+    }
+}
+
+/// A pill's shape (#318 §3): 44 high with round ends, its padding (13 compact, else 19) and its
+/// ring, 2 pt in the accent 3 pt out, showing however it was focused. The header's tools and the
+/// delete dialog's two buttons share it; the caller adds the fill, the label and the press.
+fn pill_shape(compact: bool, ring: Color) -> El {
+    row()
+        .h(PILL)
+        .px(if compact { 13.0 } else { 19.0 })
+        .radius(PILL / 2.0)
+        .items_center()
+        .focus_ring(FOCUS_RING.width, FOCUS_RING.offset, ring)
+        .focus_ring_always()
+}
+
+/// The header's hover and press washes over a tool's glass (#318 §3: 6 % and 12 % ink): they
+/// tint what's under them, so the press doesn't move the hit box.
+fn washed(tool: El, theme: Theme) -> El {
+    let r = roles(theme);
+    tool.hover(Color { a: 0.06, ..r.ink }).press(Color { a: 0.12, ..r.ink })
+}
+
+/// A header tool as a pill of flat glass: its words in `label`, and `glyph` before them. The
+/// accent ink marks the primary one (Add). The press goes on the button built around it.
+fn tool_look(
+    theme: Theme,
+    reduced: bool,
+    compact: bool,
+    label: &'static str,
+    glyph: Option<&'static Icon>,
+    accent: bool,
+) -> El {
+    let r = roles(theme);
+    let color = if accent { r.accent_ink } else { r.ink };
+    // The study's `.add{gap:5px;padding-left:14px}` (13 on a compact width, as every pill).
+    let mut look = pill_shape(compact, r.focus).gap(5.0);
+    if glyph.is_some() && !compact {
+        look = look.pl(14.0);
+    }
+    if let Some(glyph) = glyph {
+        look = look.child(icon(glyph, TOOL_GLYPH).color(color).a11y_hidden());
+    }
+    let look = look.child(
+        text(label)
+            .a11y_hidden()
+            .font(TextStyle::new(if compact { 14.0 } else { 15.0 }, 500.0))
+            .color(color),
+    );
+    washed(glass(look, theme, Layer::Control, Backdrop::Uniform, reduced), theme)
+}
+
+/// A header tool as a 44 pt circle of flat glass holding `glyph` (the gear). The press goes on
+/// the button built around it.
+pub(crate) fn round_tool(theme: Theme, reduced: bool, glyph: &'static Icon) -> El {
+    let r = roles(theme);
+    let look = row()
+        .size(PILL, PILL)
+        .radius(PILL / 2.0)
+        .center()
+        .focus_ring(FOCUS_RING.width, FOCUS_RING.offset, r.focus)
+        .focus_ring_always()
+        .child(icon(glyph, TOOL_GLYPH).color(r.ink).a11y_hidden());
+    washed(glass(look, theme, Layer::Control, Backdrop::Uniform, reduced), theme)
+}
+
+/// Edit, or Done while in edit mode: the header's tool beside Add.
+fn edit_toggle(mode: Mode, theme: Theme, reduced: bool, compact: bool) -> El {
     let editing = mode != Mode::Browsing;
-    Button::new(if editing { "Done" } else { "Edit" })
-        .variant(ButtonVariant::Ghost)
+    let words = if editing { "Done" } else { "Edit" };
+    rune_kit::headless::Button::new(tool_look(theme, reduced, compact, words, None, false))
+        .label(if editing { "Done" } else { "Edit library" })
         .on_press(move |s: &mut State| {
             s.shelf.set_mode(if editing { Mode::Browsing } else { Mode::Editing });
             // Opening edit mode clears the status line (#102).
@@ -639,9 +813,8 @@ fn edit_toggle(mode: Mode, kit: &Kit) -> El {
                 s.shelf.clear_status();
             }
         })
-        .build(kit)
+        .build()
         .key("edit-toggle")
-        .label(if editing { "Done" } else { "Edit library" })
 }
 
 /// The delete dialog's widest (#318 §4), and its share of a narrower window.
@@ -675,21 +848,13 @@ fn confirm_dialog(
     let message = format!("{} will be removed from this device.", book.title);
     let cancel = |s: &mut State| s.shelf.set_mode(Mode::Editing);
     let pill = |key: &'static str, label: &'static str, color: Color| {
-        row()
-            .key(key)
-            .h(PILL)
-            .px(if compact { 13.0 } else { 19.0 })
-            .radius(PILL / 2.0)
-            .items_center()
-            .child(
-                text(label)
-                    .key(format!("{key}-label"))
-                    .font(TextStyle::new(if compact { 14.0 } else { 15.0 }, 500.0))
-                    .color(color)
-                    .a11y_hidden(),
-            )
-            .focus_ring(FOCUS_RING.width, FOCUS_RING.offset, r.focus)
-            .focus_ring_always()
+        pill_shape(compact, r.focus).key(key).child(
+            text(label)
+                .key(format!("{key}-label"))
+                .font(TextStyle::new(if compact { 14.0 } else { 15.0 }, 500.0))
+                .color(color)
+                .a11y_hidden(),
+        )
     };
     let cancel_pill = glass(
         pill("delete-cancel", "Cancel", r.ink),
@@ -793,12 +958,20 @@ fn notice(message: String, theme: Theme) -> El {
     )
 }
 
-/// The covers in rows, as many columns as fit `width` (at least two), scrolling vertically. A
-/// cover is a whole number of device pixels (at `scale`) wide and high, so its art, decoded to
-/// that size, is drawn a pixel to a pixel; what's left over goes to the right margin.
-fn grid(books: &[library::Book], covers: &Covers, width: f32, scale: f32, editing: bool, look: (Theme, &Kit)) -> El {
-    let columns = (((width - 2.0 * PAD + GAP) / (MIN_COVER + GAP)).floor() as usize).max(2);
-    let cover_width = ((width - 2.0 * PAD - GAP * (columns - 1) as f32) / columns as f32).max(1.0);
+/// The covers in rows of `columns.count` (#318 §4's table), centred in the width and scrolling
+/// vertically; the last row is left-aligned, and the rows are one continuous grid. A cover is a
+/// whole number of device pixels (at `scale`) wide and high, so its art, decoded to that size, is
+/// drawn a pixel to a pixel; what's left over goes to the right margin.
+fn grid(
+    books: &[library::Book],
+    covers: &Covers,
+    columns: Columns,
+    side: f32,
+    scale: f32,
+    editing: bool,
+    theme: Theme,
+) -> El {
+    let cover_width = ((columns.width - columns.gap * (columns.count - 1) as f32) / columns.count as f32).max(1.0);
     let scale = scale.max(1.0);
     let size = (
         ((cover_width * scale).floor() / scale).max(1.0),
@@ -806,15 +979,15 @@ fn grid(books: &[library::Book], covers: &Covers, width: f32, scale: f32, editin
     );
     // Keyed, so a reflow that changes the number of rows doesn't reassign the rows' identity
     // (Rune's "unkeyed sibling shift" warning on a resize, #126's review).
-    let rows = books.chunks(columns).enumerate().map(|(i, chunk)| {
+    let rows = books.chunks(columns.count).enumerate().map(|(i, chunk)| {
         row()
             .key(format!("library-row-{i}"))
             // Not a node of its own: the covers stay the grid's list items to a screen reader.
             .role("presentation")
-            .gap(GAP)
+            .gap(columns.gap)
             .children(chunk.iter().map(|book| {
                 let art = book.cover_name.as_deref().and_then(|name| covers.pixels(name));
-                cover(book, art, size, editing, look)
+                cover(book, art, size, editing, theme)
             }))
     });
     col()
@@ -826,8 +999,9 @@ fn grid(books: &[library::Book], covers: &Covers, width: f32, scale: f32, editin
         .min_h(0.0)
         .w_full()
         .scroll(ScrollSpec::default())
-        .padding(PAD)
-        .gap(GAP)
+        .pb(GRID_BOTTOM)
+        .px(side)
+        .gap(columns.row_gap)
         .children(rows)
 }
 
@@ -843,37 +1017,37 @@ pub(crate) fn delete_key(id: i64) -> String {
 
 /// The delete button's hit area, a square this many points on a side.
 pub(crate) const DELETE_HIT: f32 = 44.0;
+/// The drawn button: a red circle this wide (#318 §4), centred in the hit area.
+const DELETE_DISC: f32 = 30.0;
+/// Its glyph's size.
+const DELETE_GLYPH: f32 = 18.0;
 
 /// The delete button's glyph: a bin.
 static TRASH: Icon = Icon {
     name: "ook-trash",
     view: 16.0,
-    body: r#"<path d="M3 4.5H13M6.5 4.5V3H9.5V4.5M4.5 4.5L5 13H11L11.5 4.5M7 7V11M9 7V11" fill="none" stroke="currentColor" stroke-width="1.2"/>"#,
+    body: r#"<path d="M3 4.5H13M6.5 4.5V3H9.5V4.5M4.5 4.5L5 13H11L11.5 4.5M7 7V11M9 7V11" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>"#,
 };
 
-/// A book's cover, 2:3: its `art` filling the cell, cropped centred (decoded to the cell's size,
-/// so drawn a pixel to a pixel) or, for a cover of another shape, fitted whole on the tint; until
-/// then, or when it has none, the placeholder: its title and author on a quiet tint. The whole
-/// cover is one button, "Open <title>"; in edit mode it is none (a tap does nothing) and carries a
-/// delete button, "Delete <title>", instead.
-fn cover(
-    book: &library::Book,
-    art: Option<&Pixels>,
-    (width, height): (f32, f32),
-    editing: bool,
-    (theme, kit): (Theme, &Kit),
-) -> El {
+/// A book's cover, 2:3 with rounded corners and a soft contact shadow: its `art` filling the
+/// cell, cropped centred (decoded to the cell's size, so drawn a pixel to a pixel) or, for a cover
+/// of another shape, fitted whole on the tint; until then, or when it has none, the placeholder:
+/// its title and author on a quiet tint, and nothing else (no caption sits under a cover). The
+/// whole cover is one button, "Open <title>"; in edit mode it is none (a tap does nothing) and
+/// carries a delete button, "Delete <title>", instead.
+fn cover(book: &library::Book, art: Option<&Pixels>, (width, height): (f32, f32), editing: bool, theme: Theme) -> El {
     let id = book.id;
+    let r = roles(theme);
     let mut cover = col()
         .key(cover_key(id))
         .size(width, height)
-        .radius(4.0)
-        // A crisp rounded edge: a soft clip would fade the art's outer 4 pt.
-        .clip_rounded(4.0);
+        .radius(COVER_RADIUS)
+        // A crisp rounded edge: a soft clip would fade the art's outer pt.
+        .clip_rounded(COVER_RADIUS);
     cover = match art {
         // A cover of another shape is fitted whole, on the tint (`ook_layout::MAX_CROP`).
         Some(_) => cover.fill(cover_fill(theme)),
-        None => placeholder(cover, book, editing, theme),
+        None => placeholder(cover, book, theme),
     };
     // The art fills the cover. It's keyed on the cover file's name, so a re-imported cover is a
     // new element, which reports where it's laid out and so asks for its art (`covers`).
@@ -898,39 +1072,60 @@ fn cover(
             .on_press(move |s: &mut State, tx: &mut Tx| open_book(s, id, tx))
     };
     if editing {
-        // A 28 pt button in a 44 pt hit area (the iOS touch minimum): the wrapper takes the
-        // press, labelled and focusable, and the drawn button inside is just the look. It sits
-        // in the corner, over the art or above the placeholder's title.
-        let look = IconButton::new(&TRASH)
-            .variant(IconButtonVariant::Danger)
-            .control_size(ControlSize::Large)
-            .build(kit)
-            .a11y_hidden()
-            .focusable(false);
+        // A 30 pt red circle in a 44 pt hit area (the iOS touch minimum), at the cover's upper
+        // trailing corner: the wrapper takes the press, labelled and focusable, and the circle
+        // inside is the look, with the ring round it (a ring on the wrapper would sit 5 pt outside
+        // the cover's corner, where the clip cuts it). It's over the art or above the
+        // placeholder's title.
+        let disc = el()
+            .size(DELETE_DISC, DELETE_DISC)
+            .radius(DELETE_DISC / 2.0)
+            .center()
+            .fill(r.destructive)
+            .group_fill(r.destructive_pressed)
+            .box_shadow(Shadow {
+                y: 1.0,
+                blur: 5.0,
+                color: Color {
+                    a: 0.27,
+                    ..Color::BLACK
+                },
+                ..Shadow::default()
+            })
+            .focus_ring(FOCUS_RING.width, FOCUS_RING.offset, r.focus)
+            .focus_ring_always()
+            .child(icon(&TRASH, DELETE_GLYPH).color(r.on_destructive).a11y_hidden());
         cover = cover.child(
             el().key(delete_key(id))
                 .role("button")
                 .label(format!("Delete {}", book.title))
                 .focusable(true)
+                .no_focus_ring()
+                .hover_group()
                 .size(DELETE_HIT, DELETE_HIT)
                 .center()
                 .pin(None, Some(0.0), Some(0.0), None)
                 .on_press(move |s: &mut State| s.shelf.set_mode(Mode::Deleting(id)))
-                .child(look),
+                .child(disc),
         );
     }
-    cover
+    // The shadow is on a slot of its own: a clip would cut the cover's own.
+    let [near, far] = cover_shadows();
+    el().key(format!("slot-{id}"))
+        .role("presentation")
+        .size(width, height)
+        .radius(COVER_RADIUS)
+        .box_shadow(near)
+        .box_shadow(far)
+        .child(cover)
 }
 
 /// The placeholder in `cover`: the book's title and author on the tint, with room above the
-/// title for the delete button in edit mode.
-fn placeholder(cover: El, book: &library::Book, editing: bool, theme: Theme) -> El {
+/// title for the delete button in edit mode (so it never moves).
+fn placeholder(cover: El, book: &library::Book, theme: Theme) -> El {
     let id = book.id;
-    let mut cover = cover
-        .padding(12.0)
-        .gap(6.0)
-        .fill(cover_fill(theme))
-        .pt(if editing { 40.0 } else { 12.0 });
+    // The study's padding: 45 above (it clears the 44 pt delete target), 16 aside, 12 below.
+    let mut cover = cover.px(16.0).pt(45.0).pb(12.0).gap(6.0).fill(cover_fill(theme));
     cover = cover.child(
         text(book.title.clone())
             .key(format!("cover-{id}-title"))

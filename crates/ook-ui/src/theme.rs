@@ -316,6 +316,31 @@ pub(crate) fn glass(el: El, theme: Theme, layer: Layer, backdrop: Backdrop, redu
         .box_shadow(far)
 }
 
+/// A cover's soft contact shadow (#318 §4, the study's `0 2px 3px` and `0 8px 15px -6px` in a
+/// warm brown): a tight one for the edge, a wider one pulled in by its spread so it doesn't reach
+/// the neighbours.
+pub(crate) fn cover_shadows() -> [Shadow; 2] {
+    let brown = |[r, g, b]: [u8; 3], a: u8| Color {
+        a: a as f32 / 255.0,
+        ..rgb([r, g, b])
+    };
+    [
+        Shadow {
+            y: 2.0,
+            blur: 3.0,
+            color: brown([0x35, 0x22, 0x0e], 0x22),
+            ..Shadow::default()
+        },
+        Shadow {
+            y: 8.0,
+            blur: 15.0,
+            spread: -6.0,
+            color: brown([0x33, 0x21, 0x0d], 0x4a),
+            ..Shadow::default()
+        },
+    ]
+}
+
 /// The theme's paper: the page's, and every screen's background.
 pub(crate) fn paper(theme: Theme) -> Color {
     roles(theme).paper

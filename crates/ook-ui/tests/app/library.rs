@@ -559,6 +559,12 @@ fn placeholder_cover_shows_title_and_author() {
         );
         assert!(ink_in(&mut rt, 2.0, r) < 128, "{want:?} has no ink in its rect");
     }
+    // The study's padding: the title 45 pt down (clear of the 44 pt trash target), 16 in.
+    let title = texts.iter().find(|(t, _)| t == "Placeholder Title").unwrap().1;
+    assert!(
+        title[1] - cell[1] >= 45.0 && title[1] - cell[1] < 50.0 && (title[0] - cell[0] - 16.0).abs() <= 0.5,
+        "the title at {title:?} isn't 45 down and 16 in from the cover {cell:?}"
+    );
     // Below the text the cover is its tint, not the paper.
     let [x, y, w, h] = cell;
     let below = [x + 4.0, y + h - 20.0, w - 8.0, 12.0];
@@ -2342,8 +2348,9 @@ fn a_decode_lost_with_a_dead_worker_is_asked_again() {
 }
 
 /// The decoded covers stay within their budget, plus what's on screen (#126's review): with a
-/// budget of about four covers, a Mac window showing fifteen (the third row cut by its bottom)
-/// keeps those, with their art, and no more: none of the five in the row below is kept.
+/// budget of about four covers, a Mac window showing twelve (the third row of four cut by its
+/// bottom) keeps those, with their art, and no more: none of the four in the row below is kept.
+/// (#323: an 800 pt window has four columns and a taller header, so the window is 800 pt high.)
 #[test]
 fn decoded_covers_stay_within_the_budget_plus_the_screen() {
     let library = TestLibrary::new();
@@ -2351,7 +2358,8 @@ fn decoded_covers_stay_within_the_budget_plus_the_screen() {
         library.seed_fixture(&format!("copy-{i}"));
     }
     let budget = 2 << 20;
-    let mut rt = testing::headless(testing::cover_budget(library.services(), budget), MAC, 2.0);
+    let window = (MAC.0, 800.0);
+    let mut rt = testing::headless(testing::cover_budget(library.services(), budget), window, 2.0);
     settle(&mut rt);
     let (bytes, on_screen) = testing::cover_footprint(&rt);
     let [_, top, _, height] = rect(&rt, "library-grid");
@@ -2362,13 +2370,13 @@ fn decoded_covers_stay_within_the_budget_plus_the_screen() {
             y + h > top && y < top + height
         })
         .collect();
-    assert_eq!(shown.len(), 15, "three rows of five on screen");
+    assert_eq!(shown.len(), 12, "three rows of four on screen");
     // The rows wholly in the window are checked by their pixels; the last is cut by its edge.
     let want = holmes_cover_for(&rt, 2.0, &cover(shown[0]));
     let drawn = capture(&mut rt);
     for &id in &shown {
         let at = rect(&rt, &cover(id));
-        if at[1] + at[3] <= MAC.1 {
+        if at[1] + at[3] <= window.1 {
             let off = differs(&cell_of(&drawn, at, 2.0), 2.0, &want);
             assert!(off < SAME_ART, "cover {id} on screen has no art: {off}");
         }
@@ -2380,5 +2388,282 @@ fn decoded_covers_stay_within_the_budget_plus_the_screen() {
     assert!(
         bytes <= budget.max(on_screen),
         "{bytes} bytes of covers kept, past the budget ({budget}) and the screen ({on_screen})"
+    );
+}
+
+// The grid, the header and the edit button (#323, #318 §4).
+
+/// A library of `n` books without art, in a window of `size` at 2×.
+fn grid_runtime(n: usize, size: (f32, f32)) -> (TestLibrary, Vec<i64>, Rt) {
+    let library = TestLibrary::new();
+    (0..n).for_each(|i| {
+        library.seed(&format!("book-{i}"), &epub(&format!("Book {i}"), "An Author"));
+    });
+    let mut rt = testing::headless(library.services(), size, 2.0);
+    rt.set_titlebar_inset(0.0);
+    settle(&mut rt);
+    // In the grid's order: most recently added first, then by title.
+    let ids = rt.state.library_books().iter().map(|b| b.id).collect::<Vec<_>>();
+    (library, ids, rt)
+}
+
+/// How many covers share the first one's row, and the first row's cover size.
+fn first_row(rt: &Rt, ids: &[i64]) -> (usize, [f32; 4]) {
+    let first = rect(rt, &cover(ids[0]));
+    let across = ids
+        .iter()
+        .filter(|id| rt.presented(&cover(**id)).is_some_and(|(r, _)| r[1] == first[1]))
+        .count();
+    (across, first)
+}
+
+/// The grid's columns follow #318 §4's table, on both sides of each breakpoint: six above 1050,
+/// five to 851, four to 701, three to 496, two up to 495. A cover's slot is 2:3 within a point,
+/// the grid is centred at its share of the width (89 % capped at 1180 above 1050, else 92 %),
+/// a row gap is the table's, and nothing under a cover reads as a caption (every word in the grid
+/// is inside a cover).
+#[test]
+fn columns_follow_the_width_on_both_sides_of_each_breakpoint() {
+    // (width, columns, grid's share, row gap)
+    let table = [
+        (1400.0, 6, 1180.0 / 1400.0, 40.0),
+        (1280.0, 6, 0.89, 40.0),
+        (1051.0, 6, 0.89, 40.0),
+        (1050.0, 5, 0.92, 30.0),
+        (851.0, 5, 0.92, 30.0),
+        (850.0, 4, 0.92, 28.0),
+        (701.0, 4, 0.92, 28.0),
+        (700.0, 3, 0.92, 24.0),
+        (496.0, 3, 0.92, 24.0),
+        (495.0, 2, 0.92, 24.0),
+        (390.0, 2, 0.92, 24.0),
+        (320.0, 2, 0.92, 24.0),
+    ];
+    let (_library, ids, mut rt) = grid_runtime(13, (1280.0, 900.0));
+    for (width, columns, share, row_gap) in table {
+        rt.set_viewport((width, 900.0), 2.0);
+        settle(&mut rt);
+        rt.frame(0.2);
+        settle(&mut rt);
+        let (across, first) = first_row(&rt, &ids);
+        assert_eq!(across, columns, "{width} pt wide: {across} columns");
+        assert!(
+            (first[3] - first[2] * 1.5).abs() <= 1.0,
+            "{width} pt: a cover slot {first:?} isn't 2:3"
+        );
+        // The header's 30 (24 compact) under its tools is the whole gap to the first row.
+        let header = rect(&rt, "library-header");
+        assert!(
+            (first[1] - (header[1] + header[3])).abs() <= 0.5,
+            "{width} pt: the first row {first:?} isn't flush with the header {header:?}"
+        );
+        let last = rect(&rt, &cover(ids[columns - 1]));
+        let span = last[0] + last[2] - first[0];
+        assert!(
+            // Each cover is a whole number of device pixels, so the grid is up to 0.5 pt a cover short.
+            (span - width * share).abs() <= 3.5 && (first[0] - (width - width * share) / 2.0).abs() <= 1.0,
+            "{width} pt: the grid is {span} wide from {}, not {} centred",
+            first[0],
+            width * share
+        );
+        let below = rect(&rt, &cover(ids[columns]));
+        assert_eq!(below[0], first[0], "{width} pt: the last row isn't left-aligned");
+        assert!(
+            (below[1] - (first[1] + first[3]) - row_gap).abs() <= 0.5,
+            "{width} pt: the row gap is {}, not {row_gap}",
+            below[1] - first[1] - first[3]
+        );
+        // No caption: every word in the grid is inside a cover.
+        let covers: Vec<[f32; 4]> = ids
+            .iter()
+            .filter_map(|id| rt.presented(&cover(*id)).map(|(r, _)| r))
+            .collect();
+        for e in rt.elements() {
+            let Some(words) = e.text else { continue };
+            let Some((r, _)) = e.key.as_deref().and_then(|k| rt.presented(k)) else {
+                continue;
+            };
+            if r[1] < rect(&rt, "library-grid")[1] {
+                continue;
+            }
+            assert!(
+                covers.iter().any(|c| r[0] >= c[0]
+                    && r[1] >= c[1]
+                    && r[0] + r[2] <= c[0] + c[2] + 0.5
+                    && r[1] + r[3] <= c[1] + c[3] + 0.5),
+                "{width} pt: {words:?} at {r:?} sits outside every cover"
+            );
+        }
+    }
+}
+
+/// The header's rects overlap nothing at 320 pt (its tools wrap under the heading when they must)
+/// and stay inside the window; the heading is 34/38 at 700 and narrower and 42/46 above.
+#[test]
+fn header_targets_do_not_overlap_at_320_and_the_heading_steps_down() {
+    let (_library, _ids, mut rt) = grid_runtime(2, (320.0, 568.0));
+    let keys = ["library-title", "library-add", "edit-toggle", "library-settings"];
+    let rects: Vec<[f32; 4]> = keys.iter().map(|k| rect(&rt, k)).collect();
+    for (i, a) in rects.iter().enumerate() {
+        assert!(
+            a[0] >= 0.0 && a[0] + a[2] <= 320.0,
+            "{} {a:?} is off the window",
+            keys[i]
+        );
+        for (j, b) in rects.iter().enumerate().skip(i + 1) {
+            let apart = a[0] + a[2] <= b[0] || b[0] + b[2] <= a[0] || a[1] + a[3] <= b[1] || b[1] + b[3] <= a[1];
+            assert!(apart, "{} {a:?} overlaps {} {b:?}", keys[i], keys[j]);
+        }
+    }
+    for k in &keys[1..] {
+        let r = rect(&rt, k);
+        assert!(r[2] >= 44.0 && r[3] >= 44.0, "{k} is {}x{}", r[2], r[3]);
+    }
+    let title = |rt: &Rt| rect(rt, "library-title")[3];
+    assert!(title(&rt) <= 38.5, "the compact heading is {} high", title(&rt));
+    rt.set_viewport((701.0, 900.0), 2.0);
+    settle(&mut rt);
+    rt.frame(0.2);
+    settle(&mut rt);
+    assert!(title(&rt) >= 45.5, "the heading above 700 is {} high", title(&rt));
+}
+
+/// The batch status takes the free room beside the heading when it fits and a line of its own
+/// when it doesn't (always on a compact width).
+#[test]
+fn the_status_line_uses_free_space_then_a_line_of_its_own() {
+    let files = tempfile::tempdir().unwrap();
+    let bad = file(files.path(), "broken.epub", b"not an epub");
+    for (size, own_line) in [
+        ((1280.0, 900.0), false),
+        ((701.0, 900.0), false),
+        ((700.0, 900.0), true),
+        ((390.0, 844.0), true),
+    ] {
+        let (_library, _ids, mut rt) = grid_runtime(2, size);
+        press_add(&mut rt, click);
+        pick(&mut rt, Some(vec![bad.clone()]));
+        assert!(status_line(&rt).is_some(), "{size:?}: no status");
+        let (title, status) = (rect(&rt, "library-title"), rect(&rt, "library-status"));
+        assert_eq!(
+            status[1] >= title[1] + title[3],
+            own_line,
+            "{size:?}: the status {status:?} under the heading {title:?}"
+        );
+    }
+}
+
+/// After a scroll no cover pixel is under a header label: the header's pixels are the same
+/// scrolled and not, though covers (with art) pass under its place, and the grid starts below it.
+#[test]
+fn no_cover_pixel_is_under_the_header_after_a_scroll() {
+    let library = TestLibrary::new();
+    for i in 0..14 {
+        library.seed_fixture(&format!("copy-{i}"));
+    }
+    let mut rt = phone(&library);
+    let header = rect(&rt, "library-header");
+    let at_rest = cell_of(&capture(&mut rt), header, 3.0);
+    let grid = rect(&rt, "library-grid");
+    assert!(
+        grid[1] >= header[1] + header[3],
+        "the grid {grid:?} starts inside the header {header:?}"
+    );
+    swipe_up(&mut rt, (195.0, 600.0), 300.0);
+    let moved = rect(&rt, &cover(rt.state.library_books()[0].id));
+    assert!(
+        moved[1] < grid[1],
+        "the first cover {moved:?} didn't scroll past the grid's top {grid:?}"
+    );
+    let scrolled = cell_of(&capture(&mut rt), header, 3.0);
+    assert!(at_rest == scrolled, "the header's pixels changed with the scroll");
+}
+
+/// In edit mode a cover is not a button and the trash is: a 30 pt circle of the destructive red
+/// in a 44 pt target named for the book, in every theme.
+#[test]
+fn edit_mode_draws_a_30pt_red_trash_circle_in_a_44pt_target() {
+    for theme in ook_core::Theme::ALL {
+        let library = TestLibrary::new();
+        let id = library.seed("book", &epub("Trash Book", "An Author"));
+        let mut rt = mac(&library);
+        testing::choose_theme(&mut rt, theme);
+        let at = centre_of(&rt, "edit-toggle");
+        click(&mut rt, at);
+        let target = rect(&rt, &delete_badge(id));
+        let cell = rect(&rt, &cover(id));
+        assert_eq!(
+            (target[2], target[3]),
+            (44.0, 44.0),
+            "{theme:?}: the target isn't 44 square"
+        );
+        // Upper trailing corner of the cover.
+        assert!(
+            (target[0] + target[2] - (cell[0] + cell[2])).abs() < 0.5 && (target[1] - cell[1]).abs() < 0.5,
+            "{theme:?}: the target {target:?} isn't at the cover's upper trailing corner {cell:?}"
+        );
+        // The button fades in as edit mode opens.
+        rest(&mut rt);
+        let red = |rt: &mut Rt, dx: f32| {
+            let (cx, cy) = centre_of(rt, &delete_badge(id));
+            let (width, rgba) = capture(rt);
+            let (px, py) = (((cx + dx) * 2.0) as usize, (cy * 2.0) as usize);
+            let i = (py * width + px) * 4;
+            [rgba[i], rgba[i + 1], rgba[i + 2]]
+        };
+        // Level with the centre, 11 pt to the side is inside the disc (radius 15) and clear of its
+        // glyph; 19 pt is outside.
+        assert_eq!(
+            red(&mut rt, -11.0),
+            [0xc8, 0x39, 0x30],
+            "{theme:?}: no red inside the disc"
+        );
+        assert_ne!(
+            red(&mut rt, 19.0),
+            [0xc8, 0x39, 0x30],
+            "{theme:?}: the red reaches past 30 pt"
+        );
+    }
+}
+
+/// The heading is in Literata from the first frame: a cold launch never draws it in a fallback
+/// face first. Rune's font collection is process-wide, so earlier tests in this binary have
+/// registered Literata already and could hide a late registration: the check runs in a child
+/// process of its own (the pattern of `testing`'s fixture test), where this is the first test.
+/// Literata's "Library" at 42 pt is 153.75 wide; the fallback face's was 133.6.
+#[test]
+fn cold_launch_draws_the_heading_in_literata_from_frame_zero() {
+    let out = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", COLD_CHILD, "--test-threads=1"])
+        .env("OOK_COLD_LAUNCH_CHILD", "1")
+        .output()
+        .unwrap();
+    let (stdout, stderr) = (
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr),
+    );
+    assert!(out.status.success(), "child failed:\n{stdout}{stderr}");
+    // A misspelt `COLD_CHILD` runs no test and passes.
+    assert!(stdout.contains("1 passed"), "the child ran no test:\n{stdout}");
+}
+
+const COLD_CHILD: &str = "library::cold_launch_child_reads_the_heading_at_frame_zero";
+
+/// Does nothing unless the test above set `OOK_COLD_LAUNCH_CHILD`: the helper, not a test of its
+/// own.
+#[test]
+fn cold_launch_child_reads_the_heading_at_frame_zero() {
+    if std::env::var_os("OOK_COLD_LAUNCH_CHILD").is_none() {
+        return;
+    }
+    let library = TestLibrary::new();
+    library.seed("book", &epub("A Book", "An Author"));
+    let mut rt = testing::headless(library.services(), MAC, 2.0);
+    // No `settle`: the first frame is all that has run.
+    rt.frame(0.0);
+    let [_, _, w, _] = rect(&rt, "library-title");
+    assert!(
+        (w - 153.75).abs() < 0.5,
+        "frame 0 draws the heading {w} wide, not in Literata"
     );
 }
