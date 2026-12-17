@@ -210,8 +210,8 @@ fn the_panel_takes_the_study_s_geometry() {
 
 /// The messages (#318 §8, the study's `#messages`): the reader's on the 10 % accent wash, its
 /// corners 18, its text 13 × 16 in; the reply directly on the paper, its text 8 × 2 in; 18
-/// between them; and at the end of the list, 16 between the last message and the composer's row,
-/// which floats over the list.
+/// between them. The list ends 16 above the composer's row, which sits below it on the paper:
+/// scrolled anywhere, no message reaches into the row.
 #[test]
 fn messages_take_the_study_s_spacing() {
     let script = long_reply(400);

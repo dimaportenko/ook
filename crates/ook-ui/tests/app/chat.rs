@@ -707,11 +707,11 @@ fn ask_ai_drops_held_tap() {
 }
 
 /// The chat's PNGs for the PR and the walk (#266, #267, #271, #325), headless (the CPU painter:
-/// the glass's blur is the simulator's to show): every state, wide (800×600 at 2×) and narrow
+/// the listbox's blur is the GPU's to show): every state, wide (800×600 at 2×) and narrow
 /// (390×844 at 3×), in each theme. The states: empty, missing key, unavailable store, Thinking,
-/// streaming (scrolled up, so the reply is under the composer's opaque glass), stopped, failed,
+/// streaming (scrolled up a little), stopped, failed,
 /// settled (the plain reply), the long Markdown reply (`openai/markdown.sse`) settled and scrolled
-/// up under the composer, and the picker open. Then the long reply in the reader's own type, Sans
+/// up, and the picker open. Then the long reply in the reader's own type, Sans
 /// at 150 % / 180 % (decision 13). By hand:
 /// `OOK_CHAT_SNAPS=DIR cargo test -p ook-ui --test app -- --ignored chat::snap_chat_panel`.
 #[test]
@@ -726,7 +726,7 @@ fn snap_chat_panel() {
             .write_png(&dir.join(format!("{name}.png")))
             .expect("the PNG is written");
     };
-    // Up the list, so what's under the composer's row shows.
+    // Up the list a little, off its end.
     let scroll_up = |rt: &mut Rt, by: f32| {
         let (x, y) = centre_of(rt, "chat-list");
         rt.wheel_event(rune::WheelEvent::new(0.0, by).at(x, y));
