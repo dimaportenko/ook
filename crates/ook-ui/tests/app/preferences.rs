@@ -279,12 +279,14 @@ fn the_library_s_and_settings_glass_goes_opaque_in_place() {
         keys: &[PANEL, "delete-cancel", "delete-confirm"],
     };
     assert_goes_opaque_in_place(&mut rt, &dialog, "library");
-    // Under Increase Contrast both pills' edges hold 4.5:1 on the opaque panel.
+    // Under Increase Contrast Cancel's edge is the ink on the opaque panel (Night's usual edge,
+    // made to hold 3:1 on the glass over dimmed art, is 5:1 on the paper), and Delete's red holds
+    // 4.5:1 on it.
     prefer(&mut rt, Opaque::IncreaseContrast, true);
     let shot = capture(&mut rt, "library");
-    for pill in ["delete-cancel", "delete-confirm"] {
+    for (pill, least) in [("delete-cancel", 7.0), ("delete-confirm", 4.5)] {
         let ratio = edge_ratio(&shot, &rt, pill, 1.5);
-        assert!(ratio >= 4.5, "{pill}'s edge is {ratio:.2}:1 on the panel");
+        assert!(ratio >= least, "{pill}'s edge is {ratio:.2}:1 on the panel");
     }
     prefer(&mut rt, Opaque::IncreaseContrast, false);
     key(&mut rt, Key::Escape);
@@ -332,10 +334,11 @@ fn the_library_s_and_settings_glass_goes_opaque_in_place() {
     }
 }
 
-/// Everything drawn of the surface keyed `key` (it and all inside it) with what holds it: each
-/// element's path, opacity, scale and rect. `None` while it isn't drawn.
+/// Each drawn element's path, opacity, scale and rect.
 type Pose = Vec<(String, f32, f32, [f32; 4])>;
 
+/// Everything drawn of the surface keyed `key` (it and all inside it) with what holds it. `None`
+/// while it isn't drawn.
 fn pose(rt: &Rt, key: &str) -> Option<Pose> {
     let elements = rt.elements();
     let surface = elements.iter().find(|e| e.key.as_deref() == Some(key))?;

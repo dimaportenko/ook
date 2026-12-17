@@ -137,7 +137,7 @@ The **reading setting** that picks the colours (Day, Sepia or Night): a paper, a
 _Avoid_: Appearance, colour scheme, dark mode
 
 **Glass**:
-What marks a control or a floating surface over the paper (#318): a tint of the **theme**, a 1 pt rim with a fine top highlight and two soft shadows, and a backdrop blur only where the content under it changes (the delete dialog over the covers; the ToC, the **reading settings panel**, the listboxes and the **chat panel**'s controls as they're restyled). Over uniform paper it's the same look drawn flat, so no blur runs in a page turn or while a reply streams. Under the system's Reduce Transparency it's opaque. Content (pages, covers, messages, fields) is never glass.
+What marks a control or a floating surface over the paper (#318): a tint of the **theme**, a 1 pt rim with a fine top highlight and two soft shadows, and a backdrop blur only where the content under it changes (the delete dialog over the covers; the ToC, the **reading settings panel** and the listboxes, the **chat panel**'s model listbox among them). Over uniform paper it's the same look drawn flat, so no blur runs in a page turn or while a reply streams. Under the system's Reduce Transparency it's opaque; under Increase Contrast it's opaque with a rim in ink (#327). Under Reduce Motion a glass surface shows and goes at once, never fading in with its blur. Content (pages, covers, messages, fields) is never glass.
 _Avoid_: Frosted, blur, material, vibrancy
 
 **Reading font**:

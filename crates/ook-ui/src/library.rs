@@ -20,7 +20,7 @@ use ook_core::{Position, Theme};
 use ook_layout::ImageBox;
 use rune::{
     Align, Anim, Color, Cx, El, Family, FileDialogFilesResult, FileDialogOptions, Icon, Key, KeyEvent, Pixels,
-    ScrollSpec, Shadow, SurfaceFit, TextStyle, Transition, Tx, col, el, icon, row, text,
+    ScrollSpec, Shadow, SurfaceFit, TextStyle, Tx, col, el, icon, row, text,
 };
 use rune_kit::{Button, ButtonVariant, Kit};
 
@@ -701,13 +701,7 @@ pub(crate) fn view(s: &State, cx: &mut Cx<State>) -> El {
     if let Mode::Deleting(id) = mode
         && let Some(book) = s.shelf.books().iter().find(|b| b.id == id)
     {
-        confirm_dialog(
-            book,
-            theme,
-            cx.window_size(),
-            (reduced, cx.is_reduced_motion()),
-            &mut layer,
-        );
+        confirm_dialog(book, theme, cx.window_size(), reduced, &mut layer);
     }
     el().key("library")
         .w_full()
@@ -955,14 +949,15 @@ const PILL: f32 = 44.0;
 /// presses Cancel. Escape and a press outside are Cancel too, and Rune's modal hands focus back to
 /// the book's delete button. Focus stays on one of the two pills while it's open (a click on its
 /// words moves none), so Return always presses one of them. Under Reduce Transparency (`reduced`)
-/// it's opaque. Under Reduce Motion (`still`) it shows and goes at once, scrim and all (#327):
-/// otherwise both fade in, and Rune's Reduce Motion keeps a short fade, the glass's blur building
-/// up with it (Apple: no animating into and out of blurs).
+/// it's opaque. Under Reduce Motion it shows whole at once, scrim and all (#327): the trash's press
+/// commits instantly. Otherwise the panel and the scrim fade in, and Rune's Reduce Motion only
+/// shortens that fade, the glass's blur building up with it (Apple: no animating into and out of
+/// blurs). It always goes at once (the container's instant exit).
 fn confirm_dialog(
     book: &library::Book,
     theme: Theme,
     (window_width, window_height): (f32, f32),
-    (reduced, still): (bool, bool),
+    reduced: bool,
     layer: &mut Vec<El>,
 ) {
     let r = roles(theme);
@@ -1047,18 +1042,11 @@ fn confirm_dialog(
         .child(words)
         .child(actions);
     let panel = glass(panel, theme, Layer::Modal, Backdrop::Changing, reduced);
-    let mut scrim = el().fill(r.scrim);
-    let panel = if still {
-        scrim = scrim.transition(Transition::none());
-        panel.transition(Transition::none())
-    } else {
-        panel
-    };
     rune_kit::headless::Dialog::new("delete-dialog")
         .open(true)
         .label("Delete book?")
         .description(message)
-        .scrim(scrim)
+        .scrim(el().fill(r.scrim))
         // The panel fades in (Rune's default), what holds it doesn't (#333). An ancestor drawn
         // as a layer of its own (fading or below full opacity, `group_opacity`, `blur`, `cache`
         // or a rotation: Rune's Backdrop Roots, `El::backdrop_blur`) makes the blur inside it
@@ -1237,8 +1225,8 @@ fn cover(book: &library::Book, art: Option<&Pixels>, (width, height): (f32, f32)
                 .pin(None, Some(0.0), Some(0.0), None)
                 .on_press(move |s: &mut State, tx: &mut Tx| {
                     s.shelf.set_mode(Mode::Deleting(id));
-                    // Under Reduce Motion the dialog shows whole at once, its words and pills
-                    // too, not fading in (#327): see `confirm_dialog`.
+                    // Under Reduce Motion the dialog shows whole at once, its scrim, words and
+                    // pills too, not fading in (#327): see `confirm_dialog`.
                     if s.reduced_motion.get() {
                         tx.instant();
                     }

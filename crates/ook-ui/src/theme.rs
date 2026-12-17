@@ -227,18 +227,15 @@ impl Roles {
         } else {
             mix_rgb(paper, ink, 0.13)
         };
-        // A control's edge holds 3:1 on the glass round it; under Increase Contrast it's the ink,
-        // and a destructive one holds 4.5:1 on the paper (the opaque modal) as well.
+        // A control's edge holds 3:1 on the glass round it; under Increase Contrast it's the ink.
+        // (A destructive one is the same under it: its red holds 4.9:1 on Day's paper, the opaque
+        // modal's, and Night's lightened edge 5:1 on Night's.)
         let control_edge = if increased {
             ink
         } else {
             until_contrast(paper, ink, dimmed, 3.2)
         };
-        let destructive_edge = if increased {
-            until_contrasts(destructive, away, &[(dimmed, 4.5), (paper, 4.5)])
-        } else {
-            until_contrast(destructive, away, dimmed, 3.2)
-        };
+        let destructive_edge = until_contrast(destructive, away, dimmed, 3.2);
         Roles {
             increased,
             paper: rgb(paper),
