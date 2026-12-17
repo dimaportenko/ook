@@ -62,9 +62,14 @@ fn settled_mac(theme: Theme) -> Rt {
 
 /// The panel per #318 §8 and the study's `#chat`: 672 wide at the trailing edge of a wide Mac
 /// window, padded 20 top (below the titlebar band), 24 at the sides and 22 at the bottom, 16
-/// between its header, messages and composer; its leading corners round 26, a rim in Night and a
-/// long drop over the scrim. On the phone it fills the width, square, padded 14, 16 and 18 inside
+/// between its header, messages and composer; its leading corners round 26, a rim and a long
+/// drop over the scrim; the pills' words 15 pt (14 on the phone). On the phone it fills the width, square, padded 14, 16 and 18 inside
 /// the safe area.
+///
+/// The header (#318 §3, §8): the title is the study's 29 pt dialog heading in the UI face; the
+/// model picker is the shared reading controls' 44 pt capsule (#318 §6), its listbox glass over
+/// the messages, blurring them, each provider's name on the options' text line; Close a 44 pt
+/// circle of glass.
 #[test]
 fn the_panel_takes_the_study_s_geometry() {
     let mut rt = settled_mac(Theme::Day);
@@ -92,6 +97,12 @@ fn the_panel_takes_the_study_s_geometry() {
         near(pixel(&shot, 2.0, (panel[0] + 4.0, 300.0)), paper, 3),
         "the panel's paper"
     );
+    // Its rim on the paper (the study's `dialog` edge: Day's is white).
+    let edge = pixel(&shot, 2.0, (panel[0] + 0.25, 300.0));
+    assert!(
+        (0..3).all(|c| edge[c] >= paper[c] + 4),
+        "no rim at the panel's edge: {edge:?} on {paper:?}"
+    );
     // Its drop darkens the scrim beside it.
     let beside = pixel(&shot, 2.0, (panel[0] - 3.0, 10.0));
     let away = pixel(&shot, 2.0, (20.0, 10.0));
@@ -103,22 +114,69 @@ fn the_panel_takes_the_study_s_geometry() {
     // The pills' words: 15 pt here, 14 on the phone (below), so Reset is 14/15 as wide there.
     let wide_reset = info(&rt, "chat-reset-label").text_size.expect("Reset's words")[0];
 
+    // The header.
+    {
+        // "Chat"'s capitals: about 0.7 of 29 pt tall (17 would be ~12).
+        let (w, _, rgba) = rt
+            .capture_subtree_pixels("chat-title")
+            .expect("the title draws")
+            .to_rgba()
+            .expect("CPU pixels");
+        let w = w as usize;
+        let inked = |y: usize| (0..w).any(|x| rgba[(y * w + x) * 4 + 3] > 128 && rgba[(y * w + x) * 4] < 128);
+        let rows: Vec<usize> = (0..rgba.len() / 4 / w).filter(|&y| inked(y)).collect();
+        let tall = (rows.last().unwrap() - rows.first().unwrap()) as f32 / 2.0;
+        assert!((19.0..=23.0).contains(&tall), "the title's capitals are {tall} pt");
+
+        let [_, _, tw, th] = rect(&rt, "chat-model-trigger");
+        assert_eq!((tw, th), (210.0, 44.0), "the picker's capsule");
+        let close = rect(&rt, "chat-close");
+        assert_eq!((close[2], close[3]), (44.0, 44.0), "Close");
+        let circle = info(&rt, "chat-close");
+        assert_eq!(circle.radius, 22.0, "Close isn't round");
+        assert!(circle.fill.a < 1.0, "Close isn't glass: {:?}", circle.fill);
+
+        let at = centre_of(&rt, "chat-model-trigger");
+        click(&mut rt, at);
+        run_out(&mut rt);
+        let listbox = info(&rt, "chat-model-content");
+        assert_eq!(listbox.backdrop_blur, 20.0, "the listbox's glass doesn't blur");
+        let option = rect(
+            &rt,
+            &format!("chat-model-option-{}", ook_core::ai::ChatModel::luna().key()),
+        );
+        assert_eq!(option[3], 44.0, "an option's row");
+        let group = rt
+            .elements()
+            .into_iter()
+            .find(|e| e.text.as_deref() == Some("OpenAI"))
+            .expect("the provider's name");
+        let label = info_in(&rt, "chat-model-content", "option-label-gpt-6-luna");
+        close_to(group.rect[0], label.rect[0], "the provider's name on the options' text");
+        // A group's name sits 8 below the row before it (and the rows' 2 pt gap).
+        let gemini = rt
+            .elements()
+            .into_iter()
+            .find(|e| e.text.as_deref() == Some("Gemini"))
+            .expect("Gemini's name");
+        close_to(
+            gemini.rect[1] - (option[1] + option[3]),
+            10.0,
+            "the gap above a group's name",
+        );
+        rt.key(KeyEvent {
+            key: Key::Escape,
+            mods: Mods::default(),
+        });
+        run_out(&mut rt);
+    }
+
     // Full width below 720 (the study's `max-width: 719px`), 672 from it.
     for (window, width) in [(719.0, 719.0), (720.0, 672.0)] {
         rt.set_viewport((window, 600.0), 2.0);
         run_out(&mut rt);
         assert_eq!(rect(&rt, "chat-panel")[2], width, "the panel in a window {window} wide");
     }
-
-    // Night: the rim on the paper (the study's `dialog` edge, #ffffff30).
-    let mut rt = settled_mac(Theme::Night);
-    let shot = capture(&mut rt, "book");
-    let (paper, _) = Theme::Night.colors();
-    let edge = pixel(&shot, 2.0, (panel[0] + 0.25, 300.0));
-    assert!(
-        (0..3).all(|c| edge[c] >= paper[c] + 20),
-        "no rim at the panel's edge: {edge:?} on {paper:?}"
-    );
 
     // The phone: the whole width, square, inside the safe area (59 over, 34 under).
     let mut rt = phone_with(keyed(), []);
@@ -150,70 +208,31 @@ fn the_panel_takes_the_study_s_geometry() {
     );
 }
 
-/// The header (#318 §3, §8): the title is the study's 29 pt dialog heading in the UI face; the
-/// model picker is the shared reading controls' 44 pt capsule (#318 §6), its listbox glass over
-/// the messages, blurring them, each provider's name on the options' text line; Close a 44 pt
-/// circle of glass.
-#[test]
-fn the_header_is_the_title_the_shared_picker_and_close() {
-    let mut rt = settled_mac(Theme::Day);
-    // "Chat"'s capitals: about 0.7 of 29 pt tall (17 would be ~12).
-    let (w, _, rgba) = rt
-        .capture_subtree_pixels("chat-title")
-        .expect("the title draws")
-        .to_rgba()
-        .expect("CPU pixels");
-    let w = w as usize;
-    let inked = |y: usize| (0..w).any(|x| rgba[(y * w + x) * 4 + 3] > 128 && rgba[(y * w + x) * 4] < 128);
-    let rows: Vec<usize> = (0..rgba.len() / 4 / w).filter(|&y| inked(y)).collect();
-    let tall = (rows.last().unwrap() - rows.first().unwrap()) as f32 / 2.0;
-    assert!((19.0..=23.0).contains(&tall), "the title's capitals are {tall} pt");
-
-    let [_, _, tw, th] = rect(&rt, "chat-model-trigger");
-    assert_eq!((tw, th), (210.0, 44.0), "the picker's capsule");
-    let close = rect(&rt, "chat-close");
-    assert_eq!((close[2], close[3]), (44.0, 44.0), "Close");
-    let circle = info(&rt, "chat-close");
-    assert_eq!(circle.radius, 22.0, "Close isn't round");
-    assert!(circle.fill.a < 1.0, "Close isn't glass: {:?}", circle.fill);
-
-    let at = centre_of(&rt, "chat-model-trigger");
-    click(&mut rt, at);
-    run_out(&mut rt);
-    let listbox = info(&rt, "chat-model-content");
-    assert_eq!(listbox.backdrop_blur, 20.0, "the listbox's glass doesn't blur");
-    let option = rect(
-        &rt,
-        &format!("chat-model-option-{}", ook_core::ai::ChatModel::luna().key()),
-    );
-    assert_eq!(option[3], 44.0, "an option's row");
-    let group = rt
-        .elements()
-        .into_iter()
-        .find(|e| e.text.as_deref() == Some("OpenAI"))
-        .expect("the provider's name");
-    let label = info_in(&rt, "chat-model-content", "option-label-gpt-6-luna");
-    close_to(group.rect[0], label.rect[0], "the provider's name on the options' text");
-    // A group's name sits 8 below the row before it (and the rows' 2 pt gap).
-    let gemini = rt
-        .elements()
-        .into_iter()
-        .find(|e| e.text.as_deref() == Some("Gemini"))
-        .expect("Gemini's name");
-    close_to(
-        gemini.rect[1] - (option[1] + option[3]),
-        10.0,
-        "the gap above a group's name",
-    );
-}
-
 /// The messages (#318 §8, the study's `#messages`): the reader's on the 10 % accent wash, its
 /// corners 18, its text 13 × 16 in; the reply directly on the paper, its text 8 × 2 in; 18
 /// between them; and at the end of the list, 16 between the last message and the composer's row,
 /// which floats over the list.
 #[test]
 fn messages_take_the_study_s_spacing() {
-    let mut rt = settled_mac(Theme::Day);
+    let script = long_reply(400);
+    let mut rt = mac_with(keyed(), [script.clone()]);
+    open_chat(&mut rt);
+    ask(&mut rt, "Count");
+    script.release_all();
+    testing::take_reply(&mut rt, &script);
+    blur(&mut rt);
+    // Below the list, on the paper (the prototype's column): the list ends 16 above the
+    // composer's row, and following the end puts the reply's last line at the list's bottom.
+    let reply = rect(&rt, "chat-message-1");
+    let list = rect(&rt, "chat-list");
+    let [cx, cy, cw, ch] = rect(&rt, "chat-compose");
+    close_to(cy - (list[1] + list[3]), 16.0, "the list's end to the composer's row");
+    close_to(list[1] + list[3], reply[1] + reply[3], "the end followed");
+
+    // Scrolled up to the top.
+    let (x, y) = centre_of(&rt, "chat-list");
+    rt.wheel_event(WheelEvent::new(0.0, 100_000.0).at(x, y));
+    run_out(&mut rt);
     let you = rect(&rt, "chat-message-0");
     let you_text = rect(&rt, "chat-message-0-text");
     close_to(you_text[0] - you[0], 16.0, "the reader's text, from the side");
@@ -251,37 +270,11 @@ fn messages_take_the_study_s_spacing() {
         "the reply isn't on the paper"
     );
 
-    // Below the list, on the paper (the prototype's column): the list ends 16 above the
-    // composer's row.
-    let list = rect(&rt, "chat-list");
-    let compose = rect(&rt, "chat-compose");
-    close_to(
-        compose[1] - (list[1] + list[3]),
-        16.0,
-        "the list's end to the composer's row",
-    );
-
-    // A reply longer than the list: following the end puts its last line at the list's bottom.
-    // Scrolled up, no message reaches into the row's band: its gaps (above the composer, between
-    // the composer and the pills, beside Reset's round end) are paper.
-    let script = long_reply(400);
-    let mut rt = mac_with(keyed(), [script.clone()]);
-    open_chat(&mut rt);
-    ask(&mut rt, "Count");
-    script.release_all();
-    testing::take_reply(&mut rt, &script);
-    blur(&mut rt);
-    let reply = rect(&rt, "chat-message-1");
-    let list = rect(&rt, "chat-list");
-    close_to(list[1] + list[3], reply[1] + reply[3], "the end followed");
-    let (x, y) = centre_of(&rt, "chat-list");
-    rt.wheel_event(WheelEvent::new(0.0, 150.0).at(x, y));
-    run_out(&mut rt);
-    let [cx, cy, cw, ch] = rect(&rt, "chat-compose");
+    // The reply runs on past the list's bottom: none of it reaches into the row's band. Its gaps
+    // (above the composer, between the composer and the pills, beside Reset's round end) are
+    // paper.
     let composer = rect(&rt, "chat-composer");
     let reset = rect(&rt, "chat-reset");
-    let shot = capture(&mut rt, "book");
-    let (paper, _) = Theme::Day.colors();
     let gaps = [
         // Above the composer (shorter than the pills' column), clear of its shadow.
         (cx + composer[2] / 2.0, cy + 2.0),
