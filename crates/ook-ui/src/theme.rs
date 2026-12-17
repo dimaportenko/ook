@@ -96,9 +96,6 @@ pub(crate) struct Glass {
     /// can't take its text's contrast (#318 §2: "an opaque backing where variable art could
     /// defeat contrast").
     pub(crate) modal: GlassLook,
-    /// [`Glass::clear`]'s tint composited over the paper, opaque ([`Backdrop::Streaming`]): it
-    /// looks as the clear glass does over paper, and hides what's under it.
-    pub(crate) covering: GlassLook,
     pub(crate) solid_surface: GlassLook,
     pub(crate) solid_control: GlassLook,
 }
@@ -187,10 +184,6 @@ impl Roles {
             fill: Color { a: 0.84, ..rgb(paper) },
             ..clear
         };
-        let covering = GlassLook {
-            fill: mix(paper, [tint[0], tint[1], tint[2]], tint[3] as f32 / 255.0),
-            ..clear
-        };
         // The opaque looks' stronger edge: 30 % ink, past a separator's 13 %.
         let edge = mix(paper, ink, 0.30);
         let solid = |fill: Color| GlassLook {
@@ -230,7 +223,6 @@ impl Roles {
             glass: Glass {
                 clear,
                 modal,
-                covering,
                 solid_surface: solid(rgb(paper)),
                 solid_control: solid(mix(paper, ink, 0.08)),
             },
@@ -255,11 +247,6 @@ pub(crate) enum Backdrop {
     /// Over uniform paper or other glass: the same tint, rim and shadows, flat. No blur runs, so
     /// none is in a page-turn or a streaming frame.
     Uniform,
-    /// Over content that changes in every frame drawn (a chat reply streaming in, which the reader
-    /// may have scrolled under the composer): no blur, so none runs in a streaming frame (decision
-    /// 5 on #318), and the tint composited over the paper, opaque ([`Glass::covering`]), so the
-    /// words under it never show through sharp. Over paper it looks as [`Backdrop::Uniform`] does.
-    Streaming,
 }
 
 /// Whether glass is a modal (a dialog), a popover (the ToC, Aa, a listbox) or a control: under
@@ -293,7 +280,6 @@ pub(crate) fn glass(el: El, theme: Theme, layer: Layer, backdrop: Backdrop, redu
     let g = &roles(theme).glass;
     let look = match (reduced, layer) {
         (false, Layer::Modal) => &g.modal,
-        (false, Layer::Popover | Layer::Control) if backdrop == Backdrop::Streaming => &g.covering,
         (false, Layer::Popover | Layer::Control) => &g.clear,
         (true, Layer::Modal | Layer::Popover) => &g.solid_surface,
         (true, Layer::Control) => &g.solid_control,

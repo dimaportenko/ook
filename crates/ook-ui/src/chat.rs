@@ -163,9 +163,6 @@ const REPLY_PAD: (f32, f32) = (8.0, 2.0);
 /// The composer (#318 §8): its corners, and its padding, vertical then horizontal.
 const COMPOSER_RADIUS: f32 = 20.0;
 const COMPOSER_PAD: (f32, f32) = (15.0, 17.0);
-/// How far above the composer's row's bottom the messages end: its round ends' radius (the
-/// pills', the larger), so a message scrolled under the row never peeks out below a corner.
-const UNDER_ROUNDS: f32 = 22.0;
 /// The composer's height in lines: it starts at the first, grows with the draft to the second,
 /// then scrolls (ook-reader's 6-row textarea; #318 §8: "about six lines").
 const COMPOSER_ROWS: (usize, usize) = (2, 6);
@@ -973,8 +970,10 @@ pub(crate) fn ask_ai_button(s: &State) -> El {
 /// **Its look (#318 §8, #325).** Opaque paper, its exposed leading corners rounded [`CORNER`]
 /// (square when it fills the width), with a rim and a long soft drop over the scrim. Top to
 /// bottom, [`GROUP_GAP`] apart inside [`pads`]: the header (the title, the model picker, Close),
-/// then the messages, which run on under the composer's row: it floats over their end, so a reply
-/// scrolled up passes under its glass. That glass is the only blur in the panel ([`controls`]).
+/// the messages, and the composer's row below them, all on the paper (the user's choice on #344:
+/// the row sits below the list, as in the prototype). Its controls are glass's flat composite:
+/// nothing changes under them, so the chat's one real blur is the picker's listbox, over the
+/// messages (decision 5 on #318, amended for the chat).
 pub(crate) fn panel(s: &State, cx: &mut Cx<State>, layer: &mut Vec<El>) {
     if !s.chat.open {
         return;
@@ -992,7 +991,6 @@ pub(crate) fn panel(s: &State, cx: &mut Cx<State>, layer: &mut Vec<El>) {
     let short = window_height - keyboard <= SHORT;
     let chat = &s.chat;
     let busy = busy(chat);
-    let backdrop = controls(busy);
     let pad = pads(narrow);
 
     // The picker's listbox, over the panel: pushed after it.
@@ -1029,15 +1027,7 @@ pub(crate) fn panel(s: &State, cx: &mut Cx<State>, layer: &mut Vec<El>) {
         composer: composer_kit,
         ..
     } = look(chat, theme, s.kit());
-    // Room under the last message for the composer's row, which floats over the list's end, and
-    // the gap between them: at the end, nothing is under the composer. Re-read only when the row's
-    // height changes (a line more or less), never in a streaming frame.
-    let compose_height = cx.layout_with(COMPOSE, |rect| rect[3].round() as i32).unwrap_or(0);
-    let mut messages = col()
-        .key("chat-messages")
-        .w_full()
-        .gap(MESSAGE_GAP)
-        .pb((compose_height as f32 + GROUP_GAP - UNDER_ROUNDS).max(0.0));
+    let mut messages = col().key("chat-messages").w_full().gap(MESSAGE_GAP);
     let status = chat.conversation.status();
     if chat.conversation.messages().is_empty() && matches!(status, Status::Idle) {
         messages = messages.child(note("chat-empty", "No messages yet.", theme));
@@ -1094,9 +1084,9 @@ pub(crate) fn panel(s: &State, cx: &mut Cx<State>, layer: &mut Vec<El>) {
         // click in a reply (#282's review). Here they scroll the list or do nothing.
         .focusable(true)
         .keyboard_focus_only()
-        // The whole body, under the composer's row too, but for the row's round bottom ends:
-        // nothing shows below its controls.
-        .pin(Some(0.0), Some(0.0), Some(0.0), Some(UNDER_ROUNDS))
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
         .scroll(rune::ScrollSpec::stick_bottom())
         .child(messages);
 
@@ -1124,14 +1114,14 @@ pub(crate) fn panel(s: &State, cx: &mut Cx<State>, layer: &mut Vec<El>) {
         // The study's `textarea:focus` outline, as every ring (#318 §3): on a click too, as a
         // field's is.
         .focus_within_ring(FOCUS_RING.width, FOCUS_RING.offset, r.focus);
-    let composer = glass(composer, theme, Layer::Control, backdrop, reduced)
+    let composer = glass(composer, theme, Layer::Control, Backdrop::Uniform, reduced)
         .grow(1.0)
         .min_w(0.0);
     let send_or_stop = if busy {
-        neutral_pill("chat-stop", "Stop", narrow, false, theme, backdrop, reduced).on_press(stop)
+        neutral_pill("chat-stop", "Stop", narrow, false, theme, reduced).on_press(stop)
     } else {
         // The primary action: ink with paper lettering (#318 §3). Off, it's muted halfway to the
-        // paper, still opaque: it floats over the messages, which mustn't show through it.
+        // paper (#318 §3: "mute toward 50 %"), as an opaque fill.
         let blank = chat.draft.text.trim().is_empty();
         let fill = if blank { muted(r.ink, r.paper) } else { r.ink };
         let look = crate::library::pill(narrow, r.focus)
@@ -1150,22 +1140,15 @@ pub(crate) fn panel(s: &State, cx: &mut Cx<State>, layer: &mut Vec<El>) {
         narrow,
         busy || chat.conversation.messages().is_empty(),
         theme,
-        backdrop,
         reduced,
     )
     .on_press(reset);
-    let compose = row()
-        .key(COMPOSE)
-        .pin(Some(0.0), None, Some(0.0), Some(0.0))
-        .gap(8.0)
-        .items_end()
-        .child(composer)
-        .child(
-            col()
-                .gap(8.0)
-                .child(reset_button.build().key("chat-reset"))
-                .child(send_or_stop.build().key(if busy { "chat-stop" } else { "chat-send" })),
-        );
+    let compose = row().key(COMPOSE).w_full().gap(8.0).items_end().child(composer).child(
+        col()
+            .gap(8.0)
+            .child(reset_button.build().key("chat-reset"))
+            .child(send_or_stop.build().key(if busy { "chat-stop" } else { "chat-send" })),
+    );
     let compose = if narrow {
         // Not the panel's swipe: a sideways finger here (moving the caret, or a sloppy swipe)
         // never closes the chat and drops the draft (#282's review; ook-reader's drawer stopped
@@ -1177,15 +1160,6 @@ pub(crate) fn panel(s: &State, cx: &mut Cx<State>, layer: &mut Vec<El>) {
     } else {
         compose
     };
-    // The messages, and the composer's row over their end.
-    let body = el()
-        .key("chat-body")
-        .role("none")
-        .w_full()
-        .grow(1.0)
-        .min_h(0.0)
-        .child(list)
-        .child(compose);
 
     let panel = col()
         .key("chat-panel")
@@ -1230,7 +1204,7 @@ pub(crate) fn panel(s: &State, cx: &mut Cx<State>, layer: &mut Vec<El>) {
     // The conversation only once the store has said the model's provider has a key; the note in
     // its place without one; neither until it answers, so a wrong note never shows (#269).
     let mut panel = match (key_status(chat), key_note(chat)) {
-        (Some(KeyStatus::Set), _) => panel.child(body),
+        (Some(KeyStatus::Set), _) => panel.child(list).child(compose),
         (_, Some(words)) => panel.child(
             text(words)
                 .key("chat-key-note")
@@ -1290,13 +1264,6 @@ fn pads(narrow: bool) -> Pads {
     }
 }
 
-/// The composer's row's glass (decision 5 on #318): a real blur of the messages scrolled under it,
-/// except while a reply streams, when it's the tint over the paper, opaque, and blurs nothing, so
-/// no streaming frame runs a blur, and the reply's words never show through.
-fn controls(busy: bool) -> Backdrop {
-    if busy { Backdrop::Streaming } else { Backdrop::Changing }
-}
-
 /// The words on a pill: 15 pt medium, 14 on a narrow window (#318 §3), out of the a11y tree (the
 /// button carries the name).
 fn pill_label(key: &'static str, words: &'static str, narrow: bool, color: Color) -> El {
@@ -1307,20 +1274,18 @@ fn pill_label(key: &'static str, words: &'static str, narrow: bool, color: Color
         .a11y_hidden()
 }
 
-/// Reset and Stop: a neutral pill of glass over the messages (`backdrop`, [`controls`]), with the
-/// hover and press washes; a `disabled` one keeps its place, its words muted to half (#318 §3).
+/// Reset and Stop: a neutral pill of glass's flat composite (it sits on the paper), with the hover
+/// and press washes; a `disabled` one keeps its place, its words muted to half (#318 §3).
 fn neutral_pill(
     key: &'static str,
     words: &'static str,
     narrow: bool,
     disabled: bool,
     theme: Theme,
-    backdrop: Backdrop,
     reduced: bool,
 ) -> rune_kit::headless::Button {
     let r = roles(theme);
-    // Off, only its words are muted: the glass stays as it is, so what it covers doesn't show
-    // through it.
+    // Off, only its words are muted: the glass keeps its edge.
     let ink = if disabled {
         Color { a: DISABLED, ..r.ink }
     } else {
@@ -1336,7 +1301,7 @@ fn neutral_pill(
         narrow,
         ink,
     ));
-    let look = crate::library::washed(glass(look, theme, Layer::Control, backdrop, reduced), theme);
+    let look = crate::library::washed(glass(look, theme, Layer::Control, Backdrop::Uniform, reduced), theme);
     rune_kit::headless::Button::new(look).label(words).disabled(disabled)
 }
 

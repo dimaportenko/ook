@@ -1,7 +1,8 @@
 //! The chat panel restyled (#325, spec #318 §8): its geometry and padding (the study's `#chat`),
-//! the messages' and the composer's shapes, and its glass, a real blur of the messages scrolled
-//! under the composer's row that never runs, or shows anything through, while a reply streams.
-//! What's asserted is drawn: the laid-out boxes, the pixels, and Rune's presented blur.
+//! the messages' and the composer's shapes, and its glass: the composer's row sits below the
+//! messages on the paper (the user's choice on #344), so its controls are glass's flat composite,
+//! and the chat's one real blur is the picker's listbox. What's asserted is drawn: the laid-out
+//! boxes, the pixels, and Rune's presented blur.
 
 use ook_core::Theme;
 use ook_ui::testing::{self, settle};
@@ -99,6 +100,9 @@ fn the_panel_takes_the_study_s_geometry() {
         "no drop beside the panel: {beside:?} against {away:?}"
     );
 
+    // The pills' words: 15 pt here, 14 on the phone (below), so Reset is 14/15 as wide there.
+    let wide_reset = info(&rt, "chat-reset-label").text_size.expect("Reset's words")[0];
+
     // Full width below 720 (the study's `max-width: 719px`), 672 from it.
     for (window, width) in [(719.0, 719.0), (720.0, 672.0)] {
         rt.set_viewport((window, 600.0), 2.0);
@@ -132,6 +136,12 @@ fn the_panel_takes_the_study_s_geometry() {
     close_to(hy, 59.0 + 14.0, "the phone's top padding");
     close_to(ly - (hy + hh), 16.0, "the phone's header to messages");
     close_to(PHONE.1 - 34.0 - (cy + ch), 18.0, "the phone's bottom padding");
+    let narrow_reset = info(&rt, "chat-reset-label").text_size.expect("Reset's words")[0];
+    let ratio = narrow_reset / wide_reset;
+    assert!(
+        (ratio - 14.0 / 15.0).abs() < 0.02,
+        "Reset's words narrow / wide: {ratio}, not 14/15"
+    );
     let shot = capture(&mut rt, "book");
     let (paper, _) = Theme::Day.colors();
     assert!(
@@ -184,6 +194,17 @@ fn the_header_is_the_title_the_shared_picker_and_close() {
         .expect("the provider's name");
     let label = info_in(&rt, "chat-model-content", "option-label-gpt-6-luna");
     close_to(group.rect[0], label.rect[0], "the provider's name on the options' text");
+    // A group's name sits 8 below the row before it (and the rows' 2 pt gap).
+    let gemini = rt
+        .elements()
+        .into_iter()
+        .find(|e| e.text.as_deref() == Some("Gemini"))
+        .expect("Gemini's name");
+    close_to(
+        gemini.rect[1] - (option[1] + option[3]),
+        10.0,
+        "the gap above a group's name",
+    );
 }
 
 /// The messages (#318 §8, the study's `#messages`): the reader's on the 10 % accent wash, its
@@ -230,8 +251,19 @@ fn messages_take_the_study_s_spacing() {
         "the reply isn't on the paper"
     );
 
-    // A reply longer than the list, at its end: 16 between it and the composer's row, which
-    // floats over the list. Scrolled up, the list shows under the row but not below its ends.
+    // Below the list, on the paper (the prototype's column): the list ends 16 above the
+    // composer's row.
+    let list = rect(&rt, "chat-list");
+    let compose = rect(&rt, "chat-compose");
+    close_to(
+        compose[1] - (list[1] + list[3]),
+        16.0,
+        "the list's end to the composer's row",
+    );
+
+    // A reply longer than the list: following the end puts its last line at the list's bottom.
+    // Scrolled up, no message reaches into the row's band: its gaps (above the composer, between
+    // the composer and the pills, beside Reset's round end) are paper.
     let script = long_reply(400);
     let mut rt = mac_with(keyed(), [script.clone()]);
     open_chat(&mut rt);
@@ -240,27 +272,35 @@ fn messages_take_the_study_s_spacing() {
     testing::take_reply(&mut rt, &script);
     blur(&mut rt);
     let reply = rect(&rt, "chat-message-1");
-    let compose = rect(&rt, "chat-compose");
     let list = rect(&rt, "chat-list");
-    close_to(
-        compose[1] - (reply[1] + reply[3]),
-        16.0,
-        "the end of the reply to the composer",
-    );
-    assert!(
-        list[1] + list[3] > compose[1] + 24.0,
-        "the list ends above the composer's row"
-    );
-    close_to(
-        compose[1] + compose[3] - (list[1] + list[3]),
-        22.0,
-        "the list's end above the row's",
-    );
+    close_to(list[1] + list[3], reply[1] + reply[3], "the end followed");
+    let (x, y) = centre_of(&rt, "chat-list");
+    rt.wheel_event(WheelEvent::new(0.0, 150.0).at(x, y));
+    run_out(&mut rt);
+    let [cx, cy, cw, ch] = rect(&rt, "chat-compose");
+    let composer = rect(&rt, "chat-composer");
+    let reset = rect(&rt, "chat-reset");
+    let shot = capture(&mut rt, "book");
+    let (paper, _) = Theme::Day.colors();
+    let gaps = [
+        // Above the composer (shorter than the pills' column), clear of its shadow.
+        (cx + composer[2] / 2.0, cy + 2.0),
+        (composer[0] + composer[2] + 4.0, cy + ch / 2.0),
+        (cx + cw - 1.0, reset[1] + 1.0),
+    ];
+    for at in gaps {
+        assert!(at.1 >= cy && at.1 < cy + ch, "{at:?} is outside the row's band");
+        let p = pixel(&shot, 2.0, at);
+        assert!(
+            near(p, paper, 2),
+            "a message shows in the composer's row at {at:?}: {p:?}"
+        );
+    }
 }
 
 /// The composer (#318 §8): glass with corners 20, its text 15 × 17 in, the accent's ring 3 pt out
-/// while it has the focus, growing to six lines and no further. In a short window (the keyboard's
-/// room off it, 480 pt or less) it's 10 × 14 in and grows to three.
+/// while it has the focus, growing to six lines and no further. In a short window (480 pt or less
+/// once the keyboard's room is off it) it's 10 × 14 in and grows to three.
 #[test]
 fn the_composer_takes_the_study_s_shape() {
     let script = plain();
@@ -297,6 +337,19 @@ fn the_composer_takes_the_study_s_shape() {
     let height = |rt: &Rt| rect(rt, "chat-composer")[3];
     let line = 16.0 * 1.4;
     let empty = height(&rt);
+
+    // Short only once the keyboard is up: 600 tall, 380 left above a 220 pt keyboard.
+    rt.set_keyboard_inset(220.0);
+    run_out(&mut rt);
+    let composer = info(&rt, "chat-composer");
+    let input = info_in(&rt, "chat-composer", "input");
+    close_to(
+        input.rect[1] - composer.rect[1],
+        10.0,
+        "the composer above a keyboard, from the top",
+    );
+    rt.set_keyboard_inset(0.0);
+    run_out(&mut rt);
 
     // A short window: a wide Mac window 460 pt tall.
     rt.set_viewport((800.0, 460.0), 2.0);
@@ -396,11 +449,12 @@ fn send_is_ink_and_off_controls_stay_opaque() {
     assert!(near(on, ink, 3), "Send is {on:?}, not the ink");
 }
 
-/// The composer's row's glass (decision 5 on #318): a real blur of a reply the reader scrolled up
-/// under it, once it settled; while a reply streams, none, anywhere (no blur runs in a streaming
-/// frame), and its glass is opaque: the words under it don't show, sharp or blurred.
+/// The composer's row's glass is the flat composite (decision 5 on #318, amended for the chat on
+/// #344): the tint, rim and shadows over the paper, no blur, at rest and while a reply streams;
+/// nothing in the panel blurs but the picker's listbox, which is off meanwhile, and looks it
+/// (#318 §3: muted to half).
 #[test]
-fn the_composer_s_glass_blurs_a_settled_reply_but_never_a_streaming_one() {
+fn the_composer_s_row_is_flat_glass_and_only_the_listbox_blurs() {
     let script = long_reply(500);
     let mut rt = mac_with(keyed(), [script.clone()]);
     open_chat(&mut rt);
@@ -408,84 +462,54 @@ fn the_composer_s_glass_blurs_a_settled_reply_but_never_a_streaming_one() {
     script.release(400);
     testing::take_reply(&mut rt, &script);
     blur(&mut rt);
-    let (x, y) = centre_of(&rt, "chat-list");
-    rt.wheel_event(WheelEvent::new(0.0, 150.0).at(x, y));
-    run_out(&mut rt);
-
-    let composer = rect(&rt, "chat-composer");
-    let reply = rect(&rt, "chat-reply");
+    let blurred = |rt: &Rt| -> Vec<String> {
+        rt.elements()
+            .into_iter()
+            .filter(|e| e.backdrop_blur > 0.0)
+            .map(|e| e.path)
+            .collect()
+    };
     assert!(
-        reply[1] < composer[1] && reply[1] + reply[3] > composer[1] + composer[3],
-        "the streaming reply isn't under the composer: {reply:?}, {composer:?}"
+        blurred(&rt).is_empty(),
+        "a blur while the reply streams: {:?}",
+        blurred(&rt)
     );
-    let blurred: Vec<_> = rt
-        .elements()
-        .into_iter()
-        .filter(|e| e.backdrop_blur > 0.0)
-        .map(|e| e.path)
-        .collect();
-    assert!(blurred.is_empty(), "a blur while the reply streams: {blurred:?}");
-    assert_eq!(
-        info(&rt, "chat-composer").fill.a,
-        1.0,
-        "the composer's see-through while streaming"
-    );
-    // The picker's off meanwhile, and looks it (#318 §3: muted to half).
     assert_eq!(
         info(&rt, "chat-model-trigger").opacity,
         0.5,
         "the picker isn't muted while off"
     );
-    let streaming = spread(&mut rt, composer);
-    assert!(
-        streaming <= 1,
-        "the streaming reply shows through the composer: {streaming}"
-    );
 
     script.release_all();
     testing::take_reply(&mut rt, &script);
     run_out(&mut rt);
-    let composer = rect(&rt, "chat-composer");
-    let reply = rect(&rt, "chat-message-1");
-    assert!(
-        reply[1] < composer[1] && reply[1] + reply[3] > composer[1] + composer[3],
-        "the reply isn't under the composer once it settled"
-    );
     assert_eq!(info(&rt, "chat-model-trigger").opacity, 1.0, "the picker's still muted");
-    let glass = info(&rt, "chat-composer");
-    assert_eq!(glass.backdrop_blur, 20.0, "the composer doesn't blur the settled reply");
-    assert!(glass.fill.a < 1.0, "the composer's glass is opaque at rest");
-    let settled = spread(&mut rt, composer);
+    assert!(blurred(&rt).is_empty(), "a blur at rest: {:?}", blurred(&rt));
+    // The tint over the paper, drawn (Day: white at 61 %), past the composer's corner and clear
+    // of its placeholder.
+    let [x, y, w, h] = rect(&rt, "chat-composer");
     assert!(
-        settled > 3,
-        "nothing of the reply shows in the composer's glass: {settled}"
+        info(&rt, "chat-composer").fill.a < 1.0,
+        "the composer's glass is opaque"
     );
+    let shot = capture(&mut rt, "book");
+    let (paper, _) = Theme::Day.colors();
+    let glass = pixel(&shot, 2.0, (x + w - 30.0, y + h / 2.0));
+    let tint = mix(paper, [0xff; 3], 0x9c as f32 / 255.0);
+    assert!(
+        near(glass, tint, 2),
+        "the composer is {glass:?}, not the tint over the paper {tint:?}"
+    );
+
+    let at = centre_of(&rt, "chat-model-trigger");
+    click(&mut rt, at);
+    run_out(&mut rt);
+    let listbox = info(&rt, "chat-model-content");
+    assert_eq!(blurred(&rt), [listbox.path], "the picker's listbox is the one blur");
 }
 
-/// How much the colour varies across the composer's empty right-hand part (clear of its
-/// placeholder, its rim and its corners): the largest difference of any channel, as drawn.
-fn spread(rt: &mut Rt, [x, y, w, h]: [f32; 4]) -> u8 {
-    let shot = capture(rt, "chat-body");
-    let [bx, by, _, _] = rect(rt, "chat-body");
-    let (mut lo, mut hi) = ([255u8; 3], [0u8; 3]);
-    let mut py = y + 10.0;
-    while py < y + h - 10.0 {
-        let mut px = x + w * 0.6;
-        while px < x + w - 24.0 {
-            let p = pixel(&shot, 2.0, (px - bx, py - by));
-            for c in 0..3 {
-                lo[c] = lo[c].min(p[c]);
-                hi[c] = hi[c].max(p[c]);
-            }
-            px += 1.0;
-        }
-        py += 1.0;
-    }
-    (0..3).map(|c| hi[c] - lo[c]).max().unwrap_or(0)
-}
-
-/// Reduce Transparency turned on with the chat open (#318 §2): the composer's glass is opaque and
-/// blurs nothing, Close's too, and nothing moves or loses the focus; turned off, it blurs again.
+/// Reduce Transparency turned on with the chat open (#318 §2): the composer's glass is opaque,
+/// Close's too, and nothing moves or loses the focus; turned off, it's glass again.
 #[test]
 fn reduce_transparency_with_the_chat_open() {
     let mut rt = settled_mac(Theme::Sepia);
@@ -503,15 +527,13 @@ fn reduce_transparency_with_the_chat_open() {
     let bounds = keys.map(|k| rect(&rt, k));
     let focus = rt.presented_focus_key().map(str::to_owned);
     let close = |rt: &Rt| info(rt, "chat-close");
-    assert_eq!(info(&rt, "chat-composer").backdrop_blur, 20.0);
+    assert!(info(&rt, "chat-composer").fill.a < 1.0);
     assert!(close(&rt).fill.a < 1.0);
 
     rt.set_system_reduced_transparency(true);
     settle(&mut rt);
     run_out(&mut rt);
-    let solid = info(&rt, "chat-composer");
-    assert_eq!(solid.backdrop_blur, 0.0, "the composer still blurs");
-    assert_eq!(solid.fill.a, 1.0, "the composer isn't opaque");
+    assert_eq!(info(&rt, "chat-composer").fill.a, 1.0, "the composer isn't opaque");
     assert_eq!(close(&rt).fill.a, 1.0, "Close isn't opaque");
     assert_eq!(keys.map(|k| rect(&rt, k)), bounds, "the bounds moved");
     assert_eq!(rt.presented_focus_key().map(str::to_owned), focus, "the focus moved");
@@ -519,40 +541,5 @@ fn reduce_transparency_with_the_chat_open() {
     rt.set_system_reduced_transparency(false);
     settle(&mut rt);
     run_out(&mut rt);
-    assert_eq!(
-        info(&rt, "chat-composer").backdrop_blur,
-        20.0,
-        "the blur didn't come back"
-    );
-}
-
-/// The composer's glass blurs the messages on every frame it's drawn, from the press on Ask AI:
-/// nothing that holds it is below full opacity, fading or not (#333: Rune's Backdrop Root would
-/// make it sample only that layer, its thin fill over sharp text).
-#[test]
-fn nothing_holding_the_composer_s_glass_fades() {
-    let mut rt = mac_with(keyed(), []);
-    let (x, y) = centre_of(&rt, "chrome-ask-ai");
-    rt.pointer_move(x, y);
-    rt.pointer_down(x, y);
-    rt.pointer_up(x, y);
-    settle(&mut rt);
-    let mut drawn = 0;
-    for frame in 0..60 {
-        rt.frame(1.0 / 60.0);
-        let elements = rt.elements();
-        let Some(glass) = elements.iter().find(|e| e.key.as_deref() == Some("chat-composer")) else {
-            continue;
-        };
-        drawn += 1;
-        assert_eq!(glass.backdrop_blur, 20.0, "frame {frame}: no blur");
-        let faded: Vec<_> = elements
-            .iter()
-            .filter(|e| e.path != glass.path && glass.path.starts_with(&format!("{}/", e.path)))
-            .filter(|e| e.opacity < 1.0)
-            .map(|e| (e.path.clone(), e.opacity))
-            .collect();
-        assert!(faded.is_empty(), "frame {frame}: an ancestor fades: {faded:?}");
-    }
-    assert!(drawn > 0, "the composer never showed");
+    assert!(info(&rt, "chat-composer").fill.a < 1.0, "the glass didn't come back");
 }
