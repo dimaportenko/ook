@@ -47,8 +47,20 @@ static TEXT_STYLE: Icon = Icon {
 pub(crate) const PANEL_WIDTH: f32 = 300.0;
 /// How far the panel sits below its button (the ToC's gap).
 const PANEL_GAP: f32 = 8.0;
-/// The panel's padding, round its rows.
-const PANEL_PAD: f32 = 16.0;
+/// The panel's padding, round its rows (#339): the study's `dialog` padding, 24, and 18 in a
+/// narrower window (`max-width: 700px`, which includes 700), so the controls sit that far in from the glass's rim.
+const PANEL_PAD: f32 = 24.0;
+const PANEL_PAD_COMPACT: f32 = 18.0;
+const PANEL_COMPACT: f32 = 700.0;
+
+/// [`PANEL_PAD`] in a window `window_width` wide.
+fn panel_pad(window_width: f32) -> f32 {
+    if window_width <= PANEL_COMPACT {
+        PANEL_PAD_COMPACT
+    } else {
+        PANEL_PAD
+    }
+}
 
 /// Closes the panel, and its listboxes with it, saving a book template edit that waits first (the
 /// editor goes with the panel, and Rune calls no blur for a field removed while focused). No
@@ -68,7 +80,7 @@ pub(crate) fn close(s: &mut State, tx: &mut Tx) {
 /// `max_height` (the page's height less a gap above and below). The pickers' listboxes go into
 /// `layer` after the panel, so they're over it. Under Reduce Transparency (`reduced`) the panel
 /// and its listboxes are opaque.
-pub(crate) fn settings_el(s: &State, max_height: f32, reduced: bool, layer: &mut Vec<El>) -> El {
+pub(crate) fn settings_el(s: &State, max_height: f32, window_width: f32, reduced: bool, layer: &mut Vec<El>) -> El {
     let trigger = crate::chrome_button(s, &TEXT_STYLE, "Reading settings")
         .on_press(|s: &mut State, tx: &mut Tx| {
             let open = !s.panel_open;
@@ -93,6 +105,7 @@ pub(crate) fn settings_el(s: &State, max_height: f32, reduced: bool, layer: &mut
             close(s, tx);
         });
     let mut listbox = Vec::new();
+    let pad = panel_pad(window_width);
     if s.panel_open {
         panel = panel.child(
             popover_glass(
@@ -104,11 +117,12 @@ pub(crate) fn settings_el(s: &State, max_height: f32, reduced: bool, layer: &mut
                     .max_h(max_height)
                     .min_h(0.0)
                     .shrink()
-                    .padding(PANEL_PAD),
+                    .padding(pad),
                 s.theme(),
                 reduced,
             )
-            .child(rows(s, max_height - 2.0 * PANEL_PAD, reduced, &mut listbox)),
+            // As the ToC's: the glass column's `shrink` takes the padding off the list's height.
+            .child(rows(s, max_height, reduced, &mut listbox)),
         );
     }
     let panel = panel.build(s.kit(), layer);
@@ -281,9 +295,13 @@ fn picker(
         .trigger(capsule)
 }
 
+/// A listbox's padding round its rows (#339): the current option's tint sits this far from the
+/// glass's rim. A row's text inset is 10 (it was 14 under a 4 pt padding), so the options' text
+/// stays on the picker's own (18 in).
+const LISTBOX_PAD: f32 = 8.0;
 /// The listbox's tallest before it scrolls: five 44 pt rows (both lists, whole), their gaps and
 /// its padding.
-const LISTBOX_MAX: f32 = 5.0 * CAPSULE + 4.0 * 2.0 + 8.0;
+const LISTBOX_MAX: f32 = 5.0 * CAPSULE + 4.0 * 2.0 + 2.0 * LISTBOX_PAD;
 
 /// Builds a picker, and while it's open its listbox into `layer`: glass over the panel or the
 /// screen under it (a real blur, decision 5 on #318), its capsule's width, rows of 44 pt, the
@@ -318,12 +336,12 @@ fn with_listbox(s: &State, select: headless::Select, width: ControlWidth, reduce
     let (ink, accent_ink, current, focus) = (r.ink, r.accent_ink, r.current, r.focus);
     select
         .surface(surface)
-        .rows_container(col().key("rows").padding(4.0).gap(2.0).items_stretch())
+        .rows_container(col().key("rows").padding(LISTBOX_PAD).gap(2.0).items_stretch())
         .render_option(move |opt| {
             let item = row()
                 .h(CAPSULE)
-                .pl(14.0)
-                .pr(10.0)
+                .pl(10.0)
+                .pr(6.0)
                 .gap(8.0)
                 .items_center()
                 .radius(18.0)
@@ -333,6 +351,7 @@ fn with_listbox(s: &State, select: headless::Select, width: ControlWidth, reduce
                 .focus_ring(FOCUS_RING.width, -FOCUS_RING.width, focus)
                 .child(
                     text(opt.label.to_owned())
+                        .key(format!("option-label-{}", opt.label))
                         .a11y_hidden()
                         .font(TextStyle::new(15.0, if opt.selected { 600.0 } else { 400.0 }))
                         .color(if opt.selected { accent_ink } else { ink })

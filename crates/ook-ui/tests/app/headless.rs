@@ -14,12 +14,15 @@ fn runtime(services: Services) -> Runtime<ook_ui::State> {
 /// The macOS titlebar band the headless runtime reports (Rune's default window has traffic
 /// lights): the chrome starts below it.
 const BAND: f32 = 28.0;
-/// The chrome's height: the page starts below it (#198).
-const CHROME: f32 = 44.0;
+/// The chrome's height: the page starts below it (#198). A 44 pt button in 6 pt of rim and padding
+/// either side (#339), in every window.
+fn chrome(_height: f32) -> f32 {
+    56.0
+}
 
 /// The page's size in a macOS window of `size`: the window less the band and the chrome.
 fn page_size((w, h): (f32, f32)) -> (f32, f32) {
-    (w, h - BAND - CHROME)
+    (w, h - BAND - chrome(h))
 }
 
 fn first_page_text(rt: &Runtime<ook_ui::State>) -> &str {
@@ -44,7 +47,7 @@ fn opens_on_its_cover() {
     let ([_, _, w, h], _) = rt.presented("page-0").expect("the first page is on screen");
     assert_eq!((w, h), page_size((800.0, 600.0)));
     let first = book.spot().expect("a page landed");
-    assert_eq!(book.pixels(first).expect("page 1 is drawn").size(), (1600, 1056));
+    assert_eq!(book.pixels(first).expect("page 1 is drawn").size(), (1600, 1032));
 }
 
 #[test]
@@ -391,7 +394,7 @@ fn mounted_pages_span_the_boundary() {
     // The next chapter's first pages are drawn before any turn reaches them, one page to the
     // right of the current one.
     for page in [0, 1] {
-        assert_eq!(book.pixels(spot(3, page)).map(|p| p.size()), Some((1600, 1056)));
+        assert_eq!(book.pixels(spot(3, page)).map(|p| p.size()), Some((1600, 1032)));
     }
     assert_eq!(rt.presented("page-3-0").map(|(r, _)| r[0]), Some(800.0));
 }
@@ -1038,7 +1041,7 @@ fn safe_rect((w, h): (f32, f32), [top, right, bottom, left]: [f32; 4]) -> [f32; 
 /// safe area below the chrome (#198).
 fn page_rect(size: (f32, f32), insets: [f32; 4]) -> [f32; 4] {
     let [x, y, w, h] = safe_rect(size, insets);
-    [x, y + CHROME, w, h - CHROME]
+    [x, y + chrome(size.1), w, h - chrome(size.1)]
 }
 
 /// The app on an iPhone in portrait at its scale of 3, with no safe-area insets yet, not
@@ -1122,7 +1125,7 @@ fn safe_area_insets_the_page() {
     let page = &book.pages()[0];
     assert_eq!(
         [page.width, page.height],
-        [390.0, 751.0 - CHROME],
+        [390.0, 751.0 - chrome(PORTRAIT.1)],
         "laid out at the view minus the insets and the chrome"
     );
     assert_eq!(
@@ -1421,7 +1424,7 @@ fn first_trailing_button(rt: &Runtime<ook_ui::State>) -> f32 {
     rt.elements()
         .into_iter()
         .filter_map(|e| e.key)
-        .filter(|k| k.starts_with("chrome-") && k != "chrome-close")
+        .filter(|k| k.starts_with("chrome-") && k != "chrome-close" && k != "chrome-group")
         .filter_map(|k| rt.presented(&k).map(|(r, _)| r[0]))
         .fold(f32::MAX, f32::min)
 }
@@ -1429,21 +1432,20 @@ fn first_trailing_button(rt: &Runtime<ook_ui::State>) -> f32 {
 /// The chrome's label (#283, #287, #318 §5) between Close and the trailing buttons, in a group
 /// 94 % of the band wide (capped at 1050) and centred on it. A label that fits is centred on the
 /// bar exactly (the page's centre line, not between the buttons: Close alone leads, Aa, ToC and
-/// Ask AI trail). One that doesn't fills the room between the buttons, and only then is cut
-/// short; Ask AI gives up its words for its glyph (still named "Ask AI") before the label gets
-/// less than 120 pt. So on the narrowest iPhone (320 pt) and a narrow Mac window the long "II. THE
-/// RED-HEADED LEAGUE" shows more than the ~72 pt #287 found, and never runs under a button. A
-/// dev build's stamp doesn't move it.
+/// Ask AI trail, all four 44 pt round buttons, #339). One that doesn't fills the room between the
+/// buttons, and only then is cut short. So on the narrowest iPhone (320 pt) and a narrow Mac
+/// window the long "II. THE RED-HEADED LEAGUE" shows more than the ~72 pt #287 found, and never
+/// runs under a button. A dev build's stamp doesn't move it.
 #[test]
 fn chapter_label_is_centred_when_it_fits_and_gets_the_room_when_it_doesnt() {
-    // (name, size, titlebar, whether the label fits centred, whether Ask AI is only its glyph)
+    // (name, size, titlebar, whether the label fits centred)
     let sizes = [
-        ("wide Mac window", (1280.0, 800.0), 28.0, true, false),
-        ("iPad", (834.0, 1194.0), 0.0, true, false),
-        ("Mac window", (800.0, 600.0), 28.0, true, false),
-        ("iPhone", PORTRAIT, 0.0, false, false),
-        ("narrowest iPhone", (320.0, 568.0), 0.0, false, true),
-        ("narrow Mac window", (360.0, 500.0), 28.0, false, true),
+        ("wide Mac window", (1280.0, 800.0), 28.0, true),
+        ("iPad", (834.0, 1194.0), 0.0, true),
+        ("Mac window", (800.0, 600.0), 28.0, true),
+        ("iPhone", PORTRAIT, 0.0, false),
+        ("narrowest iPhone", (320.0, 568.0), 0.0, false),
+        ("narrow Mac window", (360.0, 500.0), 28.0, false),
     ];
     let open = |size, titlebar, stamp| {
         let mut rt = testing::headless(
@@ -1460,19 +1462,23 @@ fn chapter_label_is_centred_when_it_fits_and_gets_the_room_when_it_doesnt() {
         settle(&mut rt);
         rt
     };
-    for (name, size, titlebar, centred, collapsed) in sizes {
+    for (name, size, titlebar, centred) in sizes {
         let rt = open(size, titlebar, Some(testing::STAMP));
         let ([bx, _, bw, _], _) = rt.presented("chrome").expect("the chrome");
         let ([lx, _, lw, _], _) = rt.presented("chapter-label").expect("the label");
         let (close, _) = rt.presented("chrome-close").expect("Close");
         let (ask, _) = rt.presented("chrome-ask-ai").expect("Ask AI");
         let bar_centre = bx + bw / 2.0;
-        // The group runs from Close's leading end to Ask AI's trailing end.
-        let group = ask[0] + ask[2] - close[0];
+        // The group runs from Close's leading end to Ask AI's trailing end, less the rim and the
+        // padding at each (#339).
+        let ([gx, _, group, _], _) = rt.presented("chrome-group").expect("the group");
         assert!(
-            (group - (bw * 0.94).min(1050.0)).abs() <= 0.5 && (close[0] + group / 2.0 - bar_centre).abs() <= 0.5,
-            "{name}: the group is {group} pt from {} in a {bw} pt band",
-            close[0]
+            gx < close[0] && ask[0] + ask[2] < gx + group,
+            "{name}: the group is inside its buttons"
+        );
+        assert!(
+            (group - (bw * 0.94).min(1050.0)).abs() <= 0.5 && (gx + group / 2.0 - bar_centre).abs() <= 0.5,
+            "{name}: the group is {group} pt from {gx} in a {bw} pt band"
         );
         if centred {
             assert!(
@@ -1502,10 +1508,10 @@ fn chapter_label_is_centred_when_it_fits_and_gets_the_room_when_it_doesnt() {
             if compact { (3.0, Some(14.0)) } else { (8.0, Some(15.0)) },
             "{name}: the gap and the label's size"
         );
-        let words = rt.presented("chrome-ask-ai-words").is_some();
+        // Ask AI is an icon button like Aa and the ToC's, at every width (#339).
         assert_eq!(
-            (ask[2], words),
-            if collapsed { (44.0, false) } else { (96.0, true) },
+            (ask[2], ask[3], rt.presented("chrome-ask-ai-words").is_some()),
+            (44.0, 44.0, false),
             "{name}: Ask AI"
         );
         let a11y = rt.accessibility_json();

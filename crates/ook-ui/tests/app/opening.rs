@@ -89,7 +89,7 @@ fn opening_shows_at_300ms_of_loading_and_the_page_replaces_it() {
         rt.frame(0.01);
     }
     assert!(says_opening(&rt), "Opening… isn't up at {} s", rt.clock());
-    // Drawn in the folio grey (darkest channel about 113), centred on the page: 44 to 844 pt,
+    // Drawn in the folio grey (darkest channel about 113), centred on the page: 56 to 844 pt,
     // below the chrome.
     let (darkest, [x0, y0, x1, y1]) = ink(&mut rt).expect("Opening… draws nothing at 320 ms");
     assert!(
@@ -98,8 +98,8 @@ fn opening_shows_at_300ms_of_loading_and_the_page_replaces_it() {
     );
     let (cx, cy) = ((x0 + x1) / 2, (y0 + y1) / 2);
     assert!(
-        cx.abs_diff(585) <= 6 && cy.abs_diff(1332) <= 8,
-        "the text's box {x0},{y0}-{x1},{y1} is centred on {cx},{cy}, not the page's 585,1332"
+        cx.abs_diff(585) <= 6 && cy.abs_diff(1350) <= 8,
+        "the text's box {x0},{y0}-{x1},{y1} is centred on {cx},{cy}, not the page's 585,1350"
     );
     for _ in 0..600 {
         rt.frame(0.01);

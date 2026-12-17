@@ -107,7 +107,7 @@ Anything drawn over or beside the **page** that takes every press on its own are
 _Avoid_: Overlay, layer, modal
 
 **Chrome**:
-The reader's controls in a 44 pt band at the top of the book screen, above the **page**: a centred group of **glass** (drawn flat: it's over paper) holding close (back to the **library**), the chapter label, the "Aa" button (the **reading settings panel**), the ToC button and Ask AI (the **chat panel**). The label is centred while it fits and takes the room between the buttons when it doesn't; on a narrow width Ask AI gives up its words for its glyph (#318 §5, #287). The whole band takes presses. Always shown (#198): the page sits below it and is laid out at the height left, and nothing on the page hides it.
+The reader's controls in a band at the top of the book screen, above the **page**: a centred group of **glass** (drawn flat: it's over paper) holding close (back to the **library**), the chapter label, the "Aa" button (the **reading settings panel**), the ToC button and Ask AI (the **chat panel**). The four buttons are alike: 44 pt round icon buttons, Ask AI with no label and no accent (still named "Ask AI"), each 6 pt in from the glass's rim on every side (the study's 1 pt border and 5 pt padding; 2 pt in a window 480 pt tall or less), so the band is 56 pt tall (#339). The label is centred while it fits and takes the room between the buttons when it doesn't (#318 §5, #287). The whole band takes presses. Always shown (#198): the page sits below it and is laid out at the height left, and nothing on the page hides it.
 _Avoid_: Toolbar, controls, HUD
 
 ## Styling a content document

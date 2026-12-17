@@ -922,45 +922,16 @@ pub(crate) fn announcement(markdown: &str) -> String {
 /// Ask AI's key: closing the panel gives it the keyboard focus back.
 const ASK_AI: &str = "chrome-ask-ai";
 
-/// Ask AI as a pill in the chrome: its glyph and its words, this wide (fixed, so the chrome knows
-/// its slots' widths without measuring text).
-pub(crate) const ASK_AI_PILL: f32 = 96.0;
-
-/// The chrome's Ask AI button (#318 §5): a pill on the 10 % accent wash, its glyph and "Ask AI" in
-/// the accent's ink; `collapsed` (a narrow chrome) only its glyph in a 44 pt circle, still named
-/// "Ask AI". `compact` takes its words down to 14 pt. A press on it leaves the page's selection
-/// as it is, so Ask AI can read it: without `keeps_text_selection`, Rune clears it on the press,
-/// before `on_press`, as a click on plain content does.
-pub(crate) fn ask_ai_button(s: &State, collapsed: bool, compact: bool) -> El {
-    let r = crate::theme::roles(s.theme());
-    let side = crate::CHROME_BUTTON;
-    let mut look = row()
-        .w(if collapsed { side } else { ASK_AI_PILL })
-        .h(side)
-        .shrink_by(0.0)
-        .radius(side / 2.0)
-        .justify_center()
-        .items_center()
-        .gap(6.0)
-        .fill(r.wash)
-        // Washes over the pill's own (#318 §3): hover 6 % ink, a press deepens it to 12 %.
-        .hover(rune::Color { a: 0.06, ..r.ink })
-        .press(rune::Color { a: 0.12, ..r.ink })
-        .focus_ring(crate::theme::FOCUS_RING.width, crate::theme::FOCUS_RING.offset, r.focus)
-        .child(rune::icon(&ASK_AI_ICON, 18.0).color(r.accent_ink).a11y_hidden());
-    if !collapsed {
-        look = look.child(
-            text("Ask AI")
-                .key("chrome-ask-ai-words")
-                .a11y_hidden()
-                .font(TextStyle::new(if compact { 14.0 } else { 15.0 }, 500.0))
-                .color(r.accent_ink),
-        );
-    }
-    rune_kit::headless::Button::new(look)
-        .label("Ask AI")
+/// The chrome's Ask AI button (#339): an icon button like Aa and the ToC's (rune-kit's ghost icon
+/// button, 44 pt, the ink and the hover, press and focus ring they have), with no accent and no
+/// words, still named "Ask AI". A press on it leaves the page's selection as it is, so Ask AI can
+/// read it: without `keeps_text_selection`, Rune clears it on the press, before `on_press`, as a
+/// click on plain content does.
+pub(crate) fn ask_ai_button(s: &State) -> El {
+    crate::chrome_button(s, &ASK_AI_ICON, "Ask AI")
         .on_press(ask_ai)
-        .build()
+        .build(s.kit())
+        .radius(crate::CHROME_BUTTON / 2.0)
         .keeps_text_selection()
         .key(ASK_AI)
 }

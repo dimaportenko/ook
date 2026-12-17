@@ -1188,7 +1188,7 @@ fn centre_tap_on_text_leaves_the_next_swipe_free(scale: f32) {
     rt.set_safe_area(PORTRAIT_INSETS);
     rt.set_titlebar_inset(0.0);
     settle(&mut rt);
-    for (k, y) in (112..=790).step_by(17).enumerate() {
+    for (k, y) in (124..=790).step_by(17).enumerate() {
         let y = y as f32;
         let page = current(&rt);
         touch_tap(&mut rt, 195.0, y);
