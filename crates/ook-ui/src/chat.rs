@@ -171,8 +171,6 @@ const COMPOSER_ROWS: (usize, usize) = (2, 6);
 const SHORT: f32 = 480.0;
 const COMPOSER_PAD_SHORT: (f32, f32) = (10.0, 14.0);
 const COMPOSER_ROWS_SHORT: (usize, usize) = (1, 3);
-/// A disabled control's opacity (#318 §3: "mute toward 50 %").
-const DISABLED: f32 = 0.5;
 /// How much of a settled reply VoiceOver is given to read, in characters (fog: #264). The rest
 /// is the reply's, read by moving into it.
 pub(crate) const ANNOUNCE_CAP: usize = 300;
@@ -180,7 +178,7 @@ pub(crate) const ANNOUNCE_CAP: usize = 300;
 const NOTE_SIZE: f32 = 15.0;
 
 /// Ask AI's glyph (fog): a speech bubble with a spark in it.
-static ASK_AI_ICON: Icon = Icon {
+pub(crate) static ASK_AI_ICON: Icon = Icon {
     name: "ook-ask-ai",
     view: 16.0,
     body: r#"<path d="M3 3.5H13C13.55 3.5 14 3.95 14 4.5V10.5C14 11.05 13.55 11.5 13 11.5H7L4 14V11.5H3C2.45 11.5 2 11.05 2 10.5V4.5C2 3.95 2.45 3.5 3 3.5Z" fill="none" stroke="currentColor" stroke-linejoin="round"/><path d="M8 5.5L8.6 7L10 7.5L8.6 8L8 9.5L7.4 8L6 7.5L7.4 7Z" fill="currentColor"/>"#,
@@ -1117,24 +1115,17 @@ pub(crate) fn panel(s: &State, cx: &mut Cx<State>, layer: &mut Vec<El>) {
     let composer = glass(composer, theme, Layer::Control, Backdrop::Uniform, reduced)
         .grow(1.0)
         .min_w(0.0);
+    use crate::library::{neutral_pill, pill, primary_pill};
+    let shape = || pill(narrow, r.focus);
     let send_or_stop = if busy {
-        neutral_pill("chat-stop", "Stop", narrow, false, theme, reduced).on_press(stop)
+        neutral_pill(shape(), "chat-stop", "Stop", narrow, false, theme, reduced).on_press(stop)
     } else {
-        // The primary action: ink with paper lettering (#318 §3). Off, it's muted halfway to the
-        // paper (#318 §3: "mute toward 50 %"), as an opaque fill.
+        // The primary action: ink with paper lettering, muted halfway to the paper while blank.
         let blank = chat.draft.text.trim().is_empty();
-        let fill = if blank { muted(r.ink, r.paper) } else { r.ink };
-        let look = crate::library::pill(narrow, r.focus)
-            .fill(fill)
-            .hover(Color { a: 0.14, ..r.paper })
-            .press(Color { a: 0.24, ..r.paper })
-            .child(pill_label("chat-send-label", "Send", narrow, r.paper));
-        rune_kit::headless::Button::new(look)
-            .label("Send")
-            .disabled(blank)
-            .on_press(send)
+        primary_pill(shape(), "chat-send", "Send", narrow, blank, theme).on_press(send)
     };
     let reset_button = neutral_pill(
+        shape(),
         "chat-reset",
         "Reset",
         narrow,
@@ -1261,60 +1252,6 @@ fn pads(narrow: bool) -> Pads {
             side: 24.0,
             bottom: 22.0,
         }
-    }
-}
-
-/// The words on a pill: 15 pt medium, 14 on a narrow window (#318 §3), out of the a11y tree (the
-/// button carries the name).
-fn pill_label(key: &'static str, words: &'static str, narrow: bool, color: Color) -> El {
-    text(words)
-        .key(key)
-        .font(TextStyle::new(if narrow { 14.0 } else { 15.0 }, 500.0))
-        .color(color)
-        .a11y_hidden()
-}
-
-/// Reset and Stop: a neutral pill of glass's flat composite (it sits on the paper), with the hover
-/// and press washes; a `disabled` one keeps its place, its words muted to half (#318 §3).
-fn neutral_pill(
-    key: &'static str,
-    words: &'static str,
-    narrow: bool,
-    disabled: bool,
-    theme: Theme,
-    reduced: bool,
-) -> rune_kit::headless::Button {
-    let r = roles(theme);
-    // Off, only its words are muted: the glass keeps its edge.
-    let ink = if disabled {
-        Color { a: DISABLED, ..r.ink }
-    } else {
-        r.ink
-    };
-    let look = crate::library::pill(narrow, r.focus).child(pill_label(
-        if key == "chat-stop" {
-            "chat-stop-label"
-        } else {
-            "chat-reset-label"
-        },
-        words,
-        narrow,
-        ink,
-    ));
-    let look = crate::library::washed(glass(look, theme, Layer::Control, Backdrop::Uniform, reduced), theme);
-    rune_kit::headless::Button::new(look).label(words).disabled(disabled)
-}
-
-/// `color` muted halfway toward `toward` (#318 §3: a disabled control "mutes toward 50 %"),
-/// opaque, mixed in sRGB as the role table's mixes are.
-fn muted(color: Color, toward: Color) -> Color {
-    use rune::color::{srgb_decode, srgb_encode};
-    let m = |a: f32, b: f32| srgb_decode(srgb_encode(a) + (srgb_encode(b) - srgb_encode(a)) * DISABLED);
-    Color {
-        r: m(color.r, toward.r),
-        g: m(color.g, toward.g),
-        b: m(color.b, toward.b),
-        a: 1.0,
     }
 }
 

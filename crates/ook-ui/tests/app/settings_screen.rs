@@ -147,7 +147,8 @@ fn settings_screen_follows_theme() {
     let mut rt = mac(&library);
     let gear = centre_of(&rt, "library-settings");
     click(&mut rt, gear);
-    let paper = |rt: &mut Rt| paper_of(pixel(&capture(rt, "settings-screen"), 2.0, (700.0, 550.0)));
+    // In the margin beside the Reader theme's group.
+    let paper = |rt: &mut Rt| paper_of(pixel(&capture(rt, "settings-screen"), 2.0, (795.0, 550.0)));
     assert_eq!(paper(&mut rt), Some(Theme::Day));
     for theme in [Theme::Night, Theme::Sepia, Theme::Day] {
         picked(
@@ -344,6 +345,27 @@ fn acknowledgements_keep_lists_and_wrap_prose() {
     );
     // The fonts' block keeps its indented lines apart.
     assert!(tree.contains("Font: Literata\\n"), "a structured block lost its lines");
+    // The type (#318 §9): the title is the section's heading, 30 on a 35 line; prose 13 on a
+    // 1.5× line, 10 under each paragraph; the parts apart by a 13 % hairline.
+    let rect = |key: &str| rt.presented(key).unwrap_or_else(|| panic!("{key}")).0;
+    assert_eq!(rect("notice-0")[3], 35.0, "the title's line");
+    let body = rect("notice-1")[3] - 10.0;
+    assert!(
+        body > 0.0 && (body / 19.5 - (body / 19.5).round()).abs() < 0.01,
+        "the intro's {body} pt isn't whole 19.5 pt lines"
+    );
+    let rule = rect("notice-2");
+    assert_eq!(rule[3], 1.0, "the rule");
+    let line = pixel(
+        &capture(&mut rt, "settings-screen"),
+        2.0,
+        (rule[0] + 40.0, rule[1] + 0.5),
+    );
+    let (paper, ink) = Theme::Day.colors();
+    assert!(
+        (0..3).all(|c| line[c] < paper[c] && line[c] > ink[c]) && paper[0] - line[0] >= 20,
+        "no hairline between the parts: {line:?}"
+    );
 }
 
 /// Scrolls the open section by `dy` with a wheel over it.
@@ -392,6 +414,83 @@ fn acknowledgements_list_every_bundled_font_and_pattern() {
         scroll(&mut rt, -600.0);
     }
     assert!(missing.is_empty(), "never shown on the Acknowledgements screen: {seen}");
+}
+
+/// The highest-numbered notice row on screen, and its element.
+fn last_notice_shown(rt: &Rt) -> Option<(usize, rune::ElementInfo)> {
+    rt.elements()
+        .into_iter()
+        .filter(|e| !e.exiting)
+        .filter_map(|e| {
+            let i = e.key.as_deref()?.strip_prefix("notice-")?.parse::<usize>().ok()?;
+            Some((i, e))
+        })
+        .max_by_key(|(i, _)| *i)
+}
+
+/// Words alone: the drawn row joins the file's hard wraps.
+fn words(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Wheels the open Acknowledgements to its end, over the section, until another wheel moves
+/// nothing; then the last row drawn is the notices' last paragraph (the end of the file, found by
+/// being last, not by its index), and it sits whole inside the section's scroll and the window.
+fn assert_last_notice_in_view(rt: &mut Rt, (width, height): (f32, f32), place: &str) {
+    let ([sx, sy, sw, sh], _) = rt.presented("settings-section").expect("the section's scroll");
+    let (x, y) = (sx + sw * 0.5, sy + sh * 0.5);
+    let mut was = None;
+    for _ in 0..400 {
+        rt.pointer_move(x, y);
+        rt.wheel_event(WheelEvent::new(0.0, -20_000.0).at(x, y));
+        settle(rt);
+        let now = last_notice_shown(rt).map(|(i, e)| (i, e.rect));
+        if now.is_some() && now == was {
+            break;
+        }
+        was = now;
+    }
+    let (_, last) = last_notice_shown(rt).expect("a notice row");
+    let end = ook_ui::NOTICES
+        .split("\n\n")
+        .filter(|p| !p.trim().is_empty())
+        .last()
+        .expect("the notices end in a paragraph");
+    assert_eq!(
+        words(last.text.as_deref().unwrap_or_default()),
+        words(end),
+        "{place}: the scroll stopped short of the last notice"
+    );
+    let [x, y, w, h] = last.rect;
+    assert!(
+        y >= sy && y + h <= (sy + sh).min(height) && x >= sx && x + w <= (sx + sw).min(width),
+        "{place}: the last notice {:?} isn't whole in the scroll {:?}",
+        last.rect,
+        [sx, sy, sw, sh]
+    );
+}
+
+/// The last notice can be reached (#318 §9): scrolled to the end, the end of the file's last
+/// notice sits whole in view, on a Mac window and on the phone. On the phone the title is the
+/// narrow section heading, 26 on a 30 line.
+#[test]
+fn the_last_notice_scrolls_into_view() {
+    let library = TestLibrary::new();
+    let mut rt = mac(&library);
+    let gear = centre_of(&rt, "library-settings");
+    click(&mut rt, gear);
+    let section = centre_of(&rt, "section-acknowledgements");
+    click(&mut rt, section);
+    assert_last_notice_in_view(&mut rt, (800.0, 600.0), "800 × 600");
+
+    let mut rt = phone(&library);
+    let gear = centre_of(&rt, "library-settings");
+    tap(&mut rt, gear);
+    let section = centre_of(&rt, "section-acknowledgements");
+    tap(&mut rt, section);
+    let ([.., h], _) = rt.presented("notice-0").expect("the title");
+    assert_eq!(h, 30.0, "the narrow title's line");
+    assert_last_notice_in_view(&mut rt, PHONE, "390 × 844");
 }
 
 /// Cmd-C, as the window sends it: the clipboard write it asks for, if any.

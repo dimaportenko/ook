@@ -18,11 +18,11 @@ use std::sync::Arc;
 use ook_core::ai::Provider;
 use ook_core::secrets::{SecretError, SecretStore, api_key};
 use rune::{Autofill, El, Latest, LiveRegion, TextEdit, TextStyle, Tx, Waker, col, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize, TextInput};
+use rune_kit::TextInput;
 use zeroize::Zeroizing;
 
 use crate::State;
-use crate::theme::{ink, quiet};
+use crate::theme::{field_text, ink, quiet};
 
 /// What the app is given to keep keys in: the keychain in the apps, a fake in tests.
 pub type Secrets = Arc<dyn SecretStore + Send + Sync>;
@@ -310,35 +310,65 @@ pub(crate) fn poll(s: &mut State, tx: &mut Tx) -> bool {
 }
 
 /// The section's body: each provider's group (OpenAI's, then Gemini's), then the prompt
-/// template's (#248).
-pub(crate) fn section(s: &State) -> El {
+/// template's (#248), each a group of glass (`group` wraps it, with its stem: `openai`, `gemini`,
+/// `template`). `form` says how its rows fit.
+pub(crate) fn section(s: &State, form: Form, group: impl Fn(El, &str) -> El) -> El {
     Provider::ALL
         .into_iter()
-        .fold(col().key("ai-groups").w_full().gap(8.0), |groups, provider| {
-            groups.child(provider_group(s, provider))
+        .fold(col().key("ai-groups").w_full(), |groups, provider| {
+            groups.child(group(provider_group(s, provider, form), provider.slug()))
         })
-        .child(crate::prompt_template::group(s, crate::prompt_template::Which::Global))
+        .child(group(
+            crate::prompt_template::group(s, crate::prompt_template::Which::Global, form.compact, form.reduced),
+            "template",
+        ))
 }
+
+/// How Settings › AI's forms fit (#318 §9): `inner`, a group's width inside its padding, decides
+/// whether a key row's actions sit beside its field or stack below it; `compact` steps the pills
+/// down (#318 §3); `reduced` is Reduce Transparency.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Form {
+    pub(crate) inner: f32,
+    pub(crate) compact: bool,
+    pub(crate) reduced: bool,
+}
+
+/// The narrowest a key field gets beside its actions: under it, they stack below (#318 §9).
+const FIELD_MIN: f32 = 160.0;
+/// A key row's actions' widths, near enough (15 pt medium words between 15 pt pads; 14 pt between
+/// 11 compact), for that choice: nothing is measured here.
+const SAVE_WIDTH: [f32; 2] = [66.0, 54.0];
+const FORGET_WIDTH: [f32; 2] = [82.0, 68.0];
+/// The key field's height: its 16 pt type on a 1.4 line, 12 above and below, and its edge (the
+/// study's `input`, 48.4).
+const FIELD_HEIGHT: f32 = 48.0;
 
 /// The key field's draft for `provider`, for its `on_edit`.
 fn draft(provider: Provider) -> impl for<'a> Fn(&'a mut State) -> &'a mut TextEdit + 'static {
     move |s| &mut s.keys.row_mut(provider).draft
 }
 
-/// A provider's group: its heading, the key row, the key form and its note.
-fn provider_group(s: &State, provider: Provider) -> El {
+/// A provider's group (#318 §9, the study's `.prefs-card`): its heading, the key row (12 above the
+/// form), the key form, and OpenAI's note 10 below it. The form's actions stack below a field
+/// that would be narrower than [`FIELD_MIN`] beside them.
+fn provider_group(s: &State, provider: Provider, form: Form) -> El {
+    use crate::library::{destructive_pill, primary_pill};
+    use crate::prompt_template::{form_pill, group_heading, group_note};
     let (theme, kit) = (s.theme(), s.kit());
     let slug = provider.slug();
     let name = provider.label();
     let keys = s.keys.row(provider);
     let status = keys.status;
     let key_set = status == Some(KeyStatus::Set);
+    let compact = form.compact;
 
     let status_row = row()
         .key(format!("{slug}-key-row"))
         .w_full()
         .gap(12.0)
         .items_center()
+        .mb(12.0)
         .child(
             text("API key")
                 .a11y_hidden()
@@ -350,8 +380,10 @@ fn provider_group(s: &State, provider: Provider) -> El {
             // Blank until the store's answer lands: never a wrong "Not set".
             text(status.map_or("", KeyStatus::label))
                 .key(format!("{slug}-key-status"))
-                .font(TextStyle::new(15.0, 400.0))
-                .color(quiet(theme)),
+                .font(group_note())
+                .color(quiet(theme))
+                .wrap()
+                .shrink(),
         );
 
     let field = TextInput::new(&keys.draft)
@@ -360,61 +392,88 @@ fn provider_group(s: &State, provider: Provider) -> El {
         .placeholder(if key_set { "Replace key" } else { "Paste your key" })
         .autofill(Autofill::Off)
         .width(None)
+        // Our own box: [`theme::field`]'s paper, edge, corners and ring.
+        .plain()
+        .text_style(field_text())
+        .height(FIELD_HEIGHT)
         .on_edit(draft(provider))
         .on_submit(move |s: &mut State, tx: &mut Tx| save(s, provider, tx))
-        .build(kit)
+        .build(kit);
+    let field = crate::theme::field(field, theme)
         .key(format!("{slug}-key-field"))
         .grow(1.0)
         .min_w(0.0);
-    let save_button = Button::new("Save")
-        .variant(ButtonVariant::Contrast)
-        .control_size(ControlSize::Large)
-        .disabled(!can_save(s, provider))
-        .on_press(move |s: &mut State, tx: &mut Tx| save(s, provider, tx))
-        .build(kit)
-        .key(format!("{slug}-key-save"));
-    let mut form = row()
-        .key(format!("{slug}-key-form"))
-        .w_full()
-        .gap(8.0)
-        .items_center()
-        .child(field)
-        .child(save_button);
+    let save_key = format!("{slug}-key-save");
+    let save_button = primary_pill(
+        form_pill(compact, theme),
+        &save_key,
+        "Save",
+        compact,
+        !can_save(s, provider),
+        theme,
+    )
+    .on_press(move |s: &mut State, tx: &mut Tx| save(s, provider, tx))
+    .build()
+    .key(save_key.clone());
+    let mut actions = vec![save_button];
     if key_set {
-        form = form.child(
-            Button::new("Forget")
-                .variant(ButtonVariant::Danger)
-                .control_size(ControlSize::Large)
-                .disabled(keys.call.is_busy())
-                .on_press(move |s: &mut State, tx: &mut Tx| forget(s, provider, tx))
-                .build(kit)
-                .key(format!("{slug}-key-forget")),
+        let forget_key = format!("{slug}-key-forget");
+        actions.push(
+            destructive_pill(
+                form_pill(compact, theme),
+                &forget_key,
+                "Forget",
+                compact,
+                keys.call.is_busy(),
+                theme,
+            )
+            .on_press(move |s: &mut State, tx: &mut Tx| forget(s, provider, tx))
+            .build()
+            .key(forget_key.clone()),
         );
     }
+    let i = usize::from(compact);
+    let beside = SAVE_WIDTH[i] + if key_set { FORGET_WIDTH[i] + 8.0 } else { 0.0 } + 8.0;
+    let stacked = form.inner - beside < FIELD_MIN;
+    let form_el = if stacked {
+        col()
+            .key(format!("{slug}-key-form"))
+            .w_full()
+            .gap(8.0)
+            .child(field.w_full())
+            .child(
+                row()
+                    .key(format!("{slug}-key-actions"))
+                    .w_full()
+                    .justify_end()
+                    .gap(8.0)
+                    .children(actions),
+            )
+    } else {
+        row()
+            .key(format!("{slug}-key-form"))
+            .w_full()
+            .gap(8.0)
+            .items_center()
+            .child(field)
+            .children(actions)
+    };
 
     let mut group = col()
         .key(format!("{slug}-group"))
         .w_full()
-        .gap(8.0)
-        .child(
-            text(name)
-                .key(format!("{slug}-heading"))
-                .role("heading")
-                .level(3)
-                .font(TextStyle::new(17.0, 600.0))
-                .color(ink(theme))
-                .pt(8.0),
-        )
+        .child(group_heading(name, format!("{slug}-heading"), theme))
         .child(status_row)
-        .child(form);
+        .child(form_el);
     if provider == Provider::OpenAi {
         group = group.child(
             text(OPENAI_NOTE)
                 .key(format!("{slug}-note"))
-                .font(TextStyle::new(13.0, 400.0))
+                .font(group_note())
                 .color(quiet(theme))
                 .wrap()
-                .w_full(),
+                .w_full()
+                .mt(10.0),
         );
     }
     group

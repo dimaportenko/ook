@@ -23,6 +23,7 @@ mod opening;
 mod paper_and_glass;
 mod selection;
 mod settings;
+mod settings_look;
 mod settings_screen;
 mod theme;
 mod turns;
