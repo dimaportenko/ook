@@ -2627,12 +2627,35 @@ fn edit_mode_draws_a_30pt_red_trash_circle_in_a_44pt_target() {
 }
 
 /// The heading is in Literata from the first frame: a cold launch never draws it in a fallback
-/// face first. (Rune's font collection is process-wide, so this is red only in a process where no
-/// earlier test has registered Literata: run it alone, `cargo test -p ook-ui --test app
-/// cold_launch_draws`, to see it red on a head that registers late.) Literata's "Library" at
-/// 42 pt is 153.75 wide; the fallback face's was 133.6.
+/// face first. Rune's font collection is process-wide, so earlier tests in this binary have
+/// registered Literata already and could hide a late registration: the check runs in a child
+/// process of its own (the pattern of `testing`'s fixture test), where this is the first test.
+/// Literata's "Library" at 42 pt is 153.75 wide; the fallback face's was 133.6.
 #[test]
 fn cold_launch_draws_the_heading_in_literata_from_frame_zero() {
+    let out = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", COLD_CHILD, "--test-threads=1"])
+        .env("OOK_COLD_LAUNCH_CHILD", "1")
+        .output()
+        .unwrap();
+    let (stdout, stderr) = (
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr),
+    );
+    assert!(out.status.success(), "child failed:\n{stdout}{stderr}");
+    // A misspelt `COLD_CHILD` runs no test and passes.
+    assert!(stdout.contains("1 passed"), "the child ran no test:\n{stdout}");
+}
+
+const COLD_CHILD: &str = "library::cold_launch_child_reads_the_heading_at_frame_zero";
+
+/// Does nothing unless the test above set `OOK_COLD_LAUNCH_CHILD`: the helper, not a test of its
+/// own.
+#[test]
+fn cold_launch_child_reads_the_heading_at_frame_zero() {
+    if std::env::var_os("OOK_COLD_LAUNCH_CHILD").is_none() {
+        return;
+    }
     let library = TestLibrary::new();
     library.seed("book", &epub("A Book", "An Author"));
     let mut rt = testing::headless(library.services(), MAC, 2.0);
