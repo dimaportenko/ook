@@ -19,7 +19,7 @@
             0.0,
             28.0,
             800.0,
-            44.0
+            56.0
           ],
           "children": [
             {
@@ -28,8 +28,8 @@
                 "focus"
               ],
               "bounds": [
-                24.0,
-                28.0,
+                30.0,
+                34.0,
                 44.0,
                 44.0
               ],
@@ -40,7 +40,7 @@
             {
               "bounds": [
                 293.9,
-                40.6,
+                46.6,
                 212.1,
                 18.8
               ],
@@ -50,8 +50,8 @@
             },
             {
               "bounds": [
-                576.0,
-                28.0,
+                622.0,
+                34.0,
                 44.0,
                 44.0
               ],
@@ -63,8 +63,8 @@
                     "expand"
                   ],
                   "bounds": [
-                    576.0,
-                    28.0,
+                    622.0,
+                    34.0,
                     44.0,
                     44.0
                   ],
@@ -81,8 +81,8 @@
             },
             {
               "bounds": [
-                628.0,
-                28.0,
+                674.0,
+                34.0,
                 44.0,
                 44.0
               ],
@@ -94,8 +94,8 @@
                     "expand"
                   ],
                   "bounds": [
-                    628.0,
-                    28.0,
+                    674.0,
+                    34.0,
                     44.0,
                     44.0
                   ],
@@ -116,9 +116,9 @@
                 "focus"
               ],
               "bounds": [
-                680.0,
-                28.0,
-                96.0,
+                726.0,
+                34.0,
+                44.0,
                 44.0
               ],
               "key": "chrome-ask-ai",
@@ -135,9 +135,9 @@
           ],
           "bounds": [
             0.0,
-            72.0,
+            84.0,
             160.0,
-            528.0
+            516.0
           ],
           "key": "turn-previous",
           "name": "Previous page",
@@ -152,9 +152,9 @@
           ],
           "bounds": [
             0.0,
-            72.0,
+            84.0,
             800.0,
-            528.0
+            516.0
           ],
           "children": [
             {
@@ -163,9 +163,9 @@
               ],
               "bounds": [
                 0.0,
-                72.0,
+                84.0,
                 800.0,
-                160.4
+                70.8
               ],
               "customActions": [
                 {
@@ -178,7 +178,7 @@
                 }
               ],
               "key": "text-1-0",
-              "name": "“Try the settee,” said Holmes, relapsing into his armchair and putting his fingertips together, as was his custom when in judicial moods. “I know, my dear Watson, that you share my love of all that is bizarre and outside the conventions and humdrum routine of everyday life. You have shown your relish for it by the enthusiasm which has prompted you to chronicle, and, if you will excuse my saying so, somewhat to embellish so many of my own little adventures.”",
+              "name": "The stout gentleman half rose from his chair and gave a bob of greeting, with a quick little questioning glance from his small fat-encircled eyes.",
               "role": "paragraph",
               "states": [
                 "focused"
@@ -190,7 +190,31 @@
               ],
               "bounds": [
                 0.0,
-                232.4,
+                154.8,
+                800.0,
+                138.4
+              ],
+              "customActions": [
+                {
+                  "description": "Next page",
+                  "id": 1112806980
+                },
+                {
+                  "description": "Previous page",
+                  "id": 50142212
+                }
+              ],
+              "key": "text-1-1",
+              "name": "“Try the settee,” said Holmes, relapsing into his armchair and putting his fingertips together, as was his custom when in judicial moods. “I know, my dear Watson, that you share my love of all that is bizarre and outside the conventions and humdrum routine of everyday life. You have shown your relish for it by the enthusiasm which has prompted you to chronicle, and, if you will excuse my saying so, somewhat to embellish so many of my own little adventures.”",
+              "role": "paragraph"
+            },
+            {
+              "actions": [
+                "custom-action"
+              ],
+              "bounds": [
+                0.0,
+                293.2,
                 800.0,
                 26.4
               ],
@@ -204,7 +228,7 @@
                   "id": 50142212
                 }
               ],
-              "key": "text-1-1",
+              "key": "text-1-2",
               "name": "“Your cases have indeed been of the greatest interest to me,” I observed.",
               "role": "paragraph"
             },
@@ -214,7 +238,7 @@
               ],
               "bounds": [
                 0.0,
-                258.8,
+                319.6,
                 800.0,
                 93.6
               ],
@@ -228,7 +252,7 @@
                   "id": 50142212
                 }
               ],
-              "key": "text-1-2",
+              "key": "text-1-3",
               "name": "“You will remember that I remarked the other day, just before we went into the very simple problem presented by Miss Mary Sutherland, that for strange effects and extraordinary combinations we must go to life itself, which is always far more daring than any effort of the imagination.”",
               "role": "paragraph"
             },
@@ -238,7 +262,7 @@
               ],
               "bounds": [
                 0.0,
-                352.4,
+                413.2,
                 800.0,
                 26.4
               ],
@@ -252,7 +276,7 @@
                   "id": 50142212
                 }
               ],
-              "key": "text-1-3",
+              "key": "text-1-4",
               "name": "“A proposition which I took the liberty of doubting.”",
               "role": "paragraph"
             },
@@ -262,9 +286,9 @@
               ],
               "bounds": [
                 0.0,
-                378.8,
+                439.6,
                 800.0,
-                221.2
+                160.4
               ],
               "customActions": [
                 {
@@ -276,8 +300,8 @@
                   "id": 50142212
                 }
               ],
-              "key": "text-1-4",
-              "name": "“You did, Doctor, but none the less you must come round to my view, for otherwise I shall keep on piling fact upon fact on you until your reason breaks down under them and acknowledges me to be right. Now, Mr. Jabez Wilson here has been good enough to call upon me this morning, and to begin a narrative which promises to be one of the most singular which I have listened to for some time. You have heard me remark that the strangest and most unique things are very often connected not with the larger but with the smaller crimes, and occasionally, indeed, where there is room for doubt whether any positive crime has been committed. As far as I have heard, it is ",
+              "key": "text-1-5",
+              "name": "“You did, Doctor, but none the less you must come round to my view, for otherwise I shall keep on piling fact upon fact on you until your reason breaks down under them and acknowledges me to be right. Now, Mr. Jabez Wilson here has been good enough to call upon me this morning, and to begin a narrative which promises to be one of the most singular which I have listened to for some time. You have heard me remark that the strangest and most unique things are very often connected not with the ",
               "role": "paragraph"
             }
           ],
@@ -304,9 +328,9 @@
           ],
           "bounds": [
             640.0,
-            72.0,
+            84.0,
             160.0,
-            528.0
+            516.0
           ],
           "key": "turn-next",
           "name": "Next page",

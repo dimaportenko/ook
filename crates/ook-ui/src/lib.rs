@@ -1316,12 +1316,14 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     let theme = s.theme();
     let [top, right, bottom, left] = cx.safe_area();
     let band = top_band(cx);
+    let window = cx.window_size().0;
+    let bar = BAR_HEIGHT;
     // The page's viewport, the safe area below the chrome: its size is what the chapter is laid
     // out at, so a change of insets (a rotation, the status bar appearing, the titlebar band
     // coming or going) is a resize. It clips, so the mounted neighbours either side never show in
     // the inset strips, and nothing of the page shows under the chrome.
     let safe = el()
-        .pin(Some(left), Some(top + band + BAR_HEIGHT), Some(right), Some(bottom))
+        .pin(Some(left), Some(top + band + bar), Some(right), Some(bottom))
         .clip_soft(0.0)
         // Under the chrome in paint (not in layout, focus or reading order): the chrome's group
         // fills its 44 pt band, so a focus ring 3 pt out from a button and the group's soft
@@ -1370,7 +1372,6 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     // the panel's list above it, and `poll` reveals the focused editor in what's left. Read only
     // while the panel is open, so the keyboard re-runs no other view.
     s.keyboard.set(if s.panel_open { cx.keyboard_inset() } else { 0.0 });
-    let window = cx.window_size().0;
     let reduced = cx.system_reduced_transparency();
     let chrome = chrome_el(
         s,
@@ -1480,9 +1481,19 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
 
 /// The chrome's height. The page sits below it, so the page is this much shorter than the safe
 /// area below [`top_band`] (#198).
-const BAR_HEIGHT: f32 = 44.0;
-/// A chrome button's side (#318 §3: round icon controls are 44 square), the band's height, so the
-/// group's round ends hold Close and the last button exactly.
+///
+/// The group is a button tall plus its inset either side (#339): the study's `header` has 5 pt of
+/// padding inside a 1 pt rim, so every control sits 6 pt from the glass's edge, and the group is
+/// 56 pt tall (12 more than the 44 pt it was), in every window: the study's 1 pt padding in a short
+/// one would leave a focus ring's 3 pt gap and 2 pt stroke past the glass. The page is 12 pt
+/// shorter for it, below the group and its own 24 pt top gutter (`typeset::PAGE_GUTTER`), as the
+/// study's stage sits below its header.
+const BAR_HEIGHT: f32 = CHROME_BUTTON + 2.0 * CHROME_INSET;
+/// The group's glass rim and its padding round the controls inside it (#339): the study's `.glass`
+/// border (1) and `header { padding: 5px }`.
+const CHROME_INSET: f32 = 6.0;
+/// A chrome button's side (#318 §3: round icon controls are 44 square). The group's round ends
+/// are concentric with Close and the last button, [`CHROME_INSET`] out from them.
 pub(crate) const CHROME_BUTTON: f32 = 44.0;
 /// The gap between the chrome's controls (#318 §3, §5: 8 between related controls, tightened to
 /// 3 on a compact width).
@@ -1493,12 +1504,6 @@ const CHROME_COMPACT: f32 = 640.0;
 /// The chrome's group: this share of the band's width, centred, capped (#318 §5).
 const CHROME_SHARE: f32 = 0.94;
 const CHROME_MAX: f32 = 1050.0;
-/// The room the label keeps before Ask AI gives up its words (#318 §5: "truncate the label before
-/// dropping any action; … collapse Ask AI to its labelled icon if needed"). A 390 pt iPhone keeps
-/// the pill with 127 pt for the label; a 320 pt one would leave it 61, so Ask AI goes to its icon
-/// and the label gets 113 (#287: more than ~72).
-const CHROME_LABEL_MIN: f32 = 120.0;
-
 /// A chrome button (Close, Aa, the ToC): rune-kit's ghost icon button, 44 pt square, round.
 pub(crate) fn chrome_button(_s: &State, icon: &'static Icon, label: &str) -> IconButton {
     IconButton::new(icon)
@@ -1575,6 +1580,7 @@ fn chrome_el(
     reduced: bool,
     layer: &mut Vec<El>,
 ) -> El {
+    let bar = BAR_HEIGHT;
     let (theme, kit) = (s.theme(), s.kit());
     let (stamp, toc_open) = (s.services.build_stamp, s.toc_open);
     let button = |icon: &'static Icon, label: &str| chrome_button(s, icon, label);
@@ -1592,14 +1598,10 @@ fn chrome_el(
     let gap = if compact { CHROME_GAP_COMPACT } else { CHROME_GAP };
     let group = (band * CHROME_SHARE).min(CHROME_MAX);
     let has_toc = !book.toc().is_empty();
-    let icons = if has_toc { 2.0 } else { 1.0 };
-    let with_pill = icons * (CHROME_BUTTON + gap) + chat::ASK_AI_PILL;
-    let collapsed = group - CHROME_BUTTON - with_pill - 2.0 * gap < CHROME_LABEL_MIN;
-    let trailing_width = if collapsed {
-        icons * (CHROME_BUTTON + gap) + CHROME_BUTTON
-    } else {
-        with_pill
-    };
+    // Aa, the ToC when there is one, and Ask AI: three 44 pt buttons (two without a ToC), all
+    // alike (#339), so the trailing slot's width is known without measuring text.
+    let buttons = if has_toc { 3.0 } else { 2.0 };
+    let trailing_width = buttons * CHROME_BUTTON + (buttons - 1.0) * gap;
     let label = text(book.chapter_label().unwrap_or_default())
         .key("chapter-label")
         .font(TextStyle::new(if compact { 14.0 } else { 15.0 }, 600.0))
@@ -1612,7 +1614,13 @@ fn chrome_el(
     // and fills the room between them (#287), and only then is cut short.
     let mut trailing = Vec::new();
     // Trailing, just before the ToC button (decision 2 on #201).
-    trailing.push(panel::settings_el(s, page_height - 2.0 * TOC_GAP, reduced, layer));
+    trailing.push(panel::settings_el(
+        s,
+        page_height - 2.0 * TOC_GAP,
+        window_width,
+        reduced,
+        layer,
+    ));
     if has_toc {
         let current = book.toc_entry();
         let trigger = button(&TOC_ICON, "Table of contents")
@@ -1657,25 +1665,38 @@ fn chrome_el(
                         .max_h(max_height)
                         .min_h(0.0)
                         .shrink()
-                        .padding(4.0),
+                        .padding(TOC_PAD),
                     theme,
                     reduced,
                 )
-                .child(toc_list(book.toc(), current, max_height - 8.0, theme)),
+                // The list is given the glass's whole height: the column's `shrink` takes the
+                // padding off it (`a_scrolling_toc_or_aa_list_is_the_glass_less_its_padding…`).
+                .child(toc_list(book.toc(), current, max_height, theme)),
             );
         }
         let popover = popover.build(kit, layer);
         trailing.push(popover);
     }
     // Last, trailing (#266, ook-reader's chat button's place).
-    trailing.push(chat::ask_ai_button(s, collapsed, compact));
+    trailing.push(chat::ask_ai_button(s));
     // `grow` shares the room from nothing (a flex basis of 0), and a slot never gets narrower than
     // its buttons (its automatic minimum).
     let slot = || row().grow(1.0).shrink_by(0.0).h_full().gap(gap).items_center();
     // The group (#318 §5): the flat composite of glass (decision 5: the band is over paper alone,
     // so no blur runs in a page-turn frame), its ends round on Close and the last button.
+    let inset = CHROME_INSET;
     let mut group = theme::glass(
-        row().w(group).h_full().radius(BAR_HEIGHT / 2.0).gap(gap).items_center(),
+        row()
+            .key("chrome-group")
+            .role("none")
+            .w(group)
+            .h_full()
+            .radius(bar / 2.0)
+            // Rune draws the rim inside the box and lays out no space for it, so the padding is
+            // the rim's too: every control is `inset` from the glass's edge.
+            .padding(inset)
+            .gap(gap)
+            .items_center(),
         theme,
         theme::Layer::Control,
         theme::Backdrop::Uniform,
@@ -1686,7 +1707,7 @@ fn chrome_el(
     if let Some(stamp) = stamp {
         // Pinned across the label's room, along the bottom: out of the row's flow, so its width
         // moves nothing, and clear of every button.
-        let (lead, trail) = (CHROME_BUTTON + gap + 4.0, trailing_width + gap + 4.0);
+        let (lead, trail) = (inset + CHROME_BUTTON + gap + 4.0, inset + trailing_width + gap + 4.0);
         group = group.child(
             text(stamp)
                 .key("build-stamp")
@@ -1705,7 +1726,7 @@ fn chrome_el(
         .role("toolbar")
         // Below the macOS traffic lights: Close sat under the red one (#121's review).
         .pin(Some(left), Some(top), Some(right), None)
-        .h(BAR_HEIGHT)
+        .h(bar)
         .justify_center()
         .items_center()
         .fill(theme::paper(theme))
@@ -1720,6 +1741,10 @@ fn chrome_el(
 const TOC_GAP: f32 = 8.0;
 /// The ToC's width (#318 §5: up to 340).
 const TOC_WIDTH: f32 = 340.0;
+/// The ToC's padding round its rows (#339): the current row's tint, and every row's wash, sit this
+/// far from the glass's rim, and with a row's own 12 pt lead the text sits 24 in, the study's
+/// `dialog` padding. (The study has no ToC: this is its nearest surface.)
+const TOC_PAD: f32 = 12.0;
 /// A ToC row's least height: a comfortable touch target (Apple's 44 pt).
 const TOC_ROW: f32 = 44.0;
 /// A ToC row's leading inset, and how far each level of the ToC is indented past it (#318 §5).
@@ -1755,7 +1780,9 @@ fn toc_list(entries: &[TocEntry], current: Option<usize>, max_height: f32, theme
             .items_center()
             .pl(toc_inset(entry.depth))
             .pr(12.0)
-            .py(6.0)
+            // The same 12 pt above and below the text of every row, so a wrapped entry's lines
+            // have as much round them as a single line's (#339): 44 for one line, 64 for two.
+            .py(12.0)
             .radius(18.0)
             // A wash over the row (6 % ink, translucent): the current row keeps its tint under it.
             .hover(panel::capsule_washes(theme)[0])
@@ -1791,6 +1818,7 @@ fn toc_list(entries: &[TocEntry], current: Option<usize>, max_height: f32, theme
         .role("list")
         .focus_group()
         .w_full()
+        .gap(2.0)
         .children(rows)
         // With focus on a row, the preview sees each key before the row does (Space would
         // press it); with focus elsewhere, the key layer hears keys before anything else.

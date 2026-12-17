@@ -3,7 +3,7 @@
 //! looks from the pixels the headless runtime draws (Rune's CPU painter, which blurs the backdrop
 //! as the GPU does): small regions, never a whole screen. The GPU's own glass is a by-hand check.
 
-use ook_core::Theme;
+use ook_core::{Choice, Theme};
 use ook_ui::Services;
 use ook_ui::testing::{self, TestLibrary, settle};
 use rune::{Key, KeyEvent, Mods, Runtime, TouchPhase};
@@ -567,4 +567,271 @@ fn presses_in_the_chrome_s_gaps_turn_and_open_nothing() {
         first.text,
         second.text
     );
+}
+
+/// The four chrome buttons, leading to trailing.
+const CHROME_BUTTONS: [&str; 4] = ["chrome-close", "chrome-settings", "chrome-toc", "chrome-ask-ai"];
+
+/// Every chrome control sits inside the group's rounded rect, in from its rim by the study's
+/// inset on all four sides (#339): the `header`'s 5 pt of padding inside the glass's 1 pt border,
+/// so 6 pt, and the group is 56 pt tall, in a short window too (the study's 1 pt padding there would
+/// leave the focus ring's 3 pt gap and 2 pt stroke past the glass). Close and the last button are
+/// that far in from the round ends, which are concentric with them: the group's corner point,
+/// 6 pt in each way, is outside its round end, so it reads paper. The page starts right below the band, and the band is 12 pt taller
+/// than the 44 pt it was (6 pt each side).
+#[test]
+fn chrome_controls_sit_in_from_the_group_s_rim_by_the_study_s_inset() {
+    let inset = 6.0;
+    for size in [(1280.0, 800.0), (390.0, 844.0), (844.0, 390.0)] {
+        let mut rt = league_at(size, 1.0);
+        let [gx, gy, gw, gh] = rect(&rt, "chrome-group");
+        assert_eq!(gh, 44.0 + 2.0 * inset, "{size:?}: the group's height");
+        let shot = capture(&mut rt, "book");
+        let paper = Theme::Day.colors().0;
+        for (x, y) in [(gx + 6.0, gy + 6.0), (gx + gw - 7.0, gy + gh - 7.0)] {
+            let p = pixel(&shot, 1.0, (x, y));
+            assert!(
+                (0..3).all(|c| p[c] <= paper[c] + 1),
+                "{size:?}: the group's corner point ({x}, {y}) is {p:?}, not paper: its ends aren't round"
+            );
+        }
+        for key in CHROME_BUTTONS {
+            let [x, y, w, h] = rect(&rt, key);
+            let (lead, above, trail, below) = (x - gx, y - gy, gx + gw - (x + w), gy + gh - (y + h));
+            assert!(
+                [lead, above, trail, below].iter().all(|d| *d >= inset - 0.05),
+                "{size:?}: {key} is in {lead} / {above} / {trail} / {below} from the rim, not {inset}"
+            );
+            assert_eq!((w, h), (44.0, 44.0), "{size:?}: {key}'s target");
+        }
+        // Concentric with the round ends: Close and Ask AI are exactly the inset in from them.
+        let [cx, cy, ..] = rect(&rt, "chrome-close");
+        let [ax, _, aw, _] = rect(&rt, "chrome-ask-ai");
+        let ends = (cx - gx, cy - gy, gx + gw - (ax + aw));
+        assert!(
+            [ends.0, ends.1, ends.2].iter().all(|d| (d - inset).abs() <= 0.05),
+            "{size:?}: {ends:?}"
+        );
+        // The page starts below the band, and the page's first text line keeps its own 24 pt top
+        // gutter below that (`typeset::PAGE_GUTTER`): the band's height is the group's.
+        let [_, by, _, bh] = rect(&rt, "chrome");
+        assert_eq!(bh, gh, "{size:?}: the band is the group's height");
+        let page = rt
+            .elements()
+            .into_iter()
+            .find(|e| {
+                e.key.as_deref().is_some_and(|k| {
+                    k.strip_prefix("page-")
+                        .is_some_and(|n| n.bytes().all(|b| b.is_ascii_digit()))
+                })
+            })
+            .expect("the page");
+        let py = page.rect[1];
+        assert_eq!(py, by + bh, "{size:?}: the page starts at the band's bottom");
+    }
+}
+
+/// Ask AI is an icon button like Aa and the ToC's (#339): 44 pt, no words, and no accent anywhere
+/// in its area at rest, in each theme: the group's glass, the ink's glyph and a wash, never the
+/// 10 % accent tint or the accent's ink it had. Named "Ask AI" still.
+#[test]
+fn ask_ai_is_an_icon_with_no_accent() {
+    let mut rt = league_at((800.0, 600.0), 1.0);
+    assert!(
+        rt.presented("chrome-ask-ai-words").is_none(),
+        "Ask AI still draws its words"
+    );
+    assert!(
+        !rt.elements().iter().any(|e| e.text.as_deref() == Some("Ask AI")),
+        "Ask AI is still a text"
+    );
+    assert_eq!(info(&rt, "chrome-ask-ai").accessible_name.as_deref(), Some("Ask AI"));
+    for theme in Theme::ALL {
+        testing::choose_theme(&mut rt, theme);
+        rest(&mut rt);
+        let shot = capture(&mut rt, "book");
+        let [x, y, w, h] = rect(&rt, "chrome-ask-ai");
+        // How far a colour leans to the accent's: its red over its blue. The inks, the glass and
+        // the paper are near neutral (Sepia's brown ink is the most, 37); the accents lean 102–129.
+        let lean = |p: [u8; 3]| p[0] as i32 - p[2] as i32;
+        let accent = theme.accent();
+        let limit = lean(accent) / 2;
+        let mut most = i32::MIN;
+        for py in y as usize..(y + h) as usize {
+            for px in x as usize..(x + w) as usize {
+                most = most.max(lean(pixel(&shot, 1.0, (px as f32, py as f32))));
+            }
+        }
+        assert!(
+            most < limit,
+            "{theme:?}: Ask AI draws a colour leaning {most} to the accent, over {limit}"
+        );
+    }
+}
+
+/// Where the first pixel of `tint` (within 3 per channel) is along the row at `y`, from `from` to
+/// `to` (points, at 1×), and the last: the left and right ends of a row's tint.
+fn tint_span(shot: &Shot, y: f32, (from, to): (f32, f32), tint: [u8; 3]) -> (f32, f32) {
+    let near = |x: f32| {
+        let p = pixel(shot, 1.0, (x, y));
+        (0..3).all(|c| p[c].abs_diff(tint[c]) <= 3)
+    };
+    let xs: Vec<f32> = (from as usize..to as usize)
+        .map(|x| x as f32)
+        .filter(|&x| near(x))
+        .collect();
+    (*xs.first().expect("a tint"), xs.last().copied().unwrap() + 1.0)
+}
+
+/// The 11 % accent over paper in `theme`: the ToC's current row, opaque.
+fn current_tint(theme: Theme) -> [u8; 3] {
+    let (paper, _) = theme.colors();
+    std::array::from_fn(|c| (paper[c] as f32 + (theme.accent()[c] as f32 - paper[c] as f32) * 0.11).round() as u8)
+}
+
+/// The ToC's rows sit in from the glass's rim (#339): the current row's tint, drawn, starts and
+/// ends 12 pt in from the rim's leading and trailing sides, every row's text is 24 pt in (12 and
+/// its own 12 pt lead and trail), the first row is 12 below the top and the last 12 above the
+/// bottom (the list scrolled to its end), at 1280 and 390 pt. Every row has 12 pt above and
+/// below its text, so a wrapped entry's lines have as much round them as a single line's: the
+/// rows are 44 pt for one line.
+#[test]
+fn toc_rows_sit_in_from_the_glass_rim_with_even_room_round_their_text() {
+    for size in [(1280.0, 800.0), (390.0, 844.0)] {
+        let mut rt = league_at(size, 1.0);
+        let toc = centre(&rt, "chrome-toc");
+        click(&mut rt, toc);
+        let [gx, gy, gw, gh] = rect(&rt, "toc-glass");
+        let current = rt.state.book().unwrap().toc_entry().expect("a current entry");
+        let rows = rt.state.book().unwrap().toc().len();
+        let shot = capture(&mut rt, "book");
+        let [_, y, _, h] = rect(&rt, &format!("toc-{current}"));
+        let (left, right) = tint_span(&shot, y + h * 0.5, (gx + 1.0, gx + gw - 1.0), current_tint(Theme::Day));
+        assert_eq!(
+            (left - gx, gx + gw - right),
+            (12.0, 12.0),
+            "{size:?}: the current row's tint"
+        );
+        let mut wrapped = false;
+        for i in 0..rows {
+            let [rx, ry, rw, rh] = rect(&rt, &format!("toc-{i}"));
+            let [lx, ly, lw, lh] = rect(&rt, &format!("toc-{i}-label"));
+            assert!(
+                lx - gx >= 24.0 && gx + gw - (lx + lw) >= 24.0 - 12.0 && rx - gx >= 12.0 && gx + gw - (rx + rw) >= 12.0,
+                "{size:?}: row {i} is too close to the rim"
+            );
+            assert!(
+                ly - ry >= 12.0 && ry + rh - (ly + lh) >= 12.0,
+                "{size:?}: row {i} has {} above and {} below its text",
+                ly - ry,
+                ry + rh - (ly + lh)
+            );
+            wrapped |= lh > 30.0;
+            if i + 1 < rows {
+                let next = rect(&rt, &format!("toc-{}", i + 1));
+                assert_eq!(next[1] - (ry + rh), 2.0, "{size:?}: the gap after row {i}");
+            }
+        }
+        assert!(
+            size.0 > 400.0 || wrapped,
+            "a narrow ToC wraps an entry, so the rhythm is read on one"
+        );
+        let first = rect(&rt, "toc-0");
+        assert!(
+            first[1] - gy >= 12.0,
+            "{size:?}: the first row is {} from the top",
+            first[1] - gy
+        );
+        // Down moves the focus along the rows and scrolls each into view, to the last.
+        for _ in 0..rows {
+            key(&mut rt, Key::Down);
+        }
+        let last = rect(&rt, &format!("toc-{}", rows - 1));
+        assert!(
+            gy + gh - (last[1] + last[3]) >= 12.0,
+            "{size:?}: the last row is {} from the bottom",
+            gy + gh - (last[1] + last[3])
+        );
+    }
+}
+
+/// Aa's controls sit in from the glass's rim by the study's `dialog` padding, 24 pt (18 in a
+/// window under 700 pt), on every side (the list scrolled to its end), at 1280 and 390 pt; a
+/// listbox's current option's tint sits 8 pt in, and its text on the picker's own 18 (#339).
+#[test]
+fn aa_and_the_listboxes_sit_in_from_the_glass_rim() {
+    for (size, pad) in [((1280.0, 800.0), 24.0), ((390.0, 844.0), 18.0)] {
+        let mut rt = league_at(size, 1.0);
+        let aa = centre(&rt, "chrome-settings");
+        click(&mut rt, aa);
+        let [gx, gy, gw, gh] = rect(&rt, "reading-settings-glass");
+        for key in CAPSULES.into_iter().chain(["theme-value"]) {
+            let [x, _, w, _] = rect(&rt, key);
+            assert!(
+                gx + gw - (x + w) >= pad,
+                "{size:?}: {key} is {} from the trailing rim",
+                gx + gw - (x + w)
+            );
+        }
+        let [lx, ly, ..] = rect(&rt, "panel-theme");
+        assert_eq!((lx - gx, ly - gy), (pad, pad), "{size:?}: the first row's corner");
+        let last = rect(&rt, CAPSULES[5]);
+        assert!(
+            gy + gh - (last[1] + last[3]) >= pad,
+            "{size:?}: the last row is too close to the bottom"
+        );
+        // The Theme listbox.
+        let trigger = centre(&rt, "theme-trigger");
+        click(&mut rt, trigger);
+        let shot = capture(&mut rt, "book");
+        let box_rect = rect(&rt, "theme-content");
+        let current = rt.state.settings().theme;
+        // The current option's text is on the picker's own, 18 pt in.
+        let [vx, ..] = rect(&rt, "theme-value");
+        let [ox, ..] = rect(&rt, &format!("option-label-{}", current.label()));
+        assert_eq!(ox, vx, "{size:?}: the option's text is off the picker's own");
+        let [_, ry, _, rh] = rect(&rt, &format!("theme-option-{}", current.slug()));
+        let (left, right) = tint_span(
+            &shot,
+            ry + rh * 0.5,
+            (box_rect[0] + 1.0, box_rect[0] + box_rect[2] - 1.0),
+            current_tint(current),
+        );
+        assert_eq!(
+            (left - box_rect[0], box_rect[0] + box_rect[2] - right),
+            (8.0, 8.0),
+            "{size:?}: the current option's tint"
+        );
+    }
+}
+
+/// In a short window the ToC and Aa scroll, and the scrolling list's viewport is the glass less its
+/// padding on every side (#339): 12 for the ToC, 24 for Aa (18 at 700 pt or less), so the last row,
+/// scrolled to the end, is that far from the glass's bottom. (Rune keeps a headless wheel from
+/// scrolling a popover's list, so the viewport's rect is what's read.)
+#[test]
+fn a_scrolling_toc_or_aa_list_is_the_glass_less_its_padding_in_a_short_window() {
+    for (size, pad) in [((800.0, 420.0), 24.0), ((700.0, 420.0), 18.0), ((390.0, 420.0), 18.0)] {
+        let mut rt = league_at(size, 1.0);
+        let toc = centre(&rt, "chrome-toc");
+        click(&mut rt, toc);
+        let inside = |rt: &Rt, glass: &str, pad: f32, what: &str| {
+            let [gx, gy, gw, gh] = rect(rt, glass);
+            let [sx, sy, sw, sh] = rect(rt, "scroll");
+            assert!(
+                sh < gh,
+                "{size:?}: {what}'s list should be scrolling in a window this short"
+            );
+            assert_eq!(
+                (sx - gx, sy - gy, gx + gw - (sx + sw), gy + gh - (sy + sh)),
+                (pad, pad, pad, pad),
+                "{size:?}: {what}'s list in its glass"
+            );
+        };
+        inside(&rt, "toc-glass", 12.0, "the ToC");
+        key(&mut rt, Key::Escape);
+        let aa = centre(&rt, "chrome-settings");
+        click(&mut rt, aa);
+        inside(&rt, "reading-settings-glass", pad, "Aa");
+    }
 }
