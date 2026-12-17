@@ -1644,3 +1644,114 @@ The illustrated book's 20 raster-free turns (slice 7) weren't repeated: H1 turne
 - **Over or borderline, with their issues:** a piece to the screen ([#290](https://github.com/dimaportenko/ook/issues/290): 32.9 ms p95 to the view run; the combined p95 with the present wasn't measured, and adding the two p95s overstates it, so it's somewhere near the 41.7 ms budget), the frame's cost ([#291](https://github.com/dimaportenko/ook/issues/291): p95 12.9–13.2 ms).
 - **Flagged and filed:** R6's single wakeup at 14.25 s (1 of 5 runs), [#341](https://github.com/dimaportenko/ook/issues/341); K1's 391.7 ms hitch on the composer's focusing tap, [#340](https://github.com/dimaportenko/ook/issues/340). **Flagged, not filed:** H1's 4 misses of 516.7 ms (above).
 - **Not measured:** C7 (Low Power Mode, 60 Hz), skipped on the coordinator's instruction (the user wasn't asked this round). #289's 60 Hz risk stays unmeasured.
+
+## Slice 13 (without the phone) at `01a1dcc` (#328)
+
+Measured by an agent on 2026-12-17, 20:23–21:17. The commit is `main` at **`01a1dcc`**: every slice-13 build ticket (#322–#327), plus #333 and #339. The "before" is **`32ed569`**, the ticket's base: the last `main` before slice 13, which is #315's `just perf` with the skips. Rune is `47afa67` at both.
+
+- **Machine:** Apple M1 Pro, in two clean worktrees (`ook-328` on `01a1dcc`, `ook-328-base` on `32ed569`), each with its own `target/`. `corpus/` was linked in from the main checkout, as at `450515b` above.
+- **Load:** #329's agent was building in parallel. Every build and reading here waited until no `cargo`, `rustc`, `xcodebuild`, `swift-frontend`, `clang` or `ld` was running. A monitor logged none during either `just perf` run. The load average stayed at 25–130 from other apps, so **the timings are upper bounds**: compare base with head, not with earlier rounds.
+- **No real Mac window was opened.** Screen Recording isn't granted to the terminal (`screencapture -l` fails), so decision 4's agent-owned window was not used, and the coordinator dropped it. The GPU glass was checked in the simulator only (below). **The glass on a Mac's GPU is left to the walk ([#330](https://github.com/dimaportenko/ook/issues/330)).**
+- **No key, no keychain, no user book.** The headless runs use Rune's memory store. The simulator used the made-up key `sk-test`: saved, never sent, forgotten at the end. Every library is public-domain books (`fixtures/` and `just corpus`).
+
+### Binary sizes (decision 3: flag over 256 KiB per platform, ask at 1 MiB)
+
+Release, #306's commands: `cargo build --release -p ook-macos`, and `xcodebuild -configuration Release -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO` (`Ook.app/Ook`). Both commits were built on this machine.
+
+| Binary | `32ed569` | `01a1dcc` | Growth | vs 256 KiB |
+|---|---|---|---|---|
+| macOS `ook-macos` | 67,668,336 B | **67,715,792 B** | **+47,456 B (+46.3 KiB)** | under |
+| iOS `Ook.app/Ook` | 62,953,408 B | **63,004,288 B** | **+50,880 B (+49.7 KiB)** | under |
+
+Each ticket's own reading stayed within ±76 KiB (#322 −70 / −72 KiB, #324 +71 / +75, #323 +19 / +41, #325 −48 / −51, #326 +21 / +38, #327 +35 / +37 KiB, macOS / iOS). They were taken against different `main`s and don't sum exactly to the total. The glass adds no linked code: the blur is in `rune-render`, registered lazily. **Slice 13 as a whole: +46 KiB macOS, +50 KiB iOS, under the flag.** (`32ed569`'s macOS size is the same as `450515b`'s, 67,668,336 B. Its iOS size is 24 B smaller than `450515b`'s, within the ±200 B noise above.)
+
+### `just perf`, before and after
+
+`just perf` (release, `--ignored`, skipping `corpus_`, `rune_gap_`, `live_` and `snap_`, keys unset) at each commit, with the same `corpus/`. Three runs where the test makes three.
+
+| Test | `32ed569` | `01a1dcc` | Budget |
+|---|---|---|---|
+| `first_open_pg1661_spine_3` | 58.1 / 62.6 / 50.6 ms | 61.2 / 50.0 / 46.4 ms | < 300 ms: pass |
+| `first_open_pg1661_spine_3_humanist_150` | 65.9 / 56.0 / 52.8 ms | 73.4 / 53.9 / 47.2 ms | < 300 ms: pass |
+| `first_open_eliot_poetry_humanist_150` | 142.2 / 94.0 / 90.1 ms | 147.2 / 92.7 / 81.5 ms | < 300 ms: pass |
+| `first_open_pgimg_1342_illustration` | 99.4 / 92.5 / 73.1 ms | 121.6 / 76.6 / 70.8 ms | < 300 ms: pass |
+| `first_open_pgimg_1342_fresh` | 143.7 / 118.6 / 93.2 ms | 175.4 / 99.2 / 94.5 ms | < 300 ms: pass |
+| `first_open_wasteland_otf_obf` | 39.6 / 37.8 / 35.1 ms | 52.6 / 54.5 / 38.3 ms | < 300 ms: pass |
+| `markdown_reply_draws_at_most_30_frames_a_second` (the iOS link's model, 624 pieces over 1 s) | **31** at 120 Hz, **31** at 60 Hz | **31** at 120 Hz, **31** at 60 Hz | ≤ 31: pass (#306's first-window 31) |
+| `chat_frame_long_reply` (view + layout + headless draw, 90 frames) | median 1.37, p95 2.69, max 59.6 ms | median 1.38, p95 4.74, max 56.1 ms | record (the phone's ≤ 8 ms p95 is #291's) |
+| `theme_change_timing` (→ Night / → Sepia, 3 runs) | 12.3, 8.1, 6.8 / 21.0, 6.7, 6.4 ms | 5.7, 3.5, 4.3 / 17.3, 3.2, 3.7 ms | record |
+| `layout_red_headed_league` / `layout_time_machine_longest_chapter`, first run | 26.7 / 25.3 ms | 24.9 / 21.0 ms | 200 ms: pass |
+| `a11y_tree_after_turn`, pg1661 sp 3 / Eliot p. 10 | 39 nodes, median 121 µs / 54 nodes, 83 µs | 36 nodes, median 120 µs / 36 nodes, 70 µs | flag > 4 ms: not flagged |
+
+- **The first open is unchanged**: every run at both commits is under 300 ms, with run-to-run spread larger than any difference. The first run of each test is the slowest at both commits (a cold process).
+- `chat_frame_long_reply`'s p95 moved from 2.7 to 4.7 ms on one run each. The model draws on the CPU, so this isn't the phone's reading. Ticket 7 ([#329](https://github.com/dimaportenko/ook/issues/329)) reads #291's p95 on the device.
+- The a11y node counts dropped (39 → 36, and Eliot's page 54 → 36) because slice 13's chrome and page geometry changed what one page holds (#324's re-blessed goldens). The timing isn't affected.
+
+### Headless frames at rest on every scene with glass
+
+`ook-macos --features devtools --snap … --settle` at `01a1dcc`, reading Rune's `animating frames` and `at-rest frames`. Every scene below read **`animating frames 0, at-rest frames 0`**:
+
+- **The library:** `library`, `library-edit`, `library-delete` (the dialog) and `library-empty`, in Day, Sepia and Night, at 1280 × 900, 390 × 844 and 844 × 390.
+- **The book:** `book` (a still page) and `book-toc`, `book-toc-sepia`, `book-toc-night` on pg1661 spine 3. `library-book-panel` (Aa with This book) in each theme and `book-panel` (Aa over a loose book).
+- **Settings:** `settings` (wide and narrow), `settings-reader-theme`, `settings-ai` and `settings-acknowledgements` at 1280 × 900 and 390 × 844.
+- **Under `--prefer reduce-transparency`:** the dialog, Aa, the ToC and Settings › AI. Under `--prefer reduce-motion,increase-contrast`: the dialog.
+
+That's 52 runs, all 0 / 0. The set committed for the walk is in [`docs/slice13-walk/`](slice13-walk/README.md).
+
+**Aa's listboxes have no scene,** so they were opened by `--script` (a click on `theme-trigger` or `font-trigger` at 0.5 s). A scripted run forces every frame at 60 fps, so it reads "at-rest frames" as the frames a real window wouldn't draw. **The listbox animates for 47 frames after the click (≈ 0.78 s) and then stops**: the count is 47 at 3 s and still 47 at 8 s. A control run with the same script minus the click reads 0. Measured on the Theme listbox in Day, the Font listbox in Night at 390 × 844, and the Theme listbox in Sepia under Reduce Transparency.
+
+**The chat idle and a held Thinking** have no `--snap` scene (a reply needs the scripted provider). These headless tests pass in `just check` at `01a1dcc`: `chat_panel::not_animating_with_the_chat_open_and_idle`, `chat::not_animating_while_waiting_for_the_first_piece` (a held Thinking), `chat::no_frames_at_rest_after_stream`, `chat::streaming_lets_the_ios_display_link_rest` and `…_at_60_hz`. So do the other rest tests that slice 13 touched: `headless::not_animating_with_chrome_and_toc`, `theme::not_animating_with_panel_open`, `library::not_animating_in_library_states`, `settings_screen::not_animating_on_settings_screen`, `ai_settings::not_animating_on_ai_settings`, and `preferences::reduce_motion_draws_the_dialog_and_settings_listbox_at_rest_at_once` / `…_the_book_s_surfaces_at_rest_at_once`.
+
+### The simulator: the iOS trees (not VoiceOver)
+
+`Ook iPhone 16 Pro` (iOS 27.2, **402 × 874 pt**: the simulator, not 390 × 844), the signed Debug build of `01a1dcc` (`just sim-signed`, stamp `01a1dcc`), read with `idb ui describe-all`. Its dev library holds public-domain books and fixtures only. Settings › AI and the chat used the made-up `sk-test`: saved, never sent (no Send, and Ask AI only with no passage), then forgotten (*Not set* again). The simulator was shut down after. Listings: [`docs/slice13-walk/ios-trees.txt`](slice13-walk/ios-trees.txt).
+
+| Screen | Golden | Result |
+|---|---|---|
+| Library | `a11y/library.json` | `library-title`, `library-add` "Add books", `edit-toggle` "Edit library", `library-settings` "Settings", `cover-N` "Open <title>" match, in the golden's new order (heading, Add, Edit, gear; #323). The heading's frame is the new 38 pt Literata, and the buttons are 44 pt targets. Gaps: the containers and the empty `library-status` region aren't listed ([#311](https://github.com/dimaportenko/ook/issues/311)) |
+| Edit and the dialog | `a11y/library_edit.json` | `delete-N` "Delete <title>" are 44 × 44 at each cover's top-right, and `edit-toggle` reads "Done". The dialog lists `delete-title`, `delete-message` ("Dracula will be removed from this device."), `delete-cancel` and `delete-confirm`, both 44 high |
+| A book page | `a11y/book_page.json` | `chrome-close`, `chapter-label`, `chrome-settings`, `chrome-toc`, `chrome-ask-ai` (all 44 × 44; Ask AI is icon-only, #339), `turn-previous` / `turn-next` and the paragraphs match. **[#310](https://github.com/dimaportenko/ook/issues/310) shows again:** right after the book opens, `chrome-settings` reports the ToC's frame (x 293), until Aa is opened once (then x 246). Gaps: `page-N` and the toolbar aren't listed (#311) |
+| Aa | `a11y/reading_settings_panel.json` | Every control key matches: `theme-trigger` (value "Day"), `font-trigger` ("Publisher"), the four steppers with their values, and the This book group (`book-template-heading`, `-status`, `-reset`, the editor). **One element per picker, no chevron element.** The editor reads *TextArea* ([#275](https://github.com/dimaportenko/ook/issues/275), known). The hint below the editor is scrolled out of view, so it isn't listed |
+| Aa's listbox | — | `theme-option-day`, `-sepia`, `-night`, each 44 high |
+| Settings (narrow) | no narrow golden (`settings_screen_narrow_opens_one_section` covers it) | `settings-back` "Back to library", `settings-title`, `build-stamp`, and the three section rows, 59–60 pt high (#326's 60) |
+| Settings › AI | `a11y/settings_ai.json` | All section keys match: *Not set*, then **Key set** with `openai-key-save` (x 244) and `openai-key-forget` (x 307) at separate frames. #310's "Save over Forget" didn't show this time. Then *Not set* after Forget. No list holds the key. The fields read *TextArea* (#275) |
+| The chat, idle | `a11y/chat_panel.json` | `chat-title`, `chat-model-trigger` (value `gpt-6-luna`), `chat-close`, the composer `input` "Message", `chat-reset` and `chat-send` match. `chat-empty` "No messages yet." stands in for the golden's messages. The model picker lists `chat-model-option-…` rows, 44 high |
+
+**Not new:** #310, #311 and #275. Nothing else was seen.
+
+### The simulator: the GPU glass (interim evidence, decision 4)
+
+The same build and simulator, screenshotted with `xcrun simctl io booted screenshot`, kept locally and not committed. **The simulator doesn't count for iOS** (`CODING_STANDARDS.md`, hosts): this is interim evidence only. The phone is #329's.
+
+- **The ToC over a page** (Dracula, chapter I), Day, Sepia and Night: the page's text shows through the ToC's glass as a soft blur. That's the Metal backdrop blur, which the CPU snaps only approximate.
+- **Aa, and its Theme listbox open**, Day, Sepia and Night: the listbox's glass blurs Aa's rows under it.
+- **The delete dialog**, Day and Night: the covers blur behind the card.
+- **The chat idle and its model picker**, Day: the picker's listbox is the chat's only real blur (decision 5 as amended). The composer row sits on paper.
+- **Settings › AI**, Day, with *Not set* and with *Key set* (the field shows "Replace key", never the key).
+- **`SIMCTL_CHILD_RUNE_REDUCE_TRANSPARENCY=1`**, relaunched: the ToC, Aa, the Theme listbox and the delete dialog draw **opaque**, with no text or cover showing through, in the same places. Aa was checked in Day and Night.
+
+The simulator's screen is 402 × 874, not 390 × 844. The 390 × 844 captures are the headless `--snap` set.
+
+### The test loop (decision 6)
+
+`just check` at `01a1dcc` passes: fmt, clippy, the tests, the iOS-simulator build, and the launch-path stack at 288 KB / 512 KB. **The sum of the test binaries' `finished in` is 12.06 s**, against the "about 10 s" budget. `ook-ui`'s `app` binary (478 tests) took **10.62 s** in `just check`. Copied into an empty folder (#337), three runs read **10.58 / 10.06 / 10.18 s**, and in place (69,128 entries in `deps`) **11.19 / 11.64 / 10.19 s**. All of these were under a load average of 80–127 from other apps, so they are upper bounds. #321 left the workspace at 9.1–9.3 s, and slice 13's tickets added tests: #332 read 9.1–9.3 → 9.6–10.3 s, #334 10.0–10.6 s, and #342 ≈ 12.4 s in place. **Over budget, filed as [#348](https://github.com/dimaportenko/ook/issues/348)** (`needs-triage`).
+
+### #318's budgets
+
+| #318 budget | Reading here | Verdict |
+|---|---|---|
+| Cold launch under 1 s, no keychain call, no eager chat runtime | — | **device, ticket 7 ([#329](https://github.com/dimaportenko/ook/issues/329))**; #302's baseline 87–90 ms |
+| 0 frames and 0 display-link ticks over 10 s at rest: library, page, ToC, Aa, Settings, idle chat, held Thinking | Headless: 0 / 0 on every scene with glass; Aa's listboxes stop 47 frames after the click; the chat idle and a held Thinking by the headless tests above | headless model: **pass**. The device reading: **device, ticket 7** |
+| The caret blink recorded separately; no background GPU work | — | **device, ticket 7** (#340 is the composer's focus hitch) |
+| Touch release to the last motion on a turn, ~800 ms, the edge tap's wait recorded | — | **device, ticket 7**; #302's baseline 552–577 ms |
+| Hitches over 20 turns and a library fling against the baseline | — | **device, ticket 7**; #302's H1: 0 hitches |
+| Never continuously redraw stationary glass | Every glass scene reads 0 animating and 0 at-rest frames after `--settle`; a listbox stops after its open | headless: **pass**; the device: **ticket 7** |
+| ≤ 31 frames for 600 pieces over one virtual second | `markdown_reply_draws_at_most_30_frames_a_second`: 31 at 120 Hz and 60 Hz, before and after | **pass** |
+| On the device ≤ 30 frames per 1 s window at 200 pieces/s | — | **device, ticket 7**. It counts the stream only (#289) |
+| Stop drawing within two frames of the settle | `chat::no_frames_at_rest_after_stream` passes | headless: **pass**; the device: **ticket 7** |
+| p95 view-through-present against 8 ms | `chat_frame_long_reply` (headless model) p95 2.7 → 4.7 ms | **device, ticket 7** ([#291](https://github.com/dimaportenko/ook/issues/291)) |
+| Ask AI to the first panel frame within two refresh intervals | — | **device, ticket 7** ([#292](https://github.com/dimaportenko/ook/issues/292)) |
+| The first ToC or Aa open's shader warm-up (#318's risk) | — | **device, ticket 7** |
+| Binary size: flag over 256 KiB, ask at 1 MiB (decision 3) | +46.3 KiB macOS, +49.7 KiB iOS | **pass** |
+| The test loop, ~10 s warm (decision 6) | 12.06 s workspace, `app` 10.1–10.6 s, under load | **over: [#348](https://github.com/dimaportenko/ook/issues/348)** |
+| The walk's captures: 1280 × 900 and 390 × 844 in each theme, compact landscape, Reduce Transparency | [`docs/slice13-walk/`](slice13-walk/README.md): 41 PNGs, all at rest | done (CPU-drawn; the GPU's are the simulator's and the walk's) |
