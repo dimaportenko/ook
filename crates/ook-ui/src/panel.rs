@@ -194,7 +194,7 @@ pub(crate) fn capsule_washes(theme: Theme) -> [Color; 3] {
 pub(crate) fn controls(s: &State, name: &'static str, width: ControlWidth, reduced: bool, layer: &mut Vec<El>) -> El {
     let theme = s.settings.theme;
     let options = Theme::ALL.iter().map(|t| SelectOption::new(t.slug(), t.label()));
-    let theme_picker = picker(s, "theme", "Theme", (theme.slug(), theme.label()), width)
+    let theme_picker = picker(s, "theme", "Theme", (theme.slug(), theme.label()), width, false)
         .options(options)
         .open_state(&s.theme_select, |s: &mut State| &mut s.theme_select)
         .on_choose(|s: &mut State, slug: &str, tx: &mut Tx| choose_theme(s, Theme::from_slug(slug), tx));
@@ -203,7 +203,7 @@ pub(crate) fn controls(s: &State, name: &'static str, width: ControlWidth, reduc
     // restyle, the landing.
     let font = s.settings.typography.font_family;
     let options = FontFamily::ALL.iter().map(|f| SelectOption::new(f.slug(), f.label()));
-    let font_picker = picker(s, "font", "Font", (font.slug(), font.label()), width)
+    let font_picker = picker(s, "font", "Font", (font.slug(), font.label()), width, false)
         .options(options)
         .open_state(&s.font_select, |s: &mut State| &mut s.font_select)
         .on_choose(|s: &mut State, slug: &str, tx: &mut Tx| {
@@ -246,13 +246,16 @@ pub(crate) fn labelled_row(s: &State, key: String, label: &'static str, control:
 /// A picker (#318 §6): Rune's headless select (the native listbox's roles, keys, focus and
 /// dismissal) on our own capsule, so the whole pill is one target and one accessibility element
 /// (a combobox, its value the choice: `(id, label)` of `current`) and its chevron is only drawn:
-/// 18 pt in the accent, centred in the last 44 pt, the text 18 pt in from the leading end.
-fn picker(
+/// 18 pt in the accent, centred in the last 44 pt, the text 18 pt in from the leading end. The
+/// chat's model picker is one too (#325). A `disabled` one keeps its place, mutes to half (#318
+/// §3) and doesn't open.
+pub(crate) fn picker(
     s: &State,
     key: &'static str,
     label: &'static str,
     (id, shown): (&str, &str),
     width: ControlWidth,
+    disabled: bool,
 ) -> headless::Select {
     let theme = s.theme();
     let r = roles(theme);
@@ -284,8 +287,10 @@ fn picker(
                 .center()
                 .a11y_hidden()
                 .child(icon(&CHEVRON, GLYPH).color(r.accent)),
-        );
+        )
+        .opacity(if disabled { 0.5 } else { 1.0 });
     headless::Select::new(key)
+        .disabled(disabled)
         .current(Some(id))
         // The control's name; a screen reader reads the chosen option as its value.
         .label(label)
@@ -305,8 +310,15 @@ const LISTBOX_MAX: f32 = 5.0 * CAPSULE + 4.0 * 2.0 + 2.0 * LISTBOX_PAD;
 
 /// Builds a picker, and while it's open its listbox into `layer`: glass over the panel or the
 /// screen under it (a real blur, decision 5 on #318), its capsule's width, rows of 44 pt, the
-/// current option tinted, in the accent ink and checked, the keyboard's option ringed.
-fn with_listbox(s: &State, select: headless::Select, width: ControlWidth, reduced: bool, layer: &mut Vec<El>) -> El {
+/// current option tinted, in the accent ink and checked, the keyboard's option ringed. Options in
+/// groups (the chat's models, under their providers) follow their group's name, quiet and small.
+pub(crate) fn with_listbox(
+    s: &State,
+    select: headless::Select,
+    width: ControlWidth,
+    reduced: bool,
+    layer: &mut Vec<El>,
+) -> El {
     let theme = s.theme();
     let r = roles(theme);
     // As wide as its pill: the trigger's laid-out width (read only while open, as rune-kit's
@@ -333,9 +345,18 @@ fn with_listbox(s: &State, select: headless::Select, width: ControlWidth, reduce
         reduced,
     );
     let [_, hover, _] = capsule_washes(theme);
-    let (ink, accent_ink, current, focus) = (r.ink, r.accent_ink, r.current, r.focus);
+    let (ink, accent_ink, current, focus, quiet) = (r.ink, r.accent_ink, r.current, r.focus, r.quiet);
     select
         .surface(surface)
+        // On the options' text (10 in, the rows' own), above the rows it names.
+        .render_group(move |i, name| {
+            row()
+                .key(format!("group{i}"))
+                .pl(10.0)
+                .pt(8.0)
+                .pb(4.0)
+                .child(text(name.to_owned()).font(TextStyle::new(13.0, 600.0)).color(quiet))
+        })
         .rows_container(col().key("rows").padding(LISTBOX_PAD).gap(2.0).items_stretch())
         .render_option(move |opt| {
             let item = row()

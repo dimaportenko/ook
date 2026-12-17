@@ -95,19 +95,19 @@ use ook_core::library::PromptTemplateScope;
 use ook_core::secrets::{SecretError, SecretStore, api_key};
 use ook_core::{Theme, Typography};
 use rune::{
-    Cx, Drag, El, Family, Icon, Live, LiveRegion, Phase, TextEdit, TextStyle, Tx, WakeKey, Waker, col, el, row, text,
+    Color, Cx, Drag, El, Family, Icon, Live, LiveRegion, Phase, Shadow, TextEdit, TextStyle, Tx, WakeKey, Waker, col,
+    el, row, text,
 };
 use rune_kit::markdown::Rendered;
 use rune_kit::{
-    Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Kit, Markdown, MarkdownStyle, MissingImage,
-    Select, SelectOption, SelectState, TextArea, TextAreaMetrics, glyphs,
+    Kit, Markdown, MarkdownStyle, MissingImage, SelectOption, SelectState, TextArea, TextAreaMetrics, glyphs,
 };
 use rune_motion::VelocityTracker;
 
 use crate::State;
 use crate::ai_settings::{ChatKey, KeyStatus};
 use crate::slide::{REST_PIXELS, SPRING};
-use crate::theme::{ink, paper, quiet, roles, selection};
+use crate::theme::{Backdrop, FOCUS_RING, Layer, glass, ink, quiet, roles, selection};
 
 /// Builds the provider a chat model streams from, with its provider's key from the store, or
 /// `None` when no key is kept: `ook_ai::provider_for` in the apps, a scripted provider in tests
@@ -140,15 +140,39 @@ pub(crate) const DRAIN_EVERY: f64 = 1.0 / 30.0;
 /// round, so the one for the drain may read a hair under its deadline.
 const EARLY: f64 = 1e-6;
 
-/// The panel's width on a wide window: `42rem`, ook-reader's drawer's.
+/// The panel's width on a wide window: `42rem`, ook-reader's drawer's (#318 §8: 672).
 const PANEL_WIDTH: f32 = 672.0;
-/// Below this window width the panel fills it (fog: #264).
+/// Below this window width the panel fills it (#318 §8; the study's `max-width: 719px`).
 const NARROW: f32 = 720.0;
-/// The panel's inner padding.
-const PAD: f32 = 16.0;
+/// The floating panel's exposed leading corners (#318 §8).
+const CORNER: f32 = 26.0;
+/// Between the header, the messages and the composer's row (#318 §8).
+const GROUP_GAP: f32 = 16.0;
+/// Between two messages (#318 §8: 18).
+const MESSAGE_GAP: f32 = 18.0;
+/// The title: the study's dialog heading (#318 §3: 29), its line.
+const TITLE_SIZE: f32 = 29.0;
+const TITLE_LINE: f32 = 34.0;
+/// The model picker's capsule: the longest model id (`gemini-3.5-flash-lite`) whole, at 15 pt.
+const PICKER_WIDTH: f32 = 210.0;
+/// The reader's message (#318 §8): its wash's corners and its padding, vertical then horizontal.
+const YOU_RADIUS: f32 = 18.0;
+const YOU_PAD: (f32, f32) = (13.0, 16.0);
+/// A reply, directly on the paper: the study's `#messages p` padding (`8px 2px`).
+const REPLY_PAD: (f32, f32) = (8.0, 2.0);
+/// The composer (#318 §8): its corners, and its padding, vertical then horizontal.
+const COMPOSER_RADIUS: f32 = 20.0;
+const COMPOSER_PAD: (f32, f32) = (15.0, 17.0);
 /// The composer's height in lines: it starts at the first, grows with the draft to the second,
-/// then scrolls (ook-reader's 6-row textarea; fog).
+/// then scrolls (ook-reader's 6-row textarea; #318 §8: "about six lines").
 const COMPOSER_ROWS: (usize, usize) = (2, 6);
+/// A short window (#318 §8: "reduce padding and visible lines in short windows"; the study's
+/// `max-height: 480px`, of what the keyboard leaves): the composer's padding and lines.
+const SHORT: f32 = 480.0;
+const COMPOSER_PAD_SHORT: (f32, f32) = (10.0, 14.0);
+const COMPOSER_ROWS_SHORT: (usize, usize) = (1, 3);
+/// A disabled control's opacity (#318 §3: "mute toward 50 %").
+const DISABLED: f32 = 0.5;
 /// How much of a settled reply VoiceOver is given to read, in characters (fog: #264). The rest
 /// is the reply's, read by moving into it.
 pub(crate) const ANNOUNCE_CAP: usize = 300;
@@ -500,6 +524,8 @@ fn ask_message(
 
 /// The composer's key.
 const COMPOSER: &str = "chat-composer";
+/// The composer's row's key: the composer, Reset and Send (Stop).
+const COMPOSE: &str = "chat-compose";
 /// The messages' list's key.
 const LIST: &str = "chat-list";
 
@@ -940,18 +966,32 @@ pub(crate) fn ask_ai_button(s: &State) -> El {
 /// it closes the panel, and reaches nothing under it), and the panel at the trailing edge,
 /// [`PANEL_WIDTH`] wide or the window's whole width when it's narrow, inside the safe area and
 /// above the software keyboard. It's a modal: it holds the focus and the keys, and Escape closes it.
+///
+/// **Its look (#318 §8, #325).** Opaque paper, its exposed leading corners rounded [`CORNER`]
+/// (square when it fills the width), with a rim and a long soft drop over the scrim. Top to
+/// bottom, [`GROUP_GAP`] apart inside [`pads`]: the header (the title, the model picker, Close),
+/// the messages, and the composer's row below them, all on the paper (the user's choice on #344:
+/// the row sits below the list, as in the prototype). Its controls are glass's flat composite:
+/// nothing changes under them, so the chat's one real blur is the picker's listbox, over the
+/// messages (decision 5 on #318, amended for the chat).
 pub(crate) fn panel(s: &State, cx: &mut Cx<State>, layer: &mut Vec<El>) {
     if !s.chat.open {
         return;
     }
-    let (theme, kit) = (s.theme(), s.kit());
+    let theme = s.theme();
+    let r = roles(theme);
     let [top, right, bottom, left] = cx.safe_area();
     let band = crate::top_band(cx);
-    let (window_width, _) = cx.window_size();
+    let (window_width, window_height) = cx.window_size();
     let narrow = window_width < NARROW;
     let width = if narrow { window_width } else { PANEL_WIDTH };
     let keyboard = cx.keyboard_inset();
+    let reduced = cx.system_reduced_transparency();
+    // What the window shows of the panel's height, the keyboard's off it.
+    let short = window_height - keyboard <= SHORT;
     let chat = &s.chat;
+    let busy = busy(chat);
+    let pad = pads(narrow);
 
     // The picker's listbox, over the panel: pushed after it.
     let mut popups = Vec::new();
@@ -965,18 +1005,20 @@ pub(crate) fn panel(s: &State, cx: &mut Cx<State>, layer: &mut Vec<El>) {
                 .key("chat-title")
                 .role("heading")
                 .level(2)
-                .font(TextStyle::new(17.0, 600.0))
-                .color(ink(theme))
-                .grow(1.0),
+                // The study's dialog heading (#318 §3: 29), in the UI face.
+                .font(TextStyle::new(TITLE_SIZE, 600.0).lh(TITLE_LINE))
+                .color(r.ink)
+                .truncate()
+                .grow(1.0)
+                .shrink(),
         )
-        .child(model_picker(s, &mut popups))
+        .child(model_picker(s, reduced, &mut popups))
         .child(
-            IconButton::new(&glyphs::CLOSE)
-                .variant(IconButtonVariant::Ghost)
-                .control_size(ControlSize::ExtraLarge)
+            // Over the paper, above the messages: the flat composite (decision 5).
+            rune_kit::headless::Button::new(crate::library::round_tool(theme, reduced, &glyphs::CLOSE))
                 .label("Close chat")
                 .on_press(close)
-                .build(kit)
+                .build()
                 .key("chat-close"),
         );
 
@@ -984,8 +1026,8 @@ pub(crate) fn panel(s: &State, cx: &mut Cx<State>, layer: &mut Vec<El>) {
         markdown: style,
         composer: composer_kit,
         ..
-    } = look(chat, theme, kit);
-    let mut messages = col().key("chat-messages").w_full().gap(12.0);
+    } = look(chat, theme, s.kit());
+    let mut messages = col().key("chat-messages").w_full().gap(MESSAGE_GAP);
     let status = chat.conversation.status();
     if chat.conversation.messages().is_empty() && matches!(status, Status::Idle) {
         messages = messages.child(note("chat-empty", "No messages yet.", theme));
@@ -1025,7 +1067,7 @@ pub(crate) fn panel(s: &State, cx: &mut Cx<State>, layer: &mut Vec<El>) {
             text(error.clone())
                 .key("chat-error")
                 .font(TextStyle::new(14.0, 400.0))
-                .color(quiet(theme))
+                .color(r.quiet)
                 .selectable(true)
                 .wrap()
                 .w_full(),
@@ -1048,48 +1090,65 @@ pub(crate) fn panel(s: &State, cx: &mut Cx<State>, layer: &mut Vec<El>) {
         .scroll(rune::ScrollSpec::stick_bottom())
         .child(messages);
 
+    let (composer_pad, rows) = if short {
+        (COMPOSER_PAD_SHORT, COMPOSER_ROWS_SHORT)
+    } else {
+        (COMPOSER_PAD, COMPOSER_ROWS)
+    };
     let composer = TextArea::new(&chat.draft)
         .label("Message")
         .placeholder("Ask about this book")
-        .auto_grow(COMPOSER_ROWS.0, COMPOSER_ROWS.1)
+        .auto_grow(rows.0, rows.1)
         .width(None)
+        // Our own field: the glass is its fill and edge, and its ring the accent's.
+        .plain()
         .on_edit(|s: &mut State| &mut s.chat.draft)
         // Return sends; Shift+Return is a newline; the Return that ends an input method's
         // composition only ends it (Rune's composer rule: `enter_shift_enter_and_ime`).
         .on_submit(send)
         .build(&composer_kit)
         .key(COMPOSER)
+        .py(composer_pad.0)
+        .px(composer_pad.1)
+        .radius(COMPOSER_RADIUS)
+        // The study's `textarea:focus` outline, as every ring (#318 §3): on a click too, as a
+        // field's is.
+        .focus_within_ring(FOCUS_RING.width, FOCUS_RING.offset, r.focus);
+    let composer = glass(composer, theme, Layer::Control, Backdrop::Uniform, reduced)
         .grow(1.0)
         .min_w(0.0);
-    let busy = busy(chat);
     let send_or_stop = if busy {
-        Button::new("Stop")
-            .control_size(ControlSize::Large)
-            .on_press(stop)
-            .build(kit)
-            .key("chat-stop")
+        neutral_pill("chat-stop", "Stop", narrow, false, theme, reduced).on_press(stop)
     } else {
-        Button::new("Send")
-            .variant(ButtonVariant::Contrast)
-            .control_size(ControlSize::Large)
-            .disabled(chat.draft.text.trim().is_empty())
+        // The primary action: ink with paper lettering (#318 §3). Off, it's muted halfway to the
+        // paper (#318 §3: "mute toward 50 %"), as an opaque fill.
+        let blank = chat.draft.text.trim().is_empty();
+        let fill = if blank { muted(r.ink, r.paper) } else { r.ink };
+        let look = crate::library::pill(narrow, r.focus)
+            .fill(fill)
+            .hover(Color { a: 0.14, ..r.paper })
+            .press(Color { a: 0.24, ..r.paper })
+            .child(pill_label("chat-send-label", "Send", narrow, r.paper));
+        rune_kit::headless::Button::new(look)
+            .label("Send")
+            .disabled(blank)
             .on_press(send)
-            .build(kit)
-            .key("chat-send")
     };
-    let reset_button = Button::new("Reset")
-        .control_size(ControlSize::Large)
-        .disabled(busy || chat.conversation.messages().is_empty())
-        .on_press(reset)
-        .build(kit)
-        .key("chat-reset");
-    let compose = row()
-        .key("chat-compose")
-        .w_full()
-        .gap(8.0)
-        .items_end()
-        .child(composer)
-        .child(col().gap(8.0).child(reset_button).child(send_or_stop));
+    let reset_button = neutral_pill(
+        "chat-reset",
+        "Reset",
+        narrow,
+        busy || chat.conversation.messages().is_empty(),
+        theme,
+        reduced,
+    )
+    .on_press(reset);
+    let compose = row().key(COMPOSE).w_full().gap(8.0).items_end().child(composer).child(
+        col()
+            .gap(8.0)
+            .child(reset_button.build().key("chat-reset"))
+            .child(send_or_stop.build().key(if busy { "chat-stop" } else { "chat-send" })),
+    );
     let compose = if narrow {
         // Not the panel's swipe: a sideways finger here (moving the caret, or a sloppy swipe)
         // never closes the chat and drops the draft (#282's review; ook-reader's drawer stopped
@@ -1108,12 +1167,12 @@ pub(crate) fn panel(s: &State, cx: &mut Cx<State>, layer: &mut Vec<El>) {
         .label("Chat")
         .pin(None, Some(0.0), Some(0.0), Some(0.0))
         .w(width)
-        .pt(top + band + 4.0)
-        .pr(right + PAD)
-        .pl(if narrow { left + PAD } else { PAD })
-        .pb(bottom.max(keyboard) + PAD)
-        .gap(12.0)
-        .fill(paper(theme))
+        .pt(top + band + pad.top)
+        .pr(right + pad.side)
+        .pl(if narrow { left + pad.side } else { pad.side })
+        .pb(bottom.max(keyboard) + pad.bottom)
+        .gap(GROUP_GAP)
+        .fill(r.paper)
         // Its presses are its own: nothing passes to the scrim or the page (the modal holds
         // them). One that leaves nothing focused (on a reply, the heading, the gaps) takes the
         // keyboard focus to the list ([`refocus_after_press`]).
@@ -1124,6 +1183,24 @@ pub(crate) fn panel(s: &State, cx: &mut Cx<State>, layer: &mut Vec<El>) {
         )
         .modal_tx(true, close)
         .child(header);
+    let panel = if narrow {
+        panel
+    } else {
+        // Floating: its leading corners round, a rim (the study's `dialog` edge) and a modal's
+        // long drop over the scrim.
+        panel
+            .corners([CORNER, 0.0, 0.0, CORNER])
+            .border(1.0, r.glass.clear.rim)
+            .box_shadow(Shadow {
+                y: 18.0,
+                blur: 90.0,
+                color: Color {
+                    a: 0x22 as f32 / 255.0,
+                    ..Color::BLACK
+                },
+                ..Shadow::default()
+            })
+    };
     // The conversation only once the store has said the model's provider has a key; the note in
     // its place without one; neither until it answers, so a wrong note never shows (#269).
     let mut panel = match (key_status(chat), key_note(chat)) {
@@ -1132,7 +1209,7 @@ pub(crate) fn panel(s: &State, cx: &mut Cx<State>, layer: &mut Vec<El>) {
             text(words)
                 .key("chat-key-note")
                 .font(TextStyle::new(NOTE_SIZE, 400.0))
-                .color(quiet(theme))
+                .color(r.quiet)
                 .wrap()
                 .w_full(),
         ),
@@ -1155,35 +1232,114 @@ pub(crate) fn panel(s: &State, cx: &mut Cx<State>, layer: &mut Vec<El>) {
             .w_full()
             .h_full()
             .absolute(0.0, 0.0)
-            .fill(scrim(theme))
+            .fill(r.scrim)
             .on_background_press(|_: &mut State| {})
             .child(panel),
     );
     layer.extend(popups);
 }
 
+/// The panel's padding: the study's `#chat` (#318 §8), 20 top, 24 at the sides, 22 at the
+/// bottom, and 14, 16 and 18 on a narrow window (its `max-width: 719px`). Inside the safe area,
+/// and above the keyboard.
+struct Pads {
+    top: f32,
+    side: f32,
+    bottom: f32,
+}
+
+fn pads(narrow: bool) -> Pads {
+    if narrow {
+        Pads {
+            top: 14.0,
+            side: 16.0,
+            bottom: 18.0,
+        }
+    } else {
+        Pads {
+            top: 20.0,
+            side: 24.0,
+            bottom: 22.0,
+        }
+    }
+}
+
+/// The words on a pill: 15 pt medium, 14 on a narrow window (#318 §3), out of the a11y tree (the
+/// button carries the name).
+fn pill_label(key: &'static str, words: &'static str, narrow: bool, color: Color) -> El {
+    text(words)
+        .key(key)
+        .font(TextStyle::new(if narrow { 14.0 } else { 15.0 }, 500.0))
+        .color(color)
+        .a11y_hidden()
+}
+
+/// Reset and Stop: a neutral pill of glass's flat composite (it sits on the paper), with the hover
+/// and press washes; a `disabled` one keeps its place, its words muted to half (#318 §3).
+fn neutral_pill(
+    key: &'static str,
+    words: &'static str,
+    narrow: bool,
+    disabled: bool,
+    theme: Theme,
+    reduced: bool,
+) -> rune_kit::headless::Button {
+    let r = roles(theme);
+    // Off, only its words are muted: the glass keeps its edge.
+    let ink = if disabled {
+        Color { a: DISABLED, ..r.ink }
+    } else {
+        r.ink
+    };
+    let look = crate::library::pill(narrow, r.focus).child(pill_label(
+        if key == "chat-stop" {
+            "chat-stop-label"
+        } else {
+            "chat-reset-label"
+        },
+        words,
+        narrow,
+        ink,
+    ));
+    let look = crate::library::washed(glass(look, theme, Layer::Control, Backdrop::Uniform, reduced), theme);
+    rune_kit::headless::Button::new(look).label(words).disabled(disabled)
+}
+
+/// `color` muted halfway toward `toward` (#318 §3: a disabled control "mutes toward 50 %"),
+/// opaque, mixed in sRGB as the role table's mixes are.
+fn muted(color: Color, toward: Color) -> Color {
+    use rune::color::{srgb_decode, srgb_encode};
+    let m = |a: f32, b: f32| srgb_decode(srgb_encode(a) + (srgb_encode(b) - srgb_encode(a)) * DISABLED);
+    Color {
+        r: m(color.r, toward.r),
+        g: m(color.g, toward.g),
+        b: m(color.b, toward.b),
+        a: 1.0,
+    }
+}
+
 /// The picker's key: its trigger is `chat-model-trigger`, its listbox `chat-model-content`, each
 /// model's option `chat-model-option-<ChatModel::key>`.
 const PICKER: &str = "chat-model";
 
-/// The model picker, labelled "Model" (ook-reader's `select`): the catalogue (`chat_models`),
-/// under each provider's name, each model by its id, the chat model chosen. Its listbox goes into
-/// `popups`. Off while a reply streams: the reply goes on to the model it was sent to, and a pick
-/// whose provider had no key would put the note over it, with no Stop (deviation from ook-reader,
-/// whose `select` stayed on; Reset is off then too).
-fn model_picker(s: &State, popups: &mut Vec<El>) -> El {
+/// The model picker, labelled "Model" (ook-reader's `select`): the shared reading controls'
+/// picker (#318 §6, [`crate::panel::picker`]), its listbox glass over the messages, the
+/// catalogue (`chat_models`) under each provider's name, each model by its id, the chat model
+/// chosen. Its listbox goes into `popups`. Off while a reply streams: the reply goes on to the
+/// model it was sent to, and a pick whose provider had no key would put the note over it, with no
+/// Stop (deviation from ook-reader, whose `select` stayed on; Reset is off then too).
+fn model_picker(s: &State, reduced: bool, popups: &mut Vec<El>) -> El {
+    let current = chat_model(s);
     let options: Vec<SelectOption> = chat_models()
         .into_iter()
         .map(|model| SelectOption::new(model.key(), model.id.clone()).group(model.provider.label()))
         .collect();
-    Select::options(PICKER, options)
-        .current(Some(&chat_model(s).key()))
-        .label("Model")
-        .control_size(ControlSize::Large)
-        .disabled(busy(&s.chat))
+    let width = crate::panel::ControlWidth::Fixed(PICKER_WIDTH);
+    let select = crate::panel::picker(s, PICKER, "Model", (&current.key(), &current.id), width, busy(&s.chat))
+        .options(options)
         .open_state(&s.chat.picker, |s: &mut State| &mut s.chat.picker)
-        .on_choose(pick)
-        .build(s.kit(), popups)
+        .on_choose(pick);
+    crate::panel::with_listbox(s, select, width, reduced, popups)
 }
 
 /// A finger's swipe on the panel (narrow windows: the iPhone): the panel follows it right, never
@@ -1304,7 +1460,8 @@ fn look(chat: &Chat, theme: Theme, kit: &Kit) -> Look {
     let mut composer = kit.clone();
     composer.metrics.text_area = Some(TextAreaMetrics {
         style: body,
-        padding: 8.0,
+        // The panel sets the composer's own (`COMPOSER_PAD`).
+        padding: COMPOSER_PAD.0,
     });
     let look = Look {
         theme,
@@ -1314,11 +1471,6 @@ fn look(chat: &Chat, theme: Theme, kit: &Kit) -> Look {
     };
     *cached = Some(look.clone());
     look
-}
-
-/// The scrim's colour: the theme's ink at a low alpha over the book (fog).
-fn scrim(theme: Theme) -> rune::Color {
-    rune::Color { a: 0.25, ..ink(theme) }
 }
 
 /// A quiet line in the list: "No messages yet.", "Thinking…" (static: no spinner, decision 4).
@@ -1371,13 +1523,15 @@ fn bubble(key: String, role: Role, body: &str, drawn: Drawn, style: &MarkdownSty
             Role::Assistant => "Reply",
         })
         .w_full()
-        .radius(10.0)
-        .py(8.0)
         .child(markdown);
     match role {
         // The reader's own words on the 10 % accent wash (#318 §8).
-        Role::User => bubble.px(12.0).fill(roles(theme).wash),
-        Role::Assistant => bubble,
+        Role::User => bubble
+            .radius(YOU_RADIUS)
+            .py(YOU_PAD.0)
+            .px(YOU_PAD.1)
+            .fill(roles(theme).wash),
+        Role::Assistant => bubble.py(REPLY_PAD.0).px(REPLY_PAD.1),
     }
 }
 
