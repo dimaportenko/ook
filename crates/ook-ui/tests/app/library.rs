@@ -2522,7 +2522,12 @@ fn header_targets_do_not_overlap_at_320_and_the_heading_steps_down() {
 fn the_status_line_uses_free_space_then_a_line_of_its_own() {
     let files = tempfile::tempdir().unwrap();
     let bad = file(files.path(), "broken.epub", b"not an epub");
-    for (size, own_line) in [((1280.0, 900.0), false), ((390.0, 844.0), true)] {
+    for (size, own_line) in [
+        ((1280.0, 900.0), false),
+        ((701.0, 900.0), false),
+        ((700.0, 900.0), true),
+        ((390.0, 844.0), true),
+    ] {
         let (_library, _ids, mut rt) = grid_runtime(2, size);
         press_add(&mut rt, click);
         pick(&mut rt, Some(vec![bad.clone()]));
