@@ -553,16 +553,13 @@ impl Columns {
 const HEADER_COMPACT: f32 = 700.0;
 /// The room under the grid's last row, for its shadows and the reader's thumb.
 const GRID_BOTTOM: f32 = 64.0;
-/// The room over the grid's first row: the focus ring of a delete button's circle never touches
-/// the scrollport's edge, and a cover's shadow isn't cut.
-const GRID_TOP: f32 = 8.0;
 /// A cover's corner radius (#318 §4: 3–7 pt).
 const COVER_RADIUS: f32 = 5.0;
 /// A tool's glyph: the plus and the gear (#318 §3: line glyphs of about 21).
 const TOOL_GLYPH: f32 = 21.0;
-/// "Library" in the screen heading's Literata, 42 pt: about this wide, for the status line's
+/// "Library" in the screen heading's Literata, 42 pt, tracked: this wide (153.75), for the status line's
 /// choice between free space and a line of its own (an estimate: nothing is measured here).
-const TITLE_WIDTH: f32 = 150.0;
+const TITLE_WIDTH: f32 = 154.0;
 /// The tools' widest (Add, Done and the gear with their gaps) and the gear alone (a failed
 /// library), for that choice.
 const TOOLS_WIDTH: f32 = 250.0;
@@ -588,7 +585,7 @@ pub(crate) fn view(s: &State, cx: &mut Cx<State>) -> El {
     let open = matches!(s.shelf, Shelf::Open { .. });
     let r = roles(theme);
 
-    // The heading, in Literata (registered as it's laid out: Rune keeps each face once).
+    // The heading, in Literata (registered by `register_heading_faces`, before the first layout).
     let (size, line, tracking) = if compact {
         (34.0, 38.0, -1.1)
     } else {
@@ -604,13 +601,7 @@ pub(crate) fn view(s: &State, cx: &mut Cx<State>) -> El {
                 .tracking(tracking)
                 .family(Family::Named("Literata")),
         )
-        .color(r.ink)
-        .on_layout_tx(|_: &mut State, _, tx: &mut Tx| {
-            tx.live_only();
-            for face in ook_layout::reading_faces(ook_core::FontFamily::Publisher).1 {
-                tx.add_static_font(face);
-            }
-        });
+        .color(r.ink);
 
     // The tools: Add, Edit (Done) and the gear, each its own piece of glass over the paper (the
     // flat composite: no blur runs here, decision 5 on #318). Only an open library takes books: one
@@ -736,6 +727,16 @@ pub(crate) fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(layer)
 }
 
+/// Registers the faces the heading is set in, Literata's (the default reading face), with Rune. The
+/// app's `poll` calls it once, in the first frame and before that frame's layout, so the heading
+/// is never drawn in a fallback face first. Rune's font collection is process-wide and keeps each
+/// face once, so a second call costs nothing.
+pub(crate) fn register_heading_faces(tx: &mut Tx) {
+    for face in ook_layout::reading_faces(ook_core::FontFamily::Publisher).1 {
+        tx.add_static_font(face);
+    }
+}
+
 /// A pill's shape (#318 §3): 44 high with round ends, its padding (13 compact, else 19) and its
 /// ring, 2 pt in the accent 3 pt out, showing however it was focused. The header's tools and the
 /// delete dialog's two buttons share it; the caller adds the fill, the label and the press.
@@ -768,7 +769,11 @@ fn tool_look(
 ) -> El {
     let r = roles(theme);
     let color = if accent { r.accent_ink } else { r.ink };
-    let mut look = pill_shape(compact, r.focus).gap(6.0);
+    // The study's `.add{gap:5px;padding-left:14px}` (13 on a compact width, as every pill).
+    let mut look = pill_shape(compact, r.focus).gap(5.0);
+    if glyph.is_some() && !compact {
+        look = look.pl(14.0);
+    }
     if let Some(glyph) = glyph {
         look = look.child(icon(glyph, TOOL_GLYPH).color(color).a11y_hidden());
     }
@@ -994,7 +999,6 @@ fn grid(
         .min_h(0.0)
         .w_full()
         .scroll(ScrollSpec::default())
-        .pt(GRID_TOP)
         .pb(GRID_BOTTOM)
         .px(side)
         .gap(columns.row_gap)
@@ -1043,7 +1047,7 @@ fn cover(book: &library::Book, art: Option<&Pixels>, (width, height): (f32, f32)
     cover = match art {
         // A cover of another shape is fitted whole, on the tint (`ook_layout::MAX_CROP`).
         Some(_) => cover.fill(cover_fill(theme)),
-        None => placeholder(cover, book, editing, theme),
+        None => placeholder(cover, book, theme),
     };
     // The art fills the cover. It's keyed on the cover file's name, so a re-imported cover is a
     // new element, which reports where it's laid out and so asks for its art (`covers`).
@@ -1117,14 +1121,11 @@ fn cover(book: &library::Book, art: Option<&Pixels>, (width, height): (f32, f32)
 }
 
 /// The placeholder in `cover`: the book's title and author on the tint, with room above the
-/// title for the delete button in edit mode.
-fn placeholder(cover: El, book: &library::Book, editing: bool, theme: Theme) -> El {
+/// title for the delete button in edit mode (so it never moves).
+fn placeholder(cover: El, book: &library::Book, theme: Theme) -> El {
     let id = book.id;
-    let mut cover = cover
-        .padding(12.0)
-        .gap(6.0)
-        .fill(cover_fill(theme))
-        .pt(if editing { 40.0 } else { 12.0 });
+    // The study's padding: 45 above (it clears the 44 pt delete target), 16 aside, 12 below.
+    let mut cover = cover.px(16.0).pt(45.0).pb(12.0).gap(6.0).fill(cover_fill(theme));
     cover = cover.child(
         text(book.title.clone())
             .key(format!("cover-{id}-title"))

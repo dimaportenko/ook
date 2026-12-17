@@ -2613,3 +2613,22 @@ fn edit_mode_draws_a_30pt_red_trash_circle_in_a_44pt_target() {
         );
     }
 }
+
+/// The heading is in Literata from the first frame: a cold launch never draws it in a fallback
+/// face first. (Rune's font collection is process-wide, so this is red only in a process where no
+/// earlier test has registered Literata: run it alone, `cargo test -p ook-ui --test app
+/// cold_launch_draws`, to see it red on a head that registers late.) Literata's "Library" at
+/// 42 pt is 153.75 wide; the fallback face's was 133.6.
+#[test]
+fn cold_launch_draws_the_heading_in_literata_from_frame_zero() {
+    let library = TestLibrary::new();
+    library.seed("book", &epub("A Book", "An Author"));
+    let mut rt = testing::headless(library.services(), MAC, 2.0);
+    // No `settle`: the first frame is all that has run.
+    rt.frame(0.0);
+    let [_, _, w, _] = rect(&rt, "library-title");
+    assert!(
+        (w - 153.75).abs() < 0.5,
+        "frame 0 draws the heading {w} wide, not in Literata"
+    );
+}

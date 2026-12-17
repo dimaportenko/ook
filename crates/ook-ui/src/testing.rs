@@ -124,13 +124,6 @@ impl TestLibrary {
 /// blinking at 2 Hz passed every headless test).
 pub fn headless(services: Services, size: (f32, f32), scale: f32) -> Runtime<State> {
     let mut rt = crate::app(services).headless_runtime(size, rune::Env::new(false, scale));
-    // The library's heading is in Literata, which the app registers as the heading is first laid
-    // out (`library::view`). Rune's font collection is process-wide, so which test registered it
-    // first would decide the heading's width in the others (#323: `library_edit.json` read 133.6
-    // or 153.8 by test order): a headless runtime has it from the start.
-    for face in ook_layout::reading_faces(ook_core::FontFamily::Publisher).1 {
-        rt.add_static_font(face);
-    }
     rt.window_focus(true);
     rt
 }

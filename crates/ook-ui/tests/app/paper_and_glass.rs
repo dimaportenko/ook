@@ -517,3 +517,60 @@ fn kit_controls_take_the_accent_ring_with_a_3pt_gap() {
         );
     }
 }
+
+/// A cover's soft contact shadow (#323, #318 §4) darkens the paper just under its bottom edge,
+/// and not 20 pt further down (Day: the warm brown at 13 % and 29 % over the paper).
+#[test]
+fn a_cover_casts_a_soft_contact_shadow() {
+    let (library, ids) = library(1, None);
+    let mut rt = runtime(&library, (MAC, 2.0));
+    let shot = capture(&mut rt, "library");
+    let [x, y, w, h] = rect(&rt, &format!("cover-{}", ids[0]));
+    let at = |dy: f32| pixel(&shot, 2.0, (x + w * 0.5, y + h + dy));
+    let (under, away) = (at(2.0), at(20.0));
+    let darker = away[0].saturating_sub(under[0]);
+    assert!(
+        darker >= 6,
+        "the paper 2 pt under a cover is {under:?}, the paper {away:?}"
+    );
+}
+
+/// The ring round a delete button's disc (#323): Tab onto it in edit mode draws 2 pt of the
+/// accent with a 3 pt gap from the 30 pt disc (not from the 44 pt target), to its left
+/// (the one ray that stays on the cover's tint and clear of the disc's shadow: above and right of
+/// the disc the background read 8 pt out is outside the cover, and below it the shadow tints it,
+/// which reads the gap 1.3 px short), in each theme. The ring sits inside the
+/// cover's clip.
+#[test]
+fn the_trash_button_s_ring_is_2pt_with_a_3pt_gap_from_its_disc() {
+    let (library, ids) = library(1, None);
+    let mut rt = runtime(&library, (MAC, 2.0));
+    let edit = centre(&rt, "edit-toggle");
+    click(&mut rt, edit);
+    let trash = format!("delete-{}", ids[0]);
+    for _ in 0..8 {
+        if rt.presented_focus_key() == Some(trash.as_str()) {
+            break;
+        }
+        key(&mut rt, Key::Tab);
+    }
+    assert_eq!(
+        rt.presented_focus_key(),
+        Some(trash.as_str()),
+        "Tab never reached the trash"
+    );
+    for theme in Theme::ALL {
+        testing::choose_theme(&mut rt, theme);
+        rest(&mut rt);
+        let shot = capture(&mut rt, "library");
+        let (cx, cy) = centre(&rt, &trash);
+        for (side, dir) in [("the left", (-1.0, 0.0))] {
+            let edge = (cx + dir.0 * 15.0, cy + dir.1 * 15.0);
+            let (width, gap) = ring_along(&shot, 2.0, edge, dir, theme.accent());
+            assert!(
+                (width - 4.0).abs() <= 1.0 && (gap - 6.0).abs() <= 1.0,
+                "{theme:?}, {side}: the ring is {width:.2} px wide with a {gap:.2} px gap"
+            );
+        }
+    }
+}

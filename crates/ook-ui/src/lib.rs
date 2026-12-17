@@ -340,6 +340,8 @@ pub struct State {
     /// Whether the window's frame autosave is set up (`Services::frame_autosave`, macOS only).
     #[cfg(target_os = "macos")]
     framed: bool,
+    /// Whether the library's heading faces are registered (`library::register_heading_faces`).
+    faces: bool,
 }
 
 impl State {
@@ -384,6 +386,7 @@ impl State {
             reduced_motion: std::cell::Cell::new(false),
             #[cfg(target_os = "macos")]
             framed: false,
+            faces: false,
         };
         if s.launch.is_none() {
             library::show(&mut s);
@@ -693,6 +696,12 @@ const RESIZE_SETTLED: WakeKey = WakeKey::new(1);
 const OPENING_SLOW: WakeKey = WakeKey::new(3);
 
 fn poll(s: &mut State, clock: f64, tx: &mut rune::Tx) -> bool {
+    // Once, in the first frame, before its layout: the library's heading is in Literata from its
+    // first draw (`cold_launch_draws_the_heading_in_literata_from_frame_zero`).
+    if !s.faces {
+        s.faces = true;
+        library::register_heading_faces(tx);
+    }
     // **No headless test can observe this.** A test could set `frame_autosave`, but there is no
     // NSWindow, so `remember_frame` never returns true there, and `rune-mac` has no seam to see
     // the call or its result (and #102 keeps headless tests off AppKit). Covered by hand: #105's
