@@ -190,15 +190,6 @@ fn messages_take_the_study_s_spacing() {
     close_to(reply[1] - (you[1] + you[3]), 18.0, "between the messages");
     close_to(reply_text[0] - reply[0], 2.0, "the reply's text, from the side");
     close_to(reply_text[1] - reply[1], 8.0, "the reply's text, from the top");
-    // Room under the last message for the composer's row and the gap above it, so at the list's
-    // end nothing is under the composer.
-    let messages = rect(&rt, "chat-messages");
-    let compose = rect(&rt, "chat-compose");
-    close_to(
-        messages[1] + messages[3] - (reply[1] + reply[3]),
-        compose[3] + 16.0,
-        "the room under the last message",
-    );
 
     let shot = capture(&mut rt, "book");
     let (paper, _) = Theme::Day.colors();
@@ -212,6 +203,22 @@ fn messages_take_the_study_s_spacing() {
         near(pixel(&shot, 2.0, (reply[0] + 1.0, reply[1] + 1.0)), paper, 2),
         "the reply isn't on the paper"
     );
+
+    // A reply longer than the list, at its end: 16 between it and the composer's row, which
+    // floats over the list. Scrolled up, the list shows under the row but not below its ends.
+    let script = long_reply(400);
+    let mut rt = mac_with(keyed(), [script.clone()]);
+    open_chat(&mut rt);
+    ask(&mut rt, "Count");
+    script.release_all();
+    testing::take_reply(&mut rt, &script);
+    blur(&mut rt);
+    let reply = rect(&rt, "chat-message-1");
+    let compose = rect(&rt, "chat-compose");
+    let list = rect(&rt, "chat-list");
+    close_to(compose[1] - (reply[1] + reply[3]), 16.0, "the end of the reply to the composer");
+    assert!(list[1] + list[3] > compose[1] + 24.0, "the list ends above the composer's row");
+    close_to(compose[1] + compose[3] - (list[1] + list[3]), 22.0, "the list's end above the row's");
 }
 
 /// The composer (#318 §8): glass with corners 20, its text 15 × 17 in, the accent's ring 3 pt out

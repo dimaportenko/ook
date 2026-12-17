@@ -161,6 +161,9 @@ const REPLY_PAD: (f32, f32) = (8.0, 2.0);
 /// The composer (#318 §8): its corners, and its padding, vertical then horizontal.
 const COMPOSER_RADIUS: f32 = 20.0;
 const COMPOSER_PAD: (f32, f32) = (15.0, 17.0);
+/// How far above the composer's row's bottom the messages end: its round ends' radius (the
+/// pills', the larger), so a message scrolled under the row never peeks out below a corner.
+const UNDER_ROUNDS: f32 = 22.0;
 /// The composer's height in lines: it starts at the first, grows with the draft to the second,
 /// then scrolls (ook-reader's 6-row textarea; #318 §8: "about six lines").
 const COMPOSER_ROWS: (usize, usize) = (2, 6);
@@ -1032,7 +1035,7 @@ pub(crate) fn panel(s: &State, cx: &mut Cx<State>, layer: &mut Vec<El>) {
         .key("chat-messages")
         .w_full()
         .gap(MESSAGE_GAP)
-        .pb(compose_height as f32 + GROUP_GAP);
+        .pb((compose_height as f32 + GROUP_GAP - UNDER_ROUNDS).max(0.0));
     let status = chat.conversation.status();
     if chat.conversation.messages().is_empty() && matches!(status, Status::Idle) {
         messages = messages.child(note("chat-empty", "No messages yet.", theme));
@@ -1089,8 +1092,9 @@ pub(crate) fn panel(s: &State, cx: &mut Cx<State>, layer: &mut Vec<El>) {
         // click in a reply (#282's review). Here they scroll the list or do nothing.
         .focusable(true)
         .keyboard_focus_only()
-        // The whole body, under the composer's row too.
-        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        // The whole body, under the composer's row too, but for the row's round bottom ends:
+        // nothing shows below its controls.
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(UNDER_ROUNDS))
         .scroll(rune::ScrollSpec::stick_bottom())
         .child(messages);
 
