@@ -156,6 +156,11 @@ fn the_book_s_and_chat_s_glass_goes_opaque_in_place() {
         keys: &["toc-glass", &row],
     };
     assert_goes_opaque_in_place(&mut rt, &toc, "book");
+    // Under Increase Contrast the current entry's tint has an edge (it's 1.1:1 on the glass).
+    prefer(&mut rt, Opaque::IncreaseContrast, true);
+    let ratio = edge_ratio(&capture(&mut rt, "book"), &rt, &row, 2.0);
+    assert!(ratio >= 3.0, "the current entry's edge is {ratio:.2}:1 on the ToC's glass");
+    prefer(&mut rt, Opaque::IncreaseContrast, false);
     key(&mut rt, Key::Escape);
 
     press(&mut rt, "chrome-settings");
@@ -274,6 +279,14 @@ fn the_library_s_and_settings_glass_goes_opaque_in_place() {
         keys: &[PANEL, "delete-cancel", "delete-confirm"],
     };
     assert_goes_opaque_in_place(&mut rt, &dialog, "library");
+    // Under Increase Contrast both pills' edges hold 4.5:1 on the opaque panel.
+    prefer(&mut rt, Opaque::IncreaseContrast, true);
+    let shot = capture(&mut rt, "library");
+    for pill in ["delete-cancel", "delete-confirm"] {
+        let ratio = edge_ratio(&shot, &rt, pill, 1.5);
+        assert!(ratio >= 4.5, "{pill}'s edge is {ratio:.2}:1 on the panel");
+    }
+    prefer(&mut rt, Opaque::IncreaseContrast, false);
     key(&mut rt, Key::Escape);
     press(&mut rt, "edit-toggle");
 
@@ -284,6 +297,17 @@ fn the_library_s_and_settings_glass_goes_opaque_in_place() {
         keys: &["reader-theme-glass", "theme-trigger", "settings-back"],
     };
     assert_goes_opaque_in_place(&mut rt, &group, "settings-screen");
+    // Under Increase Contrast the open section's tint has an edge, and the group's hairlines
+    // hold 3:1 on it.
+    prefer(&mut rt, Opaque::IncreaseContrast, true);
+    let shot = capture(&mut rt, "settings-screen");
+    let ratio = edge_ratio(&shot, &rt, "section-reader-theme", 2.0);
+    assert!(ratio >= 3.0, "the open section's edge is {ratio:.2}:1 beside it");
+    let [x, y, w, _] = rect(&rt, "reader-rule-1");
+    let (line, glass) = (pixel(&shot, 2.0, (x + w * 0.5, y + 0.5)), pixel(&shot, 2.0, (x + w * 0.5, y + 4.0)));
+    let ratio = contrast(line, glass);
+    assert!(ratio >= 3.0, "a hairline is {ratio:.2}:1 on the group ({line:?} on {glass:?})");
+    prefer(&mut rt, Opaque::IncreaseContrast, false);
     press(&mut rt, "theme-trigger");
     let listbox = Surface {
         what: "Settings' Theme listbox",
