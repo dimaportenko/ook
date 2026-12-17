@@ -186,7 +186,7 @@
                         390.0,
                         110.0,
                         252.0,
-                        634.3
+                        779.5
                       ],
                       "children": [
                         {
@@ -518,9 +518,9 @@
                           ],
                           "bounds": [
                             390.0,
-                            422.0,
+                            432.0,
                             252.0,
-                            322.3
+                            457.5
                           ],
                           "children": [
                             {
@@ -529,9 +529,9 @@
                               ],
                               "bounds": [
                                 390.0,
-                                422.0,
+                                432.0,
                                 252.0,
-                                29.3
+                                21.3
                               ],
                               "key": "book-template-heading",
                               "level": 3,
@@ -544,9 +544,9 @@
                               ],
                               "bounds": [
                                 390.0,
-                                459.3,
+                                469.3,
                                 252.0,
-                                28.0
+                                44.0
                               ],
                               "children": [
                                 {
@@ -555,9 +555,9 @@
                                   ],
                                   "bounds": [
                                     390.0,
-                                    463.9,
-                                    146.3,
-                                    18.8
+                                    481.5,
+                                    134.2,
+                                    19.5
                                   ],
                                   "key": "book-template-status",
                                   "name": "Following global",
@@ -568,10 +568,10 @@
                                     "scroll-into-view"
                                   ],
                                   "bounds": [
-                                    548.3,
-                                    459.3,
-                                    93.8,
-                                    28.0
+                                    536.2,
+                                    469.3,
+                                    105.8,
+                                    44.0
                                   ],
                                   "key": "book-template-reset",
                                   "name": "Use global",
@@ -590,9 +590,9 @@
                               ],
                               "bounds": [
                                 390.0,
-                                495.3,
+                                525.3,
                                 252.0,
-                                208.5
+                                315.2
                               ],
                               "children": [
                                 {
@@ -605,19 +605,19 @@
                                     "scroll-into-view"
                                   ],
                                   "bounds": [
-                                    398.0,
-                                    503.3,
-                                    236.0,
-                                    192.5
+                                    404.0,
+                                    537.3,
+                                    224.0,
+                                    291.2
                                   ],
                                   "description": "Following global",
                                   "key": "input",
                                   "name": "Book prompt template",
                                   "role": "multiline-text-input",
                                   "selection": [
-                                    11,
+                                    13,
                                     0,
-                                    11,
+                                    13,
                                     0
                                   ],
                                   "value": "Я читаю *{title}*\nАвтор: {author}\nРозділ: {chapter}\n\nПереклади та поясни наступний текст українською загалом та окремі слова або словосполучення, сталі вирази тощо\n\n{selection}\n"
@@ -632,9 +632,9 @@
                               ],
                               "bounds": [
                                 390.0,
-                                711.8,
+                                850.5,
                                 252.0,
-                                32.5
+                                39.0
                               ],
                               "key": "book-template-hint",
                               "name": "Placeholders: {title} {author} {chapter} {selection}",
@@ -654,7 +654,7 @@
                   "scroll": [
                     0.0,
                     0.0,
-                    182.3
+                    327.5
                   ],
                   "states": [
                     "clips"

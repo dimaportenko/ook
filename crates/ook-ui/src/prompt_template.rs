@@ -21,10 +21,10 @@
 
 use ook_core::library::{PromptTemplateScope, PromptTemplateView};
 use rune::{El, Key, KeyEvent, TextEdit, TextStyle, Tx, WakeKey, col, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize, TextArea};
+use rune_kit::TextArea;
 
 use crate::State;
-use crate::theme::{ink, quiet};
+use crate::theme::{FIELD_PAD, ink, quiet};
 
 /// Under the editor, as ook-reader showed it.
 const PLACEHOLDER_HINT: &str = "Placeholders: {title} {author} {chapter} {selection}";
@@ -268,7 +268,7 @@ pub(crate) fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
 
 /// **Reset to default** / **Use global**: drops the reader's template, and the editor shows the
 /// inherited one. It lets go of the focus, as Forget does: the button is disabled once it's done.
-fn reset(s: &mut State, which: Which, tx: &mut Tx) {
+fn reset_template(s: &mut State, which: Which, tx: &mut Tx) {
     editor(s, which).due = None;
     tx.cancel_wake(which.labels().wake);
     if let (Some(library), Some(scope)) = (crate::library::store(s), scope(s, which))
@@ -303,13 +303,18 @@ fn focus_changed(s: &mut State, which: Which, focused: bool) {
     editor(s, which).focused = focused;
 }
 
-/// The group: its heading, the status with its button, the editor and the hint.
-pub(crate) fn group(s: &State, which: Which) -> El {
+/// The group (#318 §9, the study's `.prefs-card`): its heading (17 semibold, 16 above the rest),
+/// the status with its button (12 above the editor), the editor in a field's box, and the hint 10
+/// below it. One style for both: Settings › AI's global editor (in its group's glass) and the
+/// reading settings panel's This book (in the panel's). `compact` steps the pill down (#318 §3).
+/// Under Reduce Transparency (`reduced`) the pill is opaque.
+pub(crate) fn group(s: &State, which: Which, compact: bool, reduced: bool) -> El {
     let (theme, kit) = (s.theme(), s.kit());
     let labels = which.labels();
     let stem = labels.stem;
     let editor = editor_ref(s, which);
     let status = status(s, which);
+    let reset = format!("{stem}-reset");
     let status_row = row()
         .key(format!("{stem}-row"))
         .w_full()
@@ -318,24 +323,33 @@ pub(crate) fn group(s: &State, which: Which) -> El {
         .child(
             text(status)
                 .key(format!("{stem}-status"))
-                .font(TextStyle::new(15.0, 400.0))
+                .font(group_note())
                 .color(quiet(theme))
-                .grow(1.0),
+                .wrap()
+                .grow(1.0)
+                .shrink(),
         )
         .child(
-            Button::new(labels.reset)
-                .variant(ButtonVariant::Neutral)
-                .control_size(ControlSize::Large)
-                .disabled(!editor.custom)
-                .on_press(move |s: &mut State, tx: &mut Tx| reset(s, which, tx))
-                .build(kit)
-                .key(format!("{stem}-reset")),
+            crate::library::neutral_pill(
+                form_pill(compact, theme),
+                &reset,
+                labels.reset,
+                compact,
+                !editor.custom,
+                theme,
+                reduced,
+            )
+            .on_press(move |s: &mut State, tx: &mut Tx| reset_template(s, which, tx))
+            .build()
+            .key(reset.clone()),
         );
     let field = TextArea::new(&editor.edit)
         .label(labels.field)
         .description(status)
         .rows(ROWS)
         .width(None)
+        // Our own box: [`theme::field`]'s paper, edge, corners and ring.
+        .plain()
         .return_inserts_newline(true)
         .spellcheck(false)
         .on_edit(move |s: &mut State| &mut self::editor(s, which).edit)
@@ -344,28 +358,47 @@ pub(crate) fn group(s: &State, which: Which) -> El {
         .on_focus_change(move |s: &mut State, focused, _: &mut Tx| focus_changed(s, which, focused))
         .on_key(move |s: &mut State, ev: &KeyEvent, tx: &mut Tx| editor_key(s, which, ev, tx))
         .build(kit)
-        .key(which.field_key());
+        .key(which.field_key())
+        // The kit's padding is 12 all round; the sides take the field's 14.
+        .px(FIELD_PAD.1);
     col()
         .key(format!("{stem}-group"))
         .w_full()
-        .gap(8.0)
-        .child(
-            text(labels.heading)
-                .key(format!("{stem}-heading"))
-                .role("heading")
-                .level(3)
-                .font(TextStyle::new(17.0, 600.0))
-                .color(ink(theme))
-                .pt(8.0),
-        )
-        .child(status_row)
-        .child(field)
+        .child(group_heading(labels.heading, format!("{stem}-heading"), theme))
+        .child(status_row.mb(12.0))
+        .child(crate::theme::field(field, theme))
         .child(
             text(PLACEHOLDER_HINT)
                 .key(format!("{stem}-hint"))
-                .font(TextStyle::new(13.0, 400.0))
+                .font(group_note())
                 .color(quiet(theme))
                 .wrap()
-                .w_full(),
+                .w_full()
+                .mt(10.0),
         )
+}
+
+/// A group's heading (#318 §3: group headings 17 semibold; the study's `.preferences h3`, tracked
+/// −0.3 with 16 below): a heading at level 3 to a screen reader.
+pub(crate) fn group_heading(words: &'static str, key: String, theme: ook_core::Theme) -> El {
+    text(words)
+        .key(key)
+        .role("heading")
+        .level(3)
+        .font(TextStyle::new(17.0, 600.0).tracking(-0.3))
+        .color(ink(theme))
+        .wrap()
+        .w_full()
+        .mb(16.0)
+}
+
+/// A group's supporting copy: its status lines, notes and hints (#318 §3: 13 at 1.5×, the study's
+/// `.prefs-card .quiet`).
+pub(crate) fn group_note() -> TextStyle {
+    TextStyle::new(13.0, 400.0).lh(13.0 * 1.5)
+}
+
+/// A pill in a Settings group (the study's `.prefs-card .pill`): 15 in from its ends, 11 compact.
+pub(crate) fn form_pill(compact: bool, theme: ook_core::Theme) -> El {
+    crate::library::pill(compact, crate::theme::roles(theme).focus).px(if compact { 11.0 } else { 15.0 })
 }

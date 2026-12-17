@@ -14,7 +14,7 @@ use ook_core::settings::{
 use rune::{Align, El, Icon, TextStyle, Tx, el, icon, row, text};
 use rune_kit::glyphs;
 
-use crate::panel::{CAPSULE, ControlWidth, GLYPH, capsule_washes, labelled_row};
+use crate::panel::{CAPSULE, ControlWidth, GLYPH, Rows, capsule_washes, labelled_row};
 use crate::theme::{FOCUS_RING, roles};
 use crate::{State, choose_typography};
 
@@ -92,8 +92,9 @@ pub(crate) const SETTINGS: [Setting; 4] = [
 /// `setting`'s stepper over the reader's typography (#318 §6): its name, then a washed capsule
 /// `width` wide (the pickers' width, so the six line up) holding a 44 pt − at its leading end, the
 /// value centred in tabular figures, and a 44 pt + at its trailing end, whose glyph's centre is
-/// on the pickers' chevron axis. Only the end at its limit is disabled, dimmed to half.
-pub(crate) fn stepper(s: &State, setting: Setting, width: ControlWidth) -> El {
+/// on the pickers' chevron axis. Only the end at its limit is disabled, dimmed to half. Its row
+/// sits as `rows` sets it.
+pub(crate) fn stepper(s: &State, setting: Setting, width: ControlWidth, rows: Rows) -> El {
     let (theme, typography) = (s.theme(), s.settings.typography);
     let r = roles(theme);
     let [wash, hover, pressed] = capsule_washes(theme);
@@ -146,7 +147,7 @@ pub(crate) fn stepper(s: &State, setting: Setting, width: ControlWidth) -> El {
             button(&glyphs::PLUS, setting.increase, value >= setting.max, setting.up)
                 .key(format!("{}-up", setting.key)),
         );
-    labelled_row(s, format!("stepper-{}", setting.key), setting.name, capsule)
+    labelled_row(s, format!("stepper-{}", setting.key), setting.name, capsule, rows)
         .role("group")
         .label(setting.name)
 }

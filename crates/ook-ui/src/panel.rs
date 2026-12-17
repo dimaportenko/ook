@@ -37,7 +37,7 @@ use crate::{State, choose_theme, choose_typography, turn_delta};
 
 /// The "Aa" button's glyph (fog: decision 2 on #201): a capital A and a small a, drawn as
 /// strokes (an SVG `<text>` would need a font the icon renderer doesn't have).
-static TEXT_STYLE: Icon = Icon {
+pub(crate) static TEXT_STYLE: Icon = Icon {
     name: "ook-text-style",
     view: 16.0,
     body: r#"<path d="M1.5 13L5.25 3L9 13M2.9 9.5H7.6M14.5 8.2V13M14.5 10.4C14.5 9 13.6 8.2 12.4 8.2C11.2 8.2 10.3 9.2 10.3 10.6C10.3 12 11.2 13 12.4 13C13.6 13 14.5 12.1 14.5 10.8" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>"#,
@@ -122,7 +122,13 @@ pub(crate) fn settings_el(s: &State, max_height: f32, window_width: f32, reduced
                 reduced,
             )
             // As the ToC's: the glass column's `shrink` takes the padding off the list's height.
-            .child(rows(s, max_height, reduced, &mut listbox)),
+            .child(rows(
+                s,
+                max_height,
+                window_width <= PANEL_COMPACT,
+                reduced,
+                &mut listbox,
+            )),
         );
     }
     let panel = panel.build(s.kit(), layer);
@@ -131,13 +137,20 @@ pub(crate) fn settings_el(s: &State, max_height: f32, window_width: f32, reduced
 }
 
 /// The panel's rows, scrolling inside `max_height`: the controls, with the panel's keys.
-fn rows(s: &State, max_height: f32, reduced: bool, layer: &mut Vec<El>) -> El {
+fn rows(s: &State, max_height: f32, compact: bool, reduced: bool, layer: &mut Vec<El>) -> El {
     // With focus elsewhere (nothing in the panel has it as it opens), the key layer hears
     // keys before anything else; with focus on a control, the control has them first (Space
     // and Return open the picker) and the rest come here.
-    let mut list = controls(s, "panel", ControlWidth::Fixed(AA_CONTROL), reduced, layer);
+    let mut list = controls(
+        s,
+        "panel",
+        (ControlWidth::Fixed(AA_CONTROL), Rows::Panel),
+        reduced,
+        layer,
+    );
     if prompt_template::book_has_template(s) {
-        list = list.child(prompt_template::group(s, Which::Book));
+        // 18 below the last stepper, as Settings' groups sit apart (#318 §9).
+        list = list.child(prompt_template::group(s, Which::Book, compact, reduced).mt(18.0 - 8.0));
     }
     let list = list.key_layer(panel_key).on_key(panel_key);
     popover::fit_scroll(list).max_h(max_height.max(0.0))
@@ -191,7 +204,13 @@ pub(crate) fn capsule_washes(theme: Theme) -> [Color; 3] {
 /// capsule `width` wide at the row's trailing end. `name` keys the column (`<name>-list`) and the
 /// two picker rows (`<name>-theme`, `<name>-font`); the listboxes go into `layer`, as glass
 /// (opaque under Reduce Transparency, `reduced`).
-pub(crate) fn controls(s: &State, name: &'static str, width: ControlWidth, reduced: bool, layer: &mut Vec<El>) -> El {
+pub(crate) fn controls(
+    s: &State,
+    name: &'static str,
+    (width, rows): (ControlWidth, Rows),
+    reduced: bool,
+    layer: &mut Vec<El>,
+) -> El {
     let theme = s.settings.theme;
     let options = Theme::ALL.iter().map(|t| SelectOption::new(t.slug(), t.label()));
     let theme_picker = picker(s, "theme", "Theme", (theme.slug(), theme.label()), width, false)
@@ -214,32 +233,70 @@ pub(crate) fn controls(s: &State, name: &'static str, width: ControlWidth, reduc
             choose_typography(s, typography, tx);
         });
     let font_picker = with_listbox(s, font_picker, width, reduced, layer);
-    col()
-        .key(format!("{name}-list"))
-        .w_full()
-        .gap(8.0)
-        .child(labelled_row(s, format!("{name}-theme"), "Theme", theme_picker))
-        .child(labelled_row(s, format!("{name}-font"), "Font", font_picker))
-        .children(SETTINGS.map(|setting| stepper(s, setting, width)))
+    let list = [
+        labelled_row(s, format!("{name}-theme"), "Theme", theme_picker, rows),
+        labelled_row(s, format!("{name}-font"), "Font", font_picker, rows),
+    ]
+    .into_iter()
+    .chain(SETTINGS.map(|setting| stepper(s, setting, width, rows)));
+    match rows {
+        Rows::Panel => col().key(format!("{name}-list")).w_full().gap(8.0).children(list),
+        // Hairlines between the rows (the study's `.appearance .bar + .bar`): 13 % ink over the
+        // group's glass.
+        Rows::Group { .. } => {
+            let rule = Color {
+                a: 0.13,
+                ..ink(s.theme())
+            };
+            col()
+                .key(format!("{name}-list"))
+                .w_full()
+                .children(list.enumerate().flat_map(|(i, row)| {
+                    let line = (i > 0).then(|| {
+                        el().key(format!("{name}-rule-{i}"))
+                            .w_full()
+                            .h(1.0)
+                            .fill(rule)
+                            .a11y_hidden()
+                    });
+                    line.into_iter().chain([row])
+                }))
+        }
+    }
+}
+
+/// How the six controls' rows sit: the Aa panel's, 8 apart, or Settings' group (#318 §9): rows
+/// at least `min_h` high (74, 66 compact) with hairlines between and labels in medium.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Rows {
+    Panel,
+    Group { min_h: f32 },
 }
 
 /// A row of the six: its label, hidden from a screen reader (the control carries the name), then
-/// the control at the trailing end.
-pub(crate) fn labelled_row(s: &State, key: String, label: &'static str, control: El) -> El {
+/// the control at the trailing end, as `rows` sets them.
+pub(crate) fn labelled_row(s: &State, key: String, label: &'static str, control: El, rows: Rows) -> El {
+    let (min_h, weight) = match rows {
+        Rows::Panel => (0.0, 400.0),
+        Rows::Group { min_h } => (min_h, 500.0),
+    };
     row()
-        .key(key)
+        .key(key.clone())
         .w_full()
+        .min_h(min_h)
         .gap(12.0)
         .items_center()
         .child(
+            // Its own width (a test reads its type from it), cut short only if it must be.
             text(label)
+                .key(format!("{key}-label"))
                 .a11y_hidden()
-                .font(TextStyle::new(15.0, 400.0))
+                .font(TextStyle::new(15.0, weight))
                 .color(ink(s.theme()))
                 .truncate()
-                .grow(1.0)
                 .shrink(),
         )
+        .child(el().grow(1.0))
         .child(control)
 }
 

@@ -15,8 +15,8 @@
 use std::sync::LazyLock;
 
 use ook_core::Theme;
-use rune::{BackdropBlur, Color, El, Shadow};
-use rune_kit::{FocusRingMetrics, Kit, PaletteFocus, PaletteSeed, PopoverMetrics};
+use rune::{BackdropBlur, Color, El, Shadow, TextStyle};
+use rune_kit::{FieldMetrics, FocusRingMetrics, Kit, PaletteFocus, PaletteSeed, PopoverMetrics, TextAreaMetrics};
 
 /// An sRGB colour, opaque.
 fn rgb([r, g, b]: [u8; 3]) -> Color {
@@ -375,12 +375,6 @@ pub(crate) fn toc_current(theme: Theme) -> Color {
     roles(theme).current
 }
 
-/// A Settings section row under the pointer, and the current one's fill ([`Roles::hover`]). (The
-/// ToC's rows take a translucent wash over their own fill, `panel::capsule_washes`.)
-pub(crate) fn toc_hover(theme: Theme) -> Color {
-    roles(theme).hover
-}
-
 /// A placeholder cover's fill (the library, before a book's art decodes or when it has none)
 /// ([`Roles::current`]).
 pub(crate) fn cover_fill(theme: Theme) -> Color {
@@ -408,6 +402,16 @@ pub(crate) fn kit(theme: Theme) -> Kit {
         PaletteFocus::Accent,
     );
     kit.metrics.focus_ring = Some(FOCUS_RING);
+    // Settings' fields (#318 §9, the study's `.prefs-card input`): 16 pt on a 1.4 line, 14 in from
+    // the sides; a text area 12 in above and below (its sides are set where it's built, [`field`]).
+    kit.metrics.field = Some(FieldMetrics {
+        padding_x: FIELD_PAD.1,
+        ..FieldMetrics::kit(&kit)
+    });
+    kit.metrics.text_area = Some(TextAreaMetrics {
+        style: field_text(),
+        padding: FIELD_PAD.0,
+    });
     // The ToC and Aa are rune-kit popovers whose surface is our glass, a child of their own
     // (`popover_glass`): the kit's own border would draw a second, squarer edge round it.
     kit.metrics.popover = Some(PopoverMetrics {
@@ -415,6 +419,28 @@ pub(crate) fn kit(theme: Theme) -> Kit {
         ..PopoverMetrics::kit(&kit)
     });
     kit
+}
+
+/// A field's padding, above and below then at the sides (#318 §9: 12 × 14).
+pub(crate) const FIELD_PAD: (f32, f32) = (12.0, 14.0);
+/// A field's corners (#318 §9).
+pub(crate) const FIELD_RADIUS: f32 = 15.0;
+
+/// A field's type (#318 §3: fields 16 pt at 1.4×).
+pub(crate) fn field_text() -> TextStyle {
+    TextStyle::new(16.0, 400.0).lh(16.0 * 1.4)
+}
+
+/// A field's box (#318 §9): a plain rune-kit `TextInput` or `TextArea` on the paper, rounded 15,
+/// with a 1 pt edge that holds 3:1 against the paper inside it and the glass round it
+/// ([`Roles::control_edge`]: the study's 13 % line would be about 1.3:1), and the accent's ring
+/// 3 pt out while it has the focus, on a click too, as a field's is.
+pub(crate) fn field(el: El, theme: Theme) -> El {
+    let r = roles(theme);
+    el.fill(r.paper)
+        .border(1.0, r.control_edge)
+        .radius(FIELD_RADIUS)
+        .focus_within_ring(FOCUS_RING.width, FOCUS_RING.offset, r.focus)
 }
 
 /// A popover's own surface (the ToC, Aa): the glass, its radius, real blur (the page under it

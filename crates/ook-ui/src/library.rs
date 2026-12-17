@@ -585,23 +585,7 @@ pub(crate) fn view(s: &State, cx: &mut Cx<State>) -> El {
     let open = matches!(s.shelf, Shelf::Open { .. });
     let r = roles(theme);
 
-    // The heading, in Literata (registered by `register_heading_faces`, before the first layout).
-    let (size, line, tracking) = if compact {
-        (34.0, 38.0, -1.1)
-    } else {
-        (42.0, 46.0, -1.4)
-    };
-    let title = text("Library")
-        .key("library-title")
-        .role("heading")
-        .level(1)
-        .font(
-            TextStyle::new(size, 600.0)
-                .lh(line)
-                .tracking(tracking)
-                .family(Family::Named("Literata")),
-        )
-        .color(r.ink);
+    let title = screen_heading("Library", compact, theme).key("library-title");
 
     // The tools: Add, Edit (Done) and the gear, each its own piece of glass over the paper (the
     // flat composite: no blur runs here, decision 5 on #318). Only an open library takes books: one
@@ -727,6 +711,27 @@ pub(crate) fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(layer)
 }
 
+/// A screen's heading (#318 §3: 42/46 semibold in Literata, tracked −1.4; 34/38 and −1.1 on a
+/// `compact` window): the library's and Settings'. Literata is registered by
+/// [`register_heading_faces`] before the first layout.
+pub(crate) fn screen_heading(words: &'static str, compact: bool, theme: Theme) -> El {
+    let (size, line, tracking) = if compact {
+        (34.0, 38.0, -1.1)
+    } else {
+        (42.0, 46.0, -1.4)
+    };
+    text(words)
+        .role("heading")
+        .level(1)
+        .font(
+            TextStyle::new(size, 600.0)
+                .lh(line)
+                .tracking(tracking)
+                .family(Family::Named("Literata")),
+        )
+        .color(roles(theme).ink)
+}
+
 /// Registers the faces the heading is set in, Literata's (the default reading face), with Rune. The
 /// app's `poll` calls it once, in the first frame and before that frame's layout, so the heading
 /// is never drawn in a fallback face first. Rune's font collection is process-wide and keeps each
@@ -747,6 +752,107 @@ pub(crate) fn pill(compact: bool, ring: Color) -> El {
         .radius(PILL / 2.0)
         .items_center()
         .focus_ring(FOCUS_RING.width, FOCUS_RING.offset, ring)
+}
+
+/// A disabled control's opacity (#318 §3: "mute toward 50 %").
+pub(crate) const DISABLED: f32 = 0.5;
+
+/// The words on a pill: 15 pt medium, 14 compact (#318 §3), out of the a11y tree (the button
+/// carries the name). Keyed `<key>-label`.
+pub(crate) fn pill_label(key: &str, words: &'static str, compact: bool, color: Color) -> El {
+    text(words)
+        .key(format!("{key}-label"))
+        .font(TextStyle::new(if compact { 14.0 } else { 15.0 }, 500.0))
+        .color(color)
+        .a11y_hidden()
+}
+
+/// A neutral pill on `shape` (a [`pill`]): glass's flat composite (it sits on paper or flat
+/// glass), with the hover and press washes. A `disabled` one keeps its place, its words muted to
+/// half (#318 §3): the glass keeps its edge. The chat's Reset and Stop, Settings' Reset to default
+/// and Use global.
+pub(crate) fn neutral_pill(
+    shape: El,
+    key: &str,
+    words: &'static str,
+    compact: bool,
+    disabled: bool,
+    theme: Theme,
+    reduced: bool,
+) -> rune_kit::headless::Button {
+    let r = roles(theme);
+    let ink = if disabled {
+        Color { a: DISABLED, ..r.ink }
+    } else {
+        r.ink
+    };
+    let look = washed(
+        glass(
+            shape.child(pill_label(key, words, compact, ink)),
+            theme,
+            Layer::Control,
+            Backdrop::Uniform,
+            reduced,
+        ),
+        theme,
+    );
+    rune_kit::headless::Button::new(look).label(words).disabled(disabled)
+}
+
+/// The primary action on `shape` (a [`pill`]): ink with paper lettering (#318 §3). Off, its fill
+/// is muted halfway to the paper, opaque. The chat's Send, Settings' Save.
+pub(crate) fn primary_pill(
+    shape: El,
+    key: &str,
+    words: &'static str,
+    compact: bool,
+    disabled: bool,
+    theme: Theme,
+) -> rune_kit::headless::Button {
+    let r = roles(theme);
+    let fill = if disabled { muted(r.ink, r.paper) } else { r.ink };
+    let look = shape
+        .fill(fill)
+        .hover(Color { a: 0.14, ..r.paper })
+        .press(Color { a: 0.24, ..r.paper })
+        .child(pill_label(key, words, compact, r.paper));
+    rune_kit::headless::Button::new(look).label(words).disabled(disabled)
+}
+
+/// A destructive action on `shape` (a [`pill`]): `#C83930` with white, `#AD3029` under the
+/// pointer and pressed (#318 §3). Off, its fill is muted halfway to the paper. Settings' Forget.
+pub(crate) fn destructive_pill(
+    shape: El,
+    key: &str,
+    words: &'static str,
+    compact: bool,
+    disabled: bool,
+    theme: Theme,
+) -> rune_kit::headless::Button {
+    let r = roles(theme);
+    let look = if disabled {
+        shape.fill(muted(r.destructive, r.paper))
+    } else {
+        shape
+            .fill(r.destructive)
+            .hover_fill(r.destructive_pressed)
+            .press_fill(r.destructive_pressed)
+    };
+    let look = look.child(pill_label(key, words, compact, r.on_destructive));
+    rune_kit::headless::Button::new(look).label(words).disabled(disabled)
+}
+
+/// `color` muted halfway toward `toward` (#318 §3: a disabled control "mutes toward 50 %"),
+/// opaque, mixed in sRGB as the role table's mixes are.
+pub(crate) fn muted(color: Color, toward: Color) -> Color {
+    use rune::color::{srgb_decode, srgb_encode};
+    let m = |a: f32, b: f32| srgb_decode(srgb_encode(a) + (srgb_encode(b) - srgb_encode(a)) * DISABLED);
+    Color {
+        r: m(color.r, toward.r),
+        g: m(color.g, toward.g),
+        b: m(color.b, toward.b),
+        a: 1.0,
+    }
 }
 
 /// A [`pill`] whose ring shows however it was focused (a click or a tap too): the header's tools

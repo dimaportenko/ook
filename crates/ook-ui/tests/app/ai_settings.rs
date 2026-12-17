@@ -27,8 +27,10 @@ const GEMINI_ACCOUNT: &str = "gemini-api-key";
 /// The store calls the section makes as it opens: one read per provider.
 const READS: usize = Provider::ALL.len();
 
+/// A Mac window tall enough to show the whole AI section, the template's editor included
+/// (#318 §9's groups: about 960 pt from the header to the hint).
 fn mac_over(services: Services) -> Rt {
-    let mut rt = testing::headless(services, (800.0, 600.0), 2.0);
+    let mut rt = testing::headless(services, (800.0, 1000.0), 2.0);
     settle(&mut rt);
     rt
 }
@@ -411,7 +413,7 @@ fn a11y_settings_ai() {
 /// A store whose OpenAI writes wait until [`WriteGated::open`], counting its reads: for "the section
 /// is opened again while a Save is still being written".
 #[derive(Default)]
-struct WriteGated {
+pub(crate) struct WriteGated {
     inner: Memory,
     open: std::sync::Mutex<bool>,
     opened: std::sync::Condvar,
@@ -419,7 +421,14 @@ struct WriteGated {
 }
 
 impl WriteGated {
-    fn open(&self) {
+    /// One with OpenAI's key already kept (a made-up one).
+    pub(crate) fn with_key(key: &str) -> WriteGated {
+        let store = WriteGated::default();
+        store.inner.set(ACCOUNT, key).expect("the memory store writes");
+        store
+    }
+
+    pub(crate) fn open(&self) {
         *self.open.lock().unwrap() = true;
         self.opened.notify_all();
     }
@@ -450,7 +459,7 @@ impl SecretStore for WriteGated {
 
 /// A click without `settle`: for while a store call is held by the store itself, which `settle`
 /// would wait on.
-fn click_now(rt: &mut Rt, (x, y): (f32, f32)) {
+pub(crate) fn click_now(rt: &mut Rt, (x, y): (f32, f32)) {
     rt.pointer_move(x, y);
     rt.pointer_down(x, y);
     rt.pointer_up(x, y);

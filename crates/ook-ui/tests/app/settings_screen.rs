@@ -147,7 +147,8 @@ fn settings_screen_follows_theme() {
     let mut rt = mac(&library);
     let gear = centre_of(&rt, "library-settings");
     click(&mut rt, gear);
-    let paper = |rt: &mut Rt| paper_of(pixel(&capture(rt, "settings-screen"), 2.0, (700.0, 550.0)));
+    // In the margin beside the Reader theme's group.
+    let paper = |rt: &mut Rt| paper_of(pixel(&capture(rt, "settings-screen"), 2.0, (795.0, 550.0)));
     assert_eq!(paper(&mut rt), Some(Theme::Day));
     for theme in [Theme::Night, Theme::Sepia, Theme::Day] {
         picked(
@@ -344,6 +345,27 @@ fn acknowledgements_keep_lists_and_wrap_prose() {
     );
     // The fonts' block keeps its indented lines apart.
     assert!(tree.contains("Font: Literata\\n"), "a structured block lost its lines");
+    // The type (#318 §9): the title is the section's heading, 30 on a 35 line; prose 13 on a
+    // 1.5× line, 10 under each paragraph; the parts apart by a 13 % hairline.
+    let rect = |key: &str| rt.presented(key).unwrap_or_else(|| panic!("{key}")).0;
+    assert_eq!(rect("notice-0")[3], 35.0, "the title's line");
+    let body = rect("notice-1")[3] - 10.0;
+    assert!(
+        body > 0.0 && (body / 19.5 - (body / 19.5).round()).abs() < 0.01,
+        "the intro's {body} pt isn't whole 19.5 pt lines"
+    );
+    let rule = rect("notice-2");
+    assert_eq!(rule[3], 1.0, "the rule");
+    let line = pixel(
+        &capture(&mut rt, "settings-screen"),
+        2.0,
+        (rule[0] + 40.0, rule[1] + 0.5),
+    );
+    let (paper, ink) = Theme::Day.colors();
+    assert!(
+        (0..3).all(|c| line[c] < paper[c] && line[c] > ink[c]) && paper[0] - line[0] >= 20,
+        "no hairline between the parts: {line:?}"
+    );
 }
 
 /// Scrolls the open section by `dy` with a wheel over it.

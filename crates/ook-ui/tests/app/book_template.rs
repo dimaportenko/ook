@@ -147,6 +147,10 @@ fn book_template_follows_global_until_edited() {
     assert_eq!(testing::book_template_text(&rt), "Global {selection}");
     assert_eq!(status(&rt), "Following global");
     assert!(use_global_disabled(&rt));
+    // Its group sits 18 below the last stepper, as Settings' groups sit apart (#318 §9).
+    let rect = |key: &str| rt.presented(key).unwrap_or_else(|| panic!("{key}")).0;
+    let (stepper, group) = (rect("stepper-line-length"), rect("book-template-group"));
+    assert_eq!(group[1] - (stepper[1] + stepper[3]), 18.0, "This book's gap");
     let tree = rt.accessibility_json().to_string();
     for text in [
         "This book",
