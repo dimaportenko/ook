@@ -564,13 +564,11 @@ fn the_trash_button_s_ring_is_2pt_with_a_3pt_gap_from_its_disc() {
         rest(&mut rt);
         let shot = capture(&mut rt, "library");
         let (cx, cy) = centre(&rt, &trash);
-        for (side, dir) in [("the left", (-1.0, 0.0))] {
-            let edge = (cx + dir.0 * 15.0, cy + dir.1 * 15.0);
-            let (width, gap) = ring_along(&shot, 2.0, edge, dir, theme.accent());
-            assert!(
-                (width - 4.0).abs() <= 1.0 && (gap - 6.0).abs() <= 1.0,
-                "{theme:?}, {side}: the ring is {width:.2} px wide with a {gap:.2} px gap"
-            );
-        }
+        let edge = (cx - 15.0, cy);
+        let (width, gap) = ring_along(&shot, 2.0, edge, (-1.0, 0.0), theme.accent());
+        assert!(
+            (width - 4.0).abs() <= 1.0 && (gap - 6.0).abs() <= 1.0,
+            "{theme:?}: the ring to the left of the disc is {width:.2} px wide with a {gap:.2} px gap"
+        );
     }
 }
