@@ -139,6 +139,10 @@ pub struct Services {
     /// (#266): [`providers`] (`ook_ai::provider_for`) in the apps, `testing::with_replies`'
     /// scripted replies in tests. Only a reply's task calls it, off the UI thread.
     pub providers: Providers,
+    /// Whether the app runs on iOS (iPhone, iPad): `cfg!(target_os = "ios")` in the apps, and a
+    /// headless test's stand-in for the iOS host. iOS draws no focus ring (#351,
+    /// [`theme::set_focus_rings`]).
+    pub ios: bool,
 }
 
 impl Services {
@@ -161,6 +165,7 @@ impl Services {
             secrets: None,
             secrets_hold: None,
             providers: providers(),
+            ios: cfg!(target_os = "ios"),
         }
     }
 
@@ -199,6 +204,7 @@ impl std::fmt::Debug for Services {
             // Whether there's a store, never what it holds (ADR-0007).
             .field("secrets", &self.secrets.is_some())
             .field("secrets_hold", &self.secrets_hold)
+            .field("ios", &self.ios)
             .finish_non_exhaustive()
     }
 }
@@ -347,6 +353,8 @@ pub struct State {
 
 impl State {
     fn new(mut services: Services) -> State {
+        // No focus ring on iOS (#351), the first kit's included.
+        theme::set_focus_rings(services.ios);
         let launch = services.publication.take().map(|source| Opening {
             source,
             spine: services.spine,
@@ -1305,6 +1313,9 @@ fn focus_follows(s: &mut State, tx: &mut Tx) {
 fn view(s: &State, cx: &mut Cx<State>) -> El {
     // Every screen's colours come from Increase Contrast's role table while it's on (#327).
     theme::set_increased_contrast(cx.system_increased_contrast());
+    // No focus ring on iOS; on the Mac, the accent's, once the keys move focus (#351).
+    theme::set_focus_rings(s.services.ios);
+    theme::default_focus_ring(cx, s.drawn);
     // `poll` runs before the view, so a change of the setting reaches the strip a frame late:
     // the turn of that frame slides (or lands) as the old setting said. Rune's own reader is
     // `Cx`'s; `Tx` has none (gap 3 in #135).

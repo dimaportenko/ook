@@ -12,6 +12,7 @@ mod chat_panel;
 mod chat_passage;
 mod chrome_and_controls;
 mod first_open;
+mod focus_rings;
 mod fonts;
 mod headless;
 mod images;

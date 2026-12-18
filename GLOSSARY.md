@@ -133,7 +133,7 @@ The popover the book header's "Aa" button opens below it, holding the **reading 
 _Avoid_: Drawer, sheet, inspector
 
 **Theme**:
-The **reading setting** that picks the colours (Day, Sepia or Night): a paper, an ink and an accent. Everything else is derived from those three, once per theme (#318 §2): the quiet text, separators, hover and press washes, the accent's washes for current rows and the reader's messages, an accent ink for text on them, the scrim, the **glass** and the focus ring (2 pt of the accent, 3 pt out). Only the destructive red and the selection blue aren't derived. It paints the whole app, not just the book: library, settings and reader chrome all follow it, and the system's light or dark mode does not. The accent tints only the controls; links stay in the ink.
+The **reading setting** that picks the colours (Day, Sepia or Night): a paper, an ink and an accent. Everything else is derived from those three, once per theme (#318 §2): the quiet text, separators, hover and press washes, the accent's washes for current rows and the reader's messages, an accent ink for text on them, the scrim, the **glass** and the focus ring (2 pt of the accent, 3 pt out; on the Mac only once the keys move focus, and never on iOS, #351). Only the destructive red and the selection blue aren't derived. It paints the whole app, not just the book: library, settings and reader chrome all follow it, and the system's light or dark mode does not. The accent tints only the controls; links stay in the ink.
 _Avoid_: Appearance, colour scheme, dark mode
 
 **Glass**:

@@ -107,7 +107,7 @@ use rune_motion::VelocityTracker;
 use crate::State;
 use crate::ai_settings::{ChatKey, KeyStatus};
 use crate::slide::{REST_PIXELS, SPRING};
-use crate::theme::{Backdrop, FOCUS_RING, Layer, glass, ink, quiet, roles, selection};
+use crate::theme::{Backdrop, Layer, glass, ink, quiet, roles, selection};
 
 /// Builds the provider a chat model streams from, with its provider's key from the store, or
 /// `None` when no key is kept: `ook_ai::provider_for` in the apps, a scripted provider in tests
@@ -533,7 +533,9 @@ pub(crate) fn close(s: &mut State, tx: &mut Tx) {
     let was_open = s.chat.open;
     end(s, tx);
     if was_open {
-        tx.focus(ASK_AI, false);
+        // Ringed if the keys had moved the focus, as the ToC's and Aa's return is (#351).
+        let ring = tx.focus_visible();
+        tx.focus(ASK_AI, ring);
     }
 }
 
@@ -730,6 +732,7 @@ fn take_key(s: &mut State, tx: &mut Tx) -> bool {
     let Some(answer) = s.keys.chat.take() else {
         return false;
     };
+    let ios = s.services.ios;
     let chat = &mut s.chat;
     let was = key_status(chat);
     let status = match answer.set {
@@ -750,7 +753,7 @@ fn take_key(s: &mut State, tx: &mut Tx) -> bool {
         // Only if the focus is still where the panel left it (nothing, or the picker after a
         // pick): a reader who moved it meanwhile (Tab to Close while a keychain prompt was up)
         // keeps it there.
-        Some(KeyStatus::Set) if !cfg!(target_os = "ios") && tx.focused().is_none_or(|k| k == "chat-model-trigger") => {
+        Some(KeyStatus::Set) if !ios && tx.focused().is_none_or(|k| k == "chat-model-trigger") => {
             tx.focus(COMPOSER, false);
         }
         Some(KeyStatus::Set) | None => {}
@@ -1108,10 +1111,10 @@ pub(crate) fn panel(s: &State, cx: &mut Cx<State>, layer: &mut Vec<El>) {
         .key(COMPOSER)
         .py(composer_pad.0)
         .px(composer_pad.1)
-        .radius(COMPOSER_RADIUS)
-        // The study's `textarea:focus` outline, as every ring (#318 §3): on a click too, as a
-        // field's is.
-        .focus_within_ring(FOCUS_RING.width, FOCUS_RING.offset, r.focus);
+        .radius(COMPOSER_RADIUS);
+    // The study's `textarea:focus` outline, as every ring (#318 §3), once the keys put the focus
+    // there: not as the panel opens with it on the Mac (#351).
+    let composer = crate::theme::field_ring(composer, theme);
     let composer = glass(composer, theme, Layer::Control, Backdrop::Uniform, reduced)
         .grow(1.0)
         .min_w(0.0);

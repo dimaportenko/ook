@@ -481,10 +481,22 @@ fn settings_groups_fields_and_pills_take_the_study_s_look() {
     );
     let corner = pixel(&shot, 2.0, (key_field[0] + 1.5, key_field[1] + 1.5));
     assert!(!near(corner, paper, 2), "the field's corner {corner:?} isn't round");
+    // A click puts the focus and the caret in the field, and no ring (#351); out and back by
+    // the keys, its ring.
     let ring = pixel(&shot, 2.0, (key_field[0] - 4.0, key_field[1] + 24.0));
     assert!(
+        toward(ring, glass, r.accent()) < 0.2,
+        "a ring round the field a click focused: {ring:?}"
+    );
+    crate::chat_look::tab_out_and_back(&mut rt);
+    let ring = pixel(
+        &capture(&mut rt, "settings-screen"),
+        2.0,
+        (key_field[0] - 4.0, key_field[1] + 24.0),
+    );
+    assert!(
         toward(ring, glass, r.accent()) > 0.5,
-        "no ring 3 pt out of the focused field: {ring:?}"
+        "no ring 3 pt out of the field the keys focused: {ring:?}"
     );
 
     // Save: blank, it's the ink muted halfway to the paper; Forget is destructive.

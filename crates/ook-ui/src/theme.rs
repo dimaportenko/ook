@@ -156,7 +156,8 @@ pub(crate) struct Roles {
     /// Modal dimming (`#17131135`).
     pub(crate) scrim: Color,
     pub(crate) glass: Glass,
-    /// The focus ring: 2 pt in the accent, 3 pt out from the shape ([`FOCUS_RING`]).
+    /// The focus ring: 2 pt in the accent, 3 pt out from the shape ([`FOCUS_RING`]). Clear on
+    /// iOS, which draws no ring ([`set_focus_rings`], #351).
     pub(crate) focus: Color,
 }
 
@@ -281,9 +282,50 @@ impl Roles {
 static ROLES: LazyLock<[[Roles; 3]; 2]> =
     LazyLock::new(|| [false, true].map(|increased| Theme::ALL.map(|theme| Roles::new(theme, increased))));
 
+/// [`ROLES`] with no focus ring, for iOS ([`set_focus_rings`]).
+static RINGLESS: LazyLock<[[Roles; 3]; 2]> = LazyLock::new(|| {
+    ROLES.map(|tables| {
+        tables.map(|r| Roles {
+            focus: Color::TRANSPARENT,
+            ..r
+        })
+    })
+});
+
 thread_local! {
     /// Whether the view being built is drawn for Increase Contrast: [`set_increased_contrast`].
     static INCREASED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// Whether focus rings are drawn at all: [`set_focus_rings`].
+    static RINGS: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
+}
+
+/// The one place that decides whether a focus ring is drawn (#351). On iOS (iPhone and iPad)
+/// none is, in any state, a hardware keyboard's Tab included (the user's call): every ring the
+/// app draws takes [`Roles::focus`], cleared here; rune-kit's controls take [`kit`]'s ring, 0 pt
+/// wide here; and a focusable with no ring of its own (the chat's message list) draws Rune's
+/// default one, which [`default_focus_ring`] sets to [`Roles::focus`] too. Focus itself still
+/// moves. On the Mac a ring shows only once the keys move
+/// focus, as CSS `:focus-visible`: that's Rune's own modality (a Tab or an arrow turns it on, a
+/// pointer press off, focus handed over without a ring leaves it off), which every ring follows
+/// as long as none is drawn `focus_ring_always` or on any focus (`focus_within_ring`: fields take
+/// [`field_ring`]).
+///
+/// `State::new` sets it from `Services::ios`, before it builds its first kit, and the view on
+/// every run, beside [`set_increased_contrast`] (per thread: one app's, the window's or a
+/// headless test's, so a second runtime on the thread can't leave another host's setting).
+pub(crate) fn set_focus_rings(ios: bool) {
+    RINGS.with(|c| c.set(!ios));
+}
+
+/// Rune's default ring, for a focusable with no ring of its own, as every ring (#318 §3): 2 pt
+/// of the accent 3 pt out on the Mac, in place of AppKit's 3 pt blue; clear on iOS. Rune asks for
+/// it on every run of the view.
+pub(crate) fn default_focus_ring(cx: &mut rune::Cx<crate::State>, theme: Theme) {
+    cx.focus_ring(FOCUS_RING.width, FOCUS_RING.offset, roles(theme).focus);
+}
+
+fn rings() -> bool {
+    RINGS.with(|c| c.get())
 }
 
 /// Picks the role tables the view's builders read from here on: Increase Contrast's while `on`.
@@ -301,7 +343,8 @@ pub(crate) fn roles(theme: Theme) -> &'static Roles {
 }
 
 fn roles_for(theme: Theme, increased: bool) -> &'static Roles {
-    &ROLES[increased as usize][Theme::ALL.iter().position(|t| *t == theme).unwrap_or(0)]
+    let tables = if rings() { &ROLES } else { &RINGLESS };
+    &tables[increased as usize][Theme::ALL.iter().position(|t| *t == theme).unwrap_or(0)]
 }
 
 /// Where a piece of glass sits, which decides whether it really blurs (decision 5 on #318).
@@ -474,7 +517,15 @@ pub(crate) fn kit(theme: Theme) -> Kit {
         },
         PaletteFocus::Accent,
     );
-    kit.metrics.focus_ring = Some(FOCUS_RING);
+    kit.metrics.focus_ring = Some(if rings() {
+        FOCUS_RING
+    } else {
+        // rune-kit's "0 hides the ring" (#351).
+        FocusRingMetrics {
+            width: 0.0,
+            offset: 0.0,
+        }
+    });
     // Settings' fields (#318 §9, the study's `.prefs-card input`): 16 pt on a 1.4 line, 14 in from
     // the sides; a text area 12 in above and below (its sides are set where it's built, [`field`]).
     kit.metrics.field = Some(FieldMetrics {
@@ -506,14 +557,17 @@ pub(crate) fn field_text() -> TextStyle {
 
 /// A field's box (#318 §9): a plain rune-kit `TextInput` or `TextArea` on the paper, rounded 15,
 /// with a 1 pt edge that holds 3:1 against the paper inside it and the glass round it
-/// ([`Roles::control_edge`]: the study's 13 % line would be about 1.3:1), and the accent's ring
-/// 3 pt out while it has the focus, on a click too, as a field's is.
+/// ([`Roles::control_edge`]: the study's 13 % line would be about 1.3:1), and [`field_ring`].
 pub(crate) fn field(el: El, theme: Theme) -> El {
     let r = roles(theme);
-    el.fill(r.paper)
-        .border(1.0, r.control_edge)
-        .radius(FIELD_RADIUS)
-        .focus_within_ring(FOCUS_RING.width, FOCUS_RING.offset, r.focus)
+    field_ring(el.fill(r.paper).border(1.0, r.control_edge).radius(FIELD_RADIUS), theme)
+}
+
+/// A text field's ring (the settings fields, the chat's composer): the accent's, 3 pt out, while
+/// the keys put the focus in it (a Tab), not a click or a focus the app hands it on open (#351:
+/// its caret shows where it is; the composer opens focused on the Mac with no ring).
+pub(crate) fn field_ring(el: El, theme: Theme) -> El {
+    el.focus_visible_within_ring(FOCUS_RING.width, FOCUS_RING.offset, roles(theme).focus)
 }
 
 /// A popover's own surface (the ToC, Aa): the glass, its radius, real blur (the page under it
