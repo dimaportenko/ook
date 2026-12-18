@@ -1696,7 +1696,7 @@ Each ticket's own reading stayed within ±76 KiB (#322 −70 / −72 KiB, #324 +
 - **Settings:** `settings` (wide and narrow), `settings-reader-theme`, `settings-ai` and `settings-acknowledgements` at 1280 × 900 and 390 × 844.
 - **Under `--prefer reduce-transparency`:** the dialog, Aa, the ToC and Settings › AI. Under `--prefer reduce-motion,increase-contrast`: the dialog.
 
-That's 52 runs, all 0 / 0. The set committed for the walk is in [`docs/slice13-walk/`](slice13-walk/README.md).
+That's 52 runs, all 0 / 0. The walk's set isn't committed (the user's call on #349): [`docs/slice13-walk/regenerate.sh`](slice13-walk/regenerate.sh) makes it locally, and its [README](slice13-walk/README.md) lists the scenes, sizes and preferences.
 
 **Aa's listboxes have no scene,** so they were opened by `--script` (a click on `theme-trigger` or `font-trigger` at 0.5 s). A scripted run forces every frame at 60 fps, so it reads "at-rest frames" as the frames a real window wouldn't draw. **The listbox animates for 47 frames after the click (≈ 0.78 s) and then stops**: the count is 47 at 3 s and still 47 at 8 s. A control run with the same script minus the click reads 0. Measured on the Theme listbox in Day, the Font listbox in Night at 390 × 844, and the Theme listbox in Sepia under Reduce Transparency.
 
@@ -1721,7 +1721,7 @@ That's 52 runs, all 0 / 0. The set committed for the walk is in [`docs/slice13-w
 
 ### The simulator: the GPU glass (interim evidence, decision 4)
 
-The same build and simulator, screenshotted with `xcrun simctl io booted screenshot`, kept locally and not committed. **The simulator doesn't count for iOS** (`CODING_STANDARDS.md`, hosts): this is interim evidence only. The phone is #329's.
+The same build and simulator, screenshotted with `xcrun simctl io booted screenshot`, kept locally and not committed (like the `--snap` set). **The simulator doesn't count for iOS** (`CODING_STANDARDS.md`, hosts): this is interim evidence only. The phone is #329's.
 
 - **The ToC over a page** (Dracula, chapter I), Day, Sepia and Night: the page's text shows through the ToC's glass as a soft blur. That's the Metal backdrop blur, which the CPU snaps only approximate.
 - **Aa, and its Theme listbox open**, Day, Sepia and Night: the listbox's glass blurs Aa's rows under it.
@@ -1754,4 +1754,4 @@ The simulator's screen is 402 × 874, not 390 × 844. The 390 × 844 captures ar
 | The first ToC or Aa open's shader warm-up (#318's risk) | — | **device, ticket 7** |
 | Binary size: flag over 256 KiB, ask at 1 MiB (decision 3) | +46.3 KiB macOS, +49.7 KiB iOS | **pass** |
 | The test loop, ~10 s warm (decision 6) | 12.06 s workspace, `app` 10.1–10.6 s, under load | **over: [#348](https://github.com/dimaportenko/ook/issues/348)** |
-| The walk's captures: 1280 × 900 and 390 × 844 in each theme, compact landscape, Reduce Transparency | [`docs/slice13-walk/`](slice13-walk/README.md): 41 PNGs, all at rest | done (CPU-drawn; the GPU's are the simulator's and the walk's) |
+| The walk's captures: 1280 × 900 and 390 × 844 in each theme, compact landscape, Reduce Transparency | [`docs/slice13-walk/regenerate.sh`](slice13-walk/regenerate.sh): 41 PNGs, all at rest, **generated locally and not committed** | done (CPU-drawn; the GPU's are the simulator's and the walk's) |

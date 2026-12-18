@@ -1,5 +1,7 @@
 # Slice 13's walk captures (#328, for #330)
 
+**The PNGs aren't in the repo** (the user's call on #349: no screenshots in history). `docs/slice13-walk/*.png` is gitignored. Regenerate the set locally with `docs/slice13-walk/regenerate.sh` (below), and keep it there. This folder holds only this README, the script and `ios-trees.txt`.
+
 Headless `--snap` captures of `01a1dcc` (the last slice-13 build ticket, #327), Rune `47afa67`. Each one shows the build stamp `01a1dcc`. They're the native captures #318's "Visual walk" asks for, to compare with the approved overviews by eye. **They aren't pixel baselines, and no test reads them.**
 
 - **They're drawn on the CPU.** `--snap` uses Rune's CPU painter, so the backdrop blur under the ToC, Aa, the listboxes and the delete dialog is the CPU's version, not the Metal one. The GPU glass was checked in the simulator (`docs/measurements.md`, "Slice 13 (without the phone)"). The Mac's GPU glass is left to the walk (#330): this round opened no Mac window.
@@ -7,6 +9,8 @@ Headless `--snap` captures of `01a1dcc` (the last slice-13 build ticket, #327), 
 - **The book scenes:** `library-book-panel` opens the library's first book (*Crime and Punishment*, its title page) with Aa open. The prompt template in its This book group is the app's built-in default (`ook-core/src/ai.rs`). `book-toc` opens `fixtures/pg1661.epub` at spine 3 with the ToC open.
 
 ## The set
+
+The names below are the files `regenerate.sh` writes.
 
 `mac-*` are 1280 × 900 at 1×, `phone-*` 390 × 844 at 2×, and `landscape-*` 844 × 390 at 2× (compact landscape). Every scene was run with `--settle`, and each read `animating frames 0, at-rest frames 0`.
 
@@ -21,16 +25,22 @@ Headless `--snap` captures of `01a1dcc` (the last slice-13 build ticket, #327), 
 | Compact landscape | `landscape-day-library`, `landscape-day-aa` | | `landscape-night-toc` |
 | Reduce Transparency (`--prefer reduce-transparency`) | `rt-mac-day-delete`, `rt-mac-day-aa` | `rt-mac-sepia-toc`, `rt-mac-sepia-aa-listbox` | `rt-phone-night-aa`, `rt-phone-night-delete` |
 
-To make one again (in a worktree at the commit, with no local changes so the stamp has no `-dirty`):
+## Regenerating the set
 
 ```sh
-cargo build -p ook-macos --features devtools
-DIR="$(mktemp -d)"; cargo run -p ook-core --example import -- --data-dir "$DIR" fixtures/*.epub corpus/pgimg-1342.epub …
-sqlite3 "$DIR/library.sqlite3" "INSERT INTO settings (id, theme) VALUES (1, 'sepia') ON CONFLICT(id) DO UPDATE SET theme = excluded.theme"
-target/debug/ook-macos --snap out.png --scene library-delete --settle --data-dir "$DIR" --size 1280x900 --scale 1 [--prefer reduce-transparency]
+git switch --detach 01a1dcc        # or whichever commit is under test; a dirty tree stamps the build `-dirty`
+just corpus                        # once, in the main checkout (downloads corpus/; link it here if this is a worktree)
+docs/slice13-walk/regenerate.sh    # writes the 41 PNGs into docs/slice13-walk/, ignored by git
 ```
 
-The listbox captures add `--script` with `[{"t": 0.4, "type": "move", "key": "theme-trigger", "wait_s": 5}, {"t": 0.5, "type": "click", "key": "theme-trigger"}]` (or `font-trigger`) and `--at 3`.
+The script is headless (no window, no key, no keychain) and builds `ook-macos --features devtools` and the import example in debug: a heavy build, so don't run it beside another. It prints each capture's `at-rest frames`; all read 0 except the three listbox runs, which a `--script` forces to draw every frame. What it does, if you'd rather run one capture by hand:
+
+1. **The library.** A fresh temp `--data-dir` seeded by `target/debug/examples/import --data-dir DIR fixtures/pg1661.epub fixtures/se-the-time-machine.epub fixtures/images.epub fixtures/links.epub fixtures/embedded-font.epub corpus/pgimg-1342.epub $(ls corpus/se-*.epub | grep -v time-machine)` (17 books). Sepia and Night are copies with the theme set: `sqlite3 DIR/library.sqlite3 "INSERT INTO settings (id, theme) VALUES (1,'sepia') ON CONFLICT(id) DO UPDATE SET theme=excluded.theme"`.
+2. **A capture.** `target/debug/ook-macos --snap out.png --scene SCENE --settle --data-dir DIR --size WxH --scale N [--prefer reduce-transparency] [fixtures/pg1661.epub --spine 3] [--script FILE --at 3]`.
+3. **The sizes:** `mac-*` 1280x900 at scale 1, `phone-*` 390x844 at scale 2, `landscape-*` 844x390 at scale 2 (`landscape-day-library`, `landscape-day-aa`, `landscape-night-toc`).
+4. **The scenes, per theme (day, sepia, night), at both mac and phone sizes:** `library`, `library-delete`, `library-book-panel` (Aa), `book-toc` (`book-toc-sepia`, `book-toc-night` under the other themes; with `fixtures/pg1661.epub --spine 3`) and `settings`.
+5. **Reduce Transparency** (`--prefer reduce-transparency`): `rt-mac-day-delete`, `rt-mac-day-aa`, `rt-mac-sepia-toc` at 1280x900 scale 1, and `rt-phone-night-aa`, `rt-phone-night-delete` at 390x844 scale 2.
+6. **A listbox open in Aa:** `--scene library-book-panel --script FILE --at 3`, with `FILE` = `[{"t": 0.4, "type": "move", "key": "theme-trigger", "wait_s": 5}, {"t": 0.5, "type": "click", "key": "theme-trigger"}]` (`font-trigger` for the Font listbox): `mac-day-aa-listbox` (Day, Theme), `phone-night-aa-listbox` (Night, 390x844, Font) and `rt-mac-sepia-aa-listbox` (Sepia, Reduce Transparency, Theme).
 
 ## Against the reference overviews
 
