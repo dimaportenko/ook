@@ -166,7 +166,7 @@ pub(crate) fn washed(tool: El, theme: Theme) -> El {
 /// A tool's glyph: the plus and the gear (#318 §3: line glyphs of about 21).
 pub(crate) const TOOL_GLYPH: f32 = 21.0;
 /// The pills' height, and their ends' radius: half of it, so the ends are round (#318 §3).
-pub(crate) const PILL: f32 = 44.0;
+const PILL: f32 = 44.0;
 
 /// A header tool as a 44 pt circle of flat glass holding `glyph` (the gear). The press goes on
 /// the button built around it.
