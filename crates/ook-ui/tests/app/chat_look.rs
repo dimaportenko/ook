@@ -42,6 +42,21 @@ fn mix(under: [u8; 3], over: [u8; 3], amount: f32) -> [u8; 3] {
     std::array::from_fn(|c| (under[c] as f32 + (over[c] as f32 - under[c] as f32) * amount).round() as u8)
 }
 
+/// Shift-Tab then Tab: the keys move the focus off the focused control and back to it, so its
+/// ring shows (#351).
+pub(crate) fn tab_out_and_back(rt: &mut Rt) {
+    for shift in [true, false] {
+        rt.key(KeyEvent {
+            key: Key::Tab,
+            mods: Mods {
+                shift,
+                ..Mods::default()
+            },
+        });
+        run_out(rt);
+    }
+}
+
 fn close_to(got: f32, want: f32, what: &str) {
     assert!((got - want).abs() <= 0.5, "{what}: {got}, not {want}");
 }
@@ -315,8 +330,16 @@ fn the_composer_takes_the_study_s_shape() {
         15.0,
         "the composer's text, from the top",
     );
-    // Focused on open (the Mac): its ring, 2 pt in the accent with a 3 pt gap, above its top.
+    // Focused on open (the Mac), with no ring: the app put the focus there, not the keys (#351).
     let [x, y, w, _] = composer.rect;
+    let shot = capture(&mut rt, "book");
+    let ring = pixel(&shot, 2.0, (x + w / 2.0, y - 4.0));
+    assert!(
+        !near(ring, Theme::Day.accent(), 80),
+        "a ring above the composer as the chat opens: {ring:?}"
+    );
+    // Out and back by the keys: its ring, 2 pt in the accent with a 3 pt gap, above its top.
+    tab_out_and_back(&mut rt);
     let shot = capture(&mut rt, "book");
     let ring = pixel(&shot, 2.0, (x + w / 2.0, y - 4.0));
     assert!(

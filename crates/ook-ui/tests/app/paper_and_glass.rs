@@ -9,14 +9,14 @@ use rune::{Key, KeyEvent, Mods, Runtime, TouchPhase};
 
 use crate::theme::{capture, pixel};
 
-type Rt = Runtime<ook_ui::State>;
-type Shot = (usize, Vec<u8>);
+pub(crate) type Rt = Runtime<ook_ui::State>;
+pub(crate) type Shot = (usize, Vec<u8>);
 type Press = fn(&mut Rt, (f32, f32));
 /// A window's size and scale.
 type Display = ((f32, f32), f32);
 
-const MAC: (f32, f32) = (800.0, 600.0);
-const PHONE: (f32, f32) = (390.0, 844.0);
+pub(crate) const MAC: (f32, f32) = (800.0, 600.0);
+pub(crate) const PHONE: (f32, f32) = (390.0, 844.0);
 
 /// Frames for rune-kit's press feedback and the dialog's own transitions to land.
 fn rest(rt: &mut Rt) {
@@ -25,7 +25,7 @@ fn rest(rt: &mut Rt) {
     }
 }
 
-fn click(rt: &mut Rt, (x, y): (f32, f32)) {
+pub(crate) fn click(rt: &mut Rt, (x, y): (f32, f32)) {
     rt.pointer_move(x, y);
     rt.pointer_down(x, y);
     rt.pointer_up(x, y);
@@ -33,7 +33,7 @@ fn click(rt: &mut Rt, (x, y): (f32, f32)) {
     rest(rt);
 }
 
-fn tap(rt: &mut Rt, (x, y): (f32, f32)) {
+pub(crate) fn tap(rt: &mut Rt, (x, y): (f32, f32)) {
     rt.touch(1, TouchPhase::Started, x, y, 0.0);
     rt.frame(0.05);
     rt.touch(1, TouchPhase::Ended, x, y, 0.05);
@@ -41,7 +41,7 @@ fn tap(rt: &mut Rt, (x, y): (f32, f32)) {
     rest(rt);
 }
 
-fn key(rt: &mut Rt, key: Key) {
+pub(crate) fn key(rt: &mut Rt, key: Key) {
     rt.key(KeyEvent {
         key,
         mods: Mods::default(),
@@ -50,11 +50,11 @@ fn key(rt: &mut Rt, key: Key) {
     rest(rt);
 }
 
-fn rect(rt: &Rt, key: &str) -> [f32; 4] {
+pub(crate) fn rect(rt: &Rt, key: &str) -> [f32; 4] {
     rt.presented(key).unwrap_or_else(|| panic!("{key} isn't on screen")).0
 }
 
-fn centre(rt: &Rt, key: &str) -> (f32, f32) {
+pub(crate) fn centre(rt: &Rt, key: &str) -> (f32, f32) {
     let [x, y, w, h] = rect(rt, key);
     (x + w * 0.5, y + h * 0.5)
 }
@@ -71,7 +71,7 @@ const PANEL: &str = "delete-dialog-dialog";
 
 /// A library of `n` books, each with a cover of one `colour` (none: the placeholder), the
 /// newest first.
-fn library(n: usize, colour: Option<&str>) -> (TestLibrary, Vec<i64>) {
+pub(crate) fn library(n: usize, colour: Option<&str>) -> (TestLibrary, Vec<i64>) {
     let library = TestLibrary::new();
     let svg = colour.map(crate::library::solid_svg);
     let ids = (0..n)
@@ -90,7 +90,7 @@ fn library(n: usize, colour: Option<&str>) -> (TestLibrary, Vec<i64>) {
     (library, ids.into_iter().rev().collect())
 }
 
-fn runtime(library: &TestLibrary, (size, scale): Display) -> Rt {
+pub(crate) fn runtime(library: &TestLibrary, (size, scale): Display) -> Rt {
     let mut rt = testing::headless(library.services(), size, scale);
     if size == PHONE {
         rt.set_safe_area([59.0, 0.0, 34.0, 0.0]);
@@ -101,7 +101,7 @@ fn runtime(library: &TestLibrary, (size, scale): Display) -> Rt {
 }
 
 /// Edit, then the delete button of book `id`, each by `press`: the dialog opens.
-fn open_dialog(rt: &mut Rt, press: Press, id: i64) {
+pub(crate) fn open_dialog(rt: &mut Rt, press: Press, id: i64) {
     let edit = centre(rt, "edit-toggle");
     press(rt, edit);
     let badge = centre(rt, &format!("delete-{id}"));
@@ -123,7 +123,7 @@ fn coverage(p: [u8; 3], from: [u8; 3], to: [u8; 3]) -> f32 {
 /// The ring along a ray from the pill's edge at `edge` (points) in direction `dir`: its width and
 /// its gap from the edge, both in device pixels, from the accent's coverage of each sample
 /// (`rgb` the ring's colour, the background read 8 pt out).
-fn ring_along(shot: &Shot, scale: f32, edge: (f32, f32), dir: (f32, f32), rgb: [u8; 3]) -> (f32, f32) {
+pub(crate) fn ring_along(shot: &Shot, scale: f32, edge: (f32, f32), dir: (f32, f32), rgb: [u8; 3]) -> (f32, f32) {
     let at = |d: f32| pixel(shot, scale, (edge.0 + dir.0 * d, edge.1 + dir.1 * d));
     let back = at(8.0);
     let step = 0.25 / scale;
@@ -142,7 +142,7 @@ fn ring_along(shot: &Shot, scale: f32, edge: (f32, f32), dir: (f32, f32), rgb: [
 
 /// Asserts the ring round Cancel in `shot` is 2 pt of `theme`'s accent with a 3 pt gap, within a
 /// device pixel, along the pill's straight top edge and at its round end (#318 §3, §4).
-fn assert_cancel_ring(rt: &Rt, shot: &Shot, scale: f32, theme: Theme, case: &str) {
+pub(crate) fn assert_cancel_ring(rt: &Rt, shot: &Shot, scale: f32, theme: Theme, case: &str) {
     let [x, y, w, h] = rect(rt, "delete-cancel");
     let r = h * 0.5;
     let diagonal = std::f32::consts::FRAC_1_SQRT_2;
@@ -163,17 +163,13 @@ fn assert_cancel_ring(rt: &Rt, shot: &Shot, scale: f32, theme: Theme, case: &str
     }
 }
 
-/// The ring round Cancel shows as the dialog opens from a tap on the phone, at 3×
-/// (`focus_ring_always`: a touch focuses with no ring of its own). After a click on the Mac, in
-/// every theme, it's checked in [`delete_dialog_holds_contrast_over_a_light_cover`].
-#[test]
-fn delete_ring_is_2pt_with_a_3pt_gap_after_a_tap() {
-    let (library, ids) = library(2, None);
-    let mut rt = runtime(&library, (PHONE, 3.0));
-    open_dialog(&mut rt, tap, ids[0]);
-    assert_eq!(rt.presented_focus_key(), Some("delete-cancel"));
-    let shot = capture(&mut rt, "library");
-    assert_cancel_ring(&rt, &shot, 3.0, Theme::Day, "a tap");
+/// Tab from Cancel round the dialog's two pills and back to Cancel: the keys have moved the
+/// focus, so its ring shows (#351).
+pub(crate) fn tab_round_to_cancel(rt: &mut Rt) {
+    key(rt, Key::Tab);
+    assert_eq!(rt.presented_focus_key(), Some("delete-confirm"), "Tab from Cancel");
+    key(rt, Key::Tab);
+    assert_eq!(rt.presented_focus_key(), Some("delete-cancel"), "Tab from Delete");
 }
 
 /// WCAG's relative luminance of an sRGB colour, from a table of the 256 channel values (a debug
@@ -210,8 +206,9 @@ pub(crate) fn strongest(shot: &Shot, scale: f32, [x, y, w, h]: [f32; 4], against
 /// The dialog's final composites hold their contrast over a light cover, a dark one and a
 /// saturated mid-tone behind its glass, in each theme (#318 §2, "contrast wins"): its message and
 /// each pill's label 4.5:1, each pill's edge 3:1 on the glass beside it, and Cancel's ring 3:1 on
-/// the glass. Over the light cover, opened by a click, the ring is also measured: 2 pt with a 3 pt
-/// gap ([`assert_cancel_ring`]). One test per cover, to keep each under a second.
+/// the glass, once the keys have put it there (#351: opened by a click, it has none). Over the
+/// light cover the ring is also measured: 2 pt with a 3 pt gap ([`assert_cancel_ring`]). One
+/// test per cover, to keep each under a second.
 #[test]
 fn delete_dialog_holds_contrast_over_a_light_cover() {
     assert_contrast_over("#f4f1ea");
@@ -232,6 +229,7 @@ fn assert_contrast_over(colour: &str) {
     let (library, ids) = library(10, Some(colour));
     let mut rt = runtime(&library, (MAC, 2.0));
     open_dialog(&mut rt, click, ids[0]);
+    tab_round_to_cancel(&mut rt);
     for theme in Theme::ALL {
         testing::choose_theme(&mut rt, theme);
         rest(&mut rt);
@@ -268,7 +266,7 @@ fn assert_contrast_over(colour: &str) {
         let text = contrast(ink, glass);
         assert!(text >= 4.5, "{case}: the message is {text:.2}:1 ({ink:?} on {glass:?})");
         if colour == "#f4f1ea" {
-            assert_cancel_ring(&rt, &shot, 2.0, theme, &format!("{case}, a click"));
+            assert_cancel_ring(&rt, &shot, 2.0, theme, &case);
         }
     }
 }

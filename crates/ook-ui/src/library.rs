@@ -858,12 +858,6 @@ pub(crate) fn muted(color: Color, toward: Color) -> Color {
     }
 }
 
-/// A [`pill`] whose ring shows however it was focused (a click or a tap too): the header's tools
-/// and the delete dialog's two buttons, so the dialog opens with Cancel's ring showing.
-fn pill_shape(compact: bool, ring: Color) -> El {
-    pill(compact, ring).focus_ring_always()
-}
-
 /// The header's hover and press washes over a tool's glass (#318 §3: 6 % and 12 % ink): they
 /// tint what's under them, so the press doesn't move the hit box. The chat's glass controls take
 /// them too.
@@ -885,7 +879,7 @@ fn tool_look(
     let r = roles(theme);
     let color = if accent { r.accent_ink } else { r.ink };
     // The study's `.add{gap:5px;padding-left:14px}` (13 on a compact width, as every pill).
-    let mut look = pill_shape(compact, r.focus).gap(5.0);
+    let mut look = pill(compact, r.focus).gap(5.0);
     if glyph.is_some() && !compact {
         look = look.pl(14.0);
     }
@@ -910,7 +904,6 @@ pub(crate) fn round_tool(theme: Theme, reduced: bool, glyph: &'static Icon) -> E
         .radius(PILL / 2.0)
         .center()
         .focus_ring(FOCUS_RING.width, FOCUS_RING.offset, r.focus)
-        .focus_ring_always()
         .child(icon(glyph, TOOL_GLYPH).color(r.ink).a11y_hidden());
     washed(glass(look, theme, Layer::Control, Backdrop::Uniform, reduced), theme)
 }
@@ -944,10 +937,11 @@ const PILL: f32 = 44.0;
 /// "Delete book?" (#109, restyled by #318 §4): a centred modal of glass over edit mode, blurring
 /// the covers under it, with the book's title in its message and two matching pills, Cancel
 /// (neutral glass) then Delete (solid destructive). It opens on Cancel, its first control (Rune's
-/// modal focuses the first; `escape_cancels_delete_then_leaves_edit_mode` pins it), with its ring
-/// showing however it was opened (`focus_ring_always`: a click or a tap too), so a slip of Return
-/// presses Cancel. Escape and a press outside are Cancel too, and Rune's modal hands focus back to
-/// the book's delete button. Focus stays on one of the two pills while it's open (a click on its
+/// modal focuses the first; `escape_cancels_delete_then_leaves_edit_mode` pins it), so a slip of
+/// Return presses Cancel. Its ring shows only once the keys move focus, not as it opens from a
+/// click or a tap (#351, the user's call over #318 §4's "even after pointer or touch invocation":
+/// [`crate::theme::set_focus_rings`]). Escape and a press outside are Cancel too, and Rune's modal
+/// hands focus back to the book's delete button. Focus stays on one of the two pills while it's open (a click on its
 /// words moves none), so Return always presses one of them. Under Reduce Transparency (`reduced`)
 /// it's opaque. Under Reduce Motion it shows whole at once, scrim and all (#327): the trash's press
 /// commits instantly. Otherwise the panel and the scrim fade in, and Rune's Reduce Motion only
@@ -966,7 +960,7 @@ fn confirm_dialog(
     let message = format!("{} will be removed from this device.", book.title);
     let cancel = |s: &mut State| s.shelf.set_mode(Mode::Editing);
     let pill = |key: &'static str, label: &'static str, color: Color| {
-        pill_shape(compact, r.focus).key(key).child(
+        pill(compact, r.focus).key(key).child(
             text(label)
                 .key(format!("{key}-label"))
                 .font(TextStyle::new(if compact { 14.0 } else { 15.0 }, 500.0))
@@ -1211,7 +1205,6 @@ fn cover(book: &library::Book, art: Option<&Pixels>, (width, height): (f32, f32)
                 ..Shadow::default()
             })
             .focus_ring(FOCUS_RING.width, FOCUS_RING.offset, r.focus)
-            .focus_ring_always()
             .child(icon(&TRASH, DELETE_GLYPH).color(r.on_destructive).a11y_hidden());
         cover = cover.child(
             el().key(delete_key(id))
