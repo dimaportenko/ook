@@ -340,27 +340,72 @@ fn ask_ai_about_a_passage(rt: &mut Rt) {
     assert!(testing::chat_open(rt), "Ask AI opened the chat");
 }
 
-/// The keyboard focus moved while the store was answering (Tab to Close while the Mac's keychain
-/// prompt was up) stays where it went: the answer brings up the composer without taking it.
+/// The keyboard focus the reader moved while the store was answering (the Mac's keychain prompt
+/// up) stays where they put it: the answer brings up the composer without taking it. Close after
+/// Tab; the picker after Tab to Close and Shift-Tab back (#353: where the panel put the focus, but
+/// the reader's choice now); the picker's listbox, open. A pick from that listbox asks again, and
+/// its answer hands the composer the focus, as the panel opening does.
 #[test]
 fn the_key_answer_leaves_a_moved_focus() {
-    let services = testing::hold_secrets(testing::with_secrets(testing::services(), keyed()));
-    let mut rt = crate::settings::league(services);
-    open_held(&mut rt);
-    for _ in 0..3 {
-        if rt.presented_focus_key() == Some("chat-close") {
-            break;
+    for case in ["close", "back to the picker", "the listbox"] {
+        let store = keys_for(&[Provider::OpenAi, Provider::Gemini]);
+        let services = testing::hold_secrets(testing::with_secrets(testing::services(), store));
+        let mut rt = crate::settings::league(services);
+        open_held(&mut rt);
+        assert_eq!(rt.presented_focus_key(), Some(PICKER), "{case}: the panel's focus");
+        if case == "the listbox" {
+            let trigger = centre_of(&rt, PICKER);
+            click(&mut rt, trigger);
+            run_out(&mut rt);
+        } else {
+            tab(&mut rt, false);
+            assert_eq!(
+                rt.presented_focus_key(),
+                Some("chat-close"),
+                "{case}: Tab reached Close"
+            );
+            if case == "back to the picker" {
+                tab(&mut rt, true);
+            }
         }
-        crate::settings::press(&mut rt, rune::Key::Tab);
-        rt.frame(0.0);
-    }
-    assert_eq!(rt.presented_focus_key(), Some("chat-close"), "Tab reached Close");
+        let chosen = rt.presented_focus_key().map(str::to_owned);
 
-    testing::release_secrets(&mut rt);
-    settle(&mut rt);
-    run_out(&mut rt);
-    assert!(conversation_shows(&rt), "the composer came up");
-    assert_eq!(rt.presented_focus_key(), Some("chat-close"), "the focus stayed");
+        testing::release_secrets(&mut rt);
+        settle(&mut rt);
+        run_out(&mut rt);
+        assert!(conversation_shows(&rt), "{case}: the composer came up");
+        assert_eq!(rt.presented_focus_key(), chosen.as_deref(), "{case}: the focus stayed");
+
+        if case == "the listbox" {
+            assert!(on_screen(&rt, "chat-model-content"), "the listbox stayed open");
+            testing::hold_secrets_again(&mut rt);
+            let option = centre_of(&rt, &format!("chat-model-option-{}", flash_lite().key()));
+            click(&mut rt, option);
+            run_out(&mut rt);
+            testing::release_secrets(&mut rt);
+            settle(&mut rt);
+            run_out(&mut rt);
+            assert_eq!(picked(&rt), flash_lite().id);
+            assert!(
+                crate::chat::composer_focused(&rt),
+                "after the pick, the focus is on {:?}",
+                rt.presented_focus_key()
+            );
+        }
+    }
+}
+
+/// Tab (Shift-Tab with `back`), and its frame.
+fn tab(rt: &mut Rt, back: bool) {
+    rt.key(rune::KeyEvent {
+        key: rune::Key::Tab,
+        mods: rune::Mods {
+            shift: back,
+            ..rune::Mods::default()
+        },
+    });
+    settle(rt);
+    rt.frame(0.0);
 }
 
 /// Ask AI with a passage as the panel opens, before the store has said whether there's a key:

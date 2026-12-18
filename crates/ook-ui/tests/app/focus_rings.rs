@@ -124,6 +124,66 @@ fn toc_aa_and_the_chat_take_focus_with_no_ring_on_the_mac() {
     );
 }
 
+/// A store that answers before the chat's modal moves the focus (#353): the answer lands in the
+/// `poll` of Ask AI's own frame, while the focus is still on Aa's button, where Escape left it.
+/// The Mac's composer takes the focus all the same, with no ring (the app put it there, #351), and
+/// typing goes into it; and again when the chat opens a second time. iOS's doesn't take it (the
+/// keyboard doesn't rise): the picker has it.
+#[test]
+fn the_composer_takes_the_focus_when_the_store_answers_first() {
+    let mut rt = crate::chat::mac_with(crate::chat::keyed(), []);
+    let aa = centre(&rt, "chrome-settings");
+    click(&mut rt, aa);
+    key(&mut rt, Key::Escape);
+    assert_eq!(rt.presented_focus_key(), Some("chrome-settings"), "Escape from Aa");
+    testing::store_answers_at_once(&mut rt);
+    let ask = centre(&rt, "chrome-ask-ai");
+    click(&mut rt, ask);
+    assert!(
+        crate::chat::composer_focused(&rt),
+        "the Mac's focus is on {:?}",
+        rt.presented_focus_key()
+    );
+    let shot = capture(&mut rt, "book");
+    assert_no_ring(&rt, &shot, 2.0, "chat-composer", true, "the composer, answered first");
+    rt.key(rune::KeyEvent {
+        key: Key::Text("Which city?".to_owned()),
+        mods: rune::Mods::default(),
+    });
+    rt.frame(0.0);
+    assert_eq!(testing::chat_draft(&rt), "Which city?", "typed into the composer");
+    // Closed and opened again: the composer had the focus last time, and takes it again.
+    key(&mut rt, Key::Escape);
+    click(&mut rt, ask);
+    assert!(
+        crate::chat::composer_focused(&rt),
+        "opened again, the focus is on {:?}",
+        rt.presented_focus_key()
+    );
+
+    let services = testing::with_secrets(testing::services(), crate::chat::keyed());
+    let mut rt = testing::headless(
+        Services {
+            spine: Some(3),
+            ios: true,
+            ..services
+        },
+        PHONE,
+        3.0,
+    );
+    rt.set_titlebar_inset(0.0);
+    settle(&mut rt);
+    testing::store_answers_at_once(&mut rt);
+    let ask = centre(&rt, "chrome-ask-ai");
+    tap(&mut rt, ask);
+    settle(&mut rt);
+    assert_eq!(
+        rt.presented_focus_key(),
+        Some("chat-model-trigger"),
+        "iOS's focus, answered first"
+    );
+}
+
 /// iOS (#351, the user's call): no ring on any control, a hardware keyboard's Tab included, on
 /// an iPhone at 3×: the chrome's Close (rune-kit's ring) and the chat's message list (Rune's
 /// default ring) after Tab, then the delete dialog's pills (the app's own) from a tap and after

@@ -317,6 +317,11 @@ pub(crate) struct Chat {
     pending: Option<String>,
     /// The picker's listbox, open or not.
     picker: SelectState,
+    /// Whether the reader has put the keyboard focus on one of the panel's own controls (Tab to
+    /// Close, say) since the key was last asked for ([`check_key`]): the answer then leaves it
+    /// there (#353). The picker's trigger isn't one: the panel's modal puts the focus there as it
+    /// opens, and a pick hands it back there. Noted in [`poll`], from each frame's focus.
+    focus_moved: bool,
     /// Counts the reply tasks alive, for `testing`'s waits.
     #[cfg(feature = "testing")]
     pub(crate) live: crate::testing::Live,
@@ -342,6 +347,7 @@ impl Default for Chat {
             key: None,
             pending: None,
             picker: SelectState::new(),
+            focus_moved: false,
             #[cfg(feature = "testing")]
             live: crate::testing::Live::default(),
         }
@@ -526,6 +532,10 @@ const COMPOSER: &str = "chat-composer";
 const COMPOSE: &str = "chat-compose";
 /// The messages' list's key.
 const LIST: &str = "chat-list";
+/// The panel's key: the modal, holding the header, the conversation and the composer.
+const PANEL: &str = "chat-panel";
+/// The model picker's trigger's key (rune-kit's `<key>-trigger` for [`PICKER`]).
+const PICKER_TRIGGER: &str = "chat-model-trigger";
 
 /// Closes the panel and ends the chat ([`end`]), then gives the keyboard focus back to Ask AI,
 /// which opened it: the Close button, the scrim, Escape and the swipe.
@@ -706,7 +716,10 @@ fn check_key(s: &mut State) {
         s.chat.key = Some((provider, KeyStatus::Unavailable));
         return;
     };
+    s.chat.focus_moved = false;
     let hold = s.services.secrets_hold.clone();
+    #[cfg(feature = "testing")]
+    let seen = s.keys.wakes();
     s.keys.chat.request(store, move |store| {
         if let Some(hold) = hold {
             hold.wait_open();
@@ -716,6 +729,9 @@ fn check_key(s: &mut State) {
             set: api_key::is_set(store.as_ref(), provider),
         }
     });
+    // A test's store that answers before this frame's `poll` (`testing::store_answers_at_once`).
+    #[cfg(feature = "testing")]
+    s.keys.land_at_once(seen);
 }
 
 /// Where the chat model's provider's key stands, as the store last said: `None` until it answers.
@@ -726,8 +742,13 @@ fn key_status(chat: &Chat) -> Option<KeyStatus> {
 
 /// Takes the store's answer on the key, if it landed. When it brings the composer up (a key is
 /// set), the composer takes the keyboard focus on the Mac, as the panel opening or a pick asked
-/// for it; on the iPhone it doesn't, so the keyboard doesn't rise over the reply (ook-reader's).
-/// True when the panel has to show it.
+/// for it, with no ring (#351); on the iPhone it doesn't, so the keyboard doesn't rise over the
+/// reply (ook-reader's). True when the panel has to show it.
+///
+/// Whether the answer comes before or after the panel's modal takes the focus doesn't matter
+/// (#353). The panel mounts as the view commits, after this frame's `poll`, so a fast store's
+/// answer finds the focus still outside, where the reader left it (Aa's button after Escape), and
+/// the composer takes it from there, as it takes it from the picker's trigger later.
 fn take_key(s: &mut State, tx: &mut Tx) -> bool {
     let Some(answer) = s.keys.chat.take() else {
         return false;
@@ -750,10 +771,10 @@ fn take_key(s: &mut State, tx: &mut Tx) -> bool {
         return false;
     }
     match now {
-        // Only if the focus is still where the panel left it (nothing, or the picker after a
-        // pick): a reader who moved it meanwhile (Tab to Close while a keychain prompt was up)
-        // keeps it there.
-        Some(KeyStatus::Set) if !ios && tx.focused().is_none_or(|k| k == "chat-model-trigger") => {
+        // Not if the reader moved the focus to one of the panel's controls meanwhile (Tab to
+        // Close while a keychain prompt was up): it stays. In the picker's open listbox it stays
+        // too: the listbox is a modal over the panel, so no focus lands under it.
+        Some(KeyStatus::Set) if !ios && !chat.focus_moved => {
             tx.focus(COMPOSER, false);
         }
         Some(KeyStatus::Set) | None => {}
@@ -840,8 +861,20 @@ pub(crate) fn refocus_after_press(s: &mut State, tx: &mut Tx) {
 /// Takes the store's answer on the key ([`take_key`]), and the inbox's pieces into the
 /// conversation, at most every [`DRAIN_EVERY`]. True when the note, the text or the status changed.
 pub(crate) fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
+    note_moved_focus(&mut s.chat, tx);
     let key_changed = take_key(s, tx);
     drain(s, clock, tx) || key_changed
+}
+
+/// Notes, before [`take_key`], a focus the reader put on one of the panel's controls
+/// ([`Chat::focus_moved`]): any but the picker's trigger. A focus outside the panel isn't one:
+/// either the panel hasn't mounted yet (once it has, its modal holds the focus), or it's in the
+/// picker's listbox, which goes over the panel, not inside it: a pick from there asks for the key
+/// again, and its answer hands the composer the focus.
+fn note_moved_focus(chat: &mut Chat, tx: &Tx) {
+    if chat.open && tx.focus_within(PANEL) && tx.focused() != Some(PICKER_TRIGGER) {
+        chat.focus_moved = true;
+    }
 }
 
 /// [`poll`]'s drain of the inbox.
@@ -1156,7 +1189,7 @@ pub(crate) fn panel(s: &State, cx: &mut Cx<State>, layer: &mut Vec<El>) {
     };
 
     let panel = col()
-        .key("chat-panel")
+        .key(PANEL)
         .role("dialog")
         .label("Chat")
         .pin(None, Some(0.0), Some(0.0), Some(0.0))

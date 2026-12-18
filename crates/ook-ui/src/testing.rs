@@ -738,6 +738,14 @@ pub fn hold_secrets_again(rt: &mut Runtime<State>) {
     }
 }
 
+/// The chat's key checks answer at once from now on (#353): the store's answer lands before the
+/// `poll` of the frame that asked (Ask AI's click), and so before the panel's modal mounts and
+/// moves the focus, as a fast keychain's can. Without it a test's store answers on its own
+/// thread, mostly a frame or more later. Not with [`hold_secrets`]' gate closed.
+pub fn store_answers_at_once(rt: &mut Runtime<State>) {
+    rt.state.keys.at_once = true;
+}
+
 /// OpenAI's key status in Settings › AI: `None` while it's blank, waiting for the store.
 pub fn key_status(rt: &Runtime<State>) -> Option<&'static str> {
     provider_key_status(rt, Provider::OpenAi)

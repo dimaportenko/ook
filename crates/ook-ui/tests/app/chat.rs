@@ -86,6 +86,14 @@ pub(crate) fn ask(rt: &mut Rt, text: &str) {
     rt.frame(0.0);
 }
 
+/// Whether the composer's editor has the keyboard focus.
+pub(crate) fn composer_focused(rt: &Rt) -> bool {
+    rt.elements()
+        .into_iter()
+        .find(|e| e.focused && !e.exiting)
+        .is_some_and(|e| e.path.contains("chat-composer/"))
+}
+
 pub(crate) fn on_screen(rt: &Rt, key: &str) -> bool {
     rt.presented(key).is_some()
 }
