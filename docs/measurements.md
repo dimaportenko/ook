@@ -1736,6 +1736,15 @@ The simulator's screen is 402 × 874, not 390 × 844. The 390 × 844 captures ar
 
 `just check` at `01a1dcc` passes: fmt, clippy, the tests, the iOS-simulator build, and the launch-path stack at 288 KB / 512 KB. **The sum of the test binaries' `finished in` is 12.06 s**, against the "about 10 s" budget. `ook-ui`'s `app` binary (478 tests) took **10.62 s** in `just check`. Copied into an empty folder (#337), three runs read **10.58 / 10.06 / 10.18 s**, and in place (69,128 entries in `deps`) **11.19 / 11.64 / 10.19 s**. All of these were under a load average of 80–127 from other apps, so they are upper bounds. #321 left the workspace at 9.1–9.3 s, and slice 13's tickets added tests: #332 read 9.1–9.3 → 9.6–10.3 s, #334 10.0–10.6 s, and #342 ≈ 12.4 s in place. **Over budget, filed as [#348](https://github.com/dimaportenko/ook/issues/348)** (`needs-triage`).
 
+**Re-read on a quieter machine (#348)**, 2026-12-18, 19:52–19:56, at `8bf7732` (`01a1dcc` plus #352's focus rings and #354, so 480 tests in `app`). Built in a fresh worktree, `just prune-deps` first (14,353 entries in `deps`). The 1-minute load average was 5.8–7.3 before each run, and nothing else was building.
+
+| Reading | Run 1 | Run 2 | Run 3 |
+|---|---|---|---|
+| `app` copied into an empty folder, `finished in` | 8.61 s | 8.58 s | 8.80 s |
+| `cargo test --workspace`, sum of `finished in` (`app` in place) | 10.36 s (8.99) | 9.97 s (8.70) | 9.86 s (8.66) |
+
+The `app` binary used 76.3–76.4 CPU-s per run (#321 left it at 68–74). **That is within "about 10 s", with no margin**, so #348 closed with this reading and no test changes. The 12 s readings above were the load. Per-test times (`--report-time`, the binary in an empty folder): run in parallel, only `headless::focus_follows_the_page_on_screen_across_turns` is over 1 s (1.13 s; 0.67 s alone, as #321 found). Then come `preferences::the_book_s_and_chat_s_glass_goes_opaque_in_place` (0.97 s; 0.70 s alone; #353's flake), `library::opening_from_a_cover_tap_does_not_turn` (0.96; 0.80 alone) and `paper_and_glass::delete_dialog_holds_contrast_over_a_saturated_cover` (0.89; 0.54 alone). If the next slice pushes the loop over again, start with the three `delete_dialog_holds_contrast_over_*` tests (2.3 s of parallel time between them).
+
 ### #318's budgets
 
 | #318 budget | Reading here | Verdict |
@@ -1753,7 +1762,7 @@ The simulator's screen is 402 × 874, not 390 × 844. The 390 × 844 captures ar
 | Ask AI to the first panel frame within two refresh intervals | Device: the panel's first view run 1.9–3.6 ms after the release, the first present 13.3 ms after it; 5 hitches of 8.3 ms around the open | **recorded** (deferred, [#292](https://github.com/dimaportenko/ook/issues/292)) |
 | The first ToC or Aa open's shader warm-up (#318's risk) | Device: the first ToC open had no hitch (45 presents, last at 514 ms; the second open 481 ms) | **pass** ("Slice 13 (device)", TC) |
 | Binary size: flag over 256 KiB, ask at 1 MiB (decision 3) | +46.3 KiB macOS, +49.7 KiB iOS | **pass** |
-| The test loop, ~10 s warm (decision 6) | 12.06 s workspace, `app` 10.1–10.6 s, under load | **over: [#348](https://github.com/dimaportenko/ook/issues/348)** |
+| The test loop, ~10 s warm (decision 6) | 12.06 s workspace, `app` 10.1–10.6 s, under load. Re-read at a quieter time (load 6–7, #348): 9.86–10.36 s workspace, `app` 8.58–8.80 s | **pass, no margin** ([#348](https://github.com/dimaportenko/ook/issues/348)) |
 | The walk's captures: 1280 × 900 and 390 × 844 in each theme, compact landscape, Reduce Transparency | [`docs/slice13-walk/regenerate.sh`](slice13-walk/regenerate.sh): 41 PNGs, all at rest, **generated locally and not committed** | done (CPU-drawn; the GPU's are the simulator's and the walk's) |
 
 ## Slice 13 (device) at `01a1dcc` (#329)
