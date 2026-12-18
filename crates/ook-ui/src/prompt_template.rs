@@ -330,7 +330,7 @@ pub(crate) fn group(s: &State, which: Which, compact: bool, reduced: bool) -> El
                 .shrink(),
         )
         .child(
-            crate::library::neutral_pill(
+            crate::pills::neutral_pill(
                 form_pill(compact, theme),
                 &reset,
                 labels.reset,
@@ -400,5 +400,5 @@ pub(crate) fn group_note() -> TextStyle {
 
 /// A pill in a Settings group (the study's `.prefs-card .pill`): 15 in from its ends, 11 compact.
 pub(crate) fn form_pill(compact: bool, theme: ook_core::Theme) -> El {
-    crate::library::pill(compact, crate::theme::roles(theme).focus).px(if compact { 11.0 } else { 15.0 })
+    crate::pills::pill(compact, crate::theme::roles(theme).focus).px(if compact { 11.0 } else { 15.0 })
 }

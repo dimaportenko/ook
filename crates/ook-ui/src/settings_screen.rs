@@ -177,7 +177,7 @@ static GEAR: Icon = Icon {
 /// The library header's Settings button: a gear in a 44 pt circle of flat glass, labelled
 /// "Settings".
 pub(crate) fn gear_button(theme: Theme, reduced: bool) -> El {
-    rune_kit::headless::Button::new(crate::library::round_tool(theme, reduced, &GEAR))
+    rune_kit::headless::Button::new(crate::pills::round_tool(theme, reduced, &GEAR))
         .label("Settings")
         .on_press(crate::library::open_settings)
         .build()
@@ -292,14 +292,14 @@ pub(crate) fn view(s: &State, cx: &mut Cx<State>) -> El {
         .gap(gap)
         .items_center()
         .child(
-            rune_kit::headless::Button::new(crate::library::round_tool(theme, reduced, &BACK))
+            rune_kit::headless::Button::new(crate::pills::round_tool(theme, reduced, &BACK))
                 .label(if to_list { "Back to settings" } else { "Back to library" })
                 .on_press(back)
                 .build()
                 .key("settings-back"),
         )
         .child(
-            crate::library::screen_heading("Settings", frame.compact, theme)
+            crate::pills::screen_heading("Settings", frame.compact, theme)
                 .key("settings-title")
                 .grow(1.0)
                 .min_w(0.0),

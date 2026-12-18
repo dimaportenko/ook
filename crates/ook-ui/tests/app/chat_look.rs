@@ -310,7 +310,7 @@ fn messages_take_the_study_s_spacing() {
 /// while it has the focus, growing to six lines and no further. In a short window (480 pt or less
 /// once the keyboard's room is off it) it's 10 × 14 in and grows to three. Send, the primary
 /// action, is ink with paper lettering (#318 §3); off, it's muted halfway to the paper, opaque,
-/// and an off Reset mutes its words.
+/// and an off Reset mutes its words; under the pointer an on Send washes 14 % toward the paper.
 #[test]
 fn the_composer_takes_the_study_s_shape() {
     let script = plain();
@@ -390,6 +390,17 @@ fn the_composer_takes_the_study_s_shape() {
     let shot = capture(&mut rt, "book");
     let on = pixel(&shot, 2.0, (send[0] + 8.0, send[1] + send[3] / 2.0));
     assert!(near(on, ink, 3), "Send is {on:?}, not the ink");
+    // Under the pointer it washes 14 % toward the paper (#325; Settings' Save is the same
+    // `primary_pill`): the hover wash, a pixel.
+    let probe = (send[0] + 8.0, send[1] + send[3] / 2.0);
+    rt.pointer_move(probe.0, probe.1);
+    run_out(&mut rt);
+    let shot = capture(&mut rt, "book");
+    let over = pixel(&shot, 2.0, probe);
+    assert!(
+        near(over, mix(ink, paper, 0.14), 3),
+        "Send under the pointer is {over:?}, not the ink washed 14 % toward the paper"
+    );
 
     let at = centre_of(&rt, "chat-composer");
     click(&mut rt, at);
