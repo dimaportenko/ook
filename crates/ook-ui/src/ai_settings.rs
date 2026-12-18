@@ -365,7 +365,7 @@ fn draft(provider: Provider) -> impl for<'a> Fn(&'a mut State) -> &'a mut TextEd
 /// form), the key form, and OpenAI's note 10 below it. The form's actions stack below a field
 /// that would be narrower than [`FIELD_MIN`] beside them.
 fn provider_group(s: &State, provider: Provider, form: Form) -> El {
-    use crate::library::{destructive_pill, primary_pill};
+    use crate::pills::{destructive_pill, primary_pill};
     use crate::prompt_template::{form_pill, group_heading, group_note};
     let (theme, kit) = (s.theme(), s.kit());
     let slug = provider.slug();

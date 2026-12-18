@@ -52,6 +52,7 @@ mod import;
 pub mod keychain;
 mod library;
 mod panel;
+mod pills;
 mod prompt_template;
 mod selection_menu;
 mod settings_screen;
@@ -347,7 +348,7 @@ pub struct State {
     /// Whether the window's frame autosave is set up (`Services::frame_autosave`, macOS only).
     #[cfg(target_os = "macos")]
     framed: bool,
-    /// Whether the library's heading faces are registered (`library::register_heading_faces`).
+    /// Whether the library's heading faces are registered (`pills::register_heading_faces`).
     faces: bool,
 }
 
@@ -709,7 +710,7 @@ fn poll(s: &mut State, clock: f64, tx: &mut rune::Tx) -> bool {
     // first draw (`cold_launch_draws_the_heading_in_literata_from_frame_zero`).
     if !s.faces {
         s.faces = true;
-        library::register_heading_faces(tx);
+        pills::register_heading_faces(tx);
     }
     // **No headless test can observe this.** A test could set `frame_autosave`, but there is no
     // NSWindow, so `remember_frame` never returns true there, and `rune-mac` has no seam to see

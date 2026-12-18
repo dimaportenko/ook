@@ -443,6 +443,43 @@ fn the_composer_takes_the_study_s_shape() {
     );
 }
 
+/// The primary pill's hover wash (#325, #346): under the pointer an enabled Send (and Settings'
+/// Save, built by the same `primary_pill`) lightens its ink fill by 14 % of the paper; away from it
+/// it's the plain ink. Drawn, so it's a pixel; removing the wash leaves the two the same.
+#[test]
+fn send_washes_toward_the_paper_under_the_pointer() {
+    let script = plain();
+    let mut rt = mac_with(keyed(), [script]);
+    open_chat(&mut rt);
+    run_out(&mut rt);
+    let at = centre_of(&rt, "chat-composer");
+    click(&mut rt, at);
+    rt.key(KeyEvent {
+        key: Key::Text("Why?".to_owned()),
+        mods: Mods::default(),
+    });
+    blur(&mut rt);
+    let (paper, ink) = Theme::Day.colors();
+    let [x, y, _, h] = rect(&rt, "chat-send");
+    // Left of the label, on the plain fill.
+    let probe = (x + 8.0, y + h / 2.0);
+    let shot = capture(&mut rt, "book");
+    let away = pixel(&shot, 2.0, probe);
+    assert!(
+        near(away, ink, 3),
+        "Send away from the pointer is {away:?}, not the ink"
+    );
+
+    rt.pointer_move(probe.0, probe.1);
+    run_out(&mut rt);
+    let shot = capture(&mut rt, "book");
+    let over = pixel(&shot, 2.0, probe);
+    assert!(
+        near(over, mix(ink, paper, 0.14), 3),
+        "Send under the pointer is {over:?}, not the ink washed 14 % toward the paper"
+    );
+}
+
 /// Types `n` lines into the focused composer, Shift+Return between them.
 fn type_lines(rt: &mut Rt, n: usize) {
     for i in 0..n {

@@ -1049,7 +1049,7 @@ pub(crate) fn panel(s: &State, cx: &mut Cx<State>, layer: &mut Vec<El>) {
         .child(model_picker(s, reduced, &mut popups))
         .child(
             // Over the paper, above the messages: the flat composite (decision 5).
-            rune_kit::headless::Button::new(crate::library::round_tool(theme, reduced, &glyphs::CLOSE))
+            rune_kit::headless::Button::new(crate::pills::round_tool(theme, reduced, &glyphs::CLOSE))
                 .label("Close chat")
                 .on_press(close)
                 .build()
@@ -1151,7 +1151,7 @@ pub(crate) fn panel(s: &State, cx: &mut Cx<State>, layer: &mut Vec<El>) {
     let composer = glass(composer, theme, Layer::Control, Backdrop::Uniform, reduced)
         .grow(1.0)
         .min_w(0.0);
-    use crate::library::{neutral_pill, pill, primary_pill};
+    use crate::pills::{neutral_pill, pill, primary_pill};
     let shape = || pill(narrow, r.focus);
     let send_or_stop = if busy {
         neutral_pill(shape(), "chat-stop", "Stop", narrow, false, theme, reduced).on_press(stop)
