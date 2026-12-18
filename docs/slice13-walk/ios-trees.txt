@@ -1,0 +1,210 @@
+# iOS accessibility trees, `Ook iPhone 16 Pro` (iOS 27.2, 402 × 874 pt), signed Debug build of 01a1dcc (`just sim-signed`), #328
+# `idb ui describe-all`, VoiceOver off; role, key (AXUniqueId), label, frame x,y wxh in points, value. The simulator's own dev library (public-domain books and test fixtures only); labels cut at 60 chars.
+# The key was the made-up `sk-test`, never sent, forgotten at the end. No list below contains it.
+
+## Library (Day)
+Application None                       Ook                                                            0,0 402x874
+Heading     library-title              Library                                                        16,89 125x38
+Button      library-add                Add books                                                      199,86 79x44
+Button      edit-toggle                Edit library                                                   285,86 51x44
+Button      library-settings           Settings                                                       342,86 44x44
+Button      cover-9                    Open Dracula                                                   16,154 174x261
+Button      cover-6                    Open Embedded fonts                                            212,154 174x261
+Button      cover-8                    Open Frankenstein                                              16,439 174x261
+Button      cover-5                    Open Images                                                    212,439 174x261
+Button      cover-10                   Open Poetry                                                    16,723 174x117
+Button      cover-7                    Open Pride and Prejudice                                       212,723 174x117
+
+## Library in Edit mode (first rows)
+Application None                       Ook                                                            0,0 402x874
+Heading     library-title              Library                                                        16,89 125x38
+Button      library-add                Add books                                                      190,86 79x44
+Button      edit-toggle                Done                                                           275,86 61x44
+Button      library-settings           Settings                                                       342,86 44x44
+Button      delete-9                   Delete Dracula                                                 146,154 44x44
+Button      delete-6                   Delete Embedded fonts                                          342,154 44x44
+Button      delete-8                   Delete Frankenstein                                            146,439 44x44
+Button      delete-5                   Delete Images                                                  342,439 44x44
+Button      delete-10                  Delete Poetry                                                  146,723 44x44
+Button      delete-7                   Delete Pride and Prejudice                                     342,723 44x44
+## The delete confirmation (Night; covers left out)
+Application None                       Ook                                                            0,0 402x874
+StaticText  delete-title               Delete book?                                                   34,370 334x34
+StaticText  delete-message             Dracula will be removed from this device.                      34,416 334x21
+Button      delete-cancel              Cancel                                                         215,461 72x44
+Button      delete-confirm             Delete                                                         299,461 69x44
+
+## A book page (Dracula, chapter I, page 2)
+Application None                       Ook                                                            0,0 402x874
+Button      chrome-close               Close book                                                     18,68 44x44
+StaticText  chapter-label              I                                                              199,81 4x18
+Button      chrome-settings            Reading settings                                               293,68 44x44   value=collapsed
+Button      chrome-toc                 Table of contents                                              293,68 44x44   value=collapsed
+Button      chrome-ask-ai              Ask AI                                                         340,68 44x44
+Button      turn-previous              Previous page                                                  0,118 80x722
+StaticText  text-1-0                   waiter, and he said it was called “paprika hendl,” and th... 0,118 402x158
+StaticText  text-1-1                   Having had some time at my disposal when in London, I had...   0,276 402x493
+StaticText  text-1-2                   In the population of Transylvania there are four distinct...   0,769 402x71
+Button      turn-next                  Next page                                                      322,118 80x722
+
+## The ToC open (on the title page)
+Application None                       Ook                                                            0,0 402x874
+Button      chrome-close               Close book                                                     18,68 44x44
+StaticText  chapter-label              Titlepage                                                      169,81 64x18
+Button      chrome-settings            Reading settings                                               293,68 44x44   value=collapsed
+Button      chrome-toc                 Table of contents                                              293,68 44x44   value=expanded
+Button      chrome-ask-ai              Ask AI                                                         340,68 44x44
+Image       image-0-0                  Dracula, by Bram Stoker                                        24,142 354x86
+Button      toc-0                      Titlepage                                                      20,132 316x44
+Button      toc-1                      Imprint                                                        20,178 316x44
+Button      toc-2                      Dedication                                                     20,224 316x44
+Button      toc-3                      Preface                                                        20,270 316x44
+Button      toc-4                      Dracula                                                        20,316 316x44
+Button      toc-5                      I                                                              20,362 316x44
+Button      toc-6                      II                                                             20,408 316x44
+Button      toc-7                      III                                                            20,454 316x44
+Button      toc-8                      IV                                                             20,500 316x44
+Button      toc-9                      V                                                              20,546 316x44
+Button      toc-10                     VI                                                             20,592 316x44
+Button      toc-11                     VII                                                            20,638 316x44
+Button      toc-12                     VIII                                                           20,684 316x44
+Button      toc-13                     IX                                                             20,730 316x44
+Button      toc-14                     X                                                              20,776 316x38
+
+## Aa (the reading settings panel) open over the page
+Application None                       Ook                                                            0,0 402x874
+Button      chrome-close               Close book                                                     18,68 44x44
+StaticText  chapter-label              I                                                              199,81 4x18
+Button      chrome-settings            Reading settings                                               246,68 44x44   value=expanded
+Button      chrome-toc                 Table of contents                                              293,68 44x44   value=collapsed
+Button      chrome-ask-ai              Ask AI                                                         340,68 44x44
+StaticText  text-1-0                   waiter, and he said it was called “paprika hendl,” and th... 0,118 402x158
+StaticText  text-1-1                   Having had some time at my disposal when in London, I had...   0,276 402x493
+StaticText  text-1-2                   In the population of Transylvania there are four distinct...   0,769 402x71
+Button      theme-trigger              Theme                                                          142,138 148x44 value=Day
+Button      font-trigger               Font                                                           142,190 148x44 value=Publisher
+Button      font-size-down             Decrease font size                                             142,242 44x44
+StaticText  font-size-value            100%                                                           186,255 60x19
+Button      font-size-up               Increase font size                                             246,242 44x44
+Button      line-height-down           Decrease line height                                           142,294 44x44
+StaticText  line-height-value          1.40                                                           186,307 60x19
+Button      line-height-up             Increase line height                                           246,294 44x44
+Button      margins-down               Decrease margins                                               142,346 44x44
+StaticText  margins-value              1.00                                                           186,359 60x19
+Button      margins-up                 Increase margins                                               246,346 44x44
+Button      line-length-down           Decrease line length                                           142,398 44x44
+StaticText  line-length-value          70                                                             186,411 60x19
+Button      line-length-up             Increase line length                                           246,398 44x44
+Heading     book-template-heading      This book                                                      26,460 264x21
+StaticText  book-template-status       Following global                                               26,510 159x20
+Button      book-template-reset        Use global                                                     197,497 93x44
+TextArea    input                      Book prompt template                                           40,565 236x243 value=Я читаю *{title}* Автор: {author} Розділ
+
+## Aa's Theme listbox open
+Application None                       Ook                                                            0,0 402x874
+Button      chrome-settings            Reading settings                                               246,68 44x44   value=expanded
+Button      theme-trigger              Theme                                                          142,138 148x44 value=Day
+Button      theme-option-day           Day                                                            150,194 132x44
+Button      theme-option-sepia         Sepia                                                          150,240 132x44
+Button      theme-option-night         Night                                                          150,286 132x44
+
+## Settings, narrow (the list of sections)
+Application None                       Ook                                                            0,0 402x874
+Button      settings-back              Back to library                                                16,84 44x44
+Heading     settings-title             Settings                                                       72,87 265x38
+StaticText  build-stamp                01a1dcc                                                        349,100 37x13
+Button      section-reader-theme       Reader theme                                                   31,150 340x60
+Button      section-ai                 AI                                                             31,211 340x59
+Button      section-acknowledgements   Acknowledgements                                               31,271 340x59
+
+## Settings › Reader theme (first rows)
+Application None                       Ook                                                            0,0 402x874
+Button      settings-back              Back to settings                                               16,84 44x44
+Heading     settings-title             Settings                                                       72,87 265x38
+StaticText  build-stamp                01a1dcc                                                        349,100 37x13
+Heading     section-heading            Reader theme                                                   16,156 370x30
+Button      theme-trigger              Theme                                                          224,216 148x44 value=Day
+Button      font-trigger               Font                                                           224,283 148x44 value=Publisher
+Button      font-size-down             Decrease font size                                             224,349 44x44
+StaticText  font-size-value            100%                                                           268,361 60x19
+Button      font-size-up               Increase font size                                             328,349 44x44
+Button      line-height-down           Decrease line height                                           224,415 44x44
+## Settings › AI, no key (Not set)
+Application None                       Ook                                                            0,0 402x874
+Button      settings-back              Back to settings                                               16,84 44x44
+Heading     settings-title             Settings                                                       72,87 265x38
+StaticText  build-stamp                01a1dcc                                                        349,100 37x13
+Heading     section-heading            AI                                                             16,156 370x30
+Heading     openai-heading             OpenAI                                                         30,220 342x21
+StaticText  openai-key-status          Not set                                                        328,257 44x20
+TextArea    input                      OpenAI API key                                                 44,302 251x22
+Button      openai-key-save            Save                                                           317,291 55x44
+StaticText  openai-note                OpenAI keeps API requests for 30 days by default.              30,347 342x20
+Heading     gemini-heading             Gemini                                                         30,418 342x21
+StaticText  gemini-key-status          Not set                                                        328,456 44x20
+TextArea    input                      Gemini API key                                                 44,500 251x22
+Button      gemini-key-save            Save                                                           317,489 55x44
+Heading     template-heading           Prompt template                                                30,587 342x21
+StaticText  template-status            Default                                                        30,637 203x20
+Button      template-reset             Reset to default                                               245,624 127x44
+TextArea    input                      Global prompt template                                         44,692 314x148 value=Я читаю *{title}* Автор: {author} Розділ
+
+## Settings › AI after Save with the made-up key (Key set)
+Application None                       Ook                                                            0,0 402x874
+Button      settings-back              Back to settings                                               16,84 44x44
+Heading     settings-title             Settings                                                       72,87 265x38
+StaticText  build-stamp                01a1dcc                                                        349,100 37x13
+Heading     section-heading            AI                                                             16,156 370x30
+Heading     openai-heading             OpenAI                                                         30,220 342x21
+StaticText  openai-key-status          Key set                                                        327,257 45x20
+TextArea    input                      OpenAI API key                                                 44,302 178x22
+Button      openai-key-save            Save                                                           244,291 55x44
+Button      openai-key-forget          Forget                                                         307,291 65x44
+StaticText  openai-note                OpenAI keeps API requests for 30 days by default.              30,347 342x20
+Heading     gemini-heading             Gemini                                                         30,418 342x21
+StaticText  gemini-key-status          Not set                                                        328,456 44x20
+TextArea    input                      Gemini API key                                                 44,500 251x22
+Button      gemini-key-save            Save                                                           317,489 55x44
+Heading     template-heading           Prompt template                                                30,587 342x21
+StaticText  template-status            Default                                                        30,637 203x20
+Button      template-reset             Reset to default                                               245,624 127x44
+TextArea    input                      Global prompt template                                         44,692 314x148 value=Я читаю *{title}* Автор: {author} Розділ
+
+## Settings › AI after Forget (Not set)
+Application None                       Ook                                                            0,0 402x874
+Button      settings-back              Back to settings                                               16,84 44x44
+Heading     settings-title             Settings                                                       72,87 265x38
+StaticText  build-stamp                01a1dcc                                                        349,100 37x13
+Heading     section-heading            AI                                                             16,156 370x30
+Heading     openai-heading             OpenAI                                                         30,220 342x21
+StaticText  openai-key-status          Not set                                                        328,257 44x20
+TextArea    input                      OpenAI API key                                                 44,302 251x22
+Button      openai-key-save            Save                                                           317,291 55x44
+StaticText  openai-note                OpenAI keeps API requests for 30 days by default.              30,347 342x20
+Heading     gemini-heading             Gemini                                                         30,418 342x21
+StaticText  gemini-key-status          Not set                                                        328,456 44x20
+TextArea    input                      Gemini API key                                                 44,500 251x22
+Button      gemini-key-save            Save                                                           317,489 55x44
+Heading     template-heading           Prompt template                                                30,587 342x21
+StaticText  template-status            Default                                                        30,637 203x20
+Button      template-reset             Reset to default                                               245,624 127x44
+TextArea    input                      Global prompt template                                         44,692 314x148 value=Я читаю *{title}* Автор: {author} Розділ
+
+## The chat panel, idle (the made-up key set)
+Application None                       Ook                                                            0,0 402x874
+Heading     chat-title                 Chat                                                           16,81 100x34
+Button      chat-model-trigger         Model                                                          124,76 210x44  value=gpt-6-luna
+Button      chat-close                 Close chat                                                     342,76 44x44
+StaticText  chat-empty                 No messages yet.                                               16,136 370x19
+TextArea    input                      Message                                                        33,762 264x22
+Button      chat-reset                 Reset                                                          322,726 64x44
+Button      chat-send                  Send                                                           322,778 64x44
+
+## The chat's model picker open
+Application None                       Ook                                                            0,0 402x874
+Button      chat-model-trigger         Model                                                          124,76 210x44  value=gpt-6-luna
+StaticText  None                       OpenAI                                                         142,140 47x16
+Button      chat-model-option-openai/gpt-6-luna gpt-6-luna                                                     132,162 194x44
+StaticText  None                       Gemini                                                         142,216 44x16
+Button      chat-model-option-gemini/gemini-3.5-flash-lite gemini-3.5-flash-lite                                          132,239 194x44
+Button      chat-model-option-gemini/gemini-3.5-flash gemini-3.5-flash                                               132,285 194x44

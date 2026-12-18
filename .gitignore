@@ -5,3 +5,6 @@ target/
 # proptest failure seeds: the property tests run from a fixed seed (anchors.rs), so a
 # persisted seed is noise from a local run (mutation runs leave them).
 proptest-regressions/
+
+# The walk's local captures (#328): regenerate with docs/slice13-walk/regenerate.sh, never commit
+docs/slice13-walk/*.png
