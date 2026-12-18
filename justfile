@@ -76,6 +76,12 @@ walk *args:
 tidy *args:
     scripts/tidy.sh {{args}}
 
+# Prune stale test artifacts from this checkout's target/debug/deps (#337): 60,000+ loose objects
+# in a long-lived worktree slow macOS's CJK font fallback ~10-35x. Keeps the current build warm.
+# `just prune-deps --dry-run` lists the count only. See docs/agents/delegating.md.
+prune-deps *args:
+    python3 -I scripts/prune-deps.py {{args}}
+
 # Ook.app (#105, ADR-0004): the release binary, Info.plist and icon in target/bundle/Ook.app, signed
 # with the local Apple Development identity for team F2MP7G7FM5, not sandboxed. Local only.
 bundle-macos:

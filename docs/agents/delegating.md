@@ -38,6 +38,14 @@ A PR that changes only `*.md` or `docs/**` doesn't run CI (`paths-ignore` in `ci
 - Build in your worktree's own `target/`. To start warm, clone the main checkout's (`cp -c -R <main>/target .`); never point `CARGO_TARGET_DIR` at another checkout's. Cargo reuses a crate built from another checkout without rebuilding it, so `env!("CARGO_MANIFEST_DIR")` keeps that checkout's path: in #67, 15 tests failed looking for fixtures in a removed worktree until `cargo clean -p ook-testkit`.
 - Once your PR is open and CI is green, remove your worktree (`git worktree remove`) and with it its `target/`. Fix-ups after review get a fresh worktree.
 
+## Time tests in `deps` folders of similar size (#337)
+
+A test binary's own folder slows macOS font fallback: CoreText lists the executable's folder, so a long-lived worktree's `target/debug/deps` (60,000+ entries, mostly loose `*.rcgu.o` debuginfo objects) makes a test that sets CJK text slower. #337 measured `ai_settings::committed_input_method_text_is_saved` at 0.38–0.57 s in place against 0.04 s for the same binary copied to an empty folder, and ~1.4 s at ~140,000 entries; after `just prune-deps` (65,610 → 8,988 entries) it took 0.08 s.
+
+- **When you report a test's time, or compare main with a head, say each side's entry count** (`ls target/debug/deps | wc -l`) and time both in `deps` folders of similar size, or both pruned or fresh. A main-vs-head timing taken in worktrees of different ages measures the folders, not the change.
+- **`just prune-deps`** (`scripts/prune-deps.py`; `--dry-run` only counts) prunes your own checkout's `target/debug/deps`: it deletes the `*.rcgu.o` objects of every older hash and every older hash of a test binary (executable, `.d`, `.dSYM`); it keeps the newest hash of each name and all libraries (`.rlib`, `.rmeta`, `.dylib`, `.d`), so the current build stays warm (`cargo test -p ook-ui --test app --no-run` after it rebuilt nothing). Run it only on a checkout whose build isn't running, and only on your own `target/`. A test binary built with a different feature set than the newest (say `-p` against `--workspace`) is relinked on its next run.
+- Run it before timing tests in a worktree that has lived through many builds, and after a long session of rebuilds (`just tidy` removes whole finished worktrees; this is for the ones you keep, `ook-walk` included).
+
 ## Budgets say how they're measured
 
 A spec's budget names the reading, not just the number. Slice 5's "the tail is at most 2 frames" read as 2–3 frames (distance from rest) or 6–8 (per-frame motion), and #139 had to report both (#147). Write the definition next to the budget ("frames drawn ≥ 0.5 device px from rest"), so the implementer's test and the measurement agent measure the same thing.
