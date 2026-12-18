@@ -81,6 +81,10 @@ pub(crate) struct Keys {
     /// gets.
     #[cfg(feature = "testing")]
     probe: crate::testing::WakeProbe,
+    /// A test's store that answers at once (`testing::store_answers_at_once`): the chat's check
+    /// waits on the UI thread for its answer, so it lands before that frame's `poll`.
+    #[cfg(feature = "testing")]
+    pub(crate) at_once: bool,
 }
 
 /// One provider's key row: the key field's draft, the status, and the store call in flight.
@@ -187,6 +191,14 @@ impl Keys {
     #[cfg(feature = "testing")]
     pub(crate) fn wait_past(&self, seen: u64, timeout: std::time::Duration) -> bool {
         self.probe.wait_past(seen, timeout).is_some()
+    }
+
+    /// With [`Keys::at_once`], waits for the answer to a call made after `seen` wakes to land.
+    #[cfg(feature = "testing")]
+    pub(crate) fn land_at_once(&self, seen: u64) {
+        if self.at_once && !self.wait_past(seen, std::time::Duration::from_secs(30)) {
+            panic!("the secret store didn't answer the chat's check for 30 s (is it held?)");
+        }
     }
 }
 
