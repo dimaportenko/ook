@@ -76,9 +76,10 @@ walk *args:
 tidy *args:
     scripts/tidy.sh {{args}}
 
-# Prune stale test artifacts from this checkout's target/debug/deps (#337): 60,000+ loose objects
-# in a long-lived worktree slow macOS's CJK font fallback ~10-35x. Keeps the current build warm.
-# `just prune-deps --dry-run` lists the count only. See docs/agents/delegating.md.
+# Prune stale artifacts from this checkout's target/debug/deps (#337): 60,000+ loose objects in a
+# long-lived worktree slow macOS font fallback in tests (~10x for one test). Deletes libraries' loose
+# objects and executables linked over --hours (24) before their newest variant; no crate rebuilds.
+# `--dry-run` only counts. Only on your own target/. See docs/agents/delegating.md.
 prune-deps *args:
     python3 -I scripts/prune-deps.py {{args}}
 

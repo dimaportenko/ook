@@ -1,89 +1,164 @@
 #!/usr/bin/env python3
-"""Prune stale test artifacts from this checkout's target/debug/deps (#337).
+"""Prune stale artifacts from this checkout's target/debug/deps (#337).
 
-Why: a test binary's own folder slows macOS font fallback (CoreText lists the executable's folder
-for CJK text), and a long-lived worktree's deps/ grows to 60,000+ entries, mostly loose
-`*.rcgu.o` debuginfo objects. `committed_input_method_text_is_saved` takes ~0.4-1.4 s in place
-against ~0.04 s with the same binary in an empty folder.
+Why: macOS font fallback lists the test binary's own folder (Latin text slowed too, #337), and a
+long-lived worktree's deps/ grows to 60,000+ entries, mostly loose `*.rcgu.o` objects.
+`ai_settings::committed_input_method_text_is_saved` took 0.38-0.57 s there against 0.04 s with the
+same binary in an empty folder (~10x).
 
-What it deletes, by name (the part before the 16-hex-digit hash) and keeping the newest hash:
-  - the `*.rcgu.o` objects of every older hash;
-  - every older hash of a test binary: the executable, its `.d` file and its `.dSYM`.
-What it keeps: the newest hash of each name, and every `.rlib`, `.rmeta`, `.dylib` and `.d` of a
-library, which are what keep the current build warm (a library's own old hashes are cargo's, and
-`cargo test` rewrites them). The next test run relinks only a test binary whose hash was dropped.
+Every file in deps/ is named `<stem>-<16 hex hash>[.ext]`; one hash is one build unit. A unit is a
+library (it has a `.rlib` or `.rmeta`), a proc macro (`.dylib`), or an executable (a test binary or
+a bin: an executable file with no extension). What goes:
+  - a library's loose `*.rcgu.o`: its executables' debug maps point at the copies inside the
+    `.rlib`, and cargo checks only the `.rlib`, `.rmeta` and `.d`;
+  - loose `*.rcgu.o` of a hash with no library, proc macro or executable left;
+  - an executable unit (the binary, its `.d`, `.dSYM` and `*.rcgu.o`) linked more than --hours
+    (default 24) before the newest executable of the same name. Executables are compared only with
+    executables, so a library build never ages one, and the variants built in one session (say
+    `--workspace` and `-p ook-ui`, or `ook-macos` with and without `devtools`) all stay.
+What stays: every `.rlib`, `.rmeta`, `.dylib` and library `.d` (nothing here makes cargo rebuild a
+crate), every proc macro's files, and each executable linked within --hours of its newest variant.
+An executable that goes is relinked on its next run, and pays macOS's first-launch scan.
 
-Usage: scripts/prune-deps.py [--dry-run] [DEPS_DIR]   (default: ./target/debug/deps)
-Run it only on your own checkout's target/, never another worktree's (a build may be running there).
+It holds cargo's build lock (target/debug/.cargo-lock) while it runs, so it refuses to start while a
+build is running in this target and no build starts until it's done. Run it only on your own
+checkout's target/.
+
+Usage: scripts/prune-deps.py [--dry-run] [--hours N] [DEPS_DIR]   (default: ./target/debug/deps)
 """
+import fcntl
 import os
 import re
 import shutil
+import stat
 import sys
 
-PAT = re.compile(r"^(?:lib)?(?P<name>.+?)-(?P<hash>[0-9a-f]{16})(?P<rest>\..*)?$")
+USAGE = "usage: scripts/prune-deps.py [--dry-run] [--hours N] [DEPS_DIR]"
+NAME = re.compile(r"^(?P<stem>.+?)-(?P<hash>[0-9a-f]{16})(?P<rest>\..*)?$")
+LIB_EXTS = (".rlib", ".rmeta", ".a")
+
+
+def fail(msg, code=2):
+    print(f"prune-deps: {msg}", file=sys.stderr)
+    sys.exit(code)
+
+
+def parse(argv):
+    dry, hours, paths = False, 24.0, []
+    it = iter(argv)
+    for a in it:
+        if a == "--dry-run":
+            dry = True
+        elif a == "--hours":
+            v = next(it, None)
+            try:
+                hours = float(v)
+            except (TypeError, ValueError):
+                fail(f"--hours needs a number, not {v!r}\n{USAGE}")
+            if hours < 0:
+                fail("--hours can't be negative")
+        elif a in ("-h", "--help"):
+            print(__doc__)
+            sys.exit(0)
+        elif a.startswith("-"):
+            fail(f"unknown flag {a}\n{USAGE}")
+        else:
+            paths.append(a)
+    if len(paths) > 1:
+        fail(f"one deps folder at most, got {len(paths)}\n{USAGE}")
+    return dry, hours, paths[0] if paths else os.path.join("target", "debug", "deps")
+
+
+def check_folder(path):
+    deps = os.path.abspath(path)
+    parts = deps.split(os.sep)
+    if parts[-3:] != ["target", "debug", "deps"]:
+        fail(f"{deps} is not a target/debug/deps folder")
+    debug = os.path.dirname(deps)
+    target = os.path.dirname(debug)
+    for p in (target, debug, deps):
+        if os.path.islink(p):
+            fail(f"{p} is a symlink; run it on the real folder")
+        if not os.path.isdir(p):
+            fail(f"{p} is not a folder")
+    return deps, debug
+
+
+def classify(deps, entries):
+    """hash -> unit: files, kind flags, the executable's stem and mtime."""
+    units = {}
+    for e in entries:
+        m = NAME.match(e)
+        if not m:
+            continue
+        u = units.setdefault(m["hash"], {"files": [], "lib": False, "dylib": False,
+                                         "exe": None, "mtime": 0.0})
+        u["files"].append(e)
+        rest = m["rest"] or ""
+        if rest in LIB_EXTS:
+            u["lib"] = True
+        elif rest == ".dylib":
+            u["dylib"] = True
+        elif rest == "":
+            st = os.lstat(os.path.join(deps, e))
+            if stat.S_ISREG(st.st_mode) and st.st_mode & 0o111:
+                u["exe"] = m["stem"]
+                u["mtime"] = st.st_mtime
+    return units
+
+
+def doomed_files(units, hours):
+    newest = {}  # executable stem -> newest link time
+    for u in units.values():
+        if u["exe"] and not u["lib"] and not u["dylib"]:
+            newest[u["exe"]] = max(newest.get(u["exe"], 0.0), u["mtime"])
+
+    doomed = []
+    for u in units.values():
+        objs = [f for f in u["files"] if f.endswith(".rcgu.o")]
+        if u["dylib"]:
+            continue
+        if u["exe"] and not u["lib"]:
+            if u["mtime"] < newest[u["exe"]] - hours * 3600:
+                doomed += u["files"]
+        elif u["lib"] or not u["exe"]:
+            # A library's loose objects, or objects whose unit is gone.
+            doomed += objs
+    return doomed
 
 
 def main(argv):
-    dry = "--dry-run" in argv
-    args = [a for a in argv if not a.startswith("--")]
-    deps = os.path.abspath(args[0] if args else "target/debug/deps")
-    if not deps.endswith(os.path.join("target", "debug", "deps")) or not os.path.isdir(deps):
-        sys.exit(f"prune-deps: {deps} is not a target/debug/deps folder")
+    dry, hours, path = parse(argv)
+    deps, debug = check_folder(path)
 
-    entries = sorted(os.listdir(deps))
-    before = len(entries)
-    stems = {}  # name -> hash -> {"mtime": newest mtime, "exe": bool, "files": [names]}
-    for e in entries:
-        m = PAT.match(e)
-        if not m:
-            continue
-        name, h, rest = m.group("name"), m.group("hash"), m.group("rest") or ""
-        path = os.path.join(deps, e)
-        try:
-            mt = os.lstat(path).st_mtime
-        except OSError:
-            continue
-        s = stems.setdefault(name, {}).setdefault(h, {"mtime": 0.0, "exe": False, "files": []})
-        s["files"].append(e)
-        if rest == "" and not e.startswith("lib") and os.path.isfile(path) and os.access(path, os.X_OK):
-            s["exe"] = True
-        # Age a hash by its real outputs; loose objects count only when it has nothing else.
-        if not rest.endswith(".rcgu.o"):
-            s["mtime"] = max(s["mtime"], mt)
-        elif not s["files"][:-1] or s["mtime"] == 0.0:
-            s["mtime"] = max(s["mtime"], mt)
+    lock_path = os.path.join(debug, ".cargo-lock")
+    lock = open(lock_path, "a")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        fail(f"a cargo build holds {lock_path}; run it when the build is done", 1)
 
-    doomed = []
-    for name, hashes in stems.items():
-        newest = max(hashes, key=lambda h: hashes[h]["mtime"])
-        for h, s in hashes.items():
-            if h == newest:
-                continue
-            for f in s["files"]:
-                is_o = f.endswith(".rcgu.o")
-                is_test_artifact = s["exe"] and (
-                    f == f"{name}-{h}" or f.endswith(".d") or f.endswith(".dSYM")
-                )
-                if is_o or is_test_artifact:
-                    doomed.append(f)
+    entries = os.listdir(deps)
+    doomed = doomed_files(classify(deps, entries), hours)
 
-    freed = 0
+    freed = 0  # bytes of files with no other hard link (target/debug/<bin> links into deps/)
     for f in doomed:
         p = os.path.join(deps, f)
         try:
-            if os.path.isdir(p) and not os.path.islink(p):
+            st = os.lstat(p)
+            if stat.S_ISDIR(st.st_mode):
                 if not dry:
                     shutil.rmtree(p)
             else:
-                freed += os.lstat(p).st_size
+                if st.st_nlink == 1:
+                    freed += st.st_size
                 if not dry:
                     os.remove(p)
         except OSError as err:
             print(f"prune-deps: kept {f}: {err}", file=sys.stderr)
     verb = "would remove" if dry else "removed"
-    print(f"prune-deps: {before} entries; {verb} {len(doomed)}, {before - len(doomed)} left "
-          f"(~{freed / 1048576:.0f} MB of files)")
+    print(f"prune-deps: {len(entries)} entries; {verb} {len(doomed)}, "
+          f"{len(entries) - len(doomed)} left (~{freed / 1048576:.0f} MB, apparent size)")
 
 
 main(sys.argv[1:])
