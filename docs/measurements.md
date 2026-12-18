@@ -1740,18 +1740,18 @@ The simulator's screen is 402 × 874, not 390 × 844. The 390 × 844 captures ar
 
 | #318 budget | Reading here | Verdict |
 |---|---|---|
-| Cold launch under 1 s, no keychain call, no eager chat runtime | — | **device, ticket 7 ([#329](https://github.com/dimaportenko/ook/issues/329))**; #302's baseline 87–90 ms |
-| 0 frames and 0 display-link ticks over 10 s at rest: library, page, ToC, Aa, Settings, idle chat, held Thinking | Headless: 0 / 0 on every scene with glass; Aa's listboxes stop 47 frames after the click; the chat idle and a held Thinking by the headless tests above | headless model: **pass**. The device reading: **device, ticket 7** |
-| The caret blink recorded separately; no background GPU work | — | **device, ticket 7** (#340 is the composer's focus hitch) |
-| Touch release to the last motion on a turn, ~800 ms, the edge tap's wait recorded | — | **device, ticket 7**; #302's baseline 552–577 ms |
-| Hitches over 20 turns and a library fling against the baseline | — | **device, ticket 7**; #302's H1: 0 hitches |
-| Never continuously redraw stationary glass | Every glass scene reads 0 animating and 0 at-rest frames after `--settle`; a listbox stops after its open | headless: **pass**; the device: **ticket 7** |
+| Cold launch under 1 s, no keychain call, no eager chat runtime | Device: 94–95 ms warm, 299 ms first after the install; 0 keychain calls; 0 `ook-chat` threads (#302: 87–90 ms) | **pass** ([#329](https://github.com/dimaportenko/ook/issues/329), "Slice 13 (device)", Cold launch) |
+| 0 frames and 0 display-link ticks over 10 s at rest: library, page, ToC, Aa, Settings, idle chat, held Thinking | Headless: 0 / 0 on every scene with glass; Aa's listboxes stop 47 frames after the click; the chat idle and a held Thinking by the headless tests above | headless model: **pass**. Device: 0 / 0 on all of them (library, page, Aa and its listbox, delete dialog, Settings, Settings › AI, idle chat, held Thinking); the ToC 5 of 6 runs, one stray (#341): **pass, one flag** ("Slice 13 (device)", Frames at rest) |
+| The caret blink recorded separately; no background GPU work | Device: the blink is 2 wakeups every 500 ms; 0.00 GPU impact and 1–4 ms of CPU a minute with the ToC's blur at rest, 12 ms on the library | **pass**, recorded (#340 is the composer's focus hitch, not re-traced) |
+| Touch release to the last motion on a turn, ~800 ms, the edge tap's wait recorded | Device: frames stop 560–577 ms after an edge tap's accept (the wait, 501–508.5 ms, recorded apart), 501–515 ms after a swipe, ≤ ~0.6 s after the ToC and Aa open and close | **pass** (#302: 552–577 ms) |
+| Hitches over 20 turns and a library fling against the baseline | Device: 0 hitches over 20 turns (H1), 0 over a six-fling library fling (HF) | **pass** (#302's H1: 0) |
+| Never continuously redraw stationary glass | Every glass scene reads 0 animating and 0 at-rest frames after `--settle`; a listbox stops after its open | headless: **pass**; device: 0.00 GPU impact and 1–4 ms of CPU a minute with the ToC's blur on screen, and 0 / 0 at rest on every scene above: **pass** |
 | ≤ 31 frames for 600 pieces over one virtual second | `markdown_reply_draws_at_most_30_frames_a_second`: 31 at 120 Hz and 60 Hz, before and after | **pass** |
-| On the device ≤ 30 frames per 1 s window at 200 pieces/s | — | **device, ticket 7**. It counts the stream only (#289) |
-| Stop drawing within two frames of the settle | `chat::no_frames_at_rest_after_stream` passes | headless: **pass**; the device: **ticket 7** |
-| p95 view-through-present against 8 ms | `chat_frame_long_reply` (headless model) p95 2.7 → 4.7 ms | **device, ticket 7** ([#291](https://github.com/dimaportenko/ook/issues/291)) |
-| Ask AI to the first panel frame within two refresh intervals | — | **device, ticket 7** ([#292](https://github.com/dimaportenko/ook/issues/292)) |
-| The first ToC or Aa open's shader warm-up (#318's risk) | — | **device, ticket 7** |
+| On the device ≤ 30 frames per 1 s window at 200 pieces/s | Device: 29–30 in every full window after the panel's opening second, 60 s at 200 pieces/s, 3 console runs and a trace (the first window reads 60–64: the panel's open, not counted, #289) | **pass** ("Slice 13 (device)", Streaming) |
+| Stop drawing within two frames of the settle | `chat::no_frames_at_rest_after_stream` passes | headless: **pass**; device: the last drawing frame 8.4–9.3 ms after the settle: **pass** |
+| p95 view-through-present against 8 ms | `chat_frame_long_reply` (headless model) p95 2.7 → 4.7 ms | Device: p95 13.9–14.0 ms (60 s reply; #302's 20 s reply read 12.9–13.2) | **over, deferred** ([#291](https://github.com/dimaportenko/ook/issues/291) commented, no new issue) |
+| Ask AI to the first panel frame within two refresh intervals | Device: the panel's first view run 1.9–3.6 ms after the release, the first present 13.3 ms after it; 5 hitches of 8.3 ms around the open | **recorded** (deferred, [#292](https://github.com/dimaportenko/ook/issues/292)) |
+| The first ToC or Aa open's shader warm-up (#318's risk) | Device: the first ToC open had no hitch (45 presents, last at 514 ms; the second open 481 ms) | **pass** ("Slice 13 (device)", TC) |
 | Binary size: flag over 256 KiB, ask at 1 MiB (decision 3) | +46.3 KiB macOS, +49.7 KiB iOS | **pass** |
 | The test loop, ~10 s warm (decision 6) | 12.06 s workspace, `app` 10.1–10.6 s, under load | **over: [#348](https://github.com/dimaportenko/ook/issues/348)** |
 | The walk's captures: 1280 × 900 and 390 × 844 in each theme, compact landscape, Reduce Transparency | [`docs/slice13-walk/regenerate.sh`](slice13-walk/regenerate.sh): 41 PNGs, all at rest, **generated locally and not committed** | done (CPU-drawn; the GPU's are the simulator's and the walk's) |
@@ -1760,7 +1760,7 @@ The simulator's screen is 402 × 874, not 390 × 844. The 390 × 844 captures ar
 
 Measured by an agent on 2026-12-17, 21:33–23:11, and 2026-12-18, 10:48–11:06, following [`docs/agents/device-round-302.md`](agents/device-round-302.md) and `measuring-on-device.md`'s storage rule. Baselines are #302's ("Slice 12. The device round at Rune `47afa67` (#302)"). No real key, no keychain item (the probe refuses every call; every launch printed 0 `REFUSED` lines, and Settings › AI printed only its 2), no network (scripted replies only), no user book.
 
-- **Device:** iPhone 13 Pro (iPhone14,2), 390 × 844 pt at 3×, 120 Hz ProMotion. **Connected over Wi-Fi** (`devicectl`'s "Transport Type: localNetwork"; the only USB device was a MagSafe charger), so impact scores only. Low Power Mode wasn't asked for.
+- **Device:** iPhone 13 Pro (iPhone14,2), **iOS 27.2.1 (24B156)**, 390 × 844 pt at 3×, 120 Hz ProMotion. **Connected over Wi-Fi** (`devicectl`'s "Transport Type: localNetwork"; the only USB device was a MagSafe charger), so impact scores only. Low Power Mode wasn't asked for.
 - **Build:** `main` @ `01a1dcc` (every slice-13 build ticket merged) plus the probe stack: #302's three local commits cherry-picked onto it (four conflicts, each resolved by keeping both sides: `panel.rs`, `ai_settings.rs`, `prompt_template.rs`, `chat.rs` and `lib.rs`), and `probe-slice12.patch` in the working tree. Release, `OOK_PROBE`, `OOK_DEV_BUILD=1`, team F2MP7G7FM5. Stamp **`ook: 603167a-dirty`**. `main` is `a1ed93b` now, which changes only docs and `.gitignore`.
 - **Rune pin:** `47afa67`.
 - **Libraries:** pg1661 at spine 3's start, one per run, plus a 40-book corpus library for the fling (137 MB in all).
@@ -1799,7 +1799,7 @@ Measured by an agent on 2026-12-17, 21:33–23:11, and 2026-12-18, 10:48–11:06
 | before / after **P4** (Power, 75 s, the library) | 31.40 / 30.04 | 27.85 / 26.50 | **1.35** | 1.20 | 1.00 | **over the cap: STOP** |
 | a check 28 s later | 30.16 | **26.95** | | | | |
 
-- **Four Hitches traces (115 s) of the six allowed, 4.38 GB in all (0.038 GB/s).** Plus TC's empty first attempt, which recorded nothing.
+- **Four Hitches traces (117 s: T1, TC, H1, HF) of the six allowed, 4.38 GB in all (0.037 GB/s).** TC's empty first attempt recorded nothing and isn't counted (it cost no space I could read: the connection was gone).
 - **P4's stop:** its trace was 5.3 MB on the Mac, yet *available* fell 1.35 GB across it, and the next reading had 0.45 GB of that back. This looks like iOS's own housekeeping during those two minutes rather than the trace, but the rule is the rule: **STOP fired, so L2 (the App Launch trace) wasn't recorded.** The cold launch rests on L1's in-process readings.
 - **Restart:** the phone wasn't restarted between #302's round (which ended at 27.24 GB) and this one. S1 read 31.13 GB.
 - Each trace was exported, read and deleted on the Mac before the next one. None is left.
@@ -1836,6 +1836,8 @@ The plan: open, select 311 characters, dismiss the menu, Ask AI, then **a 60 s s
 
 ### Frames at rest (R): `q@` from the input, 16 s windows, 3 runs
 
+**Every row passes at 0 / 0 except the ToC: 5 of 6 runs at 0 / 0, one with a stray (below).** "Frames stop" below, and in the verdicts, is counted from the turn's **accept** (the edge tap's wait is recorded separately).
+
 "Last" is the input's last main-thread wakeup in ms. After it the window reads 0 unless stated.
 
 | Row | Last wakeup (ms) | Budget |
@@ -1865,7 +1867,7 @@ The plan: open, select 311 characters, dismiss the menu, Ask AI, then **a 60 s s
 
 | Reading | e1 / e2 / e3 | Budget |
 |---|---|---|
-| Release → the view run that starts the slide (the wait, recorded) | **507.6, 508.5 / 501.7, 508.5 / 508.2, 501.3 ms** | recorded. Two of six are 0.1 ms over 516.7 − one frame = 508.4; the present is H1's |
+| Release → the view run that starts the slide (the wait, recorded) | **507.6, 508.5 / 501.7, 508.5 / 508.2, 501.3 ms** | recorded. Two of six read 508.5 ms, **0.1 ms over the 508.4 ms line** (516.7 − one frame); the present is H1's |
 | 0 frames during the wait | `polls_while_held 2` in all six | **pass** |
 | Last wakeup after the accept | **568.5, 568.6 / 565.9, 576.7 / 560.1, 567.9 ms** (1,068–1,085 ms after the release, the wait included) | ~800 ms from the turn's start: **pass** |
 | A swipe: last wakeup after the lift (accept) | **514.5 / 502.1 / 501.0 ms**, released at −1,468 to −1,642 pt/s | ≤ ~800 ms: **pass** |
@@ -1917,6 +1919,7 @@ Power Profiler, 75 s per trace, read over trace time 8–68 s: Ook's `ProcessSub
   - iOS binary: the same as #328's.
 - **The first ToC open:** no hitch. It runs ~33 ms longer than the second open (514 against 481 ms to the last present).
 - **Flagged, added to [#341](https://github.com/dimaportenko/ook/issues/341):** the ToC's rest window had 12 stray wakeups at 12.5–14.3 s in 1 of 6 runs.
-- **Recorded, not budgets here:** the edge tap's wait (501–508.5 ms to the view run; 14 of 20 presents within 516.7 ms, 6 over by ≤ 1.4 ms); the caret blink (2 wakeups every 500 ms, plus a few extras after the keyboard rises); [#291](https://github.com/dimaportenko/ook/issues/291) (p95 13.9–14.0 ms, over 8 ms, deferred); [#292](https://github.com/dimaportenko/ook/issues/292) (the first present 13.3 ms after the release; 5 hitches of 8.3 ms around the panel's open).
+- **Flagged, not filed (pass within a frame):** the edge tap's present in H1: **14 of 20 within 516.7 ms (70 %), 6 over by ≤ 1.4 ms** (516.8–518.1 ms). It went **from 16 of 20 (#302: 80 %, 4 over by ≤ 2.0 ms) to 14 of 20**; #265 read 57 of 60 (95 %). The view run (E2) reads 501.3–508.5 ms, two of six at 508.5, 0.1 ms over the 508.4 ms line. **No issue filed:** every miss is within one frame (8.3 ms) of the budget, none is over by a visible amount, the count moved by two between two rounds on different builds, and 0 frames draw in any wait. A third round that reads below 14, or a miss over 8.3 ms, would warrant one.
+- **Recorded, not budgets here:** the caret blink (2 wakeups every 500 ms, plus a few extras after the keyboard rises); [#291](https://github.com/dimaportenko/ook/issues/291) (p95 13.9–14.0 ms, over 8 ms, deferred); [#292](https://github.com/dimaportenko/ook/issues/292) (the first present 13.3 ms after the release; 5 hitches of 8.3 ms around the panel's open).
 - **No budget over its limit**, so no new `needs-triage` issue, and no glass against solid comparison was needed.
 - **Not measured:** L2, the App Launch trace (P4's storage stop); Low Power Mode (60 Hz), as in #302; VoiceOver (paused).
