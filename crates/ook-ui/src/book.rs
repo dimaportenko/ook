@@ -876,6 +876,11 @@ impl Book {
         }
     }
 
+    /// The scrubber's preview bubble for `fraction` of the track (#364): its two lines.
+    pub(crate) fn preview(&self, fraction: f32, by_chapter: bool) -> Option<[String; 2]> {
+        ook_core::scrub::preview(&self.track(by_chapter), fraction, &self.toc, self.spine.len())
+    }
+
     /// The page count the page on screen is numbered by, as [`Book::book_page`] has it: each spine
     /// item's pages under the layout it's laid out under.
     pub(crate) fn page_counts_on_screen(&self) -> Option<&[u32]> {

@@ -19,11 +19,14 @@
 //!
 //! Keys, focus and VoiceOver are #363's: the scrubber is no Tab stop and no accessibility node
 //! yet (its pointer handling is ours, not Rune's headless `Slider`, whose node is always
-//! focusable), and the folio keeps out of the accessibility tree. The bubble is #364's.
+//! focusable), and the folio keeps out of the accessibility tree.
+//!
+//! **The preview bubble** (#364, §5): while a drag is under way, on glass above the thumb, the page
+//! and the chapter it would land on; hidden from accessibility (the slider's value text says it).
 
 use ook_core::scrub::Landing;
 use ook_core::{Spot, Theme};
-use rune::{Align, Curve, Easing, El, GesturePhase, TextStyle, Transition, Tx, WheelEvent, el, row, text};
+use rune::{Align, Curve, Easing, El, GesturePhase, TextStyle, Transition, Tx, WheelEvent, col, el, row, text};
 
 use crate::book::Book;
 use crate::{State, pills, theme};
@@ -84,6 +87,28 @@ const GRAB: f32 = GROUP_HEIGHT / 2.0;
 /// How far a press moves along the track before it's a drag, not a tap: Rune's mouse slop.
 const TAP_SLOP: f32 = 4.0;
 const THUMB_RIM: f32 = 2.0;
+/// The preview bubble (§5): at most [`BUBBLE_MAX`] wide, [`BUBBLE_GAP`] above the group, radius
+/// [`BUBBLE_RADIUS`], padded 10 × 14. Its width is fixed (the group's, if that's narrower) so it
+/// neither jitters as the digits change nor needs its text measured to be centred and clamped; its
+/// height is its two lines' ([`BUBBLE_LINE1`], [`BUBBLE_LINE2`]) and the padding.
+const BUBBLE_MAX: f32 = 280.0;
+const BUBBLE_GAP: f32 = 8.0;
+const BUBBLE_RADIUS: f32 = 14.0;
+const BUBBLE_PAD_Y: f32 = 10.0;
+const BUBBLE_PAD_X: f32 = 14.0;
+const BUBBLE_LINE1: f32 = 20.0;
+const BUBBLE_LINE2: f32 = 16.0;
+const BUBBLE_HEIGHT: f32 = 2.0 * BUBBLE_PAD_Y + BUBBLE_LINE1 + BUBBLE_LINE2;
+
+/// The bubble's rect in the page's points: centred on `thumb_x` (the thumb's centre, in the page's
+/// points), held within the group's ends `[group_x, group_x + group_w]`, [`BUBBLE_GAP`] above the
+/// group's top `group_y` (and never above the page's top).
+pub(crate) fn bubble_rect(thumb_x: f32, [group_x, group_y, group_w, _]: [f32; 4]) -> [f32; 4] {
+    let w = BUBBLE_MAX.min(group_w);
+    let x = (thumb_x - w / 2.0).clamp(group_x, (group_x + group_w - w).max(group_x));
+    [x, (group_y - BUBBLE_GAP - BUBBLE_HEIGHT).max(0.0), w, BUBBLE_HEIGHT]
+}
+
 /// The show and hide: a fade with a 6 pt rise, each within 200 ms (§4).
 const RISE: f32 = 6.0;
 const SHOW_SECONDS: f32 = 0.18;
@@ -95,6 +120,22 @@ const FOLIO_REACH: f32 = 20.0;
 /// The folio's text sits this far below the button's top, the text's bottom edge: where it sat
 /// before it was a button (`PAGE_GUTTER - LABEL_RISE`).
 const FOLIO_TEXT_TOP: f32 = ook_layout::PAGE_GUTTER - crate::LABEL_RISE;
+
+/// The `book-scrubber-drag` snap scene: shown, its thumb dragged to `value` of the track, on the
+/// chapters' track (nothing is counted in a snap).
+pub(crate) fn drag_scene(s: &mut State, value: f32) {
+    s.scrubber = Scrubber {
+        shown: true,
+        drag: Some(Drag { value }),
+        press: Some(Press {
+            start: 0.0,
+            grab: None,
+            moved: true,
+            by_chapter: true,
+        }),
+        swiping: false,
+    };
+}
 
 /// The folio button's press: shows the scrubber, or hides it, with its fade.
 fn toggle(s: &mut State, tx: &mut Tx) {
@@ -270,7 +311,66 @@ pub(crate) fn scrubber_els(s: &State, book: &Book, current: Spot, [width, height
             }
         })
         .on_wheel(scrim_wheel);
-    vec![scrim, group]
+    let mut els = vec![scrim, group];
+    if let Some(drag) = s.scrubber.drag {
+        let by_chapter = s.scrubber.press.is_some_and(|p| p.by_chapter);
+        let thumb_x = gx + TRACK_INSET + drag.value * travel;
+        let rect = bubble_rect(thumb_x, [gx, gy, gw, gh]);
+        els.extend(bubble_el(s, book, drag.value, by_chapter, rect, reduced));
+    }
+    els
+}
+
+/// The preview bubble (§5) for the thumb at `value`, at `rect`: popover glass with a real blur
+/// (it sits over the page's text), and the page and the chapter in two lines. Hidden from
+/// accessibility: the slider's value text says it. It shows with the drag's first move and goes with
+/// its end, both at once, with Reduce Motion or without: it's the thumb's own readout, and the thumb
+/// follows the pointer 1:1, so the bubble does too.
+fn bubble_el(
+    s: &State,
+    book: &Book,
+    value: f32,
+    by_chapter: bool,
+    [x, y, w, h]: [f32; 4],
+    reduced: bool,
+) -> Option<El> {
+    let [first, second] = book.preview(value, by_chapter)?;
+    let theme = s.theme();
+    let r = theme::roles(theme);
+    let line1 = text(first)
+        .key("scrubber-bubble-page")
+        .font(TextStyle::new(15.0, 600.0))
+        .font_features([(*b"tnum", 1)])
+        .color(r.ink)
+        .h(BUBBLE_LINE1)
+        .truncate()
+        .align(Align::Center);
+    let line2 = text(second)
+        .key("scrubber-bubble-chapter")
+        .font(TextStyle::new(13.0, 400.0))
+        .color(r.quiet_on_glass)
+        .h(BUBBLE_LINE2)
+        .truncate()
+        .align(Align::Center);
+    let bubble = theme::glass(
+        col()
+            .key("scrubber-bubble")
+            .role("none")
+            // Its two lines with it: the slider's value text says the same.
+            .a11y_hidden()
+            .absolute(x, y)
+            .size(w, h)
+            .px(BUBBLE_PAD_X)
+            .py(BUBBLE_PAD_Y)
+            .radius(BUBBLE_RADIUS),
+        theme,
+        theme::Layer::Popover,
+        theme::Backdrop::Changing,
+        reduced,
+    )
+    .child(line1)
+    .child(line2);
+    Some(bubble)
 }
 
 /// A wheel or trackpad over the page while the scrubber is shown (§4): it hides it and turns
@@ -331,6 +431,8 @@ fn on_press(s: &mut State, d: &mut rune::Drag, rest: f32, travel: f32, tx: &mut 
             press.moved = true;
             let value = fraction_at(d.x - press.grab.unwrap_or(0.0), travel);
             s.scrubber.drag = Some(Drag { value });
+            // The thumb follows 1:1 with no spring, and the bubble shows at once with the first
+            // move (it has no fade: an `animated` commit would spring the thumb to the pointer).
             tx.instant();
         }
         rune::Phase::Up => {

@@ -607,7 +607,8 @@ type Scene = (&'static str, fn(&mut State));
 /// scene is the app as it opens, its chrome always shown (#198), and book-toc is it with the ToC
 /// open; book-panel with the reading settings panel open (#203), and book-sepia and book-night
 /// (and book-toc-… and book-panel-…) under those themes (in memory: nothing is saved);
-/// book-scrubber (-sepia, -night) with the scrubber shown (#362). The library
+/// book-scrubber (-sepia, -night) with the scrubber shown (#362), and book-scrubber-drag (the
+/// same) with its thumb dragged to the middle: the preview bubble (#364). The library
 /// scenes show the library in
 /// `--data-dir` (a loose book given too isn't opened): library as it is, library-empty with its
 /// list emptied (on screen only).
@@ -642,6 +643,16 @@ const SCENES: &[Scene] = &[
     }),
     ("book-scrubber-night", |s| {
         s.scrubber.shown = true;
+        adopt_settings(s, theme_only(Theme::Night));
+    }),
+    // The same with the thumb dragged to the middle: the preview bubble (#364).
+    ("book-scrubber-drag", |s| scrubber::drag_scene(s, 0.5)),
+    ("book-scrubber-drag-sepia", |s| {
+        scrubber::drag_scene(s, 0.5);
+        adopt_settings(s, theme_only(Theme::Sepia));
+    }),
+    ("book-scrubber-drag-night", |s| {
+        scrubber::drag_scene(s, 0.5);
         adopt_settings(s, theme_only(Theme::Night));
     }),
     ("library", library::show),
