@@ -313,7 +313,7 @@
             }
           ],
           "key": "page-0",
-          "name": "Page 1 of 1",
+          "name": "Page 1 of 1 in this chapter",
           "role": "document",
           "states": [
             "read-only"
