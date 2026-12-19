@@ -26,6 +26,7 @@ pub mod parse;
 pub mod prepass;
 mod raster;
 mod sheets;
+mod shrink;
 pub mod style;
 mod text;
 mod typeset;

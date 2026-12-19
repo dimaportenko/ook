@@ -1932,3 +1932,54 @@ Power Profiler, 75 s per trace, read over trace time 8–68 s: Ook's `ProcessSub
 - **Recorded, not budgets here:** the caret blink (2 wakeups every 500 ms, plus a few extras after the keyboard rises); [#291](https://github.com/dimaportenko/ook/issues/291) (p95 13.9–14.0 ms, over 8 ms, deferred); [#292](https://github.com/dimaportenko/ook/issues/292) (the first present 13.3 ms after the release; 5 hitches of 8.3 ms around the panel's open).
 - **No budget over its limit**, so no new `needs-triage` issue, and no glass against solid comparison was needed.
 - **Not measured:** L2, the App Launch trace (P4's storage stop); Low Power Mode (60 Hz), as in #302; VoiceOver (paused).
+
+## #197: covers and images decoded at the size drawn (without the phone)
+
+Measured by an agent on 2026-12-19 for [#197](https://github.com/dimaportenko/ook/issues/197), on an Apple M1 Pro, main `00b1a5a` against the branch `ticket-197-decode` (its code before the last three-line change, which refuses a header with no pixels), both built in the same worktree. Other agents were building throughout (load 6–29), so the timings are upper bounds; compare main with head only. **The iPhone readings (the library's footprint after scrolling 20 covers, a fresh book's first open on its cover) are not taken: the phone wasn't lent this round.** They're left for the next device round, re-measured as #186 did.
+
+**What changed.** A JPEG is decoded by zune-jpeg's reduced IDCT at the fewest eighths of its size, up to a half, that still cover the drawn size (bumped 0.5.15 → 0.5.17 for it), or whole when a half wouldn't cover it. A PNG is read a row at a time. Either is shrunk by a row-streaming Catmull-Rom (`ook-layout/src/shrink.rs`, `image`'s weights), with no crop copy and no float copy of the image. GIF, WebP, interlaced PNG and progressive JPEG still decode whole, under `MAX_ALLOC`.
+
+**Covers drawn now** (slice 13's grid, #323): an iPhone 13 Pro in portrait, two columns of 168.33 × 253 pt, is **505 × 759 px** at 3× (read from a headless library at 390 pt); a Mac's default 900 pt window, five columns of 145 × 217.6 pt, is **290 × 435 px** at 2×. `MAC_CELL` and `PHONE_CELL` (`ook-layout`'s tests) now say so; #110's were 321 × 482 and 513 × 770.
+
+### One decode, by the counting allocator
+
+The `layout` test binary's allocator counts each thread's live bytes, its peak, and the bytes asked for in blocks of 1 MiB or more (#186's "large" churn, which the allocator keeps dirty after it's freed).
+
+| Decode | main: peak / large | head: peak / large |
+|---|---|---|
+| `two-tone-large.jpg` (1600 × 2400) into 160 × 240, fitted / filling | 17.0 / 16.8 MB, 22.0 / 27.8 MB | **0.83 / 0 MB**, 0.83 / 0 MB |
+| `two-tone-large.png` (1600 × 2400) into 160 × 240, fitted / filling | 17.0 / 16.8 MB, 22.0 / 27.8 MB | **0.51 / 0 MB**, 0.51 / 0 MB |
+| The corpus's 63 covers at 505 × 759: mean peak, max peak; large a decode | 17.5, 36.8 MB; 23.8 MB | **3.7, 7.3 MB; 3.2 MB** |
+| … at 290 × 435 | 12.4, 31.0 MB; 17.1 MB | **1.8, 3.4 MB; 0.1 MB** |
+| The 20 books below at 505 × 759: large in all, a decode | 648.8 MB, 32.4 MB | **60.6 MB, 3.0 MB** (1.5 MB of each is the kept raster) |
+| … their decode time on the Mac (release), summed | 608 ms | **164 ms** |
+| The corpus's slowest cover | 58.9 ms | **23.2 ms** |
+
+`images::one_decode_holds_memory_for_its_drawn_size_not_the_image_s` pins the bound: at most 6.25 × the drawn raster's bytes (the head's JPEG is at 5.7 ×, 6.9 × if zune's reduced planes are held through the shrink; its PNG at 3.4 ×; main's 113 ×).
+
+### A 20-cover library, headless
+
+20 public-domain books from `corpus/` (the 12 Standard Ebooks, `pgimg-1342`, `pgimg-11`, `pgimg-84`, `pg-1661`, `pg-84`, `pg-11`, `pg-1342`, `pg-2701`), imported with the `ook-core` example. `ook-macos --features devtools --snap … --scene library --settle --size 390x3200 --scale 3`: a window tall enough to show all 20 covers at the iPhone's cell, so every cover is decoded once (a scripted scroll outruns the decode worker on the headless clock: most covers never landed). `/usr/bin/time -l`, debug builds, alternating, three runs:
+
+| | main | head |
+|---|---|---|
+| peak memory footprint | 368.0 / 365.6 / 364.5 MB | **316.9 / 321.3 / 317.4 MB** (−47 MB) |
+| wall time | 2.40 / 2.11 / 2.12 s | 3.40 (load 29) / 1.08 / 1.08 s |
+
+The footprint includes the 1170 × 9600 px headless frame, the same in both. All 20 covers are drawn in both snaps.
+
+### The first open on a cover, headless
+
+`first_open::first_open_pgimg_1342_fresh` (release, the binaries copied, alternating, three runs): **84.7–86.5 ms → 62.3–64.1 ms**, the raster step 69.6–70.2 → 47.3–47.4 ms. It's #180's row; the budget is 300 ms. The phone's 147–151 ms (#186), 81 ms of it the cover, is for the next device round.
+
+### Goldens and drift (the tolerance)
+
+- **No golden moved.** `golden::image_page` (seven PNG and SVG figures) is byte-identical to its golden: it also passes at `channel: 0, max_fraction: 0`. Nothing was re-blessed.
+- **Covers** have no golden, so the corpus sweep compares each JPEG cover with the same cover decoded whole (handed over as a lossless PNG, so it's shrunk from its full size). Over 120 decodes: mean 1.13 levels a colour channel, 12.7 % of channels over 2; the worst cover is pg-16's cloth weave at 290 × 435 (mean 6.98). Side by side at 2–3× zoom, pg-16, pg-730 and pgimg-1342 look the same. `corpus_covers_decode` now asserts a mean ≤ 2 and a worst cover ≤ 10. A crop sampled half a pixel off (an early version) read 4.03 and 18.7. `images::a_reduced_jpeg_decode_samples_where_the_whole_one_does` is the fast guard: at most 16 levels against the whole decode at the red-blue edge, 77 with the crop rounded.
+
+**Review round 1.** A reduced decode is rounded up to whole pixels (`ceil(W·n/8)`), so its last column and row hold less than a pixel of picture. An EXIF turn that brings them to the origin moved the crop by up to a reduced pixel: the reviewer read orientation 3 on a 1801 × 1203 JPEG at a mean of 2.80 from main. The crop now moves with it. On the 401 × 603 fixture, all eight orientations are 37–39 at worst from the whole decode (JPEG's chroma at the colours' edges), against 72–200 without the move. A lossless JPEG is decoded whole, decided from its header, and a failed reduced decode no longer retries whole. The corpus sweep reads the same after the round: mean 1.13, worst 6.98.
+
+### Test time and binary sizes
+
+- `just check`: green. The test binaries copied into empty folders, alternating, three runs (the worktree's `target/debug/deps`: 27,929 entries; `notices` skipped in both, since one of the two always disagrees with the worktree's `Cargo.lock`): `layout` 1.62 / 0.86 / 0.88 s → 1.54 / 0.87 / 0.86 s, `app` 10.35 / 8.86 / 8.59 s → 10.02 / 8.09 / 8.23 s.
+- **Release sizes: over the 256 KiB flag on both platforms.** `ook-macos`: 67,732,704 → 68,056,704 B (**+324,000 B, +316.4 KiB**). iOS `Ook.app/Ook` (Release, `generic/platform=iOS`, `CODE_SIGNING_ALLOWED=NO`): 63,025,168 → 63,346,600 B (**+321,432 B, +313.9 KiB**). It's all zune-jpeg 0.5.17: main with only the bump is 68,120,688 B on macOS (+388 KB), and this change's own code nets −64 KB (`image`'s resize and JPEG glue drop out). By symbol on macOS: `zune_jpeg` +320 KB, `image` −83 KB, `ook_layout` +17 KB.

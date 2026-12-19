@@ -14,10 +14,106 @@ pub const VIEWPORT: Viewport = Viewport {
     height: 860.0,
 };
 
-/// The library's cover cell in device pixels (#110): a Mac's default 900 pt window has five
-/// columns of 160.5 × 241 pt cells, at 2×; an iPhone in portrait two of 171 × 256.5 pt, at 3×.
-pub const MAC_CELL: ImageBox = ImageBox::new(321, 482);
-pub const PHONE_CELL: ImageBox = ImageBox::new(513, 770);
+/// The library's cover cell in device pixels, as slice 13's grid draws it (#323, `library::grid`):
+/// a Mac's default 900 pt window has five columns of 145 × 217.6 pt covers, at 2×; an iPhone 13
+/// Pro in portrait (390 pt) two of 168.6 × 253 pt, at 3×. Before slice 13 they were 321 × 482
+/// and 513 × 770 (#110).
+pub const MAC_CELL: ImageBox = ImageBox::new(290, 435);
+pub const PHONE_CELL: ImageBox = ImageBox::new(505, 759);
+
+/// This test binary's allocator: the system's, counting what each thread allocates, so a test can
+/// weigh what it holds (#204) or the peak a call reaches (#197). The apps use the system's.
+pub mod alloc {
+    use std::alloc::{GlobalAlloc, Layout, System};
+    use std::cell::Cell;
+
+    struct Counting;
+
+    /// An allocation this big or bigger is a "large" one, as #186 counted the cover churn: the
+    /// system allocator serves it from its large-allocation region, which keeps it dirty once freed.
+    pub const LARGE: usize = 1 << 20;
+
+    thread_local! {
+        static LIVE: Cell<isize> = const { Cell::new(0) };
+        static PEAK: Cell<isize> = const { Cell::new(0) };
+        static LARGE_BYTES: Cell<usize> = const { Cell::new(0) };
+    }
+
+    fn count(bytes: isize, large: usize) {
+        // Not during the thread's teardown.
+        let _ = LIVE.try_with(|live| {
+            let now = live.get() + bytes;
+            live.set(now);
+            let _ = PEAK.try_with(|peak| peak.set(peak.get().max(now)));
+        });
+        if large >= LARGE {
+            let _ = LARGE_BYTES.try_with(|b| b.set(b.get() + large));
+        }
+    }
+
+    // SAFETY: every call is the system allocator's, with the same arguments.
+    unsafe impl GlobalAlloc for Counting {
+        unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+            let p = unsafe { System.alloc(layout) };
+            if !p.is_null() {
+                count(layout.size() as isize, layout.size());
+            }
+            p
+        }
+
+        unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
+            let p = unsafe { System.alloc_zeroed(layout) };
+            if !p.is_null() {
+                count(layout.size() as isize, layout.size());
+            }
+            p
+        }
+
+        unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+            unsafe { System.dealloc(ptr, layout) };
+            count(-(layout.size() as isize), 0);
+        }
+
+        unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
+            let p = unsafe { System.realloc(ptr, layout, new_size) };
+            if !p.is_null() {
+                // A grown block is a new one as far as the large region goes.
+                let large = if new_size > layout.size() { new_size } else { 0 };
+                count(new_size as isize - layout.size() as isize, large);
+            }
+            p
+        }
+    }
+
+    #[global_allocator]
+    static COUNTING: Counting = Counting;
+
+    /// The bytes this thread has live.
+    pub fn live() -> isize {
+        LIVE.with(Cell::get)
+    }
+
+    /// What `f` allocated on this thread: the most it held at once over what was live before it,
+    /// and the bytes it asked for in large allocations ([`LARGE`] or more).
+    #[derive(Clone, Copy, Debug)]
+    pub struct Use {
+        pub peak: usize,
+        pub large: usize,
+    }
+
+    /// `f`'s result and what it allocated on this thread.
+    pub fn measure<T>(f: impl FnOnce() -> T) -> (T, Use) {
+        let base = live();
+        PEAK.with(|p| p.set(base));
+        let large = LARGE_BYTES.with(Cell::get);
+        let out = f();
+        let used = Use {
+            peak: (PEAK.with(Cell::get) - base).max(0) as usize,
+            large: LARGE_BYTES.with(Cell::get) - large,
+        };
+        (out, used)
+    }
+}
 
 pub fn fixture(name: &str) -> Vec<u8> {
     std::fs::read(ook_testkit::fixture(name)).unwrap()

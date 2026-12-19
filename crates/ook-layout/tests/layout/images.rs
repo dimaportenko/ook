@@ -31,6 +31,20 @@ fn decodes_each_format_to_the_box() {
     for (name, bytes, media_type) in [
         ("two-tone.jpg", fixture("images/two-tone.jpg"), "image/jpeg"),
         ("two-tone.png", fixture("images/two-tone.png"), "image/png"),
+        // CMYK: decoded to colour, as `image` did (#197).
+        ("two-tone-cmyk.jpg", fixture("images/two-tone-cmyk.jpg"), "image/jpeg"),
+        // A lossless JPEG has no DCT to decode at a reduced scale: it's decoded whole (#197).
+        (
+            "two-tone-lossless.jpg",
+            fixture("images/two-tone-lossless.jpg"),
+            "image/jpeg",
+        ),
+        // Its rows come in seven passes, so it isn't read a row at a time (#197).
+        (
+            "two-tone-interlaced.png",
+            fixture("images/two-tone-interlaced.png"),
+            "image/png",
+        ),
         ("two-tone.gif", fixture("images/two-tone.gif"), "image/gif"),
         ("two-tone.webp", fixture("images/two-tone.webp"), "image/webp"),
         ("two-tone.svg", svg.clone(), "image/svg+xml"),
@@ -48,6 +62,39 @@ fn decodes_each_format_to_the_box() {
         assert_pixel(&raster, 3, 1, RED, name);
         assert_pixel(&raster, 3, 8, BLUE, name);
     }
+}
+
+/// A grey image comes out grey, with or without alpha, as a JPEG or a PNG (a scanned plate is
+/// often a grey JPEG): each is shrunk from its own one or two channels (#197). The JPEG is the
+/// two-tone fixture in grey (54 over 18).
+#[test]
+fn grey_images_stay_grey() {
+    let grey_png = png_of(image::DynamicImage::ImageLuma8(image::GrayImage::from_fn(
+        20,
+        30,
+        |_, y| image::Luma([if y < 15 { 200 } else { 40 }]),
+    )));
+    for (what, bytes, top, bottom) in [
+        ("a grey JPEG", fixture("images/two-tone-grey.jpg"), 54, 18),
+        ("a grey PNG", grey_png, 200, 40),
+    ] {
+        let r = decode_image(&bytes, None, ImageBox::new(10, 10)).unwrap();
+        assert_eq!((r.width, r.height), (7, 10), "{what}");
+        assert_pixel(&r, 3, 1, [top; 3], what);
+        assert_pixel(&r, 3, 8, [bottom; 3], what);
+    }
+    // Half-transparent grey keeps its grey and its alpha.
+    let grey_alpha = png_of(image::DynamicImage::ImageLumaA8(image::GrayAlphaImage::from_pixel(
+        20,
+        30,
+        image::LumaA([200, 128]),
+    )));
+    let r = decode_image(&grey_alpha, None, ImageBox::new(10, 10)).unwrap();
+    let p = &r.rgba[(r.width as usize + 3) * 4..][..4];
+    assert!(
+        p[..3].iter().all(|c| c.abs_diff(200) <= 2) && p[3].abs_diff(128) <= 1,
+        "a grey PNG with alpha: {p:?}"
+    );
 }
 
 /// `jpeg` with an EXIF APP1 segment (right after SOI) that says `orientation`: the minimal
@@ -245,6 +292,11 @@ fn rasters_are_straight_alpha() {
             "{what}: {p:?}"
         );
     }
+    // A raster drawn at its own size keeps its pixels exactly: a nearly clear pixel's colour
+    // survives, where premultiplying and back would round it (200 at alpha 3 comes back 170).
+    let faint = png(image::RgbaImage::from_pixel(2, 2, image::Rgba([200, 100, 50, 3])));
+    let r = decode_image(&faint, None, ImageBox::new(4, 4)).unwrap();
+    assert_eq!(&r.rgba[..4], &[200, 100, 50, 3], "a faint pixel at its own size");
 }
 
 /// Shrinking blends colours weighted by their alpha: a transparent pixel's colour counts for
@@ -309,6 +361,133 @@ fn shrinking_filters_fine_detail_to_grey() {
     }
 }
 
+/// One decode holds memory for the size the image is drawn at, not for the image's own size
+/// (#197): a 1600×2400 JPEG or PNG (11.5 MB as RGB) drawn at 160×240 (150 KB as RGBA) peaks at a
+/// few times the drawn raster, where decoding it whole took the whole image and `image`'s float
+/// buffers besides. A JPEG decodes at a reduced scale (an n/8 IDCT) and a PNG a row at a time,
+/// each shrunk as it comes. Progressive JPEGs, interlaced PNGs, GIFs and WebPs still decode whole.
+#[test]
+fn one_decode_holds_memory_for_its_drawn_size_not_the_image_s() {
+    let target = ImageBox::new(160, 240);
+    for name in ["two-tone-large.jpg", "two-tone-large.png"] {
+        let bytes = fixture(&format!("images/{name}"));
+        for (how, decode) in [
+            ("fitted", decode_image as fn(&[u8], Option<&str>, ImageBox) -> _),
+            ("filling", decode_image_filling),
+        ] {
+            let (r, used) = support::alloc::measure(|| decode(&bytes, None, target).unwrap());
+            let what = format!("{name}, {how}");
+            assert_eq!((r.width, r.height), (160, 240), "{what}");
+            assert_pixel(&r, 80, 5, RED, &what);
+            assert_pixel(&r, 80, 234, BLUE, &what);
+            let drawn = r.rgba.len();
+            // At #197 the JPEG peaks at 5.7× the raster (with zune's reduced planes still held
+            // through the shrink, 6.9×) and the PNG at 3.4×; decoded whole, 113×.
+            assert!(
+                used.peak <= drawn * 25 / 4,
+                "{what}: peaked at {} KB for a {} KB raster",
+                used.peak / 1024,
+                drawn / 1024
+            );
+        }
+    }
+}
+
+/// A JPEG decoded at a reduced scale is sampled where the whole decode would be (#197): the crop
+/// that fills the box is carried onto the reduced image in fractions of its pixels, not rounded
+/// there. The 1600×2400 red-over-blue JPEG filling 172×240 is cropped 83.7 px from the top, 10.46
+/// px at the eighth it's decoded at; rounded, the red-blue edge would move by 0.4 of an output row.
+/// Compared with the same JPEG decoded whole (handed over as a lossless PNG, so shrunk from its
+/// full size), no channel differs by more than JPEG's and the filter's own noise.
+#[test]
+fn a_reduced_jpeg_decode_samples_where_the_whole_one_does() {
+    let jpeg = fixture("images/two-tone-large.jpg");
+    let whole = image::load_from_memory(&jpeg).unwrap();
+    let mut png = std::io::Cursor::new(Vec::new());
+    whole.write_to(&mut png, image::ImageFormat::Png).unwrap();
+    let target = ImageBox::new(172, 240);
+    let reduced = decode_image_filling(&jpeg, None, target).unwrap();
+    let reference = decode_image_filling(png.get_ref(), None, target).unwrap();
+    assert_eq!((reduced.width, reduced.height), (172, 240));
+    let worst = reduced
+        .rgba
+        .iter()
+        .zip(&reference.rgba)
+        .map(|(a, b)| a.abs_diff(*b))
+        .max()
+        .unwrap();
+    // 16 at #197; with the crop rounded on the reduced image, 77.
+    assert!(worst <= 32, "the reduced decode is off the whole one by up to {worst}");
+}
+
+/// `jpeg` decoded whole and turned upright, handed over as a lossless PNG: decoding that shrinks
+/// it from its full size, so it's the reference a reduced decode is held to (#197).
+fn whole_as_png(jpeg: &[u8]) -> Vec<u8> {
+    use image::ImageDecoder;
+    let mut decoder = image::ImageReader::with_format(std::io::Cursor::new(jpeg), image::ImageFormat::Jpeg)
+        .into_decoder()
+        .unwrap();
+    let orientation = decoder.orientation().unwrap();
+    let mut whole = image::DynamicImage::from_decoder(decoder).unwrap();
+    whole.apply_orientation(orientation);
+    png_of(whole)
+}
+
+/// The largest and the mean channel difference between two rasters of the same size.
+fn difference(a: &ook_layout::Raster, b: &ook_layout::Raster) -> (u8, f64) {
+    assert_eq!((a.width, a.height), (b.width, b.height));
+    let d: Vec<u8> = a.rgba.iter().zip(&b.rgba).map(|(x, y)| x.abs_diff(*y)).collect();
+    let mean = d.iter().map(|&v| f64::from(v)).sum::<f64>() / d.len() as f64;
+    (d.iter().copied().max().unwrap(), mean)
+}
+
+/// A JPEG whose sides aren't multiples of 8 decodes at a reduced scale to whole pixels rounded up:
+/// its last column and row hold less than a pixel of picture. Turned by its EXIF so they come
+/// first, the picture starts that much in, and the crop is moved with it (#197's review: a
+/// 1801×1203 JPEG turned 180° was sampled up to a pixel off). The fixture is 401×603 in four
+/// coloured quarters; each of the eight orientations, filling its box at a quarter (100.25 ×
+/// 150.75 px decoded as 101 × 151: 0.75 and 0.25 short, so a turn that mixes them up shows),
+/// matches the whole decode.
+#[test]
+fn turned_odd_sized_jpegs_sample_where_the_whole_decode_does() {
+    let stored = fixture("images/quadrants-401x603.jpg");
+    for orientation in 1..=8 {
+        let jpeg = with_exif_orientation(&stored, orientation);
+        let target = if orientation >= 5 {
+            ImageBox::new(150, 100)
+        } else {
+            ImageBox::new(100, 150)
+        };
+        let reduced = decode_image_filling(&jpeg, None, target).unwrap();
+        let whole = decode_image_filling(&whole_as_png(&jpeg), None, target).unwrap();
+        // 37 to 39 in each at #197 (JPEG's chroma at the colours' edges). With the picture taken
+        // from the decode's corner, 72 to 200 in all but 1 and 5; with 0.75 and 0.25 swapped in
+        // the quarter turns, 86.
+        let (worst, _) = difference(&reduced, &whole);
+        assert!(
+            worst <= 64,
+            "orientation {orientation}: off the whole decode by up to {worst}"
+        );
+    }
+}
+
+/// A JPEG is never decoded smaller than it's drawn: the eighths are the fewest that cover the
+/// box on both sides. 100×240 stripes fitted in 61×61 are drawn 25×61; a quarter would cover the
+/// width (25) but not the height (60 rows), so it's decoded at three eighths (38×90). At a
+/// quarter, or with the sides' eighths taken by the smaller, the stripes would be stretched a
+/// row and drift off the whole decode's.
+#[test]
+fn a_jpeg_is_never_decoded_smaller_than_it_is_drawn() {
+    let jpeg = fixture("images/stripes-100x240.jpg");
+    let target = ImageBox::new(61, 61);
+    let reduced = decode_image(&jpeg, None, target).unwrap();
+    assert_eq!((reduced.width, reduced.height), (25, 61));
+    let whole = decode_image(&whole_as_png(&jpeg), None, target).unwrap();
+    // A mean of 1.51 at #197; decoded at a quarter, 4.59.
+    let (_, mean) = difference(&reduced, &whole);
+    assert!(mean <= 3.0, "off the whole decode by {mean:.2} on average");
+}
+
 /// A cover comes from an untrusted EPUB, and decoding runs on the library worker, on the iPhone
 /// too: an image too big to be a cover is refused from its header, before any pixel is
 /// allocated or inflated (review of #117: an 11000×11000 all-zero PNG is a 2.3 MB file that took
@@ -321,6 +500,7 @@ fn oversized_images_are_refused_from_the_header() {
         ("9000 px tall", png_header(1, 9000, 0)),
         // 8000×6000 RGBA at 16 bits is 384 MB: inside the sides, over the allocation cap.
         ("384 MB of pixels", png_header(8000, 6000, 16)),
+        ("a JPEG 9000 px wide", jpeg_sized(9000, 30)),
     ] {
         let t = std::time::Instant::now();
         let result = decode_image(&bytes, None, target);
@@ -335,6 +515,20 @@ fn oversized_images_are_refused_from_the_header() {
     let wide = br#"<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1"/>"#;
     let r = decode_image(wide, None, ImageBox::new(20000, 20000)).unwrap();
     assert_eq!((r.width, r.height), (8192, 8));
+}
+
+/// The two-tone JPEG fixture with its frame header (SOF0) claiming `width × height`: its pixels
+/// don't match, so only a header check can refuse it before decoding.
+fn jpeg_sized(width: u16, height: u16) -> Vec<u8> {
+    let mut jpeg = fixture("images/two-tone.jpg");
+    let sof = jpeg
+        .windows(2)
+        .position(|w| w == [0xFF, 0xC0])
+        .expect("a baseline JPEG");
+    // FF C0, length (2), precision (1), then height and width.
+    jpeg[sof + 5..sof + 7].copy_from_slice(&height.to_be_bytes());
+    jpeg[sof + 7..sof + 9].copy_from_slice(&width.to_be_bytes());
+    jpeg
 }
 
 /// A PNG's signature and header claiming `width × height` (8-bit grey, or 16-bit RGBA when
@@ -395,6 +589,10 @@ fn bmp_1x1() -> Vec<u8> {
 }
 
 fn png(image: image::RgbaImage) -> Vec<u8> {
+    png_of(image::DynamicImage::ImageRgba8(image))
+}
+
+fn png_of(image: image::DynamicImage) -> Vec<u8> {
     let mut out = std::io::Cursor::new(Vec::new());
     image.write_to(&mut out, image::ImageFormat::Png).unwrap();
     out.into_inner()

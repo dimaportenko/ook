@@ -15,8 +15,7 @@
 
 use crate::support;
 
-use std::alloc::{GlobalAlloc, Layout, System};
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
@@ -95,51 +94,11 @@ impl BookReport {
     }
 }
 
-/// Counts the bytes each thread has live, so a document's kept blocks can be weighed: what
-/// dropping them frees (#204). Only this test binary's allocator; the apps use the system's.
-struct Counting;
-
-thread_local! {
-    static LIVE: Cell<isize> = const { Cell::new(0) };
-}
-
-fn count(bytes: isize) {
-    // Not during the thread's teardown.
-    let _ = LIVE.try_with(|live| live.set(live.get() + bytes));
-}
-
-// SAFETY: every call is the system allocator's, with the same arguments.
-unsafe impl GlobalAlloc for Counting {
-    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        let p = unsafe { System.alloc(layout) };
-        if !p.is_null() {
-            count(layout.size() as isize);
-        }
-        p
-    }
-
-    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
-        unsafe { System.dealloc(ptr, layout) };
-        count(-(layout.size() as isize));
-    }
-
-    unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
-        let p = unsafe { System.realloc(ptr, layout, new_size) };
-        if !p.is_null() {
-            count(new_size as isize - layout.size() as isize);
-        }
-        p
-    }
-}
-
-#[global_allocator]
-static COUNTING: Counting = Counting;
-
 /// The bytes dropping `value` frees on this thread.
 fn weigh<T>(value: T) -> usize {
-    let before = LIVE.with(Cell::get);
+    let before = support::alloc::live();
     drop(value);
-    (before - LIVE.with(Cell::get)).max(0) as usize
+    (before - support::alloc::live()).max(0) as usize
 }
 
 /// The sweep, once for the tests that read it, which `just corpus` runs side by side: each book's
@@ -459,6 +418,8 @@ fn corpus_covers_decode() {
     let start = Instant::now();
     let (mut decoded, mut coverless, mut errors, mut panics) = (0, 0, 0, 0);
     let mut slowest = 0f64;
+    let mut memory: [Vec<support::alloc::Use>; 2] = [Vec::new(), Vec::new()];
+    let mut drifts: Vec<Drift> = Vec::new();
     for book in &books {
         let name = book.file_stem().unwrap().to_string_lossy();
         let Ok(publication) = Publication::open(book) else {
@@ -470,29 +431,45 @@ fn corpus_covers_decode() {
             eprintln!("{name:<62} no cover");
             continue;
         };
-        // The library's cells (#110): a Mac's default window at 2× and an iPhone in portrait at 3×,
-        // each cover decoded to fill its cell.
-        for target in [MAC_CELL, PHONE_CELL] {
+        // The library's cells (#110, #323): a Mac's default window at 2× and an iPhone in
+        // portrait at 3×, each cover decoded to fill its cell. Each decode's peak and its large
+        // allocations (#197) are read with this binary's counting allocator.
+        for (cell, target) in [MAC_CELL, PHONE_CELL].into_iter().enumerate() {
             let t = Instant::now();
-            match catch(|| decode_image_filling(&cover.bytes, Some(&cover.media_type), target)) {
-                Ok(Ok(raster)) => {
+            let decode =
+                || support::alloc::measure(|| decode_image_filling(&cover.bytes, Some(&cover.media_type), target));
+            match catch(decode) {
+                Ok((Ok(raster), used)) => {
                     decoded += 1;
                     slowest = slowest.max(t.elapsed().as_secs_f64() * 1e3);
+                    memory[cell].push(used);
                     let fits = raster.width <= target.width && raster.height <= target.height;
+                    let ms = t.elapsed().as_secs_f64() * 1e3;
+                    let drift = whole_jpeg_drift(&cover.bytes, &raster, target);
+                    if let Some(d) = drift {
+                        drifts.push(d);
+                    }
                     eprintln!(
-                        "{name:<62} {:<14} {:>5} KB → {}×{} in {:.1} ms{}",
+                        "{name:<62} {:<14} {:>5} KB → {}×{} in {ms:.1} ms, peak {:.1} MB, large {:.1} MB{}{}",
                         cover.media_type,
                         cover.bytes.len() / 1024,
                         raster.width,
                         raster.height,
-                        t.elapsed().as_secs_f64() * 1e3,
+                        mb(used.peak),
+                        mb(used.large),
+                        drift.map_or(String::new(), |d| format!(
+                            ", against whole: max {} mean {:.2}, {:.2} % over 2",
+                            d.max,
+                            d.mean,
+                            d.over_2 * 100.0
+                        )),
                         if fits { "" } else { "  OVERSIZE: larger than the box" },
                     );
                     if !fits {
                         panics += 1;
                     }
                 }
-                Ok(Err(e)) => {
+                Ok((Err(e), _)) => {
                     errors += 1;
                     eprintln!("{name:<62} {:<14} error: {e}", cover.media_type);
                 }
@@ -502,6 +479,32 @@ fn corpus_covers_decode() {
                 }
             }
         }
+    }
+    for (cell, target) in [MAC_CELL, PHONE_CELL].into_iter().enumerate() {
+        let used = &memory[cell];
+        let peaks: Vec<usize> = used.iter().map(|u| u.peak).collect();
+        eprintln!(
+            "corpus covers at {}×{}: peak per decode mean {:.1} MB, max {:.1} MB; large allocations {:.1} MB in all, {:.1} MB a decode",
+            target.width,
+            target.height,
+            mb(peaks.iter().sum::<usize>()) / peaks.len().max(1) as f64,
+            mb(peaks.iter().copied().max().unwrap_or(0)),
+            mb(used.iter().map(|u| u.large).sum()),
+            mb(used.iter().map(|u| u.large).sum::<usize>()) / used.len().max(1) as f64,
+        );
+    }
+    let mean_drift = drifts.iter().map(|d| d.mean).sum::<f64>() / drifts.len().max(1) as f64;
+    let worst_drift = drifts.iter().map(|d| d.mean).fold(0.0, f64::max);
+    if !drifts.is_empty() {
+        eprintln!(
+            "corpus covers against a whole decode ({} JPEG decodes): max {}, mean {:.2} (worst {:.2}), {:.2} % of channels over 2 (worst {:.2} %)",
+            drifts.len(),
+            drifts.iter().map(|d| d.max).max().unwrap_or(0),
+            drifts.iter().map(|d| d.mean).sum::<f64>() / drifts.len() as f64,
+            drifts.iter().map(|d| d.mean).fold(0.0, f64::max),
+            drifts.iter().map(|d| d.over_2).sum::<f64>() / drifts.len() as f64 * 100.0,
+            drifts.iter().map(|d| d.over_2).fold(0.0, f64::max) * 100.0,
+        );
     }
     panic::set_hook(quiet);
     eprintln!(
@@ -513,6 +516,68 @@ fn corpus_covers_decode() {
         panics, 0,
         "a cover panicked or came out larger than its box (listed above)"
     );
+    // A JPEG cover decoded at a reduced scale (#197) stays within resampling noise of the whole
+    // decode: on the corpus at #197, 1.13 levels a colour channel on average, the worst cover
+    // (pg-16's cloth weave at the Mac's cell) 6.98, none of it visible side by side at 3× zoom.
+    // A crop sampled half a pixel off read 4.03 and 18.7.
+    assert!(
+        mean_drift <= 2.0 && worst_drift <= 10.0,
+        "covers drifted from a whole decode: mean {mean_drift:.2}, worst {worst_drift:.2} (listed above)"
+    );
+}
+
+/// How far a cover decoded at a reduced scale (#197) is from the same cover decoded whole, per
+/// colour channel: the largest difference, the mean, and the share over 2.
+#[derive(Clone, Copy)]
+struct Drift {
+    max: u8,
+    mean: f64,
+    over_2: f64,
+}
+
+/// For a JPEG cover, how far `raster` is from the whole image's decode put through the same fill:
+/// the JPEG decoded at full size (upright) and handed over as a lossless PNG, which is shrunk from
+/// its full size. What's left is the reduced IDCT's doing. `None` for any other format.
+fn whole_jpeg_drift(bytes: &[u8], raster: &ook_layout::Raster, target: ook_layout::ImageBox) -> Option<Drift> {
+    use image::ImageDecoder;
+    if image::guess_format(bytes).ok()? != image::ImageFormat::Jpeg {
+        return None;
+    }
+    let mut decoder = image::ImageReader::with_format(std::io::Cursor::new(bytes), image::ImageFormat::Jpeg)
+        .into_decoder()
+        .ok()?;
+    let orientation = decoder.orientation().ok()?;
+    let mut whole = image::DynamicImage::from_decoder(decoder).ok()?;
+    whole.apply_orientation(orientation);
+    let mut png = std::io::Cursor::new(Vec::new());
+    whole.write_to(&mut png, image::ImageFormat::Png).ok()?;
+    let reference = decode_image_filling(png.get_ref(), None, target).ok()?;
+    if (reference.width, reference.height) != (raster.width, raster.height) {
+        return Some(Drift {
+            max: 255,
+            mean: 255.0,
+            over_2: 1.0,
+        });
+    }
+    // The colour channels: a JPEG's alpha is always opaque.
+    let diffs: Vec<u8> = reference
+        .rgba
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(raster.rgba.as_chunks::<4>().0)
+        .flat_map(|(a, b)| (0..3).map(move |i| a[i].abs_diff(b[i])))
+        .collect();
+    Some(Drift {
+        max: diffs.iter().copied().max().unwrap_or(0),
+        mean: diffs.iter().map(|&d| f64::from(d)).sum::<f64>() / diffs.len() as f64,
+        over_2: diffs.iter().filter(|&&d| d > 2).count() as f64 / diffs.len() as f64,
+    })
+}
+
+/// `bytes` in MiB, as #186's probes print them.
+fn mb(bytes: usize) -> f64 {
+    bytes as f64 / (1 << 20) as f64
 }
 
 /// An engine made for `book`, its fonts registered (#183), and how each source went.
