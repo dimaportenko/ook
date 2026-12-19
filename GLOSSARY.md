@@ -23,12 +23,24 @@ Where the reader is in a **publication**: a spine item plus the **text anchor** 
 _Avoid_: Progress, location, current page
 
 **Page strip**:
-The pages of the whole **publication** in spine order, one after another, as the reader turns through them. Only the current chapter and its two neighbours are laid out at any time; the rest of the strip is laid out as the reader nears it.
+The pages of the whole **publication** in spine order, one after another, as the reader turns through them. Only the current chapter and its two neighbours are laid out at any time; the rest of the strip is laid out as the reader nears it. Book-wide numbers exist (the **page count**, slice 14), but they come from a separate count: the strip itself still lays out only three chapters.
 _Avoid_: Scroller, carousel, book-wide pagination
 
 **Spot**:
 A **page** in the **page strip**: a spine item and the page's index in that **content document**'s pages. It's what's on screen, derived from layout, unlike the **reading position**.
 _Avoid_: Page number, location
+
+**Page count**:
+How many **pages** the whole **publication** has: real screens, every spine item laid out at the window's page under the **reading settings** (its layout key), counted in the background by a second engine (ADR-0008). Kept in memory only, per layout key, and counted again each time the book opens; a change of size or typography drops it until it's counted again, a theme change keeps it. A page's book-wide number is derived from it and the **spot**, never stored.
+_Avoid_: Page total, book length, pagination
+
+**Folio**:
+The quiet line centred under the **page**: the book-wide page and the pages left in the chapter (`124 of 380 · 3 left in chapter`; `· 3 left` on a page under 360 pt wide), or only the chapter part until the **page count** is in. "Left in chapter" counts to the end of the **content document**, so in a book whose ToC splits one file into several chapters it counts to the file's end. It becomes the **scrubber**'s button (slice 14).
+_Avoid_: Page label, page number, footer
+
+**Scrubber**:
+The track that floats over the bottom of the **page** on **glass**, shown by a tap or click on the **folio**, for going to any page of the book: drag it or tap its track (slice 14, #362). Showing it never lays the page out again. It's a **surface** while shown.
+_Avoid_: Slider, progress bar, seek bar
 
 **Landing**:
 Where a **page turn** or a jump ends up. When its chapter isn't laid out yet the landing is *awaited*: the old page stays on screen (a page newly mounted while a resize's re-layout is in flight may be blank for that moment, #76), turns made meanwhile add to it, and it lands once the chapter is laid out. A re-pagination (a resize, a typography change) lands on the reading position's page; after a typography change the old page's pixels stay over it until it's drawn (#204).

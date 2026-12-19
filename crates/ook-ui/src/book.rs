@@ -31,8 +31,8 @@ use std::sync::mpsc::RecvTimeoutError;
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 
 use ook_core::{
-    Move, Navigator, Position, Publication, ReadingSettings, Spot, Target, TextAnchor, Theme, TocEntry, Typography,
-    chapter_label, toc::entry_index_for_spine,
+    BookPage, Move, Navigator, Position, Publication, ReadingSettings, Spot, Target, TextAnchor, Theme, TocEntry,
+    Typography, chapter_label, toc::entry_index_for_spine,
 };
 use ook_layout::{
     BookFonts, Chapter, ChapterCache, ContentDocument, LayoutKey, Page, RasterContext, ReaderEngine, StyledDocument,
@@ -41,6 +41,7 @@ use ook_layout::{
 use rune::{Pixels, PositionedText, TextSelection, Waker};
 
 use crate::Source;
+use crate::counter::{Counted, Counter};
 use crate::gate::Gate;
 
 /// What to open and where: a loose book from the command line, or a library book's managed
@@ -313,6 +314,48 @@ pub struct Book {
     /// The latest typography change's steps (#204), shared with the worker.
     #[cfg(feature = "testing")]
     typography_change: Arc<std::sync::Mutex<TypographyChange>>,
+    /// The book's source, for the counter's own handle on it (#360). `None` for a failed book.
+    source: Option<Source>,
+    /// What wakes the app: the counter's, once its count is in.
+    wake: Option<Waker>,
+    /// The tests' hold on the counter (#360, never set in the apps): while closed no count starts.
+    count_hold: Option<Gate>,
+    /// The tests' hold between the counter's chapters (never set in the apps).
+    count_between: Option<Gate>,
+    /// The book's page count under layout `generation`, once it's in: each spine item's pages.
+    /// Only the current layout's is ever used; a new one drops it (#360: ticket 1 keeps four).
+    counted: Option<(u64, Vec<u32>)>,
+    /// The count under way, if any.
+    counter: Option<Counter>,
+    /// When a count may start under layout `generation`, on the app's clock: [`COUNT_QUIET`] after
+    /// the first poll that found the page on screen drawn under it.
+    count_due: Option<(u64, f64)>,
+    /// The layout a count failed under: it isn't counted again until the key changes.
+    count_failed: Option<u64>,
+    /// Updates a test waited for, left for the next poll to take in ([`Book::wait_for_poll`]).
+    #[cfg(feature = "testing")]
+    waited: VecDeque<Update>,
+    /// The counter's wakes, counted (`testing::land_count` waits on one).
+    #[cfg(feature = "testing")]
+    count_wakes: crate::testing::WakeProbe,
+    /// The threads of counters a new key dropped, for a test to join.
+    #[cfg(feature = "testing")]
+    dropped_counters: Vec<std::thread::JoinHandle<()>>,
+}
+
+/// How long the page on screen has to be drawn under a layout key, with no further change of key,
+/// before the book is counted under it (#359 §1): so a count never competes with the first open,
+/// a typography change or a live resize.
+pub(crate) const COUNT_QUIET: f64 = 1.0;
+
+/// What [`Book::watch_count`] asks of the app.
+#[derive(Debug, PartialEq)]
+pub(crate) enum CountWatch {
+    Nothing,
+    /// Wake the app at this time, to start the count.
+    Arm(f64),
+    /// No count is due any more: drop the wake.
+    Cancel,
 }
 
 /// A laid-out chapter the book view holds.
@@ -482,7 +525,12 @@ impl Book {
         wake: Waker,
     ) -> Book {
         let ReadingSettings { theme, typography } = settings;
-        let Holds { opening: hold, rasters } = holds;
+        let Holds {
+            opening: hold,
+            rasters,
+            count: count_hold,
+            count_between,
+        } = holds;
         #[cfg(feature = "testing")]
         let first_open = Arc::new(std::sync::Mutex::new(FirstOpen {
             open: Some(std::time::Instant::now()),
@@ -498,6 +546,8 @@ impl Book {
         }));
         #[cfg(feature = "testing")]
         let typography_change = Arc::new(std::sync::Mutex::new(TypographyChange::default()));
+        let source = opening.source.clone();
+        let counter_wake = wake.clone();
         let worker_opening = WorkerOpening {
             opening,
             gate: worker_gate,
@@ -516,6 +566,10 @@ impl Book {
             .expect("spawn the layout worker");
         let mut book = Book::with(jobs, updates, Status::Loading, gate);
         (book.theme, book.shown, book.raster_hold, book.typography) = (theme, theme, rasters, typography);
+        #[cfg(feature = "testing")]
+        let counter_wake = book.count_wakes.wrap(counter_wake);
+        (book.source, book.wake, book.count_hold) = (Some(source), Some(counter_wake), count_hold);
+        book.count_between = count_between;
         #[cfg(feature = "testing")]
         {
             book.first_open = first_open;
@@ -569,6 +623,20 @@ impl Book {
             theme_change: Arc::default(),
             #[cfg(feature = "testing")]
             typography_change: Arc::default(),
+            source: None,
+            wake: None,
+            count_hold: None,
+            count_between: None,
+            counted: None,
+            counter: None,
+            count_due: None,
+            count_failed: None,
+            #[cfg(feature = "testing")]
+            waited: VecDeque::new(),
+            #[cfg(feature = "testing")]
+            count_wakes: crate::testing::WakeProbe::default(),
+            #[cfg(feature = "testing")]
+            dropped_counters: Vec::new(),
         }
     }
 
@@ -605,6 +673,158 @@ impl Book {
             }
             Some(_) => OpeningWatch::Nothing,
         }
+    }
+
+    /// Runs the count's start on the app's `clock`, once a poll (#360): once the page on screen
+    /// is drawn under the latest layout key, a wake [`COUNT_QUIET`] later; at that wake, if the
+    /// key hasn't changed meanwhile (a change starts the wait again), the counter starts. Nothing
+    /// is armed while the book is counted under this key, counting, failed to count under it, or
+    /// held by the tests. (A live resize's own rule, no count until the window has been still for
+    /// a second, is #361's.)
+    pub(crate) fn watch_count(&mut self, clock: f64) -> CountWatch {
+        if !self.count_wanted() {
+            return if self.count_due.take().is_some() {
+                CountWatch::Cancel
+            } else {
+                CountWatch::Nothing
+            };
+        }
+        match self.count_due {
+            Some((generation, due)) if generation == self.generation => {
+                if clock >= due {
+                    self.count_due = None;
+                    self.start_count();
+                }
+                CountWatch::Nothing
+            }
+            _ => {
+                let due = clock + COUNT_QUIET;
+                self.count_due = Some((self.generation, due));
+                CountWatch::Arm(due)
+            }
+        }
+    }
+
+    /// Whether a count under the latest layout key is wanted now: none is in, under way or failed
+    /// under it, the tests don't hold it, and the page on screen is drawn under it with its own
+    /// pixels (not a stand-in's, #204).
+    fn count_wanted(&self) -> bool {
+        let Some(spot) = self.spot() else { return false };
+        let drawn = self
+            .chapters
+            .get(&spot.spine_index)
+            .is_some_and(|h| h.generation == self.generation)
+            && self.rasters.get(&spot).is_some_and(|r| r.drawn && !r.standin);
+        matches!(self.status, Status::Ready)
+            && drawn
+            && self.counted.is_none()
+            && self.counter.is_none()
+            && self.count_failed != Some(self.generation)
+            && self.count_hold.as_ref().is_none_or(Gate::is_open)
+    }
+
+    /// Starts the counter under the latest layout key.
+    fn start_count(&mut self) {
+        let (Some(source), Some(wake), Some((viewport, scale))) = (&self.source, &self.wake, self.viewport) else {
+            return;
+        };
+        let key = LayoutKey {
+            typography: self.typography,
+            viewport,
+            scale,
+            font_set: 0,
+        };
+        let between = self.count_between.clone();
+        self.counter = Some(Counter::start(
+            source.clone(),
+            key,
+            self.generation,
+            wake.clone(),
+            between,
+        ));
+    }
+
+    /// Takes in the counter's count, if it's come. True when the folio changes: a count landed
+    /// under the latest key. A failed count changes nothing on screen.
+    fn take_count(&mut self) -> bool {
+        let Some(counter) = &mut self.counter else { return false };
+        let taken = counter.take();
+        self.counted_as(taken)
+    }
+
+    fn counted_as(&mut self, taken: Counted) -> bool {
+        let Some(counter) = self.counter.take_if(|_| !matches!(taken, Counted::Not)) else {
+            return false;
+        };
+        match taken {
+            // A count under a key the book has left (a new key drops the counter, so this is the
+            // second line of defence): dropped, and the current key is counted in its turn.
+            Counted::Done(_) if counter.generation != self.generation => false,
+            Counted::Done(counts) => {
+                self.counted = Some((counter.generation, counts));
+                true
+            }
+            Counted::Failed => {
+                self.count_failed = Some(counter.generation);
+                false
+            }
+            Counted::Not => false,
+        }
+    }
+
+    /// Where the page on screen is in the whole book, once it's counted under the layout the page
+    /// on screen's chapter is laid out under (#360): a new layout drops the count at once
+    /// (`lay_out`), and a chapter still held from another layout gets no number, so it's never a
+    /// total from another size or setting.
+    pub fn book_page(&self) -> Option<BookPage> {
+        let spot = self.spot()?;
+        let (generation, counts) = self.counted.as_ref()?;
+        if self.chapters.get(&spot.spine_index)?.generation != *generation {
+            return None;
+        }
+        BookPage::of(counts, spot.spine_index, spot.page)
+    }
+
+    /// The page count under the latest layout, once it's in: each spine item's pages.
+    #[cfg(feature = "testing")]
+    pub fn page_counts(&self) -> Option<&[u32]> {
+        self.counted
+            .as_ref()
+            .filter(|(g, _)| *g == self.generation)
+            .map(|(_, c)| c.as_slice())
+    }
+
+    /// Whether a count is under way.
+    #[cfg(feature = "testing")]
+    pub(crate) fn counting(&self) -> bool {
+        self.counter.is_some()
+    }
+
+    /// The counter's wakes so far.
+    #[cfg(feature = "testing")]
+    pub(crate) fn count_wakes(&self) -> u64 {
+        self.count_wakes.count()
+    }
+
+    /// Joins the threads of the counters a new key dropped: each has ended, having sent and woken
+    /// whatever it was going to.
+    #[cfg(feature = "testing")]
+    pub(crate) fn join_dropped_counters(&mut self) -> usize {
+        let threads = std::mem::take(&mut self.dropped_counters);
+        let joined = threads.len();
+        for thread in threads {
+            thread.join().expect("a dropped counter's thread ended without a panic");
+        }
+        joined
+    }
+
+    /// Waits up to `timeout` for the count under way and for the counter's wake, and leaves the
+    /// count for the next poll to take in, as the wake has it do. False on a timeout, or a count
+    /// that came with no wake.
+    #[cfg(feature = "testing")]
+    pub(crate) fn wait_count(&mut self, timeout: std::time::Duration) -> bool {
+        let seen = self.count_wakes.count();
+        self.counter.as_mut().is_some_and(|c| c.wait(timeout)) && self.count_wakes.wait_past(seen, timeout).is_some()
     }
 
     fn is_failed(&self) -> bool {
@@ -1269,6 +1489,13 @@ impl Book {
     fn lay_out(&mut self, viewport: Viewport, scale: f32) {
         self.viewport = Some((viewport, scale));
         self.generation += 1;
+        // A new key (#360): the total from the old one goes at once, so it's never drawn over a
+        // page of another size or setting, and a count under way stops after its chapter.
+        #[cfg(feature = "testing")]
+        if let Some(counter) = &mut self.counter {
+            self.dropped_counters.extend(counter.thread.take());
+        }
+        (self.counted, self.counter) = (None, None);
         self.rasters.retain(|_, r| r.drawn);
         let _ = self.jobs.send(Job::Layout {
             viewport,
@@ -1280,7 +1507,11 @@ impl Book {
 
     /// Takes in whatever the worker has finished. True when something changed.
     pub fn poll(&mut self) -> bool {
-        let mut changed = false;
+        let mut changed = self.take_count();
+        #[cfg(feature = "testing")]
+        while let Some(update) = self.waited.pop_front() {
+            changed |= self.apply(update);
+        }
         loop {
             match self.updates.try_recv() {
                 Ok(update) => changed |= self.apply(update),
@@ -1318,6 +1549,19 @@ impl Book {
             }
             Err(RecvTimeoutError::Timeout) => false,
             Err(RecvTimeoutError::Disconnected) => self.lost_worker(),
+        }
+    }
+
+    /// Waits up to `timeout` for the worker's next update and leaves it for the next poll, as the
+    /// worker's wake has the frame's poll take it in (so the view runs for it). False on a timeout.
+    #[cfg(feature = "testing")]
+    pub(crate) fn wait_for_poll(&mut self, timeout: std::time::Duration) -> bool {
+        match self.updates.recv_timeout(timeout) {
+            Ok(update) => {
+                self.waited.push_back(update);
+                true
+            }
+            Err(_) => false,
         }
     }
 
@@ -1535,6 +1779,10 @@ pub struct Holds {
     pub opening: Option<Gate>,
     /// On drawing rasters (#203).
     pub rasters: Option<Gate>,
+    /// On counting the book's pages (#360): while closed, no count starts.
+    pub count: Option<Gate>,
+    /// Between the counter's chapters (#360): while closed, a count waits before its second.
+    pub count_between: Option<Gate>,
 }
 
 /// What the worker is started with.
@@ -1922,44 +2170,19 @@ impl Worker {
                     href: &href,
                     bytes: &bytes,
                 };
-                let styled = self.engine.style(document, &self.book).unwrap_or_else(|e| {
-                    log::warn!("{href}: {e}: showing a page saying so");
-                    let page = failed_page(&e.to_string());
-                    let failed = ContentDocument {
-                        href: &href,
-                        bytes: page.as_bytes(),
-                    };
-                    self.engine
-                        .style(failed, &self.book)
-                        .expect("the failed-chapter page parses")
-                });
-                slot.insert(styled)
+                // As the counter styles it, so the two count it alike (#360).
+                slot.insert(self.engine.style_or_failed(document, &self.book))
             }
         };
         self.engine.restyle(styled, &key.typography, key.viewport)
     }
 }
 
-/// The content document shown in place of one that fails to parse.
-fn failed_page(error: &str) -> String {
-    let escaped = error.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
-    format!(
-        r#"<html xmlns="http://www.w3.org/1999/xhtml"><body><p>This chapter couldn't be shown.</p><p>{escaped}</p></body></html>"#
-    )
-}
-
 /// Opens the publication and picks where to land: the stored position if its spine index is in
 /// the book, else the start of `spine`, or of the first spine document (its cover, #182).
 fn open(opening: &Opening) -> Result<(StylesheetCache<Publication>, Position), String> {
     let source = &opening.source;
-    // A file's open error names its own path; bytes have none, so the book is named here.
-    let book = match source {
-        Source::Path(path) => Publication::open(path).map_err(|e| e.to_string())?,
-        Source::CompiledIn(bytes) => {
-            Publication::from_bytes(bytes).map_err(|e| format!("couldn't open {source}: {e}"))?
-        }
-    };
-    let book = StylesheetCache::new(book);
+    let book = StylesheetCache::new(publication(source)?);
     let count = book.spine().len();
     match &opening.position {
         Some(position) if position.spine_index < count => return Ok((book, position.clone())),
@@ -1980,6 +2203,16 @@ fn open(opening: &Opening) -> Result<(StylesheetCache<Publication>, Position), S
         anchor: TextAnchor::default(),
     };
     Ok((book, start))
+}
+
+/// The publication at `source`: the worker's, and the counter's own handle on the same file
+/// (#360).
+pub(crate) fn publication(source: &Source) -> Result<Publication, String> {
+    // A file's open error names its own path; bytes have none, so the book is named here.
+    match source {
+        Source::Path(path) => Publication::open(path).map_err(|e| e.to_string()),
+        Source::CompiledIn(bytes) => Publication::from_bytes(bytes).map_err(|e| format!("couldn't open {source}: {e}")),
+    }
 }
 
 /// A link's label by where it goes (#184, #216's ticket 4), for an image link with no `alt`: the

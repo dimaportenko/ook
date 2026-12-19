@@ -10,6 +10,7 @@ mod block_tree;
 mod breaks;
 mod cache;
 mod corpus;
+mod count;
 mod edges;
 mod examples;
 mod fonts;

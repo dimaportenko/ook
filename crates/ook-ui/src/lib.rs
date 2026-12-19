@@ -32,8 +32,8 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use ook_core::page_label;
 use ook_core::{ReadingSettings, Spot, Theme, TocEntry, Typography};
+use ook_core::{folio, page_words};
 use ook_layout::Viewport;
 use rune::{
     Align, App, AppSpec, ColorScheme, Current, Cursor, Cx, El, GesturePhase, Icon, Key, KeyEvent, Link, LinkPaint,
@@ -45,6 +45,7 @@ use rune_kit::{ControlSize, IconButton, IconButtonVariant, Kit, Placement, Popov
 mod ai_settings;
 mod book;
 mod chat;
+mod counter;
 mod covers;
 mod gate;
 mod gesture;
@@ -67,9 +68,9 @@ pub use ai_settings::Secrets;
 #[doc(hidden)]
 pub use book::Holds;
 pub use book::{Book, Followed, Opening, Status};
+use book::{CountWatch, ImageLayer, OpeningWatch};
 #[cfg(feature = "testing")]
 pub use book::{FirstOpen, ThemeChange, TypographyChange};
-use book::{ImageLayer, OpeningWatch};
 pub use chat::{Providers, providers};
 #[doc(hidden)]
 pub use gate::Gate;
@@ -109,6 +110,16 @@ pub struct Services {
     /// Always `None` in the apps.
     #[doc(hidden)]
     pub raster_hold: Option<Gate>,
+    /// The tests' hold on the book counter (#360): closed, no book is counted. Closed by default
+    /// in test builds (the `testing` feature), so the ~480 headless tests never count a book;
+    /// `testing::counting` lets a test count, as the apps do. Always `None` in the apps.
+    #[doc(hidden)]
+    pub count_hold: Option<Gate>,
+    /// Tests only (`testing::hold_count_between_chapters`): holds the counter between its
+    /// chapters, so a test can change the key while a count is under way. Always `None` in the
+    /// apps.
+    #[doc(hidden)]
+    pub count_between: Option<Gate>,
     /// Tests only (`testing::hold_imports`): holds the library worker back from staging the
     /// picked files. Always `None` in the apps.
     #[doc(hidden)]
@@ -158,6 +169,12 @@ impl Services {
             neighbour_gate: None,
             opening_hold: None,
             raster_hold: None,
+            // Held in test builds: a test opts in with `testing::counting`.
+            #[cfg(feature = "testing")]
+            count_hold: Some(Gate::closed()),
+            #[cfg(not(feature = "testing"))]
+            count_hold: None,
+            count_between: None,
             import_gate: None,
             cover_gate: None,
             cover_budget: None,
@@ -197,6 +214,8 @@ impl std::fmt::Debug for Services {
             .field("neighbour_gate", &self.neighbour_gate)
             .field("opening_hold", &self.opening_hold)
             .field("raster_hold", &self.raster_hold)
+            .field("count_hold", &self.count_hold)
+            .field("count_between", &self.count_between)
             .field("import_gate", &self.import_gate)
             .field("cover_gate", &self.cover_gate)
             .field("cover_budget", &self.cover_budget)
@@ -565,6 +584,8 @@ fn holds(services: &Services) -> book::Holds {
     book::Holds {
         opening: services.opening_hold.clone(),
         rasters: services.raster_hold.clone(),
+        count: services.count_hold.clone(),
+        count_between: services.count_between.clone(),
     }
 }
 
@@ -705,6 +726,10 @@ const RESIZE_SETTLED: WakeKey = WakeKey::new(1);
 /// The wake for the time a loading book has to open before "Opening…" shows (#130).
 const OPENING_SLOW: WakeKey = WakeKey::new(3);
 
+/// The wake for the start of the book's count (#360): a second after the page on screen is drawn
+/// under a new layout key.
+const COUNT_DUE: WakeKey = WakeKey::new(5);
+
 fn poll(s: &mut State, clock: f64, tx: &mut rune::Tx) -> bool {
     // Once, in the first frame, before its layout: the library's heading is in Literata from its
     // first draw (`cold_launch_draws_the_heading_in_literata_from_frame_zero`).
@@ -738,6 +763,14 @@ fn poll(s: &mut State, clock: f64, tx: &mut rune::Tx) -> bool {
                 tx.announce("Opening…", LiveRegion::Polite);
             }
             OpeningWatch::Cancel => tx.cancel_wake(OPENING_SLOW),
+        }
+        // After the book's poll, which took in the raster that draws the page on screen. The
+        // counter runs on its own thread: nothing is drawn until its count lands (one wake, one
+        // view run, in `Book::poll`).
+        match book.watch_count(clock) {
+            CountWatch::Nothing => {}
+            CountWatch::Arm(due) => tx.wake_at_key(COUNT_DUE, due),
+            CountWatch::Cancel => tx.cancel_wake(COUNT_DUE),
         }
     }
     // Before the strip follows: a held turn that fires here slides in this frame.
@@ -788,9 +821,12 @@ fn follow_strip(s: &mut State, tx: &mut Tx) -> bool {
     moved
 }
 
-/// How far the top of the "N of M" label sits above the page's bottom edge (the safe area's),
-/// inside the page gutter.
+/// How far the top of the folio sits above the page's bottom edge (the safe area's), inside the
+/// page gutter.
 const LABEL_RISE: f32 = 20.0;
+
+/// Narrower than this the page's folio takes its short form (#359 §2: `124 of 380 · 3 left`).
+const FOLIO_NARROW: f32 = 360.0;
 
 /// Page turns from the keyboard: →, Space and PageDown forward; ←, Shift+Space and PageUp back.
 /// The window gets them when nothing has focus, and the page previews them before its caret
@@ -1193,7 +1229,7 @@ fn announce_turn(s: &mut State, tx: &mut Tx) {
         return;
     }
     if moved {
-        let page = format!("{} of {}", spot.page + 1, book.pages().len());
+        let page = page_words(spot.page, book.pages().len(), book.book_page());
         let words = match book.chapter_label() {
             Some(chapter) if spot.spine_index != turned.from.spine_index => format!("{chapter}, page {page}"),
             _ => format!("Page {page}"),
@@ -1472,17 +1508,22 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
                 safe = safe.child(turn_button(TurnButton::Previous, [0.0, edge, page.height]));
             }
             let safe = safe.child(strip).child(
-                text(page_label(current.page, book.pages().len()))
-                    .key("page-label")
-                    // The page's document label says it already.
-                    .a11y_hidden()
-                    // Quiet, 13 pt, in tabular figures (#318 §5): its width holds as it counts.
-                    .font(TextStyle::new(13.0, 400.0))
-                    .font_features([(*b"tnum", 1)])
-                    .color(theme::folio(theme))
-                    .absolute(0.0, page.height - LABEL_RISE)
-                    .w(page.width)
-                    .align(Align::Center),
+                text(folio(
+                    current.page,
+                    book.pages().len(),
+                    book.book_page(),
+                    page.width < FOLIO_NARROW,
+                ))
+                .key("page-label")
+                // The page's document label says it already.
+                .a11y_hidden()
+                // Quiet, 13 pt, in tabular figures (#318 §5): its width holds as it counts.
+                .font(TextStyle::new(13.0, 400.0))
+                .font_features([(*b"tnum", 1)])
+                .color(theme::folio(theme))
+                .absolute(0.0, page.height - LABEL_RISE)
+                .w(page.width)
+                .align(Align::Center),
             );
             if turns.forward {
                 safe.child(turn_button(TurnButton::Next, [page.width - edge, edge, page.height]))
@@ -1928,9 +1969,10 @@ fn page_el(book: &Book, current: Spot, spot: Spot, dx: f32, theme: Theme, turns:
         .on_key_preview(on_key)
         .child(raster);
     el = if spot == current {
-        let document = el
-            .role("document")
-            .label(format!("Page {} of {}", spot.page + 1, book.pages().len()));
+        let document = el.role("document").label(format!(
+            "Page {}",
+            page_words(spot.page, book.pages().len(), book.book_page())
+        ));
         turns.on(document)
     } else {
         el.a11y_hidden()

@@ -670,7 +670,7 @@ fn jump_mid_relayout_lands_on_its_target() {
     );
 }
 
-/// The "N of M" folio follows the new layout.
+/// The folio follows the new layout: its pages left in the chapter (the book isn't counted here).
 #[test]
 fn folio_follows_relayout() {
     let mut rt = league_on_page_6(testing::services());
@@ -683,7 +683,7 @@ fn folio_follows_relayout() {
         },
     );
     let book = book(&rt);
-    let label = format!("{} of {}", book.current() + 1, book.pages().len());
+    let label = format!("{} left in chapter", book.pages().len() - book.current() - 1);
     assert_ne!(label, before);
     assert_eq!(text_of(&rt, "page-label"), label);
 }

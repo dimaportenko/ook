@@ -221,6 +221,100 @@ pub fn hold_rasters_again(rt: &mut Runtime<State>) {
     }
 }
 
+/// `services` with the book counter let go (#360): a book is counted as in the apps, a second
+/// after its page is drawn under a key ([`count_book`]). Every other test's book is never counted:
+/// the counter is held by default in test builds (`Services::count_hold`). Count small fixtures
+/// (`links.epub`, `images.epub`); at most one test counts pg1661.
+pub fn counting(services: Services) -> Services {
+    Services {
+        count_hold: None,
+        ..services
+    }
+}
+
+/// Runs the virtual clock to the count's start (the wake a second after the page on screen was
+/// drawn under its key) and then the frame that starts it, without waiting for the count. Panics
+/// if no count is due within a few frames.
+pub fn start_count(rt: &mut Runtime<State>) {
+    for _ in 0..4 {
+        if rt.state.book().is_some_and(Book::counting) {
+            return;
+        }
+        match rt.wake_deadline() {
+            Some(due) => {
+                let dt = (due - rt.clock()).max(0.0);
+                let _ = rt.frame(dt);
+            }
+            None => {
+                let _ = rt.frame(0.0);
+            }
+        }
+    }
+    let state = rt.state.book().map_or_else(String::new, Book::debug_owed);
+    assert!(
+        rt.state.book().is_some_and(Book::counting),
+        "no count started; the book was {state}"
+    );
+}
+
+/// Waits for the count under way (up to 30 s; it owes exactly one message, and one wake) and runs
+/// the frame that takes it in, as the counter's wake does. Panics if none is under way, or the
+/// count or its wake doesn't come.
+pub fn land_count(rt: &mut Runtime<State>) {
+    let book = rt.state.book.as_mut().expect("a book");
+    assert!(book.counting(), "no count is under way: {}", book.debug_owed());
+    assert!(
+        book.wait_count(Duration::from_secs(30)),
+        "the counter sent nothing, or didn't wake the app, for 30 s: {}",
+        book.debug_owed()
+    );
+    rt.frame(0.0);
+}
+
+/// [`start_count`] then [`land_count`]: the book counted under its key, and the frame that shows it.
+pub fn count_book(rt: &mut Runtime<State>) {
+    start_count(rt);
+    land_count(rt);
+}
+
+/// `services` with the counter held between its chapters (#360): a count started waits before its
+/// second chapter until [`release_count_between_chapters`], so a test can change the key while it's
+/// under way, without racing it.
+pub fn hold_count_between_chapters(services: Services) -> Services {
+    Services {
+        count_between: Some(Gate::closed()),
+        ..services
+    }
+}
+
+/// Lets the counter go on between its chapters (see [`hold_count_between_chapters`]).
+pub fn release_count_between_chapters(rt: &mut Runtime<State>) {
+    if let Some(gate) = &rt.state.services.count_between {
+        gate.open();
+    }
+}
+
+/// The counter's wakes so far (each one a count it sent).
+pub fn count_wakes(rt: &Runtime<State>) -> u64 {
+    rt.state.book().map_or(0, Book::count_wakes)
+}
+
+/// Whether the open book's counter is under way.
+pub fn counting_now(rt: &Runtime<State>) -> bool {
+    rt.state.book().is_some_and(Book::counting)
+}
+
+/// Joins the threads of the counters a new key dropped (each ends once it's let go between its
+/// chapters), and returns how many there were.
+pub fn join_dropped_counters(rt: &mut Runtime<State>) -> usize {
+    rt.state.book.as_mut().map_or(0, Book::join_dropped_counters)
+}
+
+/// The open book's page count under its latest layout, once it's in (#360).
+pub fn page_counts(rt: &Runtime<State>) -> Option<Vec<u32>> {
+    rt.state.book().and_then(Book::page_counts).map(<[u32]>::to_vec)
+}
+
 /// Picks `theme` as the panel's Theme picker does (#203), without the panel: for tests of what a
 /// theme looks like, not how it's picked.
 pub fn choose_theme(rt: &mut Runtime<State>, theme: ook_core::Theme) {
@@ -256,6 +350,20 @@ pub fn take_one_update(rt: &mut Runtime<State>) {
     assert!(book.owed(), "the book owes nothing: {}", book.debug_owed());
     assert!(
         book.wait(Duration::from_secs(30)),
+        "the layout worker sent nothing for 30 s; the book was waiting on {}",
+        book.debug_owed()
+    );
+}
+
+/// Waits for the layout worker's next update and leaves it for the next frame's poll to take in,
+/// as the worker's wake does: unlike [`take_one_update`], that frame runs the view for it. For what
+/// each update draws, frame by frame (#360: a total never drawn over another layout's page).
+/// Panics if the book owes nothing, or the worker sends nothing for 30 s.
+pub fn await_update(rt: &mut Runtime<State>) {
+    let book = rt.state.book.as_mut().expect("a book");
+    assert!(book.owed(), "the book owes nothing: {}", book.debug_owed());
+    assert!(
+        book.wait_for_poll(Duration::from_secs(30)),
         "the layout worker sent nothing for 30 s; the book was waiting on {}",
         book.debug_owed()
     );
@@ -373,6 +481,16 @@ pub mod fault {
             || (spine_index != opened_at && named(path, LAYOUT_PANICS_ON_A_NEIGHBOUR))
         {
             panic!("a test fault: laying out chapter {spine_index}");
+        }
+    }
+
+    /// Counting the book panics (#360), whichever chapter: the page count fails, the book stays
+    /// readable. Open the committed fixture under this name.
+    pub const COUNT_PANICS: &str = "panics-counting-the-book.epub";
+
+    pub(crate) fn count_panics(source: &crate::Source) {
+        if matches!(source, crate::Source::Path(p) if named(p, COUNT_PANICS)) {
+            panic!("a test fault: counting the book");
         }
     }
 

@@ -1652,6 +1652,7 @@ dependencies = [
 name = "ook-ui"
 version = "0.1.0"
 dependencies = [
+ "libc",
  "log",
  "ook-ai",
  "ook-core",

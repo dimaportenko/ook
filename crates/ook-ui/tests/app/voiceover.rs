@@ -149,7 +149,7 @@ fn next_page_action_turns_and_announces() {
     assert!(act(&mut rt, "page-0", "Next page"), "the document offers Next page");
     rt.frame(FRAME);
     assert_eq!(spot(&rt).page, 1, "Next page didn't turn in its frame");
-    assert_eq!(announced(&rt), Some(format!("Page 2 of {count}")));
+    assert_eq!(announced(&rt), Some(format!("Page 2 of {count} in this chapter")));
     settle(&mut rt);
     assert_eq!(spot(&rt).page, 1, "turned more than once");
 }
@@ -163,7 +163,7 @@ fn previous_page_action_turns_back() {
     assert!(act(&mut rt, "page-2", "Previous page"));
     settle(&mut rt);
     assert_eq!(spot(&rt).page, 1);
-    assert_eq!(announced(&rt), Some(format!("Page 2 of {count}")));
+    assert_eq!(announced(&rt), Some(format!("Page 2 of {count} in this chapter")));
 }
 
 /// At the book's first page there's no Previous page, as an action or a button, and at its last
@@ -284,7 +284,7 @@ fn turn_buttons_read_before_and_after_the_page() {
     assert!(rt.accessibility_action("turn-next", Action::Click, None));
     rt.frame(FRAME);
     assert_eq!(spot(&rt).page, 2, "Next page didn't turn in its frame");
-    assert_eq!(announced(&rt), Some(format!("Page 3 of {count}")));
+    assert_eq!(announced(&rt), Some(format!("Page 3 of {count} in this chapter")));
     settle(&mut rt);
     assert!(rt.accessibility_action("turn-previous", Action::Click, None));
     settle(&mut rt);
@@ -338,7 +338,8 @@ fn turn_buttons_do_not_take_taps() {
     assert_eq!(spot(&rt).page, 1, "a click under Next page");
 }
 
-/// Every turn is announced, by key too (#216's decision 6): "Page n of m" within a chapter, and
+/// Every turn is announced, by key too (#216's decision 6): "Page n of m in this chapter" within a
+/// chapter while the book isn't counted (#360; never, here), and
 /// with the chapter's label first when the turn crosses into another (page numbers restart in
 /// each), forward and back. A turn into a chapter not laid out yet is announced once it lands,
 /// with that chapter's count.
@@ -347,7 +348,11 @@ fn turn_announces_page_and_chapter() {
     let mut rt = league();
     let count = page_count(&rt);
     key(&mut rt, Key::Right);
-    assert_eq!(announced(&rt), Some(format!("Page 2 of {count}")), "a key turn");
+    assert_eq!(
+        announced(&rt),
+        Some(format!("Page 2 of {count} in this chapter")),
+        "a key turn"
+    );
 
     // From A Case of Identity's first page back into The Red-Headed League's last, and on again.
     let mut rt = mac_at(4);
@@ -357,10 +362,16 @@ fn turn_announces_page_and_chapter() {
     settle(&mut rt);
     assert_eq!(spot(&rt).spine_index, 3);
     let league = rt.state.book().unwrap().chapter_label().expect("a label");
-    assert_eq!(announced(&rt), Some(format!("{league}, page {count} of {count}")));
+    assert_eq!(
+        announced(&rt),
+        Some(format!("{league}, page {count} of {count} in this chapter"))
+    );
     assert!(act_here(&mut rt, "Next page"));
     settle(&mut rt);
-    assert_eq!(announced(&rt), Some(format!("{identity}, page 1 of {pages}")));
+    assert_eq!(
+        announced(&rt),
+        Some(format!("{identity}, page 1 of {pages} in this chapter"))
+    );
 
     // A chapter the worker hasn't laid out yet: nothing until it lands, then its own count.
     let mut rt = testing::headless(
@@ -387,7 +398,10 @@ fn turn_announces_page_and_chapter() {
             page: count - 1
         }
     );
-    assert_eq!(announced(&rt), Some(format!("{league}, page {count} of {count}")));
+    assert_eq!(
+        announced(&rt),
+        Some(format!("{league}, page {count} of {count} in this chapter"))
+    );
 }
 
 /// After an assistive turn (an action, a turn button) the new page's document has the focus, so
@@ -626,12 +640,30 @@ fn not_animating_after_assistive_landing() {
     }
 }
 
-/// The accessibility shape of the book view after VoiceOver's Next page (#220): the new page is
+/// The accessibility shape of the book view as it opens: the chrome first (#198), a toolbar with
+/// the labelled close and ToC buttons and the chapter label, then the page (#23): the current page
+/// is a document "Page n of m" holding a heading with its level and paragraphs; its raster and
+/// the other mounted pages are hidden. Then after VoiceOver's Next page (#220): the new page is
 /// the document, with its focus, both turn buttons either side of it, and the announcement in the
-/// live region.
+/// live region. Counted (#360): "n of m" is the whole book's, in the label and the announcement.
+/// The one test that counts pg1661.
 #[test]
-fn a11y_book_page_after_turn() {
-    let mut rt = league();
+fn a11y_book_page_and_after_turn() {
+    let mut rt = testing::headless(
+        testing::counting(Services {
+            spine: Some(3),
+            ..testing::services()
+        }),
+        MAC,
+        2.0,
+    );
+    settle(&mut rt);
+    testing::count_book(&mut rt);
+    assert!(testing::page_counts(&rt).is_some(), "counted");
+    ook_testkit::assert_json_golden(
+        "crates/ook-ui/tests/golden/a11y/book_page.json",
+        &rt.accessibility_json(),
+    );
     assert!(act(&mut rt, "page-0", "Next page"));
     settle(&mut rt);
     ook_testkit::assert_json_golden(
@@ -1109,7 +1141,11 @@ fn voiceover_noteref_lands_on_the_note() {
     let chapter = book.chapter_label().expect("a label");
     assert_eq!(
         announced(&rt),
-        Some(format!("{chapter}, page {} of {}", here.page + 1, page_count(&rt)))
+        Some(format!(
+            "{chapter}, page {} of {} in this chapter",
+            here.page + 1,
+            page_count(&rt)
+        ))
     );
     assert_eq!(focus(&rt), Some(page_key(&rt).as_str()));
     let native = native_focus(&rt).expect("a screen reader focus");

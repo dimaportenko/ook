@@ -71,13 +71,21 @@ fn press(rt: &mut Runtime<ook_ui::State>, key: Key, shift: bool) {
     settle(rt);
 }
 
-/// The "N of M" label as drawn.
+/// The page on screen as "N of M" in its chapter, from the page's own label ("Page N of M in this
+/// chapter": these books are never counted, #360). The folio's words are `counting.rs`' business.
 fn label(rt: &Runtime<ook_ui::State>) -> String {
-    rt.elements()
-        .into_iter()
-        .find(|e| e.key.as_deref() == Some("page-label"))
-        .and_then(|e| e.text)
-        .expect("the page label is on screen")
+    let page = rt.state.book().and_then(|b| b.spot()).expect("a page").page;
+    let tree = rt.accessibility_tree();
+    let key = format!("page-{page}");
+    let label = (tree.nodes.iter())
+        .find(|(_, n)| n.author_id() == Some(key.as_str()))
+        .and_then(|(_, n)| n.label())
+        .expect("the page on screen is labelled");
+    let words = label.strip_prefix("Page ").expect("\"Page …\"");
+    words
+        .strip_suffix(" in this chapter")
+        .expect("the chapter's numbers")
+        .to_string()
 }
 
 /// The page drawn over the view, by its index in the chapter, with no safe-area insets.
@@ -823,19 +831,6 @@ fn focus_follows_the_page_on_screen_across_turns() {
     settle(&mut rt);
     assert_eq!(rt.state.book().unwrap().spine_index(), Some(4));
     assert_eq!(focus(&rt), Some("page-0"), "after an awaited landing");
-}
-
-/// The accessibility shape of the book view as it opens: the chrome first (#198), a toolbar with
-/// the labelled close and ToC buttons and the chapter label, then the page (#23): the current page
-/// is a document "Page n of m" holding a heading with its level and paragraphs; its raster and
-/// the other mounted pages are hidden.
-#[test]
-fn a11y_book_page() {
-    let (rt, _) = league();
-    ook_testkit::assert_json_golden(
-        "crates/ook-ui/tests/golden/a11y/book_page.json",
-        &rt.accessibility_json(),
-    );
 }
 
 /// Page `page` shows the char `anchor` names.

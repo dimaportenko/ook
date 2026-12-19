@@ -17,6 +17,7 @@
 pub mod blocks;
 mod cache;
 mod chapter;
+mod count;
 mod embedded;
 mod fonts;
 mod hyphenate;
@@ -44,6 +45,7 @@ pub use blocks::{
 };
 pub use cache::{ChapterCache, LayoutKey};
 pub use chapter::Chapter;
+pub use count::count_pages;
 #[cfg(feature = "testing")]
 pub use embedded::PANICS_THE_FONT_LOADER;
 pub use embedded::{BookFonts, MAX_FONT_BYTES};

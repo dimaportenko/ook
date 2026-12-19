@@ -31,6 +31,7 @@ The hand-off spec for the native rewrite of `ook-reader`. It orders the work int
 | 11 | Chat | macOS, iOS | 9, 10 |
 | 12 | Parity sign-off (**done**, 2026-12-16) | macOS, iOS | 1–11 |
 | 13 | Paper & Glass: Ook's UI and design system (post-parity) | macOS, iOS | 11 |
+| 14 | Book-wide pages and the scrubber (post-parity) | macOS, iOS | 13 |
 
 Why this order:
 - Slices 1 and 2 build the riskiest part first: our own layout drawn through Rune and kept still at rest, on both platforms, with the device numbers measured before anything is built on top.
@@ -40,6 +41,7 @@ Why this order:
 - The parity sign-off (12) comes last. The one-time import of ook-reader's data was planned for slice 12 too, because it fills tables from slices 4, 8 and 10. The user doesn't need it for now, so it's on the cut list as a candidate after parity ([#300](https://github.com/dimaportenko/ook/issues/300), "Deferred: the import"; the design is [#11](https://github.com/dimaportenko/ook/issues/11)).
 - Slices 5 and 6 depend only on 3 and may run in parallel, as may 7 and 8.
 - Paper & Glass (13) restyles what slices 1–11 built and is the first slice after parity. It needs only slice 11's code, so the user started it before slice 12's walk (#304) was signed (see slice 13).
+- Book-wide pages (14) take "book-wide progress and book-wide page counts" off the cut list, on slice 13's glass.
 
 ---
 
@@ -636,6 +638,22 @@ Parity is reached when the sign-off passes.
 
 ---
 
+## Slice 14. Book-wide pages and the scrubber
+
+**Platforms:** macOS, iOS. **Depends on:** 13 (its glass and focus rings). Post-parity.
+
+**Scope.** Spec: [#359](https://github.com/dimaportenko/ook/issues/359), with the user's decisions and answers of 2026-12-19 (no question open). It takes "book-wide progress and book-wide page counts" off the cut list.
+- **The page count is real screens** (ADR-0008): a second engine on a thread of its own, at utility QoS, lays out every spine item under the window's layout key in the background, a second after the page is drawn, and sends the whole count at once. Kept in memory only, per key; a book is counted again each time it opens.
+- **The folio** says `124 of 380 · 3 left in chapter` (the short form under 360 pt), the chapter part alone until the count is in. The page's label and the turn announcement go book-wide with it.
+- **The scrubber** floats over the bottom of the page on glass, shown only from the folio (a tap, a click, ⌥⌘G, Return on the focused folio), with no relayout. A tap on its track jumps, on touch too. A press on the page while it's shown only hides it.
+- **Rune stays at `47afa67`.** VoiceOver by ear stays paused: the headless a11y goldens and the simulator's iOS tree are the checks.
+
+**Tickets, in order:** #360 (the tracer: the counter and the folio, end to end, with this section and the cut-list moves), then #361 (the count's lifecycle: the 4-key cache, live resize, the memory warning, the debug cross-check) and #362 (the folio button and the floating scrubber) in parallel, then #363 (keys, focus and VoiceOver) and #364 (the bubble and the comfort sweep) in parallel, then #365 (measurements without the phone). **Waiting for the user:** #366 (the device round, when the phone is lent) and #367 (the walk).
+
+**Tests.** The counter is held in every headless test but those that count (`testing::counting`, on `links.epub` or `images.epub`; at most one counts pg1661). Pixel assertions on regions and the a11y goldens, re-blessed with reviewed diffs; no screen-sized PNG goldens. Every PR reports the `app` binary's time with its `deps` counts, and the Release sizes.
+
+---
+
 ## Cut list (not part of parity)
 
 Consolidated from the map's Out of scope section and this ticket. Each is a candidate after parity unless marked never.
@@ -647,9 +665,14 @@ Consolidated from the map's Out of scope section and this ticket. Each is a cand
 **Reading**
 - Scroll reading mode. Reading is paginated only.
 - Page-curl or skeuomorphic turn effects.
-- Book-wide progress and book-wide page counts. Page numbers are per chapter ("N of M").
+- Typing a page number to go to (slice 14 goes by the scrubber).
+- Saved page counts: a book is counted again each time it opens (slice 14, the user's answer 4 on #359).
+- Other ways to show the scrubber: a chrome button, a hover reveal, auto-hide (it shows only from the folio, #359).
+- Chapter ticks on the scrubber's track, page thumbnails while scrubbing, and a percent or time-left readout.
+- Folio wording by ToC entry instead of content document ("left in chapter" counts to the file's end).
+- Book-wide progress in the library (#318).
 - Real table layout, floats, drop caps (`::first-letter`), `::before`/`::after` content, vertical writing modes, and ruby annotations. Tables linearize, floats become blocks, and ruby shows only its base text.
-- Footnote popovers and back navigation after a link jump. Full-screen or zoomable images.
+- Footnote popovers, and back navigation after a link jump or a scrubber jump. Full-screen or zoomable images.
 - An auto theme that follows the system's light or dark mode.
 - New reading settings: paragraph spacing, justification and hyphenation toggles, per-book settings.
 - Search, bookmarks, a spine navigation UI, and hiding the macOS title bar (none of them existed in ook-reader).
