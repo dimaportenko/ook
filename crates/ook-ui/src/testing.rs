@@ -1032,6 +1032,17 @@ pub fn chat_draft(rt: &Runtime<State>) -> String {
     rt.state.chat.draft().to_owned()
 }
 
+/// Whether the scrubber is shown (#362), in the state: also with no book to draw it over.
+pub fn scrubber_shown(rt: &Runtime<State>) -> bool {
+    rt.state.scrubber.shown
+}
+
+/// Shows the scrubber in the state, as the `book-scrubber` snap scene does: before the book's
+/// first layout when called on a fresh runtime.
+pub fn show_scrubber(rt: &mut Runtime<State>) {
+    rt.state.scrubber.shown = true;
+}
+
 /// Whether the chat panel is open.
 pub fn chat_open(rt: &Runtime<State>) -> bool {
     rt.state.chat.is_open()

@@ -273,6 +273,9 @@ pub struct Book {
     /// The publication's title and first author (`Publication::byline`): a loose book's
     /// `{title}` and `{author}` for Ask AI (#268). Empty until it's open.
     byline: (String, Option<String>),
+    /// Each spine item's share of the scrubber's track before the book is counted (#362): by its
+    /// content document's uncompressed size (`ook_core::scrub::shares`). Empty until it's open.
+    shares: Vec<f64>,
     /// The chapter the worker's cache centres on: the awaited landing's, else the current
     /// spot's. Its window (it and its neighbours) is what's laid out.
     focus: usize,
@@ -493,6 +496,8 @@ enum Update {
         start: Position,
         toc: Vec<TocEntry>,
         byline: (String, Option<String>),
+        /// Each spine item's uncompressed size, from the zip's central directory (#362).
+        sizes: Vec<Option<u64>>,
     },
     Laid {
         spine_index: usize,
@@ -612,6 +617,7 @@ impl Book {
             spine: Vec::new(),
             toc: Vec::new(),
             byline: (String::new(), None),
+            shares: Vec::new(),
             focus: 0,
             chapters: HashMap::new(),
             position: None,
@@ -858,6 +864,23 @@ impl Book {
             return None;
         }
         BookPage::of(counts, spot.spine_index, spot.page)
+    }
+
+    /// What the scrubber's track measures (#362): the book's pages once it's counted under the
+    /// layout on screen ([`Book::page_counts_on_screen`]), else, or `by_chapter`, its chapters by
+    /// their sizes.
+    pub(crate) fn track(&self, by_chapter: bool) -> ook_core::scrub::Track<'_> {
+        match self.page_counts_on_screen() {
+            Some(counts) if !by_chapter => ook_core::scrub::Track::Pages(counts),
+            _ => ook_core::scrub::Track::Chapters(&self.shares),
+        }
+    }
+
+    /// The page count the page on screen is numbered by, as [`Book::book_page`] has it: each spine
+    /// item's pages under the layout it's laid out under.
+    pub(crate) fn page_counts_on_screen(&self) -> Option<&[u32]> {
+        self.book_page()?;
+        self.counted.as_ref().map(|(_, counts)| counts.as_slice())
     }
 
     /// The page count under the latest layout, once it's in: each spine item's pages.
@@ -1346,13 +1369,25 @@ impl Book {
     /// chapter out first, the old page stays until it has, and turns made meanwhile add to it.
     /// A fragment the document doesn't have lands on its start, with a warning.
     pub fn jump(&mut self, spine_index: usize, fragment: Option<&str>) {
+        let target = fragment.map_or(Target::Start, |id| Target::Fragment(id.to_owned()));
+        self.jump_to(spine_index, target);
+    }
+
+    /// A jump to page `page` (0-based) of content document `spine_index`, clamped to its last
+    /// page (#362: where the scrubber let go). It lands as a ToC jump does: at once in a chapter
+    /// that's laid out, else awaited with the old page left on screen; and it commits the landed
+    /// page's anchor.
+    pub fn jump_to_page(&mut self, spine_index: usize, page: usize) {
+        self.jump_to(spine_index, Target::Page(page));
+    }
+
+    fn jump_to(&mut self, spine_index: usize, target: Target) {
         // As `turn`: a landing would call a failed book Ready again.
         if self.is_failed() {
             return;
         }
         let Some(nav) = &mut self.nav else { return };
         self.turn_awaited = false;
-        let target = fragment.map_or(Target::Start, |id| Target::Fragment(id.to_owned()));
         let chapters = &self.chapters;
         let next = nav.jump(spine_index, target, |t| {
             // The navigator resolves a target only in a chapter it knows the page count of, and
@@ -1414,7 +1449,8 @@ impl Book {
                     );
                     TextAnchor::default()
                 }),
-                Some(Target::End) | None => chapter.anchor_of(spot.page),
+                // The scrubber's jump (#362) commits the landed page's anchor, as a turn does.
+                Some(Target::End | Target::Page(_)) | None => chapter.anchor_of(spot.page),
             };
             self.position = Some(Position {
                 spine_index: spot.spine_index,
@@ -1655,11 +1691,13 @@ impl Book {
                 start,
                 toc,
                 byline,
+                sizes,
             } => {
                 #[cfg(feature = "testing")]
                 mark(&self.first_open, |t| &mut t.opened_taken);
                 self.toc = toc;
                 self.byline = byline;
+                self.shares = ook_core::scrub::shares(&sizes);
                 // Opening the book awaits its stored position, or the start of its first chapter.
                 let at = start.spine_index;
                 self.nav = Some(Navigator::open(spine.len(), Some(start)));
@@ -1854,6 +1892,8 @@ fn resolve(chapter: &Chapter, target: &Target) -> usize {
         Target::Anchor(anchor) => chapter.page_of(anchor),
         // A missing fragment is page 0; the landing logs it (`Book::go`).
         Target::Fragment(id) => chapter.fragment_anchor(id).map_or(0, |a| chapter.page_of(&a)),
+        // The navigator resolves it itself; clamped to the chapter there.
+        Target::Page(page) => *page,
     }
 }
 
@@ -1997,6 +2037,7 @@ fn run_worker(start: WorkerOpening, jobs: Receiver<Job>, updates: &Sender<Update
         start,
         toc: book.toc().to_vec(),
         byline: book.byline(),
+        sizes: book.content_sizes(),
     });
     // The book's embedded fonts (#183), before any layout and while the view takes `Opened` in:
     // the faces of every stylesheet in its manifest, so what a chapter can name doesn't depend on

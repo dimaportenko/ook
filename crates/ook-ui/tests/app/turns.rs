@@ -1173,8 +1173,9 @@ fn selection_without_menu_vetoes_swipe() {
 /// A centre tap on the page's text, anywhere down it, does nothing (#198): it leaves no selection,
 /// so the next swipe turns (#144, the guard for rune#4595's fix), and the chrome stays. On the
 /// iPhone's runtime with its 59 pt top inset, at `scale`: a tap every 17 pt from just under the
-/// chrome bar (y 112; the page starts at 103) to y 775, each followed by a swipe from where it
-/// tapped, through the chapter's pages.
+/// chrome bar (y 112; the page starts at 103) to y 770, above the text's bottom edge (786: below it
+/// the folio's button takes the tap, #362), each followed by a swipe from where it tapped, through
+/// the chapter's pages.
 /// One test per scale: 1×, 1.5× (a scaled Mac display's kind), 2× and 3×.
 fn centre_tap_on_text_leaves_the_next_swipe_free(scale: f32) {
     let mut rt = testing::headless(
@@ -1188,7 +1189,7 @@ fn centre_tap_on_text_leaves_the_next_swipe_free(scale: f32) {
     rt.set_safe_area(PORTRAIT_INSETS);
     rt.set_titlebar_inset(0.0);
     settle(&mut rt);
-    for (k, y) in (124..=790).step_by(17).enumerate() {
+    for (k, y) in (124..=785).step_by(17).enumerate() {
         let y = y as f32;
         let page = current(&rt);
         touch_tap(&mut rt, 195.0, y);

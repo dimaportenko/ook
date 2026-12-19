@@ -24,6 +24,7 @@ mod notices;
 mod opening;
 mod paper_and_glass;
 mod preferences;
+mod scrubber;
 mod selection;
 mod settings;
 mod settings_look;

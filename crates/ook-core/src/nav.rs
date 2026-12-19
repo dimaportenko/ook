@@ -20,6 +20,9 @@ pub enum Target {
     Anchor(TextAnchor),
     /// The page holding the element with this `id` (a ToC entry or a link).
     Fragment(String),
+    /// Its page with this index (0-based), clamped to its last: where the scrubber let go
+    /// (#362). The navigator resolves it from the chapter's page count alone.
+    Page(usize),
 }
 
 /// The answer to a turn, a jump or a chapter being laid out.
@@ -187,6 +190,8 @@ impl Navigator {
                 (Origin::Page(page), _) => *page,
                 (Origin::Target(Target::Start), _) => 0,
                 (Origin::Target(Target::End), Some(count)) => count - 1,
+                // Clamped to the chapter: a count from another engine is never trusted past it.
+                (Origin::Target(Target::Page(page)), Some(count)) => (*page).min(count - 1),
                 // Past the end of an unknown chapter is the next chapter's start.
                 (Origin::Target(Target::End), None) if offset > 0 => {
                     if spine_index == last_spine {
@@ -417,6 +422,30 @@ mod tests {
             nav.turn(-1);
         }
         assert_eq!(nav.laid_out(0, 3, no_fragment), land(0, 0));
+    }
+
+    /// The scrubber's jump (#362): `Target::Page(k)` lands on page k of the chapter, clamped to its
+    /// last page, whether the chapter is laid out already or awaited, and the navigator resolves it
+    /// with no help from the caller (a count from the counter's engine may run past the chapter the
+    /// window holds).
+    #[test]
+    fn a_page_target_is_clamped_to_the_chapter() {
+        for (page, landed) in [(0, 0), (4, 4), (9, 9), (10, 9), (500, 9)] {
+            let target = Target::Page(page);
+            let mut nav = on(15, &[(1, 3), (9, 10)], spot(1, 0));
+            assert_eq!(
+                nav.jump(9, target.clone(), no_fragment),
+                land(9, landed).with_target(target.clone()),
+                "page {page}, laid out"
+            );
+            let mut nav = on(15, &[(1, 3)], spot(1, 0));
+            assert_eq!(nav.jump(9, target.clone(), no_fragment), Move::Await { spine_index: 9 });
+            assert_eq!(
+                nav.laid_out(9, 10, no_fragment),
+                land(9, landed).with_target(target),
+                "page {page}, awaited"
+            );
+        }
     }
 
     // New (#58): a ToC jump is a landing like any other. The caller resolves its fragment once
