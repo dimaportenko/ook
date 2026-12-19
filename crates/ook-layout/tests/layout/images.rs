@@ -381,8 +381,10 @@ fn one_decode_holds_memory_for_its_drawn_size_not_the_image_s() {
             assert_pixel(&r, 80, 5, RED, &what);
             assert_pixel(&r, 80, 234, BLUE, &what);
             let drawn = r.rgba.len();
+            // At #197 the JPEG peaks at 5.7× the raster (with zune's reduced planes still held
+            // through the shrink, 6.9×) and the PNG at 3.4×; decoded whole, 113×.
             assert!(
-                used.peak <= 8 * drawn,
+                used.peak <= drawn * 25 / 4,
                 "{what}: peaked at {} KB for a {} KB raster",
                 used.peak / 1024,
                 drawn / 1024

@@ -277,6 +277,8 @@ fn decode_jpeg(bytes: &[u8], target: ImageBox, fit: Fit) -> Result<Raster, Image
     let pixels = decoder.decode().map_err(corrupt)?;
     let (w, h) = decoder.output_dimensions().unwrap_or_default();
     let (w, h) = (w as u32, h as u32);
+    // The decoder keeps its reduced planes for a retry: let them go before the shrink.
+    drop(decoder);
     let short = || ImageError::Corrupt("the decoded image is short".into());
     let mut image = match colour {
         ColorSpace::Luma => ImageBuffer::from_raw(w, h, pixels).map(DynamicImage::ImageLuma8),

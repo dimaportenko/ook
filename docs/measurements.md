@@ -1955,7 +1955,7 @@ The `layout` test binary's allocator counts each thread's live bytes, its peak, 
 | … their decode time on the Mac (release), summed | 608 ms | **164 ms** |
 | The corpus's slowest cover | 58.9 ms | **23.2 ms** |
 
-`images::one_decode_holds_memory_for_its_drawn_size_not_the_image_s` pins the bound: at most 8 × the drawn raster's bytes (the head's JPEG is at 5.7 ×, its PNG at 3.4 ×; main's 113 ×).
+`images::one_decode_holds_memory_for_its_drawn_size_not_the_image_s` pins the bound: at most 6.25 × the drawn raster's bytes (the head's JPEG is at 5.7 ×, 6.9 × if zune's reduced planes are held through the shrink; its PNG at 3.4 ×; main's 113 ×).
 
 ### A 20-cover library, headless
 
@@ -1976,6 +1976,8 @@ The footprint includes the 1170 × 9600 px headless frame, the same in both. All
 
 - **No golden moved.** `golden::image_page` (seven PNG and SVG figures) is byte-identical to its golden: it also passes at `channel: 0, max_fraction: 0`. Nothing was re-blessed.
 - **Covers** have no golden, so the corpus sweep compares each JPEG cover with the same cover decoded whole (handed over as a lossless PNG, so it's shrunk from its full size). Over 120 decodes: mean 1.13 levels a colour channel, 12.7 % of channels over 2; the worst cover is pg-16's cloth weave at 290 × 435 (mean 6.98). Side by side at 2–3× zoom, pg-16, pg-730 and pgimg-1342 look the same. `corpus_covers_decode` now asserts a mean ≤ 2 and a worst cover ≤ 10. A crop sampled half a pixel off (an early version) read 4.03 and 18.7. `images::a_reduced_jpeg_decode_samples_where_the_whole_one_does` is the fast guard: at most 16 levels against the whole decode at the red-blue edge, 77 with the crop rounded.
+
+**Review round 1.** A reduced decode is rounded up to whole pixels (`ceil(W·n/8)`), so its last column and row hold less than a pixel of picture. An EXIF turn that brings them to the origin moved the crop by up to a reduced pixel: the reviewer read orientation 3 on a 1801 × 1203 JPEG at a mean of 2.80 from main. The crop now moves with it. On the 401 × 603 fixture, all eight orientations are 37–39 at worst from the whole decode (JPEG's chroma at the colours' edges), against 72–200 without the move. A lossless JPEG is decoded whole, decided from its header, and a failed reduced decode no longer retries whole. The corpus sweep reads the same after the round: mean 1.13, worst 6.98.
 
 ### Test time and binary sizes
 
