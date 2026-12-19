@@ -310,6 +310,19 @@ pub fn join_dropped_counters(rt: &mut Runtime<State>) -> usize {
     rt.state.book.as_mut().map_or(0, Book::join_dropped_counters)
 }
 
+/// Gives the open book `counts` as its count under the latest layout, as if a count had landed
+/// (#361): for the debug cross-check's test, which feeds it a wrong one.
+pub fn feed_count(rt: &mut Runtime<State>, counts: Vec<u32>) {
+    rt.state.book.as_mut().expect("a book").feed_count(counts);
+}
+
+/// [`feed_count`] as a landing count: the chapters already laid out are checked against it too.
+pub fn land_fed_count(rt: &mut Runtime<State>, counts: Vec<u32>) {
+    let book = rt.state.book.as_mut().expect("a book");
+    book.check_held_chapters(&counts);
+    book.feed_count(counts);
+}
+
 /// The open book's page count under its latest layout, once it's in (#360).
 pub fn page_counts(rt: &Runtime<State>) -> Option<Vec<u32>> {
     rt.state.book().and_then(Book::page_counts).map(<[u32]>::to_vec)

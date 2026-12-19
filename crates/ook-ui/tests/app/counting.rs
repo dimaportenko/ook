@@ -372,3 +372,178 @@ fn a_panic_in_the_count_leaves_the_book_readable() {
     right(&mut rt);
     assert_eq!(where_(&rt).0, page + 1, "the book turns");
 }
+
+// ---- The count's lifecycle (#361) ----
+
+/// Resizes the window to `width` × 600 and runs the relayout to rest, without the count's start
+/// (a wake a second on).
+fn resize_to(rt: &mut Rt, width: f32) {
+    let generation = rt.state.book().unwrap().layouts().1;
+    rt.set_viewport((width, 600.0), 2.0);
+    // Past the resize's pause, taking in what the worker owes as it comes.
+    for _ in 0..120 {
+        if testing::owed(rt) {
+            testing::await_update(rt);
+        }
+        rt.frame(1.0 / 60.0);
+        if rt.state.book().unwrap().layouts().1 != generation && !testing::owed(rt) {
+            break;
+        }
+    }
+    settle(rt);
+    assert_ne!(
+        rt.state.book().unwrap().layouts().1,
+        generation,
+        "{width} laid the book out again"
+    );
+}
+
+/// Rotating back (here: a resize back) shows the total at once: the key is looked up in the cache,
+/// so no counter starts, none wakes the app, and nothing is asked of a clock. A fifth key drops
+/// the least recently used one: back at the first, it's counted again, and the fourth is still
+/// kept.
+#[test]
+fn rotating_back_reuses_the_count() {
+    let mut rt = open(counting(1), MAC);
+    testing::count_book(&mut rt);
+    let first = testing::page_counts(&rt).expect("counted");
+
+    resize_to(&mut rt, 420.0);
+    assert_eq!(testing::page_counts(&rt), None, "a new key's count isn't in yet");
+    testing::count_book(&mut rt);
+    let second = testing::page_counts(&rt).expect("counted");
+    assert_ne!(first, second);
+
+    let wakes = testing::count_wakes(&rt);
+    resize_to(&mut rt, MAC.0);
+    assert_eq!(
+        testing::page_counts(&rt),
+        Some(first.clone()),
+        "the total comes back with the page"
+    );
+    assert!(
+        !testing::counting_now(&rt) && rt.wake_deadline().is_none(),
+        "a recount was asked for"
+    );
+    let (_, _, book_wide) = where_(&rt);
+    assert!(book_wide.is_some() && folio(&rt).contains(" of "), "{}", folio(&rt));
+    assert_still_for(&mut rt, 3.0, "after rotating back");
+    assert_eq!(testing::count_wakes(&rt), wakes, "no counter ran on the way back");
+
+    // Three more keys make five: the least recently used (the 420 pt one) goes, the first, used
+    // again just now, stays.
+    for width in [500.0, 600.0, 700.0] {
+        resize_to(&mut rt, width);
+        testing::count_book(&mut rt);
+    }
+    resize_to(&mut rt, MAC.0);
+    assert!(
+        testing::page_counts(&rt).is_some(),
+        "the first key was used last but three"
+    );
+    resize_to(&mut rt, 420.0);
+    assert_eq!(
+        testing::page_counts(&rt),
+        None,
+        "the fifth key dropped the least recently used"
+    );
+    assert!(!testing::counting_now(&rt));
+    testing::count_book(&mut rt);
+    assert_eq!(testing::page_counts(&rt), Some(second), "counted again, the same");
+}
+
+/// A live Mac resize changes the key every 150 ms or so: the window stepped every 0.5 s starts
+/// no count until a second after its last step, and then counts.
+#[test]
+fn a_count_waits_a_second_after_the_last_resize_step() {
+    let mut rt = open(counting(1), MAC);
+    // 60 Hz, the worker's updates taken in as they come.
+    let run = |rt: &mut Rt, seconds: f64, counting: bool| {
+        for _ in 0..(seconds * 60.0) as usize {
+            if testing::owed(rt) {
+                testing::await_update(rt);
+            }
+            rt.frame(1.0 / 60.0);
+            assert_eq!(testing::counting_now(rt), counting, "at {} s", rt.clock());
+        }
+    };
+    for step in 0..6 {
+        rt.set_viewport((700.0 + 10.0 * step as f32, 600.0), 2.0);
+        run(&mut rt, 0.5, false);
+    }
+    // A second after the last step, the quiet isn't over: it ran from when the page was drawn.
+    run(&mut rt, 0.5, false);
+    for _ in 0..240 {
+        if testing::counting_now(&rt) {
+            break;
+        }
+        if testing::owed(&rt) {
+            testing::await_update(&mut rt);
+        }
+        rt.frame(1.0 / 60.0);
+    }
+    assert!(testing::counting_now(&rt), "no count started once the window was still");
+    testing::land_count(&mut rt);
+    assert!(folio(&rt).contains(" of "), "{}", folio(&rt));
+}
+
+/// A memory warning stops a count under way after its chapter, keeps the totals it has, and the
+/// count starts again after the quiet second.
+#[test]
+fn a_memory_warning_restarts_the_count() {
+    let mut rt = open(testing::hold_count_between_chapters(counting(1)), MAC);
+    testing::start_count(&mut rt);
+    let wakes = testing::count_wakes(&rt);
+    // Asks for a frame (`update_if` runs no poll), whose poll arms the restart's quiet second.
+    assert!(rt.update_if(ook_ui::on_memory_warning), "no frame asked for");
+    assert!(!testing::counting_now(&rt), "the count outlived the warning");
+    testing::release_count_between_chapters(&mut rt);
+    assert_eq!(testing::join_dropped_counters(&mut rt), 1);
+    assert_eq!(testing::count_wakes(&rt), wakes, "the cancelled count woke the app");
+    rt.frame(0.0);
+    // The restart waits its quiet second.
+    let due = rt.wake_deadline().expect("the restart is a wake");
+    assert!((due - rt.clock() - 1.0).abs() < 0.1, "{due} from {}", rt.clock());
+    assert!(!testing::counting_now(&rt));
+    testing::count_book(&mut rt);
+    let counted = testing::page_counts(&rt).expect("counted again");
+    let shown = folio(&rt);
+    assert!(shown.contains(" of "), "{shown}");
+
+    // A counted book keeps its totals, and nothing restarts.
+    rt.update_if(ook_ui::on_memory_warning);
+    assert_eq!(testing::page_counts(&rt), Some(counted));
+    assert_eq!(folio(&rt), shown);
+    assert_still_for(&mut rt, 3.0, "after a warning on a counted book");
+}
+
+/// The debug cross-check: a chapter laid out for the window under a key the book has a count for
+/// must have the pages the count says, so a deliberately wrong count is caught the moment a
+/// chapter is laid out under it.
+#[test]
+#[should_panic(expected = "count cross-check")]
+fn a_wrong_count_is_caught_when_a_chapter_is_laid_out() {
+    let mut rt = open(counting(1), MAC);
+    let right_counts = {
+        let mut fresh = open(counting(1), MAC);
+        testing::count_book(&mut fresh);
+        testing::page_counts(&fresh).expect("counted")
+    };
+    let mut wrong = right_counts;
+    wrong[3] += 1;
+    testing::feed_count(&mut rt, wrong);
+    // Spine 3 isn't in the window yet: turn on until it's laid out.
+    for _ in 0..40 {
+        right(&mut rt);
+    }
+}
+
+/// The same check as the count lands: a chapter already laid out under the key that disagrees.
+#[test]
+#[should_panic(expected = "count cross-check")]
+fn a_mismatch_is_caught_for_the_chapters_already_held() {
+    let mut rt = open(counting(1), MAC);
+    let mut wrong = vec![1; 4];
+    wrong[1] = rt.state.book().unwrap().pages().len() as u32 + 1;
+    testing::land_fed_count(&mut rt, wrong);
+}

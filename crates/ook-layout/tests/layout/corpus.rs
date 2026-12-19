@@ -25,8 +25,8 @@ use std::time::{Duration, Instant};
 
 use ook_core::{FontFamily, Publication, Theme, Typography};
 use ook_layout::{
-    BookEngine, BookFonts, Chapter, ContentDocument, FontLoad, LayoutError, ParseError, RasterContext, ReaderEngine,
-    ResourceResolver, StylesheetCache, Viewport, decode_image_filling, raster,
+    BookEngine, BookFonts, Chapter, ContentDocument, FontLoad, LayoutError, LayoutKey, ParseError, RasterContext,
+    ReaderEngine, ResourceResolver, StylesheetCache, Viewport, count_pages, decode_image_filling, raster,
 };
 use support::{MAC_CELL, PHONE_CELL, invariants};
 
@@ -793,4 +793,92 @@ fn quiet_panics() -> Box<dyn Fn(&panic::PanicHookInfo<'_>) + Sync + Send + 'stat
 
 fn catch<T>(f: impl FnOnce() -> T) -> Result<T, String> {
     panic::catch_unwind(AssertUnwindSafe(f)).map_err(|_| LAST_PANIC.take().replace('\n', " "))
+}
+
+/// Every corpus book is counted as the book counter counts it (#361, ADR-0008) at the two
+/// viewports, without a panic: each book's time and pages are printed, with the slowest book and
+/// the slowest chapter named at the end, to read against #359 §1 (the corpus's 69 books took
+/// 21.4 s on an M1 Pro under load; flag a book over twice its reading there).
+#[test]
+#[ignore = "corpus sweep: run with `just corpus`"]
+fn corpus_count_every_book() {
+    let books = corpus_books();
+    let quiet = quiet_panics();
+    let (mut total, mut pages_total) = (Duration::ZERO, 0u64);
+    let mut slowest_book = (Duration::ZERO, String::new());
+    let mut slowest_chapter = (Duration::ZERO, String::new());
+    let mut panics = Vec::new();
+    for book in &books {
+        let name = book.file_stem().unwrap().to_string_lossy().into_owned();
+        let Ok(publication) = Publication::open(book) else {
+            eprintln!("{name:<62} doesn't open");
+            continue;
+        };
+        let publication = StylesheetCache::new(publication);
+        for viewport in VIEWPORTS {
+            let key = LayoutKey {
+                typography: Typography::default(),
+                viewport,
+                scale: 2.0,
+                font_set: 0,
+            };
+            // Each chapter's time: from the question before it to the question before the next.
+            let mut chapter_times: Vec<Duration> = Vec::new();
+            let mut last = Instant::now();
+            let start = last;
+            let counted = catch(|| {
+                let mut engine = ReaderEngine::new();
+                engine.register_book_fonts(&BookFonts::of(&publication), &publication);
+                last = Instant::now();
+                let counts = count_pages(&mut engine, &publication, &key, |_| {
+                    chapter_times.push(last.elapsed());
+                    last = Instant::now();
+                    true
+                });
+                chapter_times.push(last.elapsed());
+                // The first entry is the time before the first chapter (nothing).
+                counts
+            });
+            let took = start.elapsed();
+            match counted {
+                Ok(Some(counts)) => {
+                    let pages: u32 = counts.iter().sum();
+                    total += took;
+                    pages_total += u64::from(pages);
+                    eprintln!(
+                        "{name:<62} {}×{}: {pages:>5} pages in {:>7.1} ms",
+                        viewport.width,
+                        viewport.height,
+                        took.as_secs_f64() * 1e3
+                    );
+                    if took > slowest_book.0 {
+                        slowest_book = (took, format!("{name} at {}×{}", viewport.width, viewport.height));
+                    }
+                    // Entry i + 1 is chapter i's time.
+                    if let Some((i, &t)) = chapter_times[1..].iter().enumerate().max_by_key(|(_, t)| **t)
+                        && t > slowest_chapter.0
+                    {
+                        let href = publication.spine().get(i).cloned().unwrap_or_default();
+                        slowest_chapter = (t, format!("{name} {href} at {}×{}", viewport.width, viewport.height));
+                    }
+                }
+                Ok(None) => unreachable!("nothing cancels the count"),
+                Err(panic) => {
+                    eprintln!("{name:<62} {}×{}: PANICKED: {panic}", viewport.width, viewport.height);
+                    panics.push(name.clone());
+                }
+            }
+        }
+    }
+    panic::set_hook(quiet);
+    eprintln!(
+        "counted {} books at two viewports: {pages_total} pages in {:.1} s; slowest book {} ({:.2} s); slowest chapter {} ({:.0} ms)",
+        books.len(),
+        total.as_secs_f64(),
+        slowest_book.1,
+        slowest_book.0.as_secs_f64(),
+        slowest_chapter.1,
+        slowest_chapter.0.as_secs_f64() * 1e3
+    );
+    assert!(panics.is_empty(), "counting panicked on: {panics:?}");
 }
