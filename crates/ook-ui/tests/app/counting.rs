@@ -196,6 +196,91 @@ fn a_resize_drops_the_total_until_recounted() {
     );
 }
 
+/// A key change while a count is under way (the counter held between its chapters): the old
+/// counter is dropped at once and stops at its next chapter, sending nothing and waking no one; no
+/// total is drawn over the new layout; and the book is counted again under the new key, its
+/// counts the ones a count at that size gives.
+#[test]
+fn a_key_change_mid_count_drops_the_old_count() {
+    let mut rt = open(testing::hold_count_between_chapters(counting(1)), MAC);
+    testing::start_count(&mut rt);
+    let wakes = testing::count_wakes(&rt);
+
+    rt.set_viewport((420.0, 600.0), 2.0);
+    for frame in 0..200 {
+        if testing::owed(&rt) {
+            testing::await_update(&mut rt);
+        }
+        rt.frame(1.0 / 60.0);
+        assert!(!folio(&rt).contains(" of "), "frame {frame}: a total: {}", folio(&rt));
+        if !testing::owed(&rt) && frame > 20 {
+            break;
+        }
+    }
+    settle(&mut rt);
+    assert!(!testing::counting_now(&rt), "the old count outlived its key");
+    testing::release_count_between_chapters(&mut rt);
+    assert_eq!(testing::join_dropped_counters(&mut rt), 1, "the old counter's thread");
+    assert_eq!(testing::count_wakes(&rt), wakes, "the dropped count woke the app");
+    rt.frame(0.0);
+    assert!(!folio(&rt).contains(" of "), "{}", folio(&rt));
+
+    testing::count_book(&mut rt);
+    let counts = testing::page_counts(&rt).expect("counted under the new key");
+    let mut fresh = open(counting(1), (420.0, 600.0));
+    testing::count_book(&mut fresh);
+    assert_eq!(Some(counts), testing::page_counts(&fresh), "a count at that size");
+    let (_, _, Some((number, total))) = where_(&rt) else {
+        unreachable!()
+    };
+    assert!(
+        folio(&rt).starts_with(&format!("{number} of {total} · ")),
+        "{}",
+        folio(&rt)
+    );
+}
+
+/// Once the book is counted, a turn through all of it numbers each page one more than the last,
+/// across every chapter boundary, from `1 of N` to `N of N`; each chapter's count is the pages the
+/// strip turns through in it; and the page's label and the announcement say the same number.
+#[test]
+fn book_wide_numbers_run_on_across_chapters() {
+    let mut rt = open(counting(0), MAC);
+    testing::count_book(&mut rt);
+    let counts = testing::page_counts(&rt).expect("counted");
+    let total: u32 = counts.iter().sum();
+    let total = total as usize;
+    let mut seen = std::collections::BTreeSet::new();
+    for number in 1..=total {
+        let book = rt.state.book().unwrap();
+        let spot = book.spot().unwrap();
+        assert_eq!(
+            book.pages().len(),
+            counts[spot.spine_index] as usize,
+            "spine {}",
+            spot.spine_index
+        );
+        seen.insert(spot.spine_index);
+        assert_eq!(where_(&rt).2, Some((number, total)), "at {spot:?}");
+        assert_eq!(page_label(&rt), format!("Page {number} of {total}"));
+        assert!(
+            folio(&rt).starts_with(&format!("{number} of {total}")),
+            "{}",
+            folio(&rt)
+        );
+        if number > 1 {
+            let said = announced(&rt).expect("the turn is announced");
+            assert!(said.ends_with(&format!("age {number} of {total}")), "{said}");
+        }
+        if number < total {
+            right(&mut rt);
+        }
+    }
+    assert_eq!(seen.len(), counts.len(), "every chapter turned through");
+    right(&mut rt);
+    assert_eq!(where_(&rt).2, Some((total, total)), "no page past the last");
+}
+
 /// The theme isn't in the layout key (#203): a theme change keeps the count, and starts none.
 #[test]
 fn a_theme_change_keeps_the_count() {

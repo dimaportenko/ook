@@ -17,6 +17,7 @@ use ook_layout::{BookFonts, LayoutKey, ReaderEngine, StylesheetCache, count_page
 use rune::Waker;
 
 use crate::Source;
+use crate::gate::Gate;
 
 /// A count under way for one layout (the book's `generation`), or finished and not yet taken.
 pub(crate) struct Counter {
@@ -27,6 +28,10 @@ pub(crate) struct Counter {
     /// What a test waited for, left for the next poll to take in, as the counter's wake would.
     #[cfg(feature = "testing")]
     waited: Option<Counted>,
+    /// The thread, for a test to join once the book has dropped this counter
+    /// (`testing::join_dropped_counters`).
+    #[cfg(feature = "testing")]
+    pub(crate) thread: Option<std::thread::JoinHandle<()>>,
 }
 
 /// What a counter has for the book.
@@ -40,14 +45,21 @@ pub(crate) enum Counted {
 
 impl Counter {
     /// Starts counting `source` under `key` for layout `generation` on a new thread, which calls
-    /// `wake` once, when the count is in.
-    pub(crate) fn start(source: Source, key: LayoutKey, generation: u64, wake: Waker) -> Counter {
+    /// `wake` once, when the count is in. `between` is the tests' hold between its chapters (never
+    /// set in the apps): closed, the count waits before each chapter after the first.
+    pub(crate) fn start(
+        source: Source,
+        key: LayoutKey,
+        generation: u64,
+        wake: Waker,
+        between: Option<Gate>,
+    ) -> Counter {
         let cancel = Arc::new(AtomicBool::new(false));
         let (tx, result) = channel();
         let flag = cancel.clone();
         let spawned = std::thread::Builder::new().name("ook-count".into()).spawn(move || {
             utility_qos();
-            let Some(counts) = run(&source, &key, &flag) else {
+            let Some(counts) = run(&source, &key, &flag, between.as_ref()) else {
                 return;
             };
             // The book has moved on: nobody is waiting, so no wake.
@@ -57,15 +69,17 @@ impl Counter {
             let _ = tx.send(counts);
             wake();
         });
-        if let Err(e) = spawned {
-            log::warn!("the page count didn't start: {e}");
-        }
+        let thread = spawned.map_err(|e| log::warn!("the page count didn't start: {e}")).ok();
+        #[cfg(not(feature = "testing"))]
+        drop(thread);
         Counter {
             generation,
             cancel,
             result,
             #[cfg(feature = "testing")]
             waited: None,
+            #[cfg(feature = "testing")]
+            thread,
         }
     }
 
@@ -107,9 +121,12 @@ impl Drop for Counter {
 /// The count, `Some(None)` when it failed, or `None` when it was cancelled. A panic in the count
 /// (author CSS reaches a lot of layout code) is caught, as the worker's is (#129), and logged
 /// once: a count failure never fails the book.
-fn run(source: &Source, key: &LayoutKey, cancel: &AtomicBool) -> Option<Option<Vec<u32>>> {
+///
+/// The panic is printed twice, as the layout worker's is: once by the default panic hook (with
+/// the location), once here as the count's one line.
+fn run(source: &Source, key: &LayoutKey, cancel: &AtomicBool, between: Option<&Gate>) -> Option<Option<Vec<u32>>> {
     // Unwinding is what makes this catch work: no profile may set `panic = "abort"`.
-    let counted = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| count(source, key, cancel)));
+    let counted = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| count(source, key, cancel, between)));
     match counted {
         Ok(Ok(counts)) => counts.map(Some),
         Ok(Err(e)) => {
@@ -127,13 +144,27 @@ fn run(source: &Source, key: &LayoutKey, cancel: &AtomicBool) -> Option<Option<V
 }
 
 /// Opens the book, registers its fonts and counts it, `None` once cancelled.
-fn count(source: &Source, key: &LayoutKey, cancel: &AtomicBool) -> Result<Option<Vec<u32>>, String> {
+fn count(
+    source: &Source,
+    key: &LayoutKey,
+    cancel: &AtomicBool,
+    between: Option<&Gate>,
+) -> Result<Option<Vec<u32>>, String> {
     #[cfg(feature = "testing")]
     crate::testing::fault::count_panics(source);
     let book = StylesheetCache::new(crate::book::publication(source)?);
+    // Cancelled while opening: skip the fonts (up to ~25 ms) too.
+    if cancel.load(Ordering::Relaxed) {
+        return Ok(None);
+    }
     let mut engine = ReaderEngine::new();
     engine.register_book_fonts(&BookFonts::of(&book), &book);
-    Ok(count_pages(&mut engine, &book, key, |_| {
+    Ok(count_pages(&mut engine, &book, key, |spine_index| {
+        if spine_index > 0
+            && let Some(gate) = between
+        {
+            gate.wait_open();
+        }
         !cancel.load(Ordering::Relaxed)
     }))
 }

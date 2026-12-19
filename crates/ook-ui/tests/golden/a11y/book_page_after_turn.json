@@ -316,7 +316,7 @@
             }
           ],
           "key": "page-1",
-          "name": "Page 2 of 37 in this chapter",
+          "name": "Page 45 of 448",
           "role": "document",
           "states": [
             "read-only"
@@ -347,7 +347,7 @@
         1.0,
         1.0
       ],
-      "name": "Page 2 of 37 in this chapter",
+      "name": "Page 45 of 448",
       "role": "status",
       "states": [
         "live-polite"

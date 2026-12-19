@@ -320,6 +320,8 @@ pub struct Book {
     wake: Option<Waker>,
     /// The tests' hold on the counter (#360, never set in the apps): while closed no count starts.
     count_hold: Option<Gate>,
+    /// The tests' hold between the counter's chapters (never set in the apps).
+    count_between: Option<Gate>,
     /// The book's page count under layout `generation`, once it's in: each spine item's pages.
     /// Only the current layout's is ever used; a new one drops it (#360: ticket 1 keeps four).
     counted: Option<(u64, Vec<u32>)>,
@@ -336,6 +338,9 @@ pub struct Book {
     /// The counter's wakes, counted (`testing::land_count` waits on one).
     #[cfg(feature = "testing")]
     count_wakes: crate::testing::WakeProbe,
+    /// The threads of counters a new key dropped, for a test to join.
+    #[cfg(feature = "testing")]
+    dropped_counters: Vec<std::thread::JoinHandle<()>>,
 }
 
 /// How long the page on screen has to be drawn under a layout key, with no further change of key,
@@ -524,6 +529,7 @@ impl Book {
             opening: hold,
             rasters,
             count: count_hold,
+            count_between,
         } = holds;
         #[cfg(feature = "testing")]
         let first_open = Arc::new(std::sync::Mutex::new(FirstOpen {
@@ -563,6 +569,7 @@ impl Book {
         #[cfg(feature = "testing")]
         let counter_wake = book.count_wakes.wrap(counter_wake);
         (book.source, book.wake, book.count_hold) = (Some(source), Some(counter_wake), count_hold);
+        book.count_between = count_between;
         #[cfg(feature = "testing")]
         {
             book.first_open = first_open;
@@ -619,6 +626,7 @@ impl Book {
             source: None,
             wake: None,
             count_hold: None,
+            count_between: None,
             counted: None,
             counter: None,
             count_due: None,
@@ -627,6 +635,8 @@ impl Book {
             waited: VecDeque::new(),
             #[cfg(feature = "testing")]
             count_wakes: crate::testing::WakeProbe::default(),
+            #[cfg(feature = "testing")]
+            dropped_counters: Vec::new(),
         }
     }
 
@@ -724,7 +734,14 @@ impl Book {
             scale,
             font_set: 0,
         };
-        self.counter = Some(Counter::start(source.clone(), key, self.generation, wake.clone()));
+        let between = self.count_between.clone();
+        self.counter = Some(Counter::start(
+            source.clone(),
+            key,
+            self.generation,
+            wake.clone(),
+            between,
+        ));
     }
 
     /// Takes in the counter's count, if it's come. True when the folio changes: a count landed
@@ -740,6 +757,9 @@ impl Book {
             return false;
         };
         match taken {
+            // A count under a key the book has left (a new key drops the counter, so this is the
+            // second line of defence): dropped, and the current key is counted in its turn.
+            Counted::Done(_) if counter.generation != self.generation => false,
             Counted::Done(counts) => {
                 self.counted = Some((counter.generation, counts));
                 true
@@ -752,12 +772,16 @@ impl Book {
         }
     }
 
-    /// Where the page on screen is in the whole book, once it's counted under the latest layout
-    /// (#360): a new layout drops the count at once (`lay_out`), so it's never a total from another
-    /// size or setting.
+    /// Where the page on screen is in the whole book, once it's counted under the layout the page
+    /// on screen's chapter is laid out under (#360): a new layout drops the count at once
+    /// (`lay_out`), and a chapter still held from another layout gets no number, so it's never a
+    /// total from another size or setting.
     pub fn book_page(&self) -> Option<BookPage> {
         let spot = self.spot()?;
-        let (_, counts) = self.counted.as_ref()?;
+        let (generation, counts) = self.counted.as_ref()?;
+        if self.chapters.get(&spot.spine_index)?.generation != *generation {
+            return None;
+        }
         BookPage::of(counts, spot.spine_index, spot.page)
     }
 
@@ -774,6 +798,24 @@ impl Book {
     #[cfg(feature = "testing")]
     pub(crate) fn counting(&self) -> bool {
         self.counter.is_some()
+    }
+
+    /// The counter's wakes so far.
+    #[cfg(feature = "testing")]
+    pub(crate) fn count_wakes(&self) -> u64 {
+        self.count_wakes.count()
+    }
+
+    /// Joins the threads of the counters a new key dropped: each has ended, having sent and woken
+    /// whatever it was going to.
+    #[cfg(feature = "testing")]
+    pub(crate) fn join_dropped_counters(&mut self) -> usize {
+        let threads = std::mem::take(&mut self.dropped_counters);
+        let joined = threads.len();
+        for thread in threads {
+            thread.join().expect("a dropped counter's thread ended without a panic");
+        }
+        joined
     }
 
     /// Waits up to `timeout` for the count under way and for the counter's wake, and leaves the
@@ -1449,6 +1491,10 @@ impl Book {
         self.generation += 1;
         // A new key (#360): the total from the old one goes at once, so it's never drawn over a
         // page of another size or setting, and a count under way stops after its chapter.
+        #[cfg(feature = "testing")]
+        if let Some(counter) = &mut self.counter {
+            self.dropped_counters.extend(counter.thread.take());
+        }
         (self.counted, self.counter) = (None, None);
         self.rasters.retain(|_, r| r.drawn);
         let _ = self.jobs.send(Job::Layout {
@@ -1735,6 +1781,8 @@ pub struct Holds {
     pub rasters: Option<Gate>,
     /// On counting the book's pages (#360): while closed, no count starts.
     pub count: Option<Gate>,
+    /// Between the counter's chapters (#360): while closed, a count waits before its second.
+    pub count_between: Option<Gate>,
 }
 
 /// What the worker is started with.

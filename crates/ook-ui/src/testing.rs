@@ -277,6 +277,39 @@ pub fn count_book(rt: &mut Runtime<State>) {
     land_count(rt);
 }
 
+/// `services` with the counter held between its chapters (#360): a count started waits before its
+/// second chapter until [`release_count_between_chapters`], so a test can change the key while it's
+/// under way, without racing it.
+pub fn hold_count_between_chapters(services: Services) -> Services {
+    Services {
+        count_between: Some(Gate::closed()),
+        ..services
+    }
+}
+
+/// Lets the counter go on between its chapters (see [`hold_count_between_chapters`]).
+pub fn release_count_between_chapters(rt: &mut Runtime<State>) {
+    if let Some(gate) = &rt.state.services.count_between {
+        gate.open();
+    }
+}
+
+/// The counter's wakes so far (each one a count it sent).
+pub fn count_wakes(rt: &Runtime<State>) -> u64 {
+    rt.state.book().map_or(0, Book::count_wakes)
+}
+
+/// Whether the open book's counter is under way.
+pub fn counting_now(rt: &Runtime<State>) -> bool {
+    rt.state.book().is_some_and(Book::counting)
+}
+
+/// Joins the threads of the counters a new key dropped (each ends once it's let go between its
+/// chapters), and returns how many there were.
+pub fn join_dropped_counters(rt: &mut Runtime<State>) -> usize {
+    rt.state.book.as_mut().map_or(0, Book::join_dropped_counters)
+}
+
 /// The open book's page count under its latest layout, once it's in (#360).
 pub fn page_counts(rt: &Runtime<State>) -> Option<Vec<u32>> {
     rt.state.book().and_then(Book::page_counts).map(<[u32]>::to_vec)

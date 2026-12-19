@@ -115,6 +115,11 @@ pub struct Services {
     /// `testing::counting` lets a test count, as the apps do. Always `None` in the apps.
     #[doc(hidden)]
     pub count_hold: Option<Gate>,
+    /// Tests only (`testing::hold_count_between_chapters`): holds the counter between its
+    /// chapters, so a test can change the key while a count is under way. Always `None` in the
+    /// apps.
+    #[doc(hidden)]
+    pub count_between: Option<Gate>,
     /// Tests only (`testing::hold_imports`): holds the library worker back from staging the
     /// picked files. Always `None` in the apps.
     #[doc(hidden)]
@@ -169,6 +174,7 @@ impl Services {
             count_hold: Some(Gate::closed()),
             #[cfg(not(feature = "testing"))]
             count_hold: None,
+            count_between: None,
             import_gate: None,
             cover_gate: None,
             cover_budget: None,
@@ -209,6 +215,7 @@ impl std::fmt::Debug for Services {
             .field("opening_hold", &self.opening_hold)
             .field("raster_hold", &self.raster_hold)
             .field("count_hold", &self.count_hold)
+            .field("count_between", &self.count_between)
             .field("import_gate", &self.import_gate)
             .field("cover_gate", &self.cover_gate)
             .field("cover_budget", &self.cover_budget)
@@ -578,6 +585,7 @@ fn holds(services: &Services) -> book::Holds {
         opening: services.opening_hold.clone(),
         rasters: services.raster_hold.clone(),
         count: services.count_hold.clone(),
+        count_between: services.count_between.clone(),
     }
 }
 

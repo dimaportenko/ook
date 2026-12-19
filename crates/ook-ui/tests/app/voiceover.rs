@@ -640,12 +640,30 @@ fn not_animating_after_assistive_landing() {
     }
 }
 
-/// The accessibility shape of the book view after VoiceOver's Next page (#220): the new page is
+/// The accessibility shape of the book view as it opens: the chrome first (#198), a toolbar with
+/// the labelled close and ToC buttons and the chapter label, then the page (#23): the current page
+/// is a document "Page n of m" holding a heading with its level and paragraphs; its raster and
+/// the other mounted pages are hidden. Then after VoiceOver's Next page (#220): the new page is
 /// the document, with its focus, both turn buttons either side of it, and the announcement in the
-/// live region.
+/// live region. Counted (#360): "n of m" is the whole book's, in the label and the announcement.
+/// The one test that counts pg1661.
 #[test]
-fn a11y_book_page_after_turn() {
-    let mut rt = league();
+fn a11y_book_page_and_after_turn() {
+    let mut rt = testing::headless(
+        testing::counting(Services {
+            spine: Some(3),
+            ..testing::services()
+        }),
+        MAC,
+        2.0,
+    );
+    settle(&mut rt);
+    testing::count_book(&mut rt);
+    assert!(testing::page_counts(&rt).is_some(), "counted");
+    ook_testkit::assert_json_golden(
+        "crates/ook-ui/tests/golden/a11y/book_page.json",
+        &rt.accessibility_json(),
+    );
     assert!(act(&mut rt, "page-0", "Next page"));
     settle(&mut rt);
     ook_testkit::assert_json_golden(
