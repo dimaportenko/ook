@@ -209,9 +209,12 @@ pub(crate) struct Scene {
     /// sequence: rule 4 (a) for every tap (#217), the link row's (#181) and rule 5's swipe veto
     /// (#137).
     pub selection: bool,
-    /// Whether a surface over the page (the ToC, the reading settings panel) is open: it holds
-    /// the keyboard, and it drops a held turn (#217).
+    /// Whether a surface over the page (the ToC, the reading settings panel, the scrubber) is open:
+    /// it holds the keyboard, and it drops a held turn (#217).
     pub surface_holds_keys: bool,
+    /// The folio's button, `[x, y, width, height]` in window points (#362): it's over the page's
+    /// bottom gutter, but a press on it is off the page, on another element, as the chrome's.
+    pub folio: [f32; 4],
     /// The frame's clock as the input arrives, in seconds: when a press went down or came up,
     /// for Rune's double-press count (Rune gives a press no event time; its count reads its own
     /// clock as the press is dispatched, within the frame).
@@ -488,8 +491,12 @@ impl Arbiter {
         }
         match input {
             Input::Down { at, pointer, .. } => {
-                let [left, top, width, height] = scene.page;
-                let on_page = at[0] >= left && at[0] <= left + width && at[1] >= top && at[1] <= top + height;
+                let inside = |[left, top, width, height]: [f32; 4]| {
+                    width > 0.0 && at[0] >= left && at[0] <= left + width && at[1] >= top && at[1] <= top + height
+                };
+                // The folio's button is over the page's bottom gutter (#362), but it's another
+                // element: a click on it never fires a held turn, which its scrubber then drops.
+                let on_page = inside(scene.page) && !inside(scene.folio);
                 let mut paired = false;
                 let run_link = self.last.and_then(|last| last.link);
                 if !on_page {
@@ -761,16 +768,28 @@ impl Arbiter {
         // A surface that holds the keyboard (the ToC) takes the wheel too, unless a swipe is
         // already under way: that one's release must still come.
         if scene.surface_holds_keys && !swiping {
+            // A plain wheel's roll a surface took (the scrubber's scrim hides on it, #362): the
+            // roll is spent, so what's left of it once the surface has gone turns nothing until
+            // the wheel's been quiet, as after a turn.
+            if phase == Phase::Moved && !momentum {
+                self.wheel = Wheel {
+                    sum: 0.0,
+                    last: Some(t),
+                    spent: true,
+                };
+            }
             return Verdict::Declined;
         }
         // The coast after the fingers lifted is nothing, whatever it carries. Whether it's ours
-        // (a horizontal swipe's) says whether Rune keeps it from scrolling.
-        if momentum && let Some(pad) = &self.trackpad {
-            return if pad.axis == Some(Axis::Vertical) {
-                Verdict::Declined
-            } else {
-                Verdict::Nothing
+        // (a horizontal swipe's) says whether Rune keeps it from scrolling. So is the coast of a
+        // swipe the page never heard (a surface took it, then went as it ended: the scrubber's
+        // scrim, #362): never a plain wheel's roll.
+        if momentum {
+            let vertical = match &self.trackpad {
+                Some(pad) => pad.axis == Some(Axis::Vertical),
+                None => dx.abs() <= dy.abs(),
             };
+            return if vertical { Verdict::Declined } else { Verdict::Nothing };
         }
         if phase == Phase::Began {
             let unfinished = self
@@ -961,6 +980,39 @@ mod tests {
             momentum,
             t,
         }
+    }
+
+    /// A plain wheel's roll that a surface took (the scrubber's scrim hides on it, #362) is spent:
+    /// what's left of it once the surface has gone turns nothing until 160 ms of quiet, and then
+    /// the wheel turns again.
+    #[test]
+    fn a_roll_a_surface_took_is_spent() {
+        let m = |dx: f32, t: f64| wheel(dx, 0.0, Phase::Moved, false, t);
+        let shown = Scene {
+            surface_holds_keys: true,
+            ..scene()
+        };
+        let mut arbiter = Arbiter::default();
+        assert_eq!(arbiter.step(m(-30.0, 0.0), &shown), Verdict::Declined);
+        let got: Vec<Verdict> = [m(-30.0, 0.05), m(-30.0, 0.1), m(-60.0, 0.2), m(-50.0, 0.4)]
+            .into_iter()
+            .map(|input| arbiter.step(input, &scene()))
+            .collect();
+        assert_eq!(
+            got,
+            [Verdict::Nothing, Verdict::Nothing, Verdict::Nothing, Verdict::Turn(1)]
+        );
+    }
+
+    /// The coast of a trackpad swipe the page never heard (a surface took it and went as it ended:
+    /// the scrubber's scrim, #362) is nothing, never a plain wheel's roll.
+    #[test]
+    fn a_coast_with_no_swipe_heard_is_nothing() {
+        let coast = |t: f64| wheel(-60.0, 0.0, Phase::Moved, true, t);
+        let got = verdicts(&[coast(0.0), coast(0.01), coast(0.02)], &scene());
+        assert_eq!(got, [Verdict::Nothing; 3]);
+        let up = verdicts(&[wheel(0.0, -60.0, Phase::Moved, true, 0.0)], &scene());
+        assert_eq!(up, [Verdict::Declined], "a vertical coast goes on");
     }
 
     /// An unphased wheel: 40 pt of sideways travel in several deltas is one turn (left is
@@ -1716,6 +1768,33 @@ mod tests {
         let fire = Verdict::Fire { turn: 1, land: false };
         let got = tap_at(&mut arbiter, Pointer::Mouse, 790.0, 0.2, &scene());
         assert_eq!(got, [fire, Verdict::Nothing, Verdict::WakeAt(0.7)]);
+    }
+
+    /// The folio's button (#362) is over the page's bottom gutter but is another element: a click
+    /// on it fires no held turn (the scrubber it shows drops it) and ends Rune's run, as a press on
+    /// the chrome does; a click beside it, still in the gutter, is on the page and fires it.
+    #[test]
+    fn press_on_the_folio_is_off_the_page() {
+        let folio = Scene {
+            folio: [340.0, 576.0, 120.0, 24.0],
+            ..scene()
+        };
+        let (_, mut arbiter) = first_tap(Pointer::Mouse, 790.0, 0.1);
+        assert_eq!(
+            at(&mut arbiter, down(Pointer::Mouse, 400.0, 590.0), 0.2, &folio),
+            [Verdict::Nothing]
+        );
+        assert!(arbiter.holding());
+        let shown = Scene {
+            surface_holds_keys: true,
+            ..folio
+        };
+        assert_eq!(arbiter.step(Input::Tick { t: 0.25 }, &shown), Verdict::Nothing);
+        assert!(!arbiter.holding(), "the scrubber's showing drops it");
+        // Beside the folio, in the same gutter: the page's.
+        let (_, mut arbiter) = first_tap(Pointer::Mouse, 790.0, 0.1);
+        let got = at(&mut arbiter, down(Pointer::Mouse, 300.0, 590.0), 0.2, &folio);
+        assert_eq!(got[0], Verdict::Fire { turn: 1, land: false });
     }
 
     /// A surface opening over the page (the ToC, the panel) drops a held turn: the next input or

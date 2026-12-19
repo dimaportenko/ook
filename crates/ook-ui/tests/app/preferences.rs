@@ -157,7 +157,7 @@ fn edge_ratio(shot: &(usize, Vec<u8>), rt: &Rt, key: &str, outside: f32) -> f32 
     contrast(edge, beside)
 }
 
-/// The book's glass (the chrome's group, the ToC, Aa, its Theme listbox) and the chat's (its
+/// The book's glass (the chrome's group, the ToC, the scrubber, Aa, its Theme listbox) and the chat's (its
 /// composer and Close, its model listbox) go opaque in place under Reduce Transparency and under
 /// Increase Contrast, in Day. Then, under Increase Contrast in each theme, the folio (13 pt quiet
 /// text) reads in ink, past the 7:1 Apple asks small text to aim for (Sepia's ink is 8:1), and the
@@ -191,6 +191,15 @@ fn the_book_s_and_chat_s_glass_goes_opaque_in_place() {
         "the current entry's edge is {ratio:.2}:1 on the ToC's glass"
     );
     prefer(&mut rt, Opaque::IncreaseContrast, false);
+    key(&mut rt, Key::Escape);
+
+    press(&mut rt, "folio");
+    let scrubber = Surface {
+        what: "the scrubber",
+        glass: "scrubber",
+        keys: &["scrubber", "scrubber-track", "scrubber-thumb"],
+    };
+    assert_goes_opaque_in_place(&mut rt, &scrubber, "book");
     key(&mut rt, Key::Escape);
 
     press(&mut rt, "chrome-settings");
@@ -486,7 +495,8 @@ fn assert_closes_at_once(rt: &mut Rt, surface: &str) {
     run_out(rt);
 }
 
-/// Reduce Motion in the book (#327; Apple: no animating into and out of blurs): the ToC, Aa, its
+/// Reduce Motion in the book (#327; Apple: no animating into and out of blurs): the ToC, the
+/// scrubber (#362), Aa, its
 /// Theme listbox, the chat panel with its scrim and its model listbox each show at rest on the
 /// first frame after the press that opens them, and the listboxes and the ToC go on the first
 /// frame after Escape. (The listboxes fade over a quarter of a second otherwise, and Rune's Reduce
@@ -498,6 +508,8 @@ fn reduce_motion_draws_the_book_s_surfaces_at_rest_at_once() {
     settle(&mut rt);
     assert_opens_at_rest(&mut rt, "chrome-toc", &["toc-glass"]);
     assert_closes_at_once(&mut rt, "toc-glass");
+    assert_opens_at_rest(&mut rt, "folio", &["scrubber"]);
+    assert_closes_at_once(&mut rt, "scrubber");
     assert_opens_at_rest(&mut rt, "chrome-settings", &["reading-settings-glass"]);
     assert_opens_at_rest(&mut rt, "theme-trigger", &["theme-content"]);
     assert_closes_at_once(&mut rt, "theme-content");

@@ -55,6 +55,7 @@ mod library;
 mod panel;
 mod pills;
 mod prompt_template;
+mod scrubber;
 mod selection_menu;
 mod settings_screen;
 mod slide;
@@ -340,6 +341,11 @@ pub struct State {
     gesture: Arbiter,
     /// The page's rect in window points (the safe area's), as last laid out.
     page_rect: [f32; 4],
+    /// The folio's button in window points, as last laid out (#362): a press there is off the page
+    /// to the gesture arbiter.
+    folio_rect: [f32; 4],
+    /// The floating scrubber (#362): shown from the folio.
+    scrubber: scrubber::Scrubber,
     /// Whether text on the page is selected, as the page last heard (#181): a mouse press clears
     /// Rune's selection before the page hears the press (see `step`).
     selection_heard: bool,
@@ -405,6 +411,8 @@ impl State {
             window_theme: None,
             gesture: Arbiter::default(),
             page_rect: [0.0; 4],
+            folio_rect: [0.0; 4],
+            scrubber: scrubber::Scrubber::default(),
             selection_heard: false,
             held_wake: false,
             turned: None,
@@ -504,6 +512,8 @@ pub(crate) fn choose_typography(s: &mut State, typography: Typography, tx: &mut 
     library::save_settings(s);
     #[cfg(feature = "testing")]
     let saved = std::time::Instant::now();
+    // The pages under it re-paginate: the scrubber goes, and a drag on it with no jump (#362).
+    scrubber::hide(s);
     if let Some(book) = &mut s.book {
         book.set_typography(typography);
         #[cfg(feature = "testing")]
@@ -569,6 +579,7 @@ fn open(s: &mut State, opening: Result<Opening, String>, tx: &mut Tx) {
         Err(message) => Book::failed(message, s.settings.theme),
     });
     s.toc_open = false;
+    scrubber::hide(s);
     panel::close(s, tx);
     chat::end(s, tx);
     // The old book's page took its selection with it.
@@ -595,7 +606,8 @@ type Scene = (&'static str, fn(&mut State));
 /// The scenes `--snap --scene <name>` renders (#21: every screen registers one). The book
 /// scene is the app as it opens, its chrome always shown (#198), and book-toc is it with the ToC
 /// open; book-panel with the reading settings panel open (#203), and book-sepia and book-night
-/// (and book-toc-… and book-panel-…) under those themes (in memory: nothing is saved). The library
+/// (and book-toc-… and book-panel-…) under those themes (in memory: nothing is saved);
+/// book-scrubber (-sepia, -night) with the scrubber shown (#362). The library
 /// scenes show the library in
 /// `--data-dir` (a loose book given too isn't opened): library as it is, library-empty with its
 /// list emptied (on screen only).
@@ -620,6 +632,16 @@ const SCENES: &[Scene] = &[
     }),
     ("book-panel-night", |s| {
         s.panel_open = true;
+        adopt_settings(s, theme_only(Theme::Night));
+    }),
+    // The scrubber shown over the page (#362), in each theme.
+    ("book-scrubber", |s| s.scrubber.shown = true),
+    ("book-scrubber-sepia", |s| {
+        s.scrubber.shown = true;
+        adopt_settings(s, theme_only(Theme::Sepia));
+    }),
+    ("book-scrubber-night", |s| {
+        s.scrubber.shown = true;
         adopt_settings(s, theme_only(Theme::Night));
     }),
     ("library", library::show),
@@ -778,6 +800,9 @@ fn poll(s: &mut State, clock: f64, tx: &mut rune::Tx) -> bool {
             CountWatch::Cancel => tx.cancel_wake(COUNT_DUE),
         }
     }
+    // Surfaces are exclusive (#318 §7): the ToC, Aa or Ask AI opening hides the scrubber (#362).
+    // Before the held turn's tick, which a surface open drops either way.
+    let changed = (surface_open(s) && scrubber::hide(s)) || changed;
     // Before the strip follows: a held turn that fires here slides in this frame.
     let changed = follow_held(s, tx) || changed;
     let changed = follow_strip(s, tx) || changed;
@@ -828,7 +853,7 @@ fn follow_strip(s: &mut State, tx: &mut Tx) -> bool {
 
 /// How far the top of the folio sits above the page's bottom edge (the safe area's), inside the
 /// page gutter.
-const LABEL_RISE: f32 = 20.0;
+pub(crate) const LABEL_RISE: f32 = 20.0;
 
 /// Narrower than this the page's folio takes its short form (#359 §2: `124 of 380 · 3 left`).
 const FOLIO_NARROW: f32 = 360.0;
@@ -854,7 +879,18 @@ fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if s.chat.is_open() {
         return false;
     }
+    // Escape hides the scrubber (#362); mid-drag it's the slider's, which puts the thumb back.
+    if ev.key == Key::Escape && s.scrubber.shown && !s.scrubber.dragging() {
+        scrubber::hide(s);
+        scrubber::fade(s, tx);
+        return true;
+    }
     let Some(delta) = turn_delta(ev) else { return false };
+    // A turn key turns, and the scrubber is gone in the turn's first frame (#359 §4): it's no
+    // surface to the turn (the keys and the focus on it are #363's).
+    if scrubber::hide(s) {
+        tx.instant();
+    }
     step(s, Input::TurnKey(delta), tx);
     true
 }
@@ -892,7 +928,10 @@ fn scene(s: &State) -> gesture::Scene {
         // panel's Theme listbox open, the listbox (a modal of its own, outside the panel's layer)
         // passes →, ←, PageDown and PageUp on to the window: this is what keeps them from turning
         // then (`turn_keys_do_nothing_while_the_panel_is_open`, #211's review).
-        surface_holds_keys: surface_open(s),
+        // The scrubber is a surface too while it's shown (#362): its own presses and its scrim's
+        // never reach the page, and it drops a held edge tap. A turn key hides it first (`on_key`).
+        surface_holds_keys: surface_open(s) || s.scrubber.shown,
+        folio: s.folio_rect,
         strip_offset: 0.0,
         now: 0.0,
         double_press: 0.0,
@@ -1298,13 +1337,31 @@ fn on_wheel(s: &mut State, ev: WheelEvent, tx: &mut Tx) -> bool {
     if ev.touch {
         return false;
     }
+    let verdict = step(s, wheel_input(&ev, tx), tx);
+    // An event that asks for nothing doesn't run the view.
+    if matches!(verdict, Verdict::Nothing | Verdict::Declined) {
+        tx.live_only();
+    }
+    verdict != Verdict::Declined
+}
+
+/// A wheel a surface over the page took (the scrubber's scrim, #362), told to the arbiter, which
+/// answers nothing under a surface but keeps the roll it was part of (rule 6).
+pub(crate) fn wheel_under_surface(s: &mut State, ev: &WheelEvent, tx: &mut Tx) {
+    if !ev.touch {
+        step(s, wheel_input(ev, tx), tx);
+    }
+}
+
+/// The arbiter's input for a wheel event.
+fn wheel_input(ev: &WheelEvent, tx: &Tx) -> Input {
     let phase = match ev.phase {
         GesturePhase::Began => Phase::Began,
         GesturePhase::Moved => Phase::Moved,
         GesturePhase::Ended if ev.cancelled => Phase::Cancelled,
         GesturePhase::Ended => Phase::Ended,
     };
-    let input = Input::Wheel {
+    Input::Wheel {
         dx: ev.dx,
         dy: ev.dy,
         phase,
@@ -1312,13 +1369,7 @@ fn on_wheel(s: &mut State, ev: WheelEvent, tx: &mut Tx) -> bool {
         // The event's own time on the window clock: Rune stamps every event it dispatches that
         // came without one, so the clock here is a backstop no event reaches.
         t: ev.time.unwrap_or_else(|| tx.clock()),
-    };
-    let verdict = step(s, input, tx);
-    // An event that asks for nothing doesn't run the view.
-    if matches!(verdict, Verdict::Nothing | Verdict::Declined) {
-        tx.live_only();
     }
-    verdict != Verdict::Declined
 }
 
 /// If a page holds focus and isn't the page on screen any more, the page on screen takes it
@@ -1388,6 +1439,12 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         // later in the tree and paint over both.
         .paint_order(-1)
         .on_layout_tx(|s: &mut State, [x, y, width, height], tx| {
+            // A resize or a rotation hides the scrubber, and a drag on it goes with no jump (#362).
+            // Not the first layout: the page had no size to change from.
+            let resized = s.page_rect[2] > 0.0 && [s.page_rect[2], s.page_rect[3]] != [width, height];
+            if resized && scrubber::hide(s) {
+                tx.instant();
+            }
             s.page_rect = [x, y, width, height];
             let scale = tx.scale();
             if let Some(book) = &mut s.book
@@ -1477,7 +1534,8 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
             let (at_start, at_end) = book.ends();
             // While a surface holds the keys they'd turn nothing (rule 6), so they aren't offered:
             // VoiceOver swiping through the ToC never lands on a dead "Next page" (#229's review).
-            let surface = surface_open(s);
+            // Nor while the scrubber is shown: it's the way to move then (#359 §6).
+            let surface = surface_open(s) || s.scrubber.shown;
             let turns = Turns {
                 back: !at_start && !surface,
                 forward: !at_end && !surface,
@@ -1512,29 +1570,35 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
             if turns.back {
                 safe = safe.child(turn_button(TurnButton::Previous, [0.0, edge, page.height]));
             }
-            let safe = safe.child(strip).child(
-                text(folio(
-                    current.page,
-                    book.pages().len(),
-                    book.book_page(),
-                    page.width < FOLIO_NARROW,
-                ))
-                .key("page-label")
-                // The page's document label says it already.
-                .a11y_hidden()
-                // Quiet, 13 pt, in tabular figures (#318 §5): its width holds as it counts.
-                .font(TextStyle::new(13.0, 400.0))
-                .font_features([(*b"tnum", 1)])
-                .color(theme::folio(theme))
-                .absolute(0.0, page.height - LABEL_RISE)
-                .w(page.width)
-                .align(Align::Center),
-            );
-            if turns.forward {
+            let safe = safe.child(strip);
+            let safe = if turns.forward {
                 safe.child(turn_button(TurnButton::Next, [page.width - edge, edge, page.height]))
             } else {
                 safe
-            }
+            };
+            // The scrubber floats over the page, over its turn buttons and its text (#362): the
+            // page's viewport is the same whether it's shown or not.
+            let safe = safe.children(scrubber::scrubber_els(
+                s,
+                book,
+                current,
+                [page.width, page.height],
+                reduced,
+            ));
+            // The folio, the scrubber's button, over the page's bottom gutter and reaching into
+            // the safe area below it: after the page, so it's over the scrim, and before the
+            // overlays, so their scrims are over it.
+            let words = folio(
+                current.page,
+                book.pages().len(),
+                book.book_page(),
+                page.width < FOLIO_NARROW,
+            );
+            let page_at = [left, top + band + bar, page.width, page.height];
+            return stage
+                .child(safe)
+                .child(scrubber::folio_el(s, words, page_at, bottom, theme))
+                .children(layer);
         }
     };
     stage.child(safe).children(layer)
@@ -1617,6 +1681,10 @@ static TOC_ICON: Icon = Icon {
 /// its reply (#266; no input reaches Close past the chat panel, a modal:
 /// `closing_the_book_ends_the_chat` presses it through `testing::close_book`).
 pub(crate) fn close_book(s: &mut State, tx: &mut Tx) {
+    scrubber::hide(s);
+    // No folio on the library: its button's rect would cut a press out of the next book's page
+    // until that book's folio is laid out (`Scene::folio`).
+    s.folio_rect = [0.0; 4];
     panel::close(s, tx);
     chat::end(s, tx);
     library::show(s);
@@ -2092,11 +2160,16 @@ enum TurnButton {
 /// (VoiceOver's Click, which `a11y_actions` advertises without making it pressable) goes to the
 /// wrapper's `on_a11y_action`: Rune hands a delegated action to an ancestor's handler only.
 fn turn_button(which: TurnButton, [x, width, height]: [f32; 3]) -> El {
-    let (key, label, delta) = match which {
-        TurnButton::Previous => ("turn-previous", "Previous page", -1),
-        TurnButton::Next => ("turn-next", "Next page", 1),
+    let (key, zone, label, delta) = match which {
+        TurnButton::Previous => ("turn-previous", "turn-previous-zone", "Previous page", -1),
+        TurnButton::Next => ("turn-next", "turn-next-zone", "Next page", 1),
     };
-    el().absolute(x, 0.0)
+    // Keyed: a surface opening takes the buttons away, and the strip after them keeps its
+    // identity (Rune's "unkeyed sibling shift").
+    el().key(zone)
+        // No node of its own: the button inside is what VoiceOver reads.
+        .role("none")
+        .absolute(x, 0.0)
         .size(width, height)
         .on_a11y_action(move |s: &mut State, _: &str, action, tx: &mut Tx| {
             let press = action == rune::a11y::Action::Click;

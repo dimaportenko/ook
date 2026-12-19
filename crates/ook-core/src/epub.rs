@@ -138,6 +138,15 @@ pub struct Publication {
     epub: Epub,
     spine: Vec<String>,
     toc: Vec<TocEntry>,
+    /// Where the zip is, for its central directory ([`Publication::content_sizes`]).
+    zip: Zip,
+}
+
+/// Where a publication's zip is.
+#[derive(Clone, Debug)]
+enum Zip {
+    Path(PathBuf),
+    Bytes(&'static [u8]),
 }
 
 impl std::fmt::Debug for Publication {
@@ -151,19 +160,38 @@ impl std::fmt::Debug for Publication {
 impl Publication {
     pub fn open(path: impl AsRef<Path>) -> Result<Publication, OpenError> {
         let (epub, spine) = open_with_spine(path.as_ref())?;
-        Ok(Publication::new(epub, spine))
+        Ok(Publication::new(epub, spine, Zip::Path(path.as_ref().to_owned())))
     }
 
     /// The EPUB whose zip is `bytes`, such as one compiled into the app.
     pub fn from_bytes(bytes: &'static [u8]) -> Result<Publication, OpenError> {
         let epub = Epub::read(std::io::Cursor::new(bytes))?;
         let spine = spine_hrefs(&epub)?;
-        Ok(Publication::new(epub, spine))
+        Ok(Publication::new(epub, spine, Zip::Bytes(bytes)))
     }
 
-    fn new(epub: Epub, spine: Vec<String>) -> Publication {
+    fn new(epub: Epub, spine: Vec<String>, zip: Zip) -> Publication {
         let toc = toc_entries(&epub, &spine);
-        Publication { epub, spine, toc }
+        Publication { epub, spine, toc, zip }
+    }
+
+    /// Each spine item's content document's uncompressed size in bytes, from the zip's central
+    /// directory alone: nothing is decompressed (#362, the scrubber's chapter weights before the
+    /// book is counted). `None` for one the zip doesn't hold under its spine path, and for every
+    /// one if the central directory can't be read again.
+    pub fn content_sizes(&self) -> Vec<Option<u64>> {
+        let sizes = match &self.zip {
+            Zip::Path(path) => std::fs::File::open(path)
+                .map_err(zip::result::ZipError::from)
+                .and_then(|file| sizes_in(zip::ZipArchive::new(io::BufReader::new(file))?, &self.spine)),
+            Zip::Bytes(bytes) => {
+                zip::ZipArchive::new(io::Cursor::new(*bytes)).and_then(|zip| sizes_in(zip, &self.spine))
+            }
+        };
+        sizes.unwrap_or_else(|e| {
+            log::warn!("the zip's sizes couldn't be read: {e}");
+            vec![None; self.spine.len()]
+        })
     }
 
     /// The book's table of contents, flattened in reading order (see [`crate::toc`]).
@@ -232,6 +260,20 @@ impl Publication {
         let bytes = self.epub.read_resource_bytes(path).ok()?;
         Some(Resource { media_type, bytes })
     }
+}
+
+/// The uncompressed size of each of `paths` in `zip`, from its central directory.
+fn sizes_in<R: io::Read + io::Seek>(
+    zip: zip::ZipArchive<R>,
+    paths: &[String],
+) -> zip::result::ZipResult<Vec<Option<u64>>> {
+    Ok(paths
+        .iter()
+        .map(|path| {
+            let index = zip.index_for_name(path)?;
+            zip.by_index_data(index).ok().map(|entry| entry.size())
+        })
+        .collect())
 }
 
 /// A file `META-INF/encryption.xml` lists: its zip path and the algorithm it's encrypted or
@@ -588,6 +630,23 @@ mod test {
                 .all(|href| epub.read_resource_bytes(format!("/{href}")).is_ok()),
             "every returned href must be readable from the epub it was returned with",
         );
+    }
+
+    /// The scrubber's chapter weights (#362): each spine item's uncompressed size, from the central
+    /// directory, the same from a file and from bytes; a path the zip doesn't hold has none.
+    #[test]
+    fn content_sizes_come_from_the_zip() {
+        let publication = Publication::open(book()).expect("open fixture book");
+        let sizes = publication.content_sizes();
+        let read: Vec<Option<u64>> = (0..publication.spine().len())
+            .map(|i| publication.content_document(i).map(|bytes| bytes.len() as u64))
+            .collect();
+        assert_eq!(sizes, read, "the uncompressed sizes, as decompressing gives them");
+        let bytes: &'static [u8] = Box::leak(std::fs::read(book()).unwrap().into_boxed_slice());
+        assert_eq!(Publication::from_bytes(bytes).unwrap().content_sizes(), read);
+        let zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
+        let paths = [publication.spine()[1].clone(), "OEBPS/nope.xhtml".to_owned()];
+        assert_eq!(sizes_in(zip, &paths).unwrap(), [read[1], None]);
     }
 
     /// The bytes of a zip holding only `files`.

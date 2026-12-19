@@ -22,8 +22,10 @@ zeroize.workspace = true
 log.workspace = true
 rusqlite.workspace = true
 uuid.workspace = true
+# The scrubber's chapter weights (#362): the central directory's sizes, no decompression. rbook
+# already links it, with the same features.
+zip.workspace = true
 
 [dev-dependencies]
 ook-testkit.workspace = true
-zip.workspace = true
 tempfile.workspace = true

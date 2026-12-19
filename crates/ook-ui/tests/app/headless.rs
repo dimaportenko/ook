@@ -1000,8 +1000,8 @@ const NO_INSETS: [f32; 4] = [0.0; 4];
 /// is laid out once at the new size. Returns the page shown after.
 fn rotate(rt: &mut Runtime<ook_ui::State>, size: (f32, f32), insets: [f32; 4]) -> usize {
     let left = insets[3];
-    // The folio sits at the old safe area's left edge.
-    let old_left = rt.presented("page-label").map_or(0.0, |([x, ..], _)| x);
+    // The page on screen sits at the old safe area's left edge.
+    let old_left = testing::page_origin(rt)[0];
     let (before, laid_out) = (shown_at(rt, old_left), rt.state.book().unwrap().pages().len());
     rt.set_viewport(size, 3.0);
     rt.set_safe_area(insets);
@@ -1805,7 +1805,8 @@ fn selection_draws_no_blinking_caret() {
     assert_eq!(copy(&mut rt).as_deref(), Some("Holmes pulled"));
     assert_still_for(&mut rt, 1.0);
 
-    click(&mut rt, 400.0, 590.0);
+    // In the bottom margin, beside the folio's button (#362), in the page's centre.
+    click(&mut rt, 200.0, 590.0);
     assert_page_is_its_raster(&mut rt, "a click clearing the selection");
     assert_still_for(&mut rt, 1.0);
 
