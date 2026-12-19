@@ -882,7 +882,7 @@ fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     // Escape hides the scrubber (#362); mid-drag it's the slider's, which puts the thumb back.
     if ev.key == Key::Escape && s.scrubber.shown && !s.scrubber.dragging() {
         scrubber::hide(s);
-        tx.instant();
+        scrubber::fade(s, tx);
         return true;
     }
     let Some(delta) = turn_delta(ev) else { return false };

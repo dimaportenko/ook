@@ -870,3 +870,46 @@ fn a_click_on_the_folio_with_text_selected_shows_the_scrubber() {
     assert_eq!(rt.selected_text(), None);
     assert_eq!(here(&rt), spot(CHAPTER_1, 0));
 }
+
+/// The scrubber's glass, as drawn: its opacity and its rect.
+fn glass_pose(rt: &Rt) -> Option<(f32, [f32; 4])> {
+    let e = rt
+        .elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some("scrubber"))?;
+    Some((e.opacity * e.layer_opacity, e.rect))
+}
+
+/// It shows and goes with a fade and a 6 pt rise, within 200 ms (§4): partway on
+/// the first frame after the folio's click, at rest by 200 ms; and the same back out on the next
+/// click, gone by 200 ms. (Under Reduce Motion, at once: `preferences.rs`.)
+#[test]
+fn the_scrubber_fades_and_rises_in_and_out() {
+    let mut rt = mac(CHAPTER_1);
+    let (x, y) = centre(&rt, "folio");
+    let press = |rt: &mut Rt| {
+        rt.pointer_move(x, y);
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(FRAME);
+    };
+    press(&mut rt);
+    let (opacity, [_, first_y, ..]) = glass_pose(&rt).expect("drawn on the first frame");
+    for _ in 0..12 {
+        rt.frame(FRAME);
+    }
+    let (rest_opacity, [_, rest_y, ..]) = glass_pose(&rt).unwrap();
+    assert!(opacity < 0.9, "fading in: {opacity}");
+    assert!(
+        first_y > rest_y && first_y <= rest_y + 6.0,
+        "rising: {first_y} to {rest_y}"
+    );
+    assert_eq!(rest_opacity, 1.0, "at rest by 200 ms");
+    press(&mut rt);
+    let (opacity, _) = glass_pose(&rt).expect("still drawn, fading out");
+    assert!(opacity < 1.0, "fading out: {opacity}");
+    for _ in 0..12 {
+        rt.frame(FRAME);
+    }
+    assert!(glass_pose(&rt).is_none(), "gone by 200 ms");
+}

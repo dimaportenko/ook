@@ -17,7 +17,7 @@
 
 use ook_core::scrub::Landing;
 use ook_core::{Spot, Theme};
-use rune::{Align, El, GesturePhase, TextStyle, Transition, Tx, WheelEvent, el, row, text};
+use rune::{Align, Curve, Easing, El, GesturePhase, TextStyle, Transition, Tx, WheelEvent, el, row, text};
 
 use crate::book::Book;
 use crate::{State, pills, theme};
@@ -63,8 +63,10 @@ const TRACK_INSET: f32 = GROUP_HEIGHT / 2.0;
 /// The thumb: an accent disc with a paper rim (§4).
 pub(crate) const THUMB: f32 = 24.0;
 const THUMB_RIM: f32 = 2.0;
-/// The show and hide: the ToC's and Aa's fade, with a 6 pt rise (§4).
+/// The show and hide: a fade with a 6 pt rise, each within 200 ms (§4).
 const RISE: f32 = 6.0;
+const SHOW_SECONDS: f32 = 0.18;
+const HIDE_SECONDS: f32 = 0.15;
 /// The folio button's room either side of its text, and how far it reaches into the bottom safe
 /// area below the page, where there is one (§4).
 const FOLIO_PAD: f32 = 12.0;
@@ -73,7 +75,7 @@ const FOLIO_REACH: f32 = 20.0;
 /// before it was a button (`PAGE_GUTTER - LABEL_RISE`).
 const FOLIO_TEXT_TOP: f32 = ook_layout::PAGE_GUTTER - crate::LABEL_RISE;
 
-/// The folio button's press: shows the scrubber, or hides it.
+/// The folio button's press: shows the scrubber, or hides it, with its fade.
 fn toggle(s: &mut State, tx: &mut Tx) {
     if s.scrubber.shown {
         hide(s);
@@ -83,7 +85,18 @@ fn toggle(s: &mut State, tx: &mut Tx) {
             ..Scrubber::default()
         };
     }
-    tx.instant();
+    fade(s, tx);
+}
+
+/// A show or a hide that plays the glass's fade and rise (§4), even from a drag's release or a
+/// wheel, which Rune applies at once otherwise; at once under Reduce Motion. (A turn key's hide
+/// and a release's are in their frame, at once: §4's table.)
+pub(crate) fn fade(s: &State, tx: &mut Tx) {
+    if s.reduced_motion.get() {
+        tx.instant();
+    } else {
+        tx.animated();
+    }
 }
 
 /// Hides the scrubber, and lets go of a drag under way on it with no jump. True when it was shown.
@@ -216,14 +229,14 @@ pub(crate) fn scrubber_els(s: &State, book: &Book, current: Spot, [width, height
         theme::Backdrop::Changing,
         reduced,
     )
-    // The ToC's and Aa's fade, with a 6 pt rise; at once under Reduce Motion (§4). On the glass
-    // itself: an ancestor's fade would sample the blur from its own layer (#333).
-    .transition(if s.reduced_motion.get() {
-        Transition::none()
-    } else {
-        Transition::offset(0.0, RISE).combined(Transition::opacity())
-    })
-    .token_motion(s.kit().motion.overlay)
+    // A fade with a 6 pt rise (§4); at once under Reduce Motion, where every show and hide is
+    // `instant` ([`fade`]). On the glass itself: an ancestor's fade would sample the blur from its
+    // own layer (#333). Timed, within §4's 200 ms: the kit's overlay spring takes about 350 ms.
+    .transition(Transition::offset(0.0, RISE).combined(Transition::opacity()))
+    .transition_motion(
+        Curve::tween(SHOW_SECONDS, Easing::ENTER),
+        Curve::tween(HIDE_SECONDS, Easing::EXIT),
+    )
     // A wheel or a trackpad swipe over it does nothing (§4): it goes on to the page, whose arbiter
     // turns nothing under a surface (ADR-0005 rule 6).
     .child(slider);
@@ -239,7 +252,7 @@ pub(crate) fn scrubber_els(s: &State, book: &Book, current: Spot, [width, height
         .on_drag(|s: &mut State, d: &mut rune::Drag, tx: &mut Tx| {
             if d.phase == rune::Phase::Up {
                 hide(s);
-                tx.instant();
+                fade(s, tx);
             }
         })
         .on_wheel(scrim_wheel);
@@ -259,7 +272,7 @@ fn scrim_wheel(s: &mut State, ev: WheelEvent, tx: &mut Tx) -> bool {
         GesturePhase::Moved if s.scrubber.swiping => {}
         GesturePhase::Moved | GesturePhase::Ended => {
             hide(s);
-            tx.instant();
+            fade(s, tx);
             return true;
         }
     }
