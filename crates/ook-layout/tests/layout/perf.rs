@@ -6,8 +6,8 @@ use std::time::{Duration, Instant};
 
 use ook_core::{Publication, Theme, Typography};
 use ook_layout::{
-    BookEngine, BookFonts, ContentDocument, NoResources, RasterContext, ReaderEngine, StylesheetCache,
-    decode_image_filling, raster,
+    BookEngine, BookFonts, ContentDocument, LayoutKey, NoResources, RasterContext, ReaderEngine, StylesheetCache,
+    Viewport, count_pages, decode_image_filling, raster,
 };
 use support::{MAC_CELL, PHONE_CELL, VIEWPORT, doc, fixture};
 
@@ -216,4 +216,47 @@ fn decode_cover_timing() {
             times.join(" ")
         );
     }
+}
+
+/// A whole book's page count (#361, #359 §1) as the book counter does it: a fresh engine with the
+/// book's fonts, then `count_pages`, at an iPhone's page (390 × 707 pt) and a Mac window's
+/// (1280 × 760 pt), three runs each, printed.
+fn count_row(name: &str, path: std::path::PathBuf) {
+    let book = StylesheetCache::new(Publication::open(path).unwrap());
+    for (label, width, height) in [("phone", 390.0, 707.0), ("mac", 1280.0, 760.0)] {
+        let key = LayoutKey {
+            typography: Typography::default(),
+            viewport: Viewport { width, height },
+            scale: 2.0,
+            font_set: 0,
+        };
+        let mut pages = 0;
+        let ms: Vec<String> = (0..3)
+            .map(|_| {
+                let t = Instant::now();
+                let mut engine = ReaderEngine::new();
+                engine.register_book_fonts(&BookFonts::of(&book), &book);
+                let counts = count_pages(&mut engine, &book, &key, |_| true).expect("not cancelled");
+                let took = t.elapsed();
+                pages = counts.iter().sum::<u32>();
+                format!("{:.0}", took.as_secs_f64() * 1e3)
+            })
+            .collect();
+        eprintln!(
+            "count_book_{name} {label} {width}×{height}: {pages} pages, ms over 3 runs: {}",
+            ms.join(" / ")
+        );
+    }
+}
+
+#[test]
+#[ignore = "timing: run with `just perf`"]
+fn count_book_pg1661() {
+    count_row("pg1661", ook_testkit::fixture("pg1661.epub"));
+}
+
+#[test]
+#[ignore = "timing: run with `just perf`"]
+fn count_book_time_machine() {
+    count_row("time_machine", ook_testkit::fixture("se-the-time-machine.epub"));
 }

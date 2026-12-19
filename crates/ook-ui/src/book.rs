@@ -323,8 +323,13 @@ pub struct Book {
     /// The tests' hold between the counter's chapters (never set in the apps).
     count_between: Option<Gate>,
     /// The book's page count under layout `generation`, once it's in: each spine item's pages.
-    /// Only the current layout's is ever used; a new one drops it (#360: ticket 1 keeps four).
+    /// Only the current layout's is ever used: a new key drops it, and takes it back from
+    /// `counts` if that has one.
     counted: Option<(u64, Vec<u32>)>,
+    /// The counts of the last [`COUNT_KEYS`] layout keys, least recently used first (#361), in
+    /// memory only, so rotating back or undoing a font step shows the total at once. Everything
+    /// goes when the book closes.
+    counts: Vec<(LayoutKey, Vec<u32>)>,
     /// The count under way, if any.
     counter: Option<Counter>,
     /// When a count may start under layout `generation`, on the app's clock: [`COUNT_QUIET`] after
@@ -347,6 +352,9 @@ pub struct Book {
 /// before the book is counted under it (#359 §1): so a count never competes with the first open,
 /// a typography change or a live resize.
 pub(crate) const COUNT_QUIET: f64 = 1.0;
+
+/// How many layout keys' counts a book keeps (#359 §3): portrait and landscape under two settings.
+const COUNT_KEYS: usize = 4;
 
 /// What [`Book::watch_count`] asks of the app.
 #[derive(Debug, PartialEq)]
@@ -628,6 +636,7 @@ impl Book {
             count_hold: None,
             count_between: None,
             counted: None,
+            counts: Vec::new(),
             counter: None,
             count_due: None,
             count_failed: None,
@@ -723,17 +732,83 @@ impl Book {
             && self.count_hold.as_ref().is_none_or(Gate::is_open)
     }
 
-    /// Starts the counter under the latest layout key.
-    fn start_count(&mut self) {
-        let (Some(source), Some(wake), Some((viewport, scale))) = (&self.source, &self.wake, self.viewport) else {
-            return;
-        };
-        let key = LayoutKey {
+    /// The latest layout's key: what the counter counts under and the cache is kept by.
+    fn layout_key(&self) -> Option<LayoutKey> {
+        let (viewport, scale) = self.viewport?;
+        Some(LayoutKey {
             typography: self.typography,
             viewport,
             scale,
             font_set: 0,
+        })
+    }
+
+    /// Takes the count the cache has for the latest key (the most recently used from now on), or
+    /// leaves the book uncounted.
+    fn recall_count(&mut self) {
+        let Some(key) = self.layout_key() else { return };
+        self.counted = self.counts.iter().position(|(k, _)| *k == key).map(|at| {
+            let kept = self.counts.remove(at);
+            let counts = kept.1.clone();
+            self.counts.push(kept);
+            (self.generation, counts)
+        });
+    }
+
+    /// Keeps a count landed under the latest key (a cached key is never counted again), dropping
+    /// the least recently used beyond [`COUNT_KEYS`].
+    fn keep_count(&mut self, counts: Vec<u32>) {
+        let Some(key) = self.layout_key() else { return };
+        self.counts.push((key, counts));
+        if self.counts.len() > COUNT_KEYS {
+            self.counts.remove(0);
+        }
+    }
+
+    /// A memory warning (#361): a count under way stops, after its chapter, and starts again a
+    /// quiet second later; the kept counts stay (8 KB for the longest book). A count that had
+    /// finished and not yet been taken in is taken in first, not thrown away. True when a counter
+    /// was there, so the app runs a frame that arms the restart (the next poll waits the quiet
+    /// second from itself: nothing is armed meanwhile).
+    pub(crate) fn count_trimmed(&mut self) -> bool {
+        let Some(mut counter) = self.counter.take() else {
+            return false;
         };
+        if let Counted::Done(counts) = counter.take()
+            && counter.generation == self.generation
+        {
+            self.land(counter.generation, counts);
+        }
+        // Dropping the counter cancels it, after its chapter.
+        #[cfg(feature = "testing")]
+        self.dropped_counters.extend(counter.thread.take());
+        true
+    }
+
+    /// A count landed under layout `generation` (the latest): kept for its key, checked against
+    /// the chapters already laid out under it (debug builds), and the book's count.
+    fn land(&mut self, generation: u64, counts: Vec<u32>) {
+        self.keep_count(counts.clone());
+        self.check_held_chapters(&counts);
+        self.counted = Some((generation, counts));
+    }
+
+    /// Debug builds: the chapters already laid out under the latest key agree with a count that
+    /// just landed for it ([`cross_check`]).
+    fn check_held_chapters(&self, counts: &[u32]) {
+        if cfg!(debug_assertions) {
+            for (spine_index, held) in self.chapters.iter().filter(|(_, h)| h.generation == self.generation) {
+                cross_check(counts, *spine_index, held.chapter.pages().len());
+            }
+        }
+    }
+
+    /// Starts the counter under the latest layout key.
+    fn start_count(&mut self) {
+        let (Some(source), Some(wake)) = (&self.source, &self.wake) else {
+            return;
+        };
+        let Some(key) = self.layout_key() else { return };
         let between = self.count_between.clone();
         self.counter = Some(Counter::start(
             source.clone(),
@@ -761,7 +836,7 @@ impl Book {
             // second line of defence): dropped, and the current key is counted in its turn.
             Counted::Done(_) if counter.generation != self.generation => false,
             Counted::Done(counts) => {
-                self.counted = Some((counter.generation, counts));
+                self.land(counter.generation, counts);
                 true
             }
             Counted::Failed => {
@@ -792,6 +867,13 @@ impl Book {
             .as_ref()
             .filter(|(g, _)| *g == self.generation)
             .map(|(_, c)| c.as_slice())
+    }
+
+    /// Lands `counts` under the latest layout as a finished count does ([`Book::land`], with its
+    /// cross-check of the held chapters): for a test to feed a deliberately wrong one.
+    #[cfg(feature = "testing")]
+    pub(crate) fn feed_count(&mut self, counts: Vec<u32>) {
+        self.land(self.generation, counts);
     }
 
     /// Whether a count is under way.
@@ -1496,6 +1578,7 @@ impl Book {
             self.dropped_counters.extend(counter.thread.take());
         }
         (self.counted, self.counter) = (None, None);
+        self.recall_count();
         self.rasters.retain(|_, r| r.drawn);
         let _ = self.jobs.send(Job::Layout {
             viewport,
@@ -1685,6 +1768,9 @@ impl Book {
                 generation,
             },
         );
+        if let Some((_, counts)) = &self.counted {
+            cross_check(counts, spine_index, chapter.pages().len());
+        }
         let nav = self.nav.as_mut().expect("checked above");
         let mut next = nav.laid_out(spine_index, chapter.pages().len(), |t| resolve(&chapter, t));
         if relaid
@@ -2212,6 +2298,23 @@ pub(crate) fn publication(source: &Source) -> Result<Publication, String> {
     match source {
         Source::Path(path) => Publication::open(path).map_err(|e| e.to_string()),
         Source::CompiledIn(bytes) => Publication::from_bytes(bytes).map_err(|e| format!("couldn't open {source}: {e}")),
+    }
+}
+
+/// The debug cross-check (#361, ADR-0008): a chapter laid out for the window under a key the book
+/// has a count for must have the pages that count says, since the counter's engine and the
+/// window's lay out alike. A mismatch is logged and asserted; release builds skip it.
+pub(crate) fn cross_check(counts: &[u32], spine_index: usize, laid: usize) {
+    if !cfg!(debug_assertions) {
+        return;
+    }
+    let counted = counts.get(spine_index).copied();
+    if counted != Some(laid as u32) {
+        log::error!("spine {spine_index}: the count says {counted:?} pages, the layout has {laid}");
+        debug_assert!(
+            false,
+            "count cross-check: spine {spine_index} counted as {counted:?} pages, laid out with {laid}"
+        );
     }
 }
 

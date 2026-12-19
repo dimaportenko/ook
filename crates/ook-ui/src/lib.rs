@@ -710,14 +710,19 @@ fn setup(s: &mut State, wake: Waker) {
 /// screen. The mounted pages keep their rasters and nothing is laid out or drawn again. The
 /// library drops its decoded covers but those on its screen, which with a book open is all of
 /// them (#102); they're decoded again when the library shows. Returns whether the view should run
-/// again: only when the library shows and art was dropped, since the elements it built still
+/// again: when the library shows and art was dropped, since the elements it built still
 /// hold the dropped `Pixels` until it does (#126's review). Rune's retained tree is crate-private,
-/// so no headless test sees that hold; the bytes freed are `covers::tests`' business.
+/// so no headless test sees that hold; the bytes freed are `covers::tests`' business. And when a
+/// book's count was under way (#361): it stops, and the frame this asks for arms its restart.
 pub fn on_memory_warning(s: &mut State, _tx: &mut Tx) -> bool {
-    if let Some(book) = &s.book {
+    let mut recount = false;
+    if let Some(book) = &mut s.book {
         book.trim_memory();
+        // A count under way stops and starts again after its quiet second (#361): true asks for a
+        // frame, whose poll arms that wait.
+        recount = book.count_trimmed();
     }
-    s.shelf.trim_covers() && s.book.is_none()
+    s.shelf.trim_covers() && s.book.is_none() || recount
 }
 
 /// The wake for the end of a resize's debounce.

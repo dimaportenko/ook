@@ -25,8 +25,8 @@ use std::time::{Duration, Instant};
 
 use ook_core::{FontFamily, Publication, Theme, Typography};
 use ook_layout::{
-    BookEngine, BookFonts, Chapter, ContentDocument, FontLoad, LayoutError, ParseError, RasterContext, ReaderEngine,
-    ResourceResolver, StylesheetCache, Viewport, decode_image_filling, raster,
+    BookEngine, BookFonts, Chapter, ContentDocument, FontLoad, LayoutError, LayoutKey, ParseError, RasterContext,
+    ReaderEngine, ResourceResolver, StylesheetCache, Viewport, count_pages, decode_image_filling, raster,
 };
 use support::{MAC_CELL, PHONE_CELL, invariants};
 
@@ -793,4 +793,169 @@ fn quiet_panics() -> Box<dyn Fn(&panic::PanicHookInfo<'_>) + Sync + Send + 'stat
 
 fn catch<T>(f: impl FnOnce() -> T) -> Result<T, String> {
     panic::catch_unwind(AssertUnwindSafe(f)).map_err(|_| LAST_PANIC.take().replace('\n', " "))
+}
+
+/// Every corpus book is counted as the book counter counts it (#361, ADR-0008) at the two
+/// viewports, without a panic: each book's time and pages are printed, with the slowest book and
+/// the slowest chapter named at the end, to read against #359 §1 (the corpus's 69 books took
+/// 21.4 s on an M1 Pro under load; flag a book over twice its reading there).
+#[test]
+#[ignore = "corpus sweep: run with `just corpus`"]
+fn corpus_count_every_book() {
+    let books = corpus_books();
+    let quiet = quiet_panics();
+    let (mut total, mut pages_total) = (Duration::ZERO, 0u64);
+    let mut slowest_book = (Duration::ZERO, String::new());
+    let mut slowest_chapter = (Duration::ZERO, String::new());
+    let mut panics = Vec::new();
+    for book in &books {
+        let name = book.file_stem().unwrap().to_string_lossy().into_owned();
+        if Publication::open(book).is_err() {
+            eprintln!("{name:<62} doesn't open");
+            continue;
+        }
+        for viewport in VIEWPORTS {
+            // A fresh cache per viewport, as each count in the app has: a kept one would read
+            // each stylesheet once for both.
+            let publication = StylesheetCache::new(Publication::open(book).expect("it opened above"));
+            let key = LayoutKey {
+                typography: Typography::default(),
+                viewport,
+                scale: 2.0,
+                font_set: 0,
+            };
+            // Each chapter's time: from the question before it to the question before the next.
+            let mut chapter_times: Vec<Duration> = Vec::new();
+            let mut last = Instant::now();
+            let start = last;
+            let counted = catch(|| {
+                let mut engine = ReaderEngine::new();
+                engine.register_book_fonts(&BookFonts::of(&publication), &publication);
+                last = Instant::now();
+                let counts = count_pages(&mut engine, &publication, &key, |_| {
+                    chapter_times.push(last.elapsed());
+                    last = Instant::now();
+                    true
+                });
+                chapter_times.push(last.elapsed());
+                // The first entry is the time before the first chapter (nothing).
+                counts
+            });
+            let took = start.elapsed();
+            match counted {
+                Ok(Some(counts)) => {
+                    let pages: u32 = counts.iter().sum();
+                    total += took;
+                    pages_total += u64::from(pages);
+                    eprintln!(
+                        "{name:<62} {}×{}: {pages:>5} pages in {:>7.1} ms",
+                        viewport.width,
+                        viewport.height,
+                        took.as_secs_f64() * 1e3
+                    );
+                    if took > slowest_book.0 {
+                        slowest_book = (took, format!("{name} at {}×{}", viewport.width, viewport.height));
+                    }
+                    // Entry i + 1 is chapter i's time.
+                    if let Some((i, &t)) = chapter_times[1..].iter().enumerate().max_by_key(|(_, t)| **t)
+                        && t > slowest_chapter.0
+                    {
+                        let href = publication.spine().get(i).cloned().unwrap_or_default();
+                        slowest_chapter = (t, format!("{name} {href} at {}×{}", viewport.width, viewport.height));
+                    }
+                }
+                Ok(None) => unreachable!("nothing cancels the count"),
+                Err(panic) => {
+                    eprintln!("{name:<62} {}×{}: PANICKED: {panic}", viewport.width, viewport.height);
+                    panics.push(name.clone());
+                }
+            }
+        }
+    }
+    panic::set_hook(quiet);
+    eprintln!(
+        "counted {} books at two viewports: {pages_total} pages in {:.1} s; slowest book {} ({:.2} s); slowest chapter {} ({:.0} ms)",
+        books.len(),
+        total.as_secs_f64(),
+        slowest_book.1,
+        slowest_book.0.as_secs_f64(),
+        slowest_chapter.1,
+        slowest_chapter.0.as_secs_f64() * 1e3
+    );
+    assert!(panics.is_empty(), "counting panicked on: {panics:?}");
+}
+
+/// The counter's count is the pages the book view's worker lays out, for every corpus book and
+/// both viewports (#361): the evidence the debug cross-check's `debug_assert!` relies on. The
+/// worker's way is each chapter styled once, restyled under the other viewport first (a resize)
+/// and then under the key, in an engine of its own with the book's fonts. Prints each book that
+/// disagrees, chapter by chapter, and fails on any.
+#[test]
+#[ignore = "corpus sweep: run with `just corpus`"]
+fn corpus_count_matches_the_worker() {
+    let books = corpus_books();
+    let quiet = quiet_panics();
+    let key = |viewport| LayoutKey {
+        typography: Typography::default(),
+        viewport,
+        scale: 2.0,
+        font_set: 0,
+    };
+    let mut disagreements = 0;
+    for book in &books {
+        let name = book.file_stem().unwrap().to_string_lossy().into_owned();
+        if Publication::open(book).is_err() {
+            continue;
+        }
+        for (at, viewport) in VIEWPORTS.into_iter().enumerate() {
+            let (key, before) = (key(viewport), key(VIEWPORTS[1 - at]));
+            let counted = catch(|| {
+                let publication = StylesheetCache::new(Publication::open(book).unwrap());
+                let mut engine = ReaderEngine::new();
+                engine.register_book_fonts(&BookFonts::of(&publication), &publication);
+                let counts = count_pages(&mut engine, &publication, &key, |_| true).expect("not cancelled");
+                let mut worker = ReaderEngine::new();
+                worker.register_book_fonts(&BookFonts::of(&publication), &publication);
+                let laid: Vec<u32> = (0..publication.spine().len())
+                    .map(|i| {
+                        let bytes = publication.content_document(i).unwrap_or_default();
+                        let document = ContentDocument {
+                            href: &publication.spine()[i],
+                            bytes: &bytes,
+                        };
+                        let mut styled = worker.style_or_failed(document, &publication);
+                        worker.restyle(&mut styled, &before.typography, before.viewport);
+                        worker.restyle(&mut styled, &key.typography, key.viewport).pages().len() as u32
+                    })
+                    .collect();
+                (counts, laid)
+            });
+            match counted {
+                Ok((counts, laid)) if counts == laid => {}
+                Ok((counts, laid)) => {
+                    disagreements += 1;
+                    let chapters: Vec<_> = (0..counts.len())
+                        .filter(|&i| counts[i] != laid[i])
+                        .map(|i| format!("spine {i}: counted {} laid {}", counts[i], laid[i]))
+                        .collect();
+                    eprintln!(
+                        "{name} at {}×{}: {}",
+                        viewport.width,
+                        viewport.height,
+                        chapters.join("; ")
+                    );
+                }
+                Err(panic) => {
+                    disagreements += 1;
+                    eprintln!("{name} at {}×{}: PANICKED: {panic}", viewport.width, viewport.height);
+                }
+            }
+        }
+    }
+    panic::set_hook(quiet);
+    eprintln!(
+        "counted and laid out {} books at two viewports: {disagreements} disagreements",
+        books.len()
+    );
+    assert_eq!(disagreements, 0, "the counter and the worker disagree");
 }
