@@ -11,9 +11,15 @@
 //! **surface** (ADR-0005 rule 1): it takes every press on its group, and a held edge tap is
 //! dropped (`Scene::surface_holds_keys`).
 //!
-//! Keys, focus and VoiceOver are #363's: the folio button and the slider are no Tab stop here (a
-//! press never focuses the slider either), and the folio keeps out of the accessibility tree.
-//! The bubble is #364's.
+//! **A press on the group** (the user's answers on #362's review): a drag grabs the thumb within
+//! [`GRAB`] of its centre (44 pt on a 24 pt look) and follows the pointer 1:1, keeping where it
+//! was grabbed; a drag that starts on the track beside it brings the thumb under the pointer. A
+//! tap (a press that never moves past [`TAP_SLOP`]) jumps to the point tapped, unless it's on the
+//! thumb's visible disc: then nothing happens, and the scrubber stays.
+//!
+//! Keys, focus and VoiceOver are #363's: the scrubber is no Tab stop and no accessibility node
+//! yet (its pointer handling is ours, not Rune's headless `Slider`, whose node is always
+//! focusable), and the folio keeps out of the accessibility tree. The bubble is #364's.
 
 use ook_core::scrub::Landing;
 use ook_core::{Spot, Theme};
@@ -27,22 +33,33 @@ use crate::{State, pills, theme};
 pub(crate) struct Scrubber {
     pub(crate) shown: bool,
     drag: Option<Drag>,
+    /// The press under way on the group, from its `Down`.
+    press: Option<Press>,
     /// A trackpad swipe went down on the scrim: it hides the scrubber once it ends, so none of
     /// its events reaches the page after it's gone (§4: "it hides the scrubber and doesn't
     /// turn").
     swiping: bool,
 }
 
-/// A pointer drag on the slider: where its thumb is, as a fraction of the track, and the track it
-/// started on (§4: a count that lands mid-drag waits for the release).
+/// A drag on the group: where its thumb is, as a fraction of the track.
 #[derive(Clone, Copy, Debug)]
 struct Drag {
     value: f32,
+}
+
+/// A press on the group: where it went down along the group (in its points), how far from the
+/// thumb's centre when that's a grab, whether it has moved past [`TAP_SLOP`], and the track it
+/// started on.
+#[derive(Clone, Copy, Debug)]
+struct Press {
+    start: f32,
+    grab: Option<f32>,
+    moved: bool,
     by_chapter: bool,
 }
 
 impl Scrubber {
-    /// Whether a pointer drag is under way on the slider.
+    /// Whether a drag is under way on the group.
     pub(crate) fn dragging(&self) -> bool {
         self.drag.is_some()
     }
@@ -62,6 +79,10 @@ const TRACK: f32 = 4.0;
 const TRACK_INSET: f32 = GROUP_HEIGHT / 2.0;
 /// The thumb: an accent disc with a paper rim (§4).
 pub(crate) const THUMB: f32 = 24.0;
+/// How far from the thumb's centre a drag grabs it: half the group's height (a 44 pt target).
+const GRAB: f32 = GROUP_HEIGHT / 2.0;
+/// How far a press moves along the track before it's a drag, not a tap: Rune's mouse slop.
+const TAP_SLOP: f32 = 4.0;
 const THUMB_RIM: f32 = 2.0;
 /// The show and hide: a fade with a 6 pt rise, each within 200 ms (§4).
 const RISE: f32 = 6.0;
@@ -171,7 +192,6 @@ pub(crate) fn scrubber_els(s: &State, book: &Book, current: Spot, [width, height
     }
     let theme = s.theme();
     let r = theme::roles(theme);
-    let by_chapter = s.scrubber.drag.map(|d| d.by_chapter);
     let rest = book
         .track(false)
         .fraction(current, book.pages().len())
@@ -186,7 +206,9 @@ pub(crate) fn scrubber_els(s: &State, book: &Book, current: Spot, [width, height
         .absolute(TRACK_INSET, line_y)
         .size(travel, TRACK)
         .radius(TRACK / 2.0)
-        .fill(r.separator);
+        // A hairline on glass, picked against the glass, not the paper (Night's glass is lighter
+        // than its paper); under Increase Contrast the opaque separator, 3:1 on the opaque glass.
+        .fill(r.rule);
     let fill = el()
         .key("scrubber-fill")
         .absolute(TRACK_INSET, line_y)
@@ -203,21 +225,13 @@ pub(crate) fn scrubber_els(s: &State, book: &Book, current: Spot, [width, height
         .border(THUMB_RIM, r.paper)
         .box_shadow(near)
         .box_shadow(far);
-    let content = el().size(gw, gh).child(track).child(fill).child(thumb);
-    let slider = rune_kit::headless::Slider::new("scrubber-slider", value)
-        .range(0.0..=1.0)
-        .knob_size(2.0 * TRACK_INSET)
-        .label("Go to page")
-        .content(content)
-        .on_change_tx(move |s: &mut State, value, done, tx: &mut Tx| changed(s, value, done, by_chapter, tx))
-        .on_cancel_tx(|s: &mut State, tx: &mut Tx| {
-            // Escape or a lost pointer mid-drag (§4): the thumb goes back, and the scrubber stays.
-            s.scrubber.drag = None;
-            tx.instant();
-        })
-        .build()
-        // A press never focuses it: the keys and the focus are #363's.
-        .keyboard_focus_only();
+    let content = el()
+        .key("scrubber-slider")
+        .size(gw, gh)
+        .child(track)
+        .child(fill)
+        .child(thumb)
+        .on_drag(move |s: &mut State, d: &mut rune::Drag, tx: &mut Tx| on_press(s, d, rest, travel, tx));
     let group = theme::glass(
         el().key("scrubber")
             .role("none")
@@ -239,7 +253,7 @@ pub(crate) fn scrubber_els(s: &State, book: &Book, current: Spot, [width, height
     )
     // A wheel or a trackpad swipe over it does nothing (§4): it goes on to the page, whose arbiter
     // turns nothing under a surface (ADR-0005 rule 6).
-    .child(slider);
+    .child(content);
     // Every press on the page beside the group only hides it: no turn, no link, no selection
     // (decision 1, ADR-0005's outside dismissal). It's over the page's text and links, so they never
     // hear the press. Its drag's release is every press's end, by mouse or finger: a click, a tap,
@@ -280,37 +294,74 @@ fn scrim_wheel(s: &mut State, ev: WheelEvent, tx: &mut Tx) -> bool {
     true
 }
 
-/// The slider's value changed: a drag moving (`done` false), or let go (`done`). `by_chapter` is
-/// the track the drag under way started on, as the view that built this handler saw it.
-fn changed(s: &mut State, value: f32, done: bool, by_chapter: Option<bool>, tx: &mut Tx) {
-    // A drag the scrubber outlived (a resize hid it under the finger) moves and lands nothing.
+/// The fraction of the track under `x`, in the group's points, on a track `travel` long.
+fn fraction_at(x: f32, travel: f32) -> f32 {
+    if travel <= 0.0 {
+        return 0.0;
+    }
+    ((x - TRACK_INSET) / travel).clamp(0.0, 1.0)
+}
+
+/// A press on the group, its thumb at `rest` (a fraction of the track) when it went down: a
+/// drag previews and its release jumps; a tap jumps to where it tapped, or does nothing on the
+/// thumb's disc. Escape or a lost pointer cancels a drag: the thumb goes back, and it stays shown.
+fn on_press(s: &mut State, d: &mut rune::Drag, rest: f32, travel: f32, tx: &mut Tx) {
+    // A press the scrubber outlived (a resize hid it under the finger) moves and lands nothing.
     if !s.scrubber.shown {
         return;
     }
     let Some(book) = &s.book else { return };
-    // The track a drag keeps: the one it started on.
-    let by_chapter = by_chapter.unwrap_or(book.page_counts_on_screen().is_none());
-    if !done {
-        s.scrubber.drag = Some(Drag { value, by_chapter });
-        return;
+    match d.phase {
+        rune::Phase::Down => {
+            let off = d.start_x - (TRACK_INSET + rest * travel);
+            s.scrubber.press = Some(Press {
+                start: d.start_x,
+                grab: (off.abs() <= GRAB).then_some(off),
+                moved: false,
+                // The track a drag keeps: the one it started on (a count that lands mid-drag
+                // waits for the release).
+                by_chapter: book.page_counts_on_screen().is_none(),
+            });
+        }
+        rune::Phase::Move => {
+            let Some(press) = &mut s.scrubber.press else { return };
+            if !press.moved && (d.x - press.start).abs() < TAP_SLOP {
+                return;
+            }
+            press.moved = true;
+            let value = fraction_at(d.x - press.grab.unwrap_or(0.0), travel);
+            s.scrubber.drag = Some(Drag { value });
+            tx.instant();
+        }
+        rune::Phase::Up => {
+            let Some(press) = s.scrubber.press.take() else { return };
+            s.scrubber.drag = None;
+            if d.cancelled() {
+                tx.instant();
+                return;
+            }
+            let value = match (press.moved, press.grab) {
+                (true, grab) => fraction_at(d.x - grab.unwrap_or(0.0), travel),
+                // A tap on the thumb's disc: nothing, and the scrubber stays.
+                (false, Some(off)) if off.abs() <= THUMB / 2.0 => return,
+                (false, _) => fraction_at(press.start, travel),
+            };
+            release(s, value, press.by_chapter);
+            tx.instant();
+        }
     }
-    let dragged = s.scrubber.drag.take().is_some();
-    release(s, value, by_chapter, dragged);
-    tx.instant();
 }
 
-/// The slider let go at `value`: one jump there, landing as a ToC jump does, and the scrubber
-/// hides in the same frame (§4). A press on the thumb that never moved it jumps nowhere.
-fn release(s: &mut State, value: f32, by_chapter: bool, dragged: bool) {
+/// A release at `value`: one jump there, landing as a ToC jump does, and the scrubber hides in the
+/// same frame (§4). No jump onto the page on screen, nor, before the count, onto the start of the
+/// chapter already on screen: a release in its own stretch keeps the place.
+fn release(s: &mut State, value: f32, by_chapter: bool) {
     hide(s);
     let Some(book) = &mut s.book else { return };
     let Some(current) = book.spot() else { return };
-    if !dragged {
-        return;
-    }
     match book.track(by_chapter).landing(value) {
         Some(Landing::Page(spot)) if spot != current => book.jump_to_page(spot.spine_index, spot.page),
-        Some(Landing::Chapter(spine_index)) => book.jump(spine_index, None),
+        Some(Landing::Chapter(spine_index)) if spine_index != current.spine_index => book.jump(spine_index, None),
         _ => return,
     }
     // The page under Rune's double-press run changed, as after any jump.

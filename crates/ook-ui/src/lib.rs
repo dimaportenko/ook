@@ -1682,6 +1682,9 @@ static TOC_ICON: Icon = Icon {
 /// `closing_the_book_ends_the_chat` presses it through `testing::close_book`).
 pub(crate) fn close_book(s: &mut State, tx: &mut Tx) {
     scrubber::hide(s);
+    // No folio on the library: its button's rect would cut a press out of the next book's page
+    // until that book's folio is laid out (`Scene::folio`).
+    s.folio_rect = [0.0; 4];
     panel::close(s, tx);
     chat::end(s, tx);
     library::show(s);
@@ -2157,11 +2160,16 @@ enum TurnButton {
 /// (VoiceOver's Click, which `a11y_actions` advertises without making it pressable) goes to the
 /// wrapper's `on_a11y_action`: Rune hands a delegated action to an ancestor's handler only.
 fn turn_button(which: TurnButton, [x, width, height]: [f32; 3]) -> El {
-    let (key, label, delta) = match which {
-        TurnButton::Previous => ("turn-previous", "Previous page", -1),
-        TurnButton::Next => ("turn-next", "Next page", 1),
+    let (key, zone, label, delta) = match which {
+        TurnButton::Previous => ("turn-previous", "turn-previous-zone", "Previous page", -1),
+        TurnButton::Next => ("turn-next", "turn-next-zone", "Next page", 1),
     };
-    el().absolute(x, 0.0)
+    // Keyed: a surface opening takes the buttons away, and the strip after them keeps its
+    // identity (Rune's "unkeyed sibling shift").
+    el().key(zone)
+        // No node of its own: the button inside is what VoiceOver reads.
+        .role("none")
+        .absolute(x, 0.0)
         .size(width, height)
         .on_a11y_action(move |s: &mut State, _: &str, action, tx: &mut Tx| {
             let press = action == rune::a11y::Action::Click;

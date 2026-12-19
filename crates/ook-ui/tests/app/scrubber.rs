@@ -257,45 +257,6 @@ fn a_tap_on_the_folio_shows_and_hides_the_scrubber() {
     }
 }
 
-/// The folio's open state, from its pixels: its words in the accent's ink while the scrubber is
-/// shown, the quiet ink while it's hidden.
-#[test]
-fn the_folio_is_accent_ink_while_open() {
-    for theme in Theme::ALL {
-        let mut rt = mac(CHAPTER_1);
-        testing::choose_theme(&mut rt, theme);
-        rest(&mut rt);
-        let ink = |rt: &mut Rt| {
-            let shot = capture(rt, "book");
-            let [x, y, w, h] = rect(rt, "page-label");
-            // The pixel farthest from the paper: a stroke of the words.
-            let paper = theme.colors().0;
-            let mut best = paper;
-            for py in 0..(h * 2.0) as usize {
-                for px in 0..(w * 2.0) as usize {
-                    let p = pixel(&shot, 2.0, (x + px as f32 / 2.0, y + py as f32 / 2.0));
-                    let d = |c: [u8; 3]| (0..3).map(|i| c[i].abs_diff(paper[i]) as u32).sum::<u32>();
-                    if d(p) > d(best) {
-                        best = p;
-                    }
-                }
-            }
-            best
-        };
-        let closed = ink(&mut rt);
-        show(&mut rt);
-        let open = ink(&mut rt);
-        let accent = theme.accent();
-        // The accent is warm: red well over blue, which the quiet ink (a grey) isn't.
-        let warmth = |c: [u8; 3]| c[0] as i32 - c[2] as i32;
-        assert!(
-            warmth(open) > warmth(closed) + 30,
-            "{theme:?}: open {open:?}, closed {closed:?}"
-        );
-        assert!(warmth(accent) > 30, "{theme:?}");
-    }
-}
-
 /// A mouse press on the slider at `from`, moved to each of `to` a frame apart, not let go.
 fn press_and_move(rt: &mut Rt, from: (f32, f32), to: &[f32]) {
     rt.pointer_move(from.0, from.1);
@@ -307,24 +268,25 @@ fn press_and_move(rt: &mut Rt, from: (f32, f32), to: &[f32]) {
     }
 }
 
-/// A drag on the scrubber preview the place under the thumb, and nothing else: the thumb follows
-/// the pointer 1:1, the fill with it, and the page doesn't move and nothing is laid out (§4).
+/// A drag on the scrubber previews the place under the thumb, and nothing else: the thumb follows
+/// the pointer 1:1 from where it was grabbed, the fill with it, and the page doesn't move and nothing is laid out (§4).
 #[test]
 fn scrubbing_previews_without_moving_the_page() {
     let mut rt = counted(CHAPTER_1);
     show(&mut rt);
     let (layouts, page) = (rt.state.book().unwrap().layouts(), rect(&rt, "page-0"));
-    let (x0, y) = (thumb_x(&rt), track_y(&rt));
+    // Grabbed 8 pt right of the thumb's centre: it keeps that offset under the pointer.
+    let (x0, y) = (thumb_x(&rt) + 8.0, track_y(&rt));
     let to = [x0 + 30.0, x0 + 90.0, x0 + 200.0];
     press_and_move(&mut rt, (x0, y), &to);
+    let want = to[2] - 8.0;
     assert!(
-        (thumb_x(&rt) - to[2]).abs() < 0.5,
-        "1:1: the thumb at {} for {}",
+        (thumb_x(&rt) - want).abs() < 0.5,
+        "1:1: the thumb at {} for {want}",
         thumb_x(&rt),
-        to[2]
     );
     let fill = rect(&rt, "scrubber-fill");
-    assert!((fill[0] + fill[2] - to[2]).abs() < 0.5, "the fill reaches the thumb");
+    assert!((fill[0] + fill[2] - want).abs() < 0.5, "the fill reaches the thumb");
     assert_eq!(here(&rt), spot(CHAPTER_1, 0), "the page didn't move");
     assert_eq!(rect(&rt, "page-0"), page);
     assert_eq!(rt.state.book().unwrap().layouts(), layouts, "nothing laid out");
@@ -415,8 +377,8 @@ fn a_mouse_click_on_the_track_jumps() {
 }
 
 /// Before the count lands the track is the chapters by their sizes, and a release goes to the
-/// start of the chapter it's in (§4): from a later page of chapter 1, a tap on the far end goes to
-/// the endnotes' start, and one on chapter 1's own stretch to its start.
+/// start of the chapter it's in (§4): from chapter 1, a tap on the far end goes to the endnotes'
+/// start.
 #[test]
 fn before_the_count_a_release_lands_on_the_chapter_start() {
     let mut rt = mac(CHAPTER_1);
@@ -425,27 +387,6 @@ fn before_the_count_a_release_lands_on_the_chapter_start() {
     let at = (track_x(&rt, 1.0), track_y(&rt));
     tap(&mut rt, at);
     assert_eq!(here(&rt), spot(ENDNOTES, 0), "the endnotes' start");
-    // From chapter 1's last page, a tap at its stretch's start (where the thumb sits on its first
-    // page, and well behind the thumb's 44 pt grab) goes to the chapter's start.
-    let mut rt = mac(CHAPTER_1);
-    show(&mut rt);
-    let start = thumb_x(&rt);
-    key(&mut rt, Key::Escape);
-    let pages = rt.state.book().unwrap().pages().len();
-    for _ in 1..pages {
-        key(&mut rt, Key::Right);
-    }
-    assert_eq!(here(&rt), spot(CHAPTER_1, pages - 1));
-    show(&mut rt);
-    assert!(
-        thumb_x(&rt) - start > 26.0,
-        "the thumb is at {} from {start}",
-        thumb_x(&rt)
-    );
-    let at = (start + 1.0, track_y(&rt));
-    tap(&mut rt, at);
-    assert!(!shown(&rt));
-    assert_eq!(here(&rt), spot(CHAPTER_1, 0), "chapter 1's start");
 }
 
 /// When the count lands the thumb moves to its page's place on the counted track, in the frame
@@ -582,6 +523,7 @@ fn a_typography_change_or_closing_the_book_hides_the_scrubber() {
     testing::close_book(&mut rt);
     rest(&mut rt);
     assert!(!testing::scrubber_shown(&rt), "closing the book");
+    assert_eq!(testing::folio_rect(&rt), [0.0; 4], "no folio left for the arbiter");
 }
 
 /// What a press on the page did besides hiding the scrubber: the page on screen, the links opened,
@@ -762,54 +704,6 @@ fn the_scrubber_rests_at_0_frames() {
     still(&mut rt, "after a cancelled drag");
 }
 
-/// The look, from pixels (§4): the thumb's accent holds 3:1 against the glass round it in each
-/// theme, with its paper rim; the track before the thumb is filled in the accent, and after it is
-/// the separator's hairline.
-#[test]
-fn the_thumb_and_the_filled_track_are_the_accent() {
-    for theme in Theme::ALL {
-        let mut rt = open(services(CHAPTER_2), MAC, 2.0);
-        testing::choose_theme(&mut rt, theme);
-        rest(&mut rt);
-        show(&mut rt);
-        let shot = capture(&mut rt, "book");
-        let (tx, ty) = centre(&rt, "scrubber-thumb");
-        let accent = theme.accent();
-        let thumb = pixel(&shot, 2.0, (tx, ty));
-        let close = |a: [u8; 3], b: [u8; 3], by: u8| (0..3).all(|i| a[i].abs_diff(b[i]) <= by);
-        assert!(
-            close(thumb, accent, 3),
-            "{theme:?}: the thumb is {thumb:?}, the accent {accent:?}"
-        );
-        let paper = theme.colors().0;
-        let rim = pixel(&shot, 2.0, (tx, ty - 11.0));
-        assert!(
-            close(rim, paper, 6),
-            "{theme:?}: the rim is {rim:?}, the paper {paper:?}"
-        );
-        // The glass beside the track, clear of the thumb and its shadow: above the track line.
-        let [gx, gy, gw, _] = rect(&rt, "scrubber");
-        let glass = pixel(&shot, 2.0, (gx + gw - 30.0, gy + 8.0));
-        let ratio = crate::paper_and_glass::contrast(thumb, glass);
-        assert!(
-            ratio >= 3.0,
-            "{theme:?}: the thumb is {ratio:.2}:1 on the glass {glass:?}"
-        );
-        // The track: accent before the thumb, the separator's grey after.
-        let [x, y, w, h] = rect(&rt, "scrubber-track");
-        let line = y + h / 2.0;
-        let before = pixel(&shot, 2.0, ((x + tx) / 2.0 - 12.0, line));
-        let after = pixel(&shot, 2.0, (x + w - 4.0, line));
-        assert!(tx - x > 40.0, "{theme:?}: room before the thumb");
-        assert!(close(before, accent, 8), "{theme:?}: before the thumb {before:?}");
-        let warmth = |c: [u8; 3]| c[0] as i32 - c[2] as i32;
-        assert!(
-            warmth(after) < warmth(before) - 30,
-            "{theme:?}: after the thumb {after:?}"
-        );
-    }
-}
-
 /// A count that lands mid-drag waits for the release (§4): the drag keeps the track it started on,
 /// so a release that began before the count still lands on a chapter's start.
 #[test]
@@ -912,4 +806,211 @@ fn the_scrubber_fades_and_rises_in_and_out() {
         rt.frame(FRAME);
     }
     assert!(glass_pose(&rt).is_none(), "gone by 200 ms");
+}
+
+/// Before the count, a release in the stretch of the chapter on screen keeps the place (review
+/// round 1): a small drag on the thumb from chapter 1's last page, or a tap on its own stretch,
+/// doesn't go back to the chapter's start; the scrubber hides.
+#[test]
+fn before_the_count_a_release_in_the_chapter_on_screen_keeps_the_page() {
+    let mut rt = mac(CHAPTER_1);
+    let pages = rt.state.book().unwrap().pages().len();
+    for _ in 1..pages {
+        key(&mut rt, Key::Right);
+    }
+    let last = spot(CHAPTER_1, pages - 1);
+    assert_eq!(here(&rt), last);
+    assert!(testing::page_counts(&rt).is_none(), "not counted");
+    show(&mut rt);
+    let (x0, y) = (thumb_x(&rt), track_y(&rt));
+    press_and_move(&mut rt, (x0, y), &[x0 - 4.0, x0 - 10.0]);
+    rt.pointer_up(x0 - 10.0, y);
+    rest(&mut rt);
+    assert!(!shown(&rt), "the release hides it");
+    assert_eq!(here(&rt), last, "a 10 pt drag kept the page");
+    show(&mut rt);
+    let at = (thumb_x(&rt) - 30.0, track_y(&rt));
+    tap(&mut rt, at);
+    assert!(!shown(&rt));
+    assert_eq!(here(&rt), last, "a tap on its own chapter's stretch kept the page");
+}
+
+/// A tap 20 pt beside the thumb, inside the 44 pt that a drag grabs it by, jumps to the point
+/// tapped (review round 1: "a tap on the track jumps"), by finger and by mouse: before the count,
+/// from chapter 2's start, 20 pt back is chapter 1's stretch, and it lands on chapter 1's start.
+#[test]
+fn a_tap_beside_the_thumb_jumps_there() {
+    type Press = fn(&mut Rt, (f32, f32));
+    for (what, press) in [("tap", tap as Press), ("click", click as Press)] {
+        let mut rt = mac(CHAPTER_2);
+        show(&mut rt);
+        let at = (thumb_x(&rt) - 20.0, track_y(&rt));
+        press(&mut rt, at);
+        assert!(!shown(&rt), "{what}: hidden");
+        assert_eq!(here(&rt), spot(CHAPTER_1, 0), "{what}: chapter 1's start");
+    }
+}
+
+/// A press on the thumb's disc that never moves keeps the scrubber shown and jumps nowhere: a tap
+/// or click on the thumb, and one that wobbles 2 pt (under the 4 pt slop).
+#[test]
+fn a_tap_on_the_thumb_keeps_it_shown() {
+    for wobble in [0.0, 2.0] {
+        for finger in [true, false] {
+            let mut rt = counted(CHAPTER_2);
+            let before = here(&rt);
+            show(&mut rt);
+            let (x, y) = (thumb_x(&rt) + 5.0, track_y(&rt));
+            if finger {
+                rt.touch(1, TouchPhase::Started, x, y, 0.0);
+                rt.frame(FRAME);
+                rt.touch(1, TouchPhase::Moved, x + wobble, y, FRAME);
+                rt.frame(FRAME);
+                rt.touch(1, TouchPhase::Ended, x + wobble, y, 2.0 * FRAME);
+            } else {
+                rt.pointer_move(x, y);
+                rt.pointer_down(x, y);
+                rt.frame(FRAME);
+                rt.pointer_move(x + wobble, y);
+                rt.frame(FRAME);
+                rt.pointer_up(x + wobble, y);
+            }
+            rest(&mut rt);
+            assert!(shown(&rt), "finger {finger}, wobble {wobble}: still shown");
+            assert_eq!(here(&rt), before, "finger {finger}, wobble {wobble}: no jump");
+        }
+    }
+}
+
+/// The darkest pixel of the folio's words, or the lightest in Night: the pixel farthest from the
+/// paper, a stroke.
+fn folio_ink(rt: &Rt, shot: &(usize, Vec<u8>), paper: [u8; 3]) -> [u8; 3] {
+    let [x, y, w, h] = rect(rt, "page-label");
+    let d = |c: [u8; 3]| (0..3).map(|i| c[i].abs_diff(paper[i]) as u32).sum::<u32>();
+    let mut best = paper;
+    for py in 0..(h * 2.0) as usize {
+        for px in 0..(w * 2.0) as usize {
+            let p = pixel(shot, 2.0, (x + px as f32 / 2.0, y + py as f32 / 2.0));
+            if d(p) > d(best) {
+                best = p;
+            }
+        }
+    }
+    best
+}
+
+/// The look, from pixels (§4), one capture with it hidden and one shown per theme:
+/// - the folio's words are in the accent's ink while it's shown, the quiet grey while hidden;
+/// - the thumb's accent holds 3:1 against the glass round it, with its paper rim;
+/// - the track before the thumb is filled in the accent, and after it is a hairline you can see
+///   on the glass (picked against the glass: Night's is lighter than its paper).
+#[test]
+fn the_folio_thumb_and_track_are_drawn_as_specified() {
+    let warmth = |c: [u8; 3]| c[0] as i32 - c[2] as i32;
+    let close = |a: [u8; 3], b: [u8; 3], by: u8| (0..3).all(|i| a[i].abs_diff(b[i]) <= by);
+    for theme in Theme::ALL {
+        // Chapter 1's last page: a folio with words, and the thumb well along the track.
+        let mut rt = mac(CHAPTER_1);
+        testing::choose_theme(&mut rt, theme);
+        let pages = rt.state.book().unwrap().pages().len();
+        for _ in 1..pages {
+            key(&mut rt, Key::Right);
+        }
+        let (paper, accent) = (theme.colors().0, theme.accent());
+        let hidden = capture(&mut rt, "book");
+        let closed = folio_ink(&rt, &hidden, paper);
+        show(&mut rt);
+        let shot = capture(&mut rt, "book");
+        let open = folio_ink(&rt, &shot, paper);
+        assert!(warmth(accent) > 30, "{theme:?}");
+        assert!(
+            warmth(open) > warmth(closed) + 30,
+            "{theme:?}: folio open {open:?}, closed {closed:?}"
+        );
+
+        let (tx, ty) = centre(&rt, "scrubber-thumb");
+        let thumb = pixel(&shot, 2.0, (tx, ty));
+        assert!(
+            close(thumb, accent, 3),
+            "{theme:?}: the thumb is {thumb:?}, the accent {accent:?}"
+        );
+        let rim = pixel(&shot, 2.0, (tx, ty - 11.0));
+        assert!(
+            close(rim, paper, 6),
+            "{theme:?}: the rim is {rim:?}, the paper {paper:?}"
+        );
+        // The glass beside the track, clear of the thumb and its shadow: above the track line.
+        let [gx, gy, gw, _] = rect(&rt, "scrubber");
+        let glass = pixel(&shot, 2.0, (gx + gw - 30.0, gy + 8.0));
+        let ratio = crate::paper_and_glass::contrast(thumb, glass);
+        assert!(
+            ratio >= 3.0,
+            "{theme:?}: the thumb is {ratio:.2}:1 on the glass {glass:?}"
+        );
+
+        let [x, y, w, h] = rect(&rt, "scrubber-track");
+        let line = y + h / 2.0;
+        assert!(tx - x > 40.0, "{theme:?}: room before the thumb");
+        let before = pixel(&shot, 2.0, ((x + tx) / 2.0 - 12.0, line));
+        assert!(close(before, accent, 8), "{theme:?}: before the thumb {before:?}");
+        let after = pixel(&shot, 2.0, (x + w - 4.0, line));
+        let beside = pixel(&shot, 2.0, (x + w - 4.0, line - 8.0));
+        let seen = crate::paper_and_glass::contrast(after, beside);
+        eprintln!("TRACK {theme:?}: after {after:?} on glass {beside:?}: {seen:.2}:1");
+        assert!(
+            warmth(after) < warmth(before) - 30,
+            "{theme:?}: after the thumb {after:?}"
+        );
+        assert!(
+            seen >= MIN_TRACK,
+            "{theme:?}: the track after the thumb is {seen:.2}:1 on the glass"
+        );
+    }
+}
+
+/// The least the track after the thumb holds against the glass beside it: a hairline you see.
+const MIN_TRACK: f32 = 1.2;
+
+/// Under Increase Contrast the glass is opaque and the track after the thumb holds 3:1 on it, in
+/// each theme (#327's rule for a control's part).
+#[test]
+fn under_increase_contrast_the_track_holds_3_to_1() {
+    for theme in Theme::ALL {
+        let mut rt = open(services(CHAPTER_2), MAC, 2.0);
+        testing::choose_theme(&mut rt, theme);
+        rt.set_system_increased_contrast(true);
+        rest(&mut rt);
+        show(&mut rt);
+        let shot = capture(&mut rt, "book");
+        let [x, y, w, h] = rect(&rt, "scrubber-track");
+        let line = y + h / 2.0;
+        let after = pixel(&shot, 2.0, (x + w - 4.0, line));
+        let beside = pixel(&shot, 2.0, (x + w - 4.0, line - 8.0));
+        let ratio = crate::paper_and_glass::contrast(after, beside);
+        eprintln!("TRACK IC {theme:?}: {after:?} on {beside:?}: {ratio:.2}:1");
+        assert!(ratio >= 3.0, "{theme:?}: {ratio:.2}:1 on the opaque glass {beside:?}");
+    }
+}
+
+/// The scrubber is no Tab stop before #363 (review round 1 on #370): Tab round the window with it
+/// shown never lands on it, and it's still shown.
+#[test]
+fn the_scrubber_is_no_tab_stop() {
+    let mut rt = mac(CHAPTER_1);
+    show(&mut rt);
+    let mut seen = Vec::new();
+    for _ in 0..12 {
+        rt.key(KeyEvent {
+            key: Key::Tab,
+            mods: Mods::default(),
+        });
+        rt.frame(FRAME);
+        seen.push(rt.presented_focus_key().map(str::to_owned));
+    }
+    assert!(
+        seen.iter()
+            .all(|k| !k.as_deref().is_some_and(|k| k.starts_with("scrubber"))),
+        "Tab reached it: {seen:?}"
+    );
+    assert!(seen.iter().any(Option::is_some), "Tab moved the focus somewhere");
 }
