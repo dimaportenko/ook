@@ -5966,7 +5966,7 @@ Licence: MIT License (MIT)
 
 Used by:
 * zune-core 0.5.4
-* zune-jpeg 0.5.15
+* zune-jpeg 0.5.17
 
 MIT License
 

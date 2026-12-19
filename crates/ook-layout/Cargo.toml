@@ -24,6 +24,11 @@ icu_properties = { version = "2.4", default-features = false, features = ["compi
 # The image decoder (#104), at the versions Rune already builds and only the formats the reader
 # reads. Rune doesn't decode BMP or ICO either (#307); `image.rs` refuses them by format.
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "webp"] }
+# `image`'s own JPEG and PNG decoders, called directly to decode at the size drawn (#197): zune-jpeg's
+# reduced IDCT (n/8, from 0.5.17) and png's rows, so a cover or a book image is never held whole.
+# Both are already in the tree through `image`, at these versions.
+zune-jpeg = "0.5.17"
+png = "0.18"
 # As Rune has it: no text (no font database) and no raster images inside an SVG.
 resvg = { version = "0.50", default-features = false }
 # Hyphenation (#160): TeX's hyphenation patterns as automata, embedded. All 48 of hypher's languages

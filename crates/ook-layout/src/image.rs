@@ -1,19 +1,36 @@
-//! Decoding an image to the size it's drawn (#104): library covers now, book images in slice 7.
+//! Decoding an image to the size it's drawn (#104): library covers and book images.
 //!
 //! ```text
-//! bytes ─ sniff ─┬ JPEG, PNG, GIF (first frame), WebP ─ image ─ JPEG EXIF turn ─ shrink to fit (never grow)
+//! bytes ─ sniff ─┬ JPEG ─ zune-jpeg at the fewest eighths that cover the box ─ EXIF turn ─┐
+//!                ├ PNG ─ png, a row at a time ───────────────────────────────────────────┤
+//!                ├ GIF (first frame), WebP, interlaced PNG ─ image, whole ─────────────────┤
+//!                │      crop to the box's shape (a fill) ─ shrink to fit, never grow ─────┘
 //!                └ SVG ─ usvg ─ resvg at the size that fits the box
 //!       ─ Raster: straight-alpha sRGB RGBA8, no larger than the box, aspect kept
 //! ```
+//!
+//! **Memory (#197).** A decode holds about what it draws, not the image: a JPEG comes out of its
+//! reduced IDCT at the fewest eighths of its size that still cover the box, or whole when that's
+//! under twice the box a side (at most twice the box a side either way, unless even an eighth is
+//! bigger), a PNG's rows are shrunk as they come
+//! (`shrink.rs`), and nothing makes a float copy of the image. A cover kept at import is the
+//! book's own (up to 1663×2560); each decode of one used to allocate ~26 MB in large blocks on
+//! the iPhone (#186), which the allocator kept dirty after they were freed. Still held whole while
+//! decoding, bounded by [`MAX_ALLOC`]: a progressive JPEG's coefficients (any decoder keeps them),
+//! an interlaced PNG, a GIF and a WebP.
 
 use std::io::Cursor;
 
-use image::imageops::FilterType;
 use image::metadata::Orientation;
-use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader};
+use image::{DynamicImage, ImageBuffer, ImageDecoder, ImageFormat, ImageReader};
 use resvg::{tiny_skia, usvg};
+use zune_jpeg::zune_core::bytestream::ZCursor;
+use zune_jpeg::zune_core::colorspace::ColorSpace;
+use zune_jpeg::zune_core::options::DecoderOptions;
+use zune_jpeg::{JpegDecoder, JpegScale};
 
 use crate::Raster;
+use crate::shrink::{Channels, Rect, Shrink, shrink_whole};
 
 /// The box an image is drawn in, in device pixels.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -45,10 +62,6 @@ pub enum ImageError {
 const MAX_SIDE: u32 = 8192;
 /// The most a raster decode may allocate.
 const MAX_ALLOC: u64 = 256 << 20;
-
-/// Downsampling filter, picked by eye on pg1661's cover at 2× and 3× (#104). Triangle also passes
-/// the tests by design: they pin "filtered, not point-sampled", and the sharper pick is the eye's.
-const FILTER: FilterType = FilterType::CatmullRom;
 
 /// `bytes` decoded to fit `target`, aspect kept: a raster image is shrunk to fit and never
 /// grown, an SVG is drawn at the size that fits. The format comes from the bytes; `media_type`
@@ -111,6 +124,221 @@ fn decode(bytes: &[u8], media_type: Option<&str>, target: ImageBox, fit: Fit) ->
 }
 
 fn decode_raster(bytes: &[u8], format: ImageFormat, target: ImageBox, fit: Fit) -> Result<Raster, ImageError> {
+    match format {
+        ImageFormat::Jpeg => decode_jpeg(bytes, target, fit),
+        ImageFormat::Png => decode_png(bytes, target, fit),
+        _ => decode_whole(bytes, format, target, fit),
+    }
+}
+
+/// What a decode makes of an upright `width × height` image: the part of it drawn and the size
+/// it's drawn at.
+struct Plan {
+    /// The part drawn, in whole pixels: the crop that fills the box, or all of it.
+    part: [u32; 4],
+    /// The size it's drawn at: the part's own size when that fits the box (never grown).
+    out: (u32, u32),
+}
+
+impl Plan {
+    fn new(width: u32, height: u32, target: ImageBox, fit: Fit) -> Plan {
+        // Cropped to the box's shape first, so the shrink below fills the box.
+        let crop = match fit {
+            Fit::Fill => centred_crop(width as f32, height as f32, target),
+            Fit::Within => None,
+        };
+        let part = part_of(crop, width, height);
+        let [_, _, w, h] = part;
+        let scale = fit_scale(w as f32, h as f32, target);
+        // Shrunk to fit, never grown: growing a raster only blurs it.
+        let out = if scale < 1.0 {
+            // A crop has the box's shape to within a unit, so it's shrunk to the box exactly:
+            // rounding each side on its own left it a pixel short (#126's review).
+            match crop {
+                Some(_) => (target.width, target.height),
+                None => scaled(w as f32, h as f32, scale),
+            }
+        } else {
+            (w, h)
+        };
+        Plan { part, out }
+    }
+
+    /// The part drawn, in the pixels of the image decoded at `scale` of its size: the same part of
+    /// the picture, so a reduced decode is sampled where the whole one would be.
+    fn part_at(&self, scale: f32) -> Rect {
+        self.part.map(|v| v as f32 * scale)
+    }
+
+    /// `image`, decoded at `scale` of its size, shrunk to its drawn size.
+    fn shrink(&self, image: DynamicImage, scale: f32) -> Raster {
+        let image = match image {
+            image @ (DynamicImage::ImageLuma8(_)
+            | DynamicImage::ImageLumaA8(_)
+            | DynamicImage::ImageRgb8(_)
+            | DynamicImage::ImageRgba8(_)) => image,
+            // 16-bit and float images (a 16-bit PNG): 8 bits a channel first.
+            image => DynamicImage::ImageRgba8(image.into_rgba8()),
+        };
+        let channels = match image {
+            DynamicImage::ImageLuma8(_) => Channels::Luma,
+            DynamicImage::ImageLumaA8(_) => Channels::LumaAlpha,
+            DynamicImage::ImageRgb8(_) => Channels::Rgb,
+            _ => Channels::Rgba,
+        };
+        let (w, h) = self.out;
+        let size = (image.width(), image.height());
+        shrink_whole(image.as_bytes(), size, channels, self.part_at(scale), w, h)
+    }
+}
+
+/// `crop` of a `width × height` image (`None` for all of it) in whole pixels, kept inside it, as
+/// `crop_imm` cut it before #197.
+fn part_of(crop: Option<[f32; 4]>, width: u32, height: u32) -> [u32; 4] {
+    let Some([x, y, w, h]) = crop else {
+        return [0, 0, width, height];
+    };
+    let whole = |v: f32| (v.round() as u32).max(1);
+    let x = (x.round() as u32).min(width - 1);
+    let y = (y.round() as u32).min(height - 1);
+    [x, y, whole(w).min(width - x), whole(h).min(height - y)]
+}
+
+/// The pixels a decode may hold in all: `width × height` at `bytes` a pixel. A header with no
+/// pixels is corrupt (the decoders refuse one too; this keeps the shrink from seeing it).
+fn check_alloc(width: u32, height: u32, bytes: u64) -> Result<(), ImageError> {
+    if width == 0 || height == 0 {
+        return Err(ImageError::Corrupt("the image has no pixels".into()));
+    }
+    if width > MAX_SIDE || height > MAX_SIDE || u64::from(width) * u64::from(height) * bytes > MAX_ALLOC {
+        return Err(ImageError::TooLarge);
+    }
+    Ok(())
+}
+
+/// A JPEG decoded at the fewest eighths of its size, up to a half, that still cover its drawn
+/// size (zune's reduced IDCT, #197), then shrunk the rest of the way. A cover kept at import is
+/// the book's own (up to 1663×2560): at the iPhone's 505×759 it decodes at 3/8, a seventh of its
+/// pixels.
+/// A progressive JPEG keeps its whole image's coefficients while decoding (its scans refine them
+/// all), so only a baseline JPEG's peak is bounded by the drawn size: 233 of the corpus's 234
+/// JPEGs are baseline.
+fn decode_jpeg(bytes: &[u8], target: ImageBox, fit: Fit) -> Result<Raster, ImageError> {
+    let corrupt = |e: zune_jpeg::errors::DecodeErrors| ImageError::Corrupt(e.to_string());
+    // As `image` reads a JPEG: lenient, the sides checked here.
+    let options = DecoderOptions::default()
+        .set_strict_mode(false)
+        .set_max_width(usize::MAX)
+        .set_max_height(usize::MAX);
+    let mut header = JpegDecoder::new_with_options(ZCursor::new(bytes), options);
+    header.decode_headers().map_err(corrupt)?;
+    let (width, height) = header.dimensions().ok_or(ImageError::Corrupt("no size".into()))?;
+    let (width, height) = (width as u32, height as u32);
+    // As `image` decodes: grey, grey and alpha, and colour with or without alpha as they are; any
+    // other (CMYK, YCCK) to colour.
+    let colour = match header.input_colorspace() {
+        Some(c @ (ColorSpace::Luma | ColorSpace::LumaA | ColorSpace::RGB | ColorSpace::RGBA)) => c,
+        _ => ColorSpace::RGB,
+    };
+    let orientation = header
+        .exif()
+        .and_then(|exif| Orientation::from_exif_chunk(exif))
+        .unwrap_or(Orientation::NoTransforms);
+    let turned = matches!(
+        orientation,
+        Orientation::Rotate90 | Orientation::Rotate270 | Orientation::Rotate90FlipH | Orientation::Rotate270FlipH
+    );
+    check_alloc(width, height, colour.num_components() as u64)?;
+    // Turned before the fit: a quarter turn swaps width and height.
+    let plan = match turned {
+        true => Plan::new(height, width, target, fit),
+        false => Plan::new(width, height, target, fit),
+    };
+    // The fewest eighths that still cover the drawn size on both sides, down to an eighth. Past a
+    // half the image is decoded whole: it's then under twice the box a side anyway, and zune's
+    // 5/8 to 7/8 IDCTs are slower than its whole decode (on pgimg-1342's 1482×2304 cover, 9.6 to
+    // 15.3 ms against 5.5; an eighth to a half, 3.7 to 6.1).
+    let eighths = |out: u32, part: u32| (8 * out).div_ceil(part.max(1));
+    let scale = match eighths(plan.out.0, plan.part[2]).max(eighths(plan.out.1, plan.part[3])) {
+        0 | 1 => Some(JpegScale::Eighth),
+        2 => Some(JpegScale::Quarter),
+        3 => Some(JpegScale::ThreeEighths),
+        4 => Some(JpegScale::Half),
+        _ => None,
+    };
+    let decode = |scale: Option<JpegScale>| {
+        let options = options.jpeg_set_out_colorspace(colour).jpeg_set_scale(scale);
+        let mut decoder = JpegDecoder::new_with_options(ZCursor::new(bytes), options);
+        let pixels = decoder.decode()?;
+        let (w, h) = decoder.output_dimensions().unwrap_or_default();
+        Ok::<_, zune_jpeg::errors::DecodeErrors>((pixels, w as u32, h as u32))
+    };
+    // An encoding the reduced IDCT doesn't take is decoded whole instead.
+    let (pixels, w, h, scale) = match decode(scale) {
+        Ok((pixels, w, h)) => (pixels, w, h, scale),
+        Err(_) if scale.is_some() => {
+            let (pixels, w, h) = decode(None).map_err(corrupt)?;
+            (pixels, w, h, None)
+        }
+        Err(e) => return Err(corrupt(e)),
+    };
+    let short = || ImageError::Corrupt("the decoded image is short".into());
+    let mut image = match colour {
+        ColorSpace::Luma => ImageBuffer::from_raw(w, h, pixels).map(DynamicImage::ImageLuma8),
+        ColorSpace::LumaA => ImageBuffer::from_raw(w, h, pixels).map(DynamicImage::ImageLumaA8),
+        ColorSpace::RGBA => ImageBuffer::from_raw(w, h, pixels).map(DynamicImage::ImageRgba8),
+        _ => ImageBuffer::from_raw(w, h, pixels).map(DynamicImage::ImageRgb8),
+    }
+    .ok_or_else(short)?;
+    // A phone or scanner's sideways pixels turned upright (#119), at the reduced size.
+    image.apply_orientation(orientation);
+    let scale = scale.map_or(1.0, |s| s.numerator() as f32 / s.denominator() as f32);
+    Ok(plan.shrink(image, scale))
+}
+
+/// A PNG read a row at a time and shrunk as the rows come (#197), so the whole image is never
+/// held. An interlaced PNG's rows come in seven passes, out of order: it's decoded whole.
+fn decode_png(bytes: &[u8], target: ImageBox, fit: Fit) -> Result<Raster, ImageError> {
+    let corrupt = |e: png::DecodingError| ImageError::Corrupt(e.to_string());
+    let limits = png::Limits {
+        bytes: MAX_ALLOC as usize,
+    };
+    let mut decoder = png::Decoder::new_with_limits(Cursor::new(bytes), limits);
+    // 8 bits a channel, a palette and a grey's transparency expanded: as `image` reads it.
+    decoder.set_transformations(png::Transformations::normalize_to_color8());
+    let mut reader = decoder.read_info().map_err(corrupt)?;
+    let info = reader.info();
+    let (width, height) = (info.width, info.height);
+    let (colour, _) = reader.output_color_type();
+    // The limit is on the whole image at its own depth, as `image` would have held it (#117), so
+    // what's refused doesn't depend on how it's read.
+    let depth = if info.bit_depth == png::BitDepth::Sixteen { 2 } else { 1 };
+    check_alloc(width, height, colour.samples() as u64 * depth)?;
+    if info.interlaced {
+        return decode_whole(bytes, ImageFormat::Png, target, fit);
+    }
+    let channels = match colour {
+        png::ColorType::Grayscale => Channels::Luma,
+        png::ColorType::GrayscaleAlpha => Channels::LumaAlpha,
+        png::ColorType::Rgb => Channels::Rgb,
+        png::ColorType::Rgba => Channels::Rgba,
+        // Unreachable: the transformations expand a palette.
+        png::ColorType::Indexed => return Err(ImageError::Corrupt("an unexpanded palette".into())),
+    };
+    let plan = Plan::new(width, height, target, fit);
+    let (w, h) = plan.out;
+    let mut shrink = Shrink::new(channels, (width, height), plan.part_at(1.0), w, h);
+    while shrink.wants() {
+        match reader.next_row().map_err(corrupt)? {
+            Some(row) => shrink.push(row.data()),
+            None => return Err(ImageError::Corrupt("the image data ends early".into())),
+        }
+    }
+    Ok(shrink.finish_raster())
+}
+
+/// A GIF's first frame, a WebP or an interlaced PNG, decoded whole by `image` and then shrunk.
+fn decode_whole(bytes: &[u8], format: ImageFormat, target: ImageBox, fit: Fit) -> Result<Raster, ImageError> {
     let mut reader = ImageReader::with_format(Cursor::new(bytes), format);
     // `Limits` is non-exhaustive: set its fields on the default. Checked against the header,
     // before any pixel is allocated or inflated.
@@ -119,86 +347,11 @@ fn decode_raster(bytes: &[u8], format: ImageFormat, target: ImageBox, fit: Fit) 
     limits.max_image_height = Some(MAX_SIDE);
     limits.max_alloc = Some(MAX_ALLOC);
     reader.limits(limits);
-    let mut image = reader.decode().map_err(|e| match e {
+    let image = reader.decode().map_err(|e| match e {
         image::ImageError::Limits(_) => ImageError::TooLarge,
         e => ImageError::Corrupt(e.to_string()),
     })?;
-    // Turned before the fit: a quarter turn swaps width and height.
-    image.apply_orientation(exif_orientation(bytes, format));
-    // Cropped to the box's shape first, so the fit below fills the box.
-    let crop = match fit {
-        Fit::Fill => centred_crop(image.width() as f32, image.height() as f32, target),
-        Fit::Within => None,
-    };
-    if let Some([x, y, w, h]) = crop {
-        let whole = |v: f32| (v.round() as u32).max(1);
-        image = image.crop_imm(x.round() as u32, y.round() as u32, whole(w), whole(h));
-    }
-    let scale = fit_scale(image.width() as f32, image.height() as f32, target);
-    // Shrunk to fit, never grown: growing a raster only blurs it.
-    let image = if scale < 1.0 {
-        // A crop has the box's shape to within a unit, so it's shrunk to the box exactly: rounding
-        // each side on its own left it a pixel short (#126's review).
-        let (width, height) = match crop {
-            Some(_) => (target.width, target.height),
-            None => scaled(image.width() as f32, image.height() as f32, scale),
-        };
-        if image.color().has_alpha() {
-            DynamicImage::ImageRgba8(shrink_premultiplied(image.into_rgba8(), width, height))
-        } else {
-            image.resize_exact(width, height, FILTER)
-        }
-    } else {
-        image
-    };
-    Ok(raster(image))
-}
-
-/// How a JPEG says it is stored, from its EXIF (#119): a phone or scanner saves the sensor's
-/// pixels and a tag that turns them upright. Anything unreadable, and every other format, is
-/// upright. Reads the header only; the pixels were decoded, and limit-checked, by the caller.
-fn exif_orientation(bytes: &[u8], format: ImageFormat) -> Orientation {
-    if format != ImageFormat::Jpeg {
-        return Orientation::NoTransforms;
-    }
-    ImageReader::with_format(Cursor::new(bytes), format)
-        .into_decoder()
-        .and_then(|mut decoder| decoder.orientation())
-        // Unreachable in practice: the full decode already read this header, and `image` maps a
-        // malformed EXIF to `Ok(NoTransforms)`, so no test reaches this arm.
-        .unwrap_or(Orientation::NoTransforms)
-}
-
-/// `image` shrunk with its colours weighted by alpha, so a transparent pixel's colour (often
-/// black) doesn't bleed a dark halo into the edge beside it. `image` resizes straight alpha.
-fn shrink_premultiplied(mut image: image::RgbaImage, width: u32, height: u32) -> image::RgbaImage {
-    for p in image.pixels_mut() {
-        let a = u16::from(p[3]);
-        for c in &mut p.0[..3] {
-            *c = ((u16::from(*c) * a + 127) / 255) as u8;
-        }
-    }
-    let mut image = image::imageops::resize(&image, width, height, FILTER);
-    for p in image.pixels_mut() {
-        let a = u16::from(p[3]);
-        for c in &mut p.0[..3] {
-            // Rounded to nearest; a filter's overshoot can leave a colour above its alpha.
-            // A fully transparent pixel (a == 0) has no colour: black.
-            *c = (u16::from(*c) * 255 + a / 2)
-                .checked_div(a)
-                .map_or(0, |v| v.min(255) as u8);
-        }
-    }
-    image
-}
-
-fn raster(image: DynamicImage) -> Raster {
-    let rgba = image.into_rgba8();
-    Raster {
-        width: rgba.width(),
-        height: rgba.height(),
-        rgba: rgba.into_raw(),
-    }
+    Ok(Plan::new(image.width(), image.height(), target, fit).shrink(image, 1.0))
 }
 
 fn decode_svg(bytes: &[u8], target: ImageBox, fit: Fit) -> Result<Raster, ImageError> {
