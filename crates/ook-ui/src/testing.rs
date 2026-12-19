@@ -271,6 +271,17 @@ pub fn land_count(rt: &mut Runtime<State>) {
     rt.frame(0.0);
 }
 
+/// Waits for the count under way to finish, as [`land_count`] does, but runs no frame: the count
+/// is in, and not yet taken in.
+pub fn finish_count(rt: &mut Runtime<State>) {
+    let book = rt.state.book.as_mut().expect("a book");
+    assert!(book.counting(), "no count is under way: {}", book.debug_owed());
+    assert!(
+        book.wait_count(Duration::from_secs(30)),
+        "the count didn't finish in 30 s"
+    );
+}
+
 /// [`start_count`] then [`land_count`]: the book counted under its key, and the frame that shows it.
 pub fn count_book(rt: &mut Runtime<State>) {
     start_count(rt);
@@ -310,17 +321,11 @@ pub fn join_dropped_counters(rt: &mut Runtime<State>) -> usize {
     rt.state.book.as_mut().map_or(0, Book::join_dropped_counters)
 }
 
-/// Gives the open book `counts` as its count under the latest layout, as if a count had landed
-/// (#361): for the debug cross-check's test, which feeds it a wrong one.
+/// Lands `counts` as the open book's count under its latest layout, as a finished count does
+/// (#361): kept, and in debug builds checked against the chapters already laid out. For the debug
+/// cross-check's tests, which feed it a wrong one.
 pub fn feed_count(rt: &mut Runtime<State>, counts: Vec<u32>) {
     rt.state.book.as_mut().expect("a book").feed_count(counts);
-}
-
-/// [`feed_count`] as a landing count: the chapters already laid out are checked against it too.
-pub fn land_fed_count(rt: &mut Runtime<State>, counts: Vec<u32>) {
-    let book = rt.state.book.as_mut().expect("a book");
-    book.check_held_chapters(&counts);
-    book.feed_count(counts);
 }
 
 /// The open book's page count under its latest layout, once it's in (#360).

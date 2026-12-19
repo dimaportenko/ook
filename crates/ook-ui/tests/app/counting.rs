@@ -517,10 +517,24 @@ fn a_memory_warning_restarts_the_count() {
     assert_still_for(&mut rt, 3.0, "after a warning on a counted book");
 }
 
+/// A count that has finished and not been taken in yet isn't thrown away by a memory warning.
+#[test]
+fn a_memory_warning_keeps_a_finished_count() {
+    let mut rt = open(counting(1), MAC);
+    testing::start_count(&mut rt);
+    testing::finish_count(&mut rt);
+    assert!(rt.update_if(ook_ui::on_memory_warning), "no frame asked for");
+    assert!(testing::page_counts(&rt).is_some(), "the finished count was dropped");
+    assert!(!testing::counting_now(&rt));
+    rt.frame(0.0);
+    assert!(folio(&rt).contains(" of "), "{}", folio(&rt));
+}
+
 /// The debug cross-check: a chapter laid out for the window under a key the book has a count for
 /// must have the pages the count says, so a deliberately wrong count is caught the moment a
 /// chapter is laid out under it.
 #[test]
+#[cfg(debug_assertions)]
 #[should_panic(expected = "count cross-check")]
 fn a_wrong_count_is_caught_when_a_chapter_is_laid_out() {
     let mut rt = open(counting(1), MAC);
@@ -538,12 +552,17 @@ fn a_wrong_count_is_caught_when_a_chapter_is_laid_out() {
     }
 }
 
-/// The same check as the count lands: a chapter already laid out under the key that disagrees.
+/// The same check as the count lands: the one held chapter that disagrees with it. (Only the
+/// chapter on screen is off, so the check has to look at the right entry.)
 #[test]
+#[cfg(debug_assertions)]
 #[should_panic(expected = "count cross-check")]
 fn a_mismatch_is_caught_for_the_chapters_already_held() {
+    let mut fresh = open(counting(1), MAC);
+    testing::count_book(&mut fresh);
+    let mut counts = testing::page_counts(&fresh).expect("counted");
+    // Every entry right but the page on screen's chapter, a page over.
+    counts[1] += 1;
     let mut rt = open(counting(1), MAC);
-    let mut wrong = vec![1; 4];
-    wrong[1] = rt.state.book().unwrap().pages().len() as u32 + 1;
-    testing::land_fed_count(&mut rt, wrong);
+    testing::feed_count(&mut rt, counts);
 }

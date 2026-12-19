@@ -755,8 +755,8 @@ impl Book {
         });
     }
 
-    /// Keeps a count landed under the latest key (a cached key is never counted again), dropping the least recently used beyond
-    /// [`COUNT_KEYS`].
+    /// Keeps a count landed under the latest key (a cached key is never counted again), dropping
+    /// the least recently used beyond [`COUNT_KEYS`].
     fn keep_count(&mut self, counts: Vec<u32>) {
         let Some(key) = self.layout_key() else { return };
         self.counts.push((key, counts));
@@ -766,28 +766,36 @@ impl Book {
     }
 
     /// A memory warning (#361): a count under way stops, after its chapter, and starts again a
-    /// quiet second later; the kept counts stay (8 KB for the longest book). True when a count
-    /// was under way, so the app runs a frame that arms the restart.
-    pub fn count_trimmed(&mut self) -> bool {
-        let Some(counter) = self.counter.take() else {
+    /// quiet second later; the kept counts stay (8 KB for the longest book). A count that had
+    /// finished and not yet been taken in is taken in first, not thrown away. True when a counter
+    /// was there, so the app runs a frame that arms the restart (the next poll waits the quiet
+    /// second from itself: nothing is armed meanwhile).
+    pub(crate) fn count_trimmed(&mut self) -> bool {
+        let Some(mut counter) = self.counter.take() else {
             return false;
         };
-        #[cfg(feature = "testing")]
-        self.dropped_counters.extend({
-            let mut counter = counter;
-            counter.thread.take()
-        });
+        if let Counted::Done(counts) = counter.take()
+            && counter.generation == self.generation
+        {
+            self.land(counter.generation, counts);
+        }
         // Dropping the counter cancels it, after its chapter.
-        #[cfg(not(feature = "testing"))]
-        drop(counter);
-        // The restart waits its quiet second from the next poll.
-        self.count_due = None;
+        #[cfg(feature = "testing")]
+        self.dropped_counters.extend(counter.thread.take());
         true
+    }
+
+    /// A count landed under layout `generation` (the latest): kept for its key, checked against
+    /// the chapters already laid out under it (debug builds), and the book's count.
+    fn land(&mut self, generation: u64, counts: Vec<u32>) {
+        self.keep_count(counts.clone());
+        self.check_held_chapters(&counts);
+        self.counted = Some((generation, counts));
     }
 
     /// Debug builds: the chapters already laid out under the latest key agree with a count that
     /// just landed for it ([`cross_check`]).
-    pub(crate) fn check_held_chapters(&self, counts: &[u32]) {
+    fn check_held_chapters(&self, counts: &[u32]) {
         if cfg!(debug_assertions) {
             for (spine_index, held) in self.chapters.iter().filter(|(_, h)| h.generation == self.generation) {
                 cross_check(counts, *spine_index, held.chapter.pages().len());
@@ -828,9 +836,7 @@ impl Book {
             // second line of defence): dropped, and the current key is counted in its turn.
             Counted::Done(_) if counter.generation != self.generation => false,
             Counted::Done(counts) => {
-                self.keep_count(counts.clone());
-                self.check_held_chapters(&counts);
-                self.counted = Some((counter.generation, counts));
+                self.land(counter.generation, counts);
                 true
             }
             Counted::Failed => {
@@ -863,12 +869,11 @@ impl Book {
             .map(|(_, c)| c.as_slice())
     }
 
-    /// Takes `counts` as the count under the latest layout, as a landed count would: for a test
-    /// to feed a deliberately wrong one to the debug cross-check.
+    /// Lands `counts` under the latest layout as a finished count does ([`Book::land`], with its
+    /// cross-check of the held chapters): for a test to feed a deliberately wrong one.
     #[cfg(feature = "testing")]
     pub(crate) fn feed_count(&mut self, counts: Vec<u32>) {
-        self.keep_count(counts.clone());
-        self.counted = Some((self.generation, counts));
+        self.land(self.generation, counts);
     }
 
     /// Whether a count is under way.
