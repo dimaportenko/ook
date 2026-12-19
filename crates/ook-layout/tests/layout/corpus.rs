@@ -517,7 +517,7 @@ fn corpus_covers_decode() {
         "a cover panicked or came out larger than its box (listed above)"
     );
     // A JPEG cover decoded at a reduced scale (#197) stays within resampling noise of the whole
-    // decode: on the corpus at #197, 1.36 levels a colour channel on average, the worst cover
+    // decode: on the corpus at #197, 1.13 levels a colour channel on average, the worst cover
     // (pg-16's cloth weave at the Mac's cell) 6.98, none of it visible side by side at 3× zoom.
     // A crop sampled half a pixel off read 4.03 and 18.7.
     assert!(

@@ -164,14 +164,17 @@ impl Plan {
         Plan { part, out }
     }
 
-    /// The part drawn, in the pixels of the image decoded at `scale` of its size: the same part of
-    /// the picture, so a reduced decode is sampled where the whole one would be.
-    fn part_at(&self, scale: f32) -> Rect {
-        self.part.map(|v| v as f32 * scale)
+    /// The part drawn, in the pixels of the image decoded at `scale` of its size, whose picture
+    /// starts `origin` pixels in: the same part of the picture, so a reduced decode is sampled
+    /// where the whole one would be.
+    fn part_at(&self, scale: f32, (ox, oy): (f32, f32)) -> Rect {
+        let [x, y, w, h] = self.part.map(|v| v as f32 * scale);
+        [x + ox, y + oy, w, h]
     }
 
-    /// `image`, decoded at `scale` of its size, shrunk to its drawn size.
-    fn shrink(&self, image: DynamicImage, scale: f32) -> Raster {
+    /// `image`, decoded at `scale` of its size with its picture `origin` pixels in, shrunk to its
+    /// drawn size.
+    fn shrink(&self, image: DynamicImage, scale: f32, origin: (f32, f32)) -> Raster {
         let image = match image {
             image @ (DynamicImage::ImageLuma8(_)
             | DynamicImage::ImageLumaA8(_)
@@ -188,7 +191,7 @@ impl Plan {
         };
         let (w, h) = self.out;
         let size = (image.width(), image.height());
-        shrink_whole(image.as_bytes(), size, channels, self.part_at(scale), w, h)
+        shrink_whole(image.as_bytes(), size, channels, self.part_at(scale, origin), w, h)
     }
 }
 
@@ -259,29 +262,21 @@ fn decode_jpeg(bytes: &[u8], target: ImageBox, fit: Fit) -> Result<Raster, Image
     // 5/8 to 7/8 IDCTs are slower than its whole decode (on pgimg-1342's 1482×2304 cover, 9.6 to
     // 15.3 ms against 5.5; an eighth to a half, 3.7 to 6.1).
     let eighths = |out: u32, part: u32| (8 * out).div_ceil(part.max(1));
+    // A lossless JPEG has no DCT to reduce: zune refuses to scale one, so it's decoded whole.
+    let lossless = header.info().is_some_and(|info| info.sof.is_lossless());
     let scale = match eighths(plan.out.0, plan.part[2]).max(eighths(plan.out.1, plan.part[3])) {
+        _ if lossless => None,
         0 | 1 => Some(JpegScale::Eighth),
         2 => Some(JpegScale::Quarter),
         3 => Some(JpegScale::ThreeEighths),
         4 => Some(JpegScale::Half),
         _ => None,
     };
-    let decode = |scale: Option<JpegScale>| {
-        let options = options.jpeg_set_out_colorspace(colour).jpeg_set_scale(scale);
-        let mut decoder = JpegDecoder::new_with_options(ZCursor::new(bytes), options);
-        let pixels = decoder.decode()?;
-        let (w, h) = decoder.output_dimensions().unwrap_or_default();
-        Ok::<_, zune_jpeg::errors::DecodeErrors>((pixels, w as u32, h as u32))
-    };
-    // An encoding the reduced IDCT doesn't take is decoded whole instead.
-    let (pixels, w, h, scale) = match decode(scale) {
-        Ok((pixels, w, h)) => (pixels, w, h, scale),
-        Err(_) if scale.is_some() => {
-            let (pixels, w, h) = decode(None).map_err(corrupt)?;
-            (pixels, w, h, None)
-        }
-        Err(e) => return Err(corrupt(e)),
-    };
+    let options = options.jpeg_set_out_colorspace(colour).jpeg_set_scale(scale);
+    let mut decoder = JpegDecoder::new_with_options(ZCursor::new(bytes), options);
+    let pixels = decoder.decode().map_err(corrupt)?;
+    let (w, h) = decoder.output_dimensions().unwrap_or_default();
+    let (w, h) = (w as u32, h as u32);
     let short = || ImageError::Corrupt("the decoded image is short".into());
     let mut image = match colour {
         ColorSpace::Luma => ImageBuffer::from_raw(w, h, pixels).map(DynamicImage::ImageLuma8),
@@ -290,10 +285,23 @@ fn decode_jpeg(bytes: &[u8], target: ImageBox, fit: Fit) -> Result<Raster, Image
         _ => ImageBuffer::from_raw(w, h, pixels).map(DynamicImage::ImageRgb8),
     }
     .ok_or_else(short)?;
+    let scale = scale.map_or(1.0, |s| s.numerator() as f32 / s.denominator() as f32);
+    // A reduced decode is rounded up to whole pixels: its last column and row hold less than a
+    // pixel of picture, `ex` and `ey` short. Turned so they come first, the picture starts that
+    // far in (#197's review: orientation 3 on a 1801×1203 JPEG sampled up to a pixel off).
+    let (ex, ey) = (w as f32 - width as f32 * scale, h as f32 - height as f32 * scale);
+    let origin = match orientation {
+        Orientation::NoTransforms | Orientation::Rotate90FlipH => (0.0, 0.0),
+        Orientation::FlipHorizontal => (ex, 0.0),
+        Orientation::Rotate180 => (ex, ey),
+        Orientation::FlipVertical => (0.0, ey),
+        Orientation::Rotate90 => (ey, 0.0),
+        Orientation::Rotate270FlipH => (ey, ex),
+        Orientation::Rotate270 => (0.0, ex),
+    };
     // A phone or scanner's sideways pixels turned upright (#119), at the reduced size.
     image.apply_orientation(orientation);
-    let scale = scale.map_or(1.0, |s| s.numerator() as f32 / s.denominator() as f32);
-    Ok(plan.shrink(image, scale))
+    Ok(plan.shrink(image, scale, origin))
 }
 
 /// A PNG read a row at a time and shrunk as the rows come (#197), so the whole image is never
@@ -327,7 +335,7 @@ fn decode_png(bytes: &[u8], target: ImageBox, fit: Fit) -> Result<Raster, ImageE
     };
     let plan = Plan::new(width, height, target, fit);
     let (w, h) = plan.out;
-    let mut shrink = Shrink::new(channels, (width, height), plan.part_at(1.0), w, h);
+    let mut shrink = Shrink::new(channels, (width, height), plan.part_at(1.0, (0.0, 0.0)), w, h);
     while shrink.wants() {
         match reader.next_row().map_err(corrupt)? {
             Some(row) => shrink.push(row.data()),
@@ -351,7 +359,7 @@ fn decode_whole(bytes: &[u8], format: ImageFormat, target: ImageBox, fit: Fit) -
         image::ImageError::Limits(_) => ImageError::TooLarge,
         e => ImageError::Corrupt(e.to_string()),
     })?;
-    Ok(Plan::new(image.width(), image.height(), target, fit).shrink(image, 1.0))
+    Ok(Plan::new(image.width(), image.height(), target, fit).shrink(image, 1.0, (0.0, 0.0)))
 }
 
 fn decode_svg(bytes: &[u8], target: ImageBox, fit: Fit) -> Result<Raster, ImageError> {

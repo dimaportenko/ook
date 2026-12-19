@@ -31,6 +31,14 @@ fn decodes_each_format_to_the_box() {
     for (name, bytes, media_type) in [
         ("two-tone.jpg", fixture("images/two-tone.jpg"), "image/jpeg"),
         ("two-tone.png", fixture("images/two-tone.png"), "image/png"),
+        // CMYK: decoded to colour, as `image` did (#197).
+        ("two-tone-cmyk.jpg", fixture("images/two-tone-cmyk.jpg"), "image/jpeg"),
+        // A lossless JPEG has no DCT to decode at a reduced scale: it's decoded whole (#197).
+        (
+            "two-tone-lossless.jpg",
+            fixture("images/two-tone-lossless.jpg"),
+            "image/jpeg",
+        ),
         // Its rows come in seven passes, so it isn't read a row at a time (#197).
         (
             "two-tone-interlaced.png",
@@ -408,6 +416,74 @@ fn a_reduced_jpeg_decode_samples_where_the_whole_one_does() {
         .unwrap();
     // 16 at #197; with the crop rounded on the reduced image, 77.
     assert!(worst <= 32, "the reduced decode is off the whole one by up to {worst}");
+}
+
+/// `jpeg` decoded whole and turned upright, handed over as a lossless PNG: decoding that shrinks
+/// it from its full size, so it's the reference a reduced decode is held to (#197).
+fn whole_as_png(jpeg: &[u8]) -> Vec<u8> {
+    use image::ImageDecoder;
+    let mut decoder = image::ImageReader::with_format(std::io::Cursor::new(jpeg), image::ImageFormat::Jpeg)
+        .into_decoder()
+        .unwrap();
+    let orientation = decoder.orientation().unwrap();
+    let mut whole = image::DynamicImage::from_decoder(decoder).unwrap();
+    whole.apply_orientation(orientation);
+    png_of(whole)
+}
+
+/// The largest and the mean channel difference between two rasters of the same size.
+fn difference(a: &ook_layout::Raster, b: &ook_layout::Raster) -> (u8, f64) {
+    assert_eq!((a.width, a.height), (b.width, b.height));
+    let d: Vec<u8> = a.rgba.iter().zip(&b.rgba).map(|(x, y)| x.abs_diff(*y)).collect();
+    let mean = d.iter().map(|&v| f64::from(v)).sum::<f64>() / d.len() as f64;
+    (d.iter().copied().max().unwrap(), mean)
+}
+
+/// A JPEG whose sides aren't multiples of 8 decodes at a reduced scale to whole pixels rounded up:
+/// its last column and row hold less than a pixel of picture. Turned by its EXIF so they come
+/// first, the picture starts that much in, and the crop is moved with it (#197's review: a
+/// 1801×1203 JPEG turned 180° was sampled up to a pixel off). The fixture is 401×603 in four
+/// coloured quarters; each of the eight orientations, filling its box at a quarter (100.25 ×
+/// 150.75 px decoded as 101 × 151: 0.75 and 0.25 short, so a turn that mixes them up shows),
+/// matches the whole decode.
+#[test]
+fn turned_odd_sized_jpegs_sample_where_the_whole_decode_does() {
+    let stored = fixture("images/quadrants-401x603.jpg");
+    for orientation in 1..=8 {
+        let jpeg = with_exif_orientation(&stored, orientation);
+        let target = if orientation >= 5 {
+            ImageBox::new(150, 100)
+        } else {
+            ImageBox::new(100, 150)
+        };
+        let reduced = decode_image_filling(&jpeg, None, target).unwrap();
+        let whole = decode_image_filling(&whole_as_png(&jpeg), None, target).unwrap();
+        // 37 to 39 in each at #197 (JPEG's chroma at the colours' edges). With the picture taken
+        // from the decode's corner, 72 to 200 in all but 1 and 5; with 0.75 and 0.25 swapped in
+        // the quarter turns, 86.
+        let (worst, _) = difference(&reduced, &whole);
+        assert!(
+            worst <= 64,
+            "orientation {orientation}: off the whole decode by up to {worst}"
+        );
+    }
+}
+
+/// A JPEG is never decoded smaller than it's drawn: the eighths are the fewest that cover the
+/// box on both sides. 100×240 stripes fitted in 61×61 are drawn 25×61; a quarter would cover the
+/// width (25) but not the height (60 rows), so it's decoded at three eighths (38×90). At a
+/// quarter, or with the sides' eighths taken by the smaller, the stripes would be stretched a
+/// row and drift off the whole decode's.
+#[test]
+fn a_jpeg_is_never_decoded_smaller_than_it_is_drawn() {
+    let jpeg = fixture("images/stripes-100x240.jpg");
+    let target = ImageBox::new(61, 61);
+    let reduced = decode_image(&jpeg, None, target).unwrap();
+    assert_eq!((reduced.width, reduced.height), (25, 61));
+    let whole = decode_image(&whole_as_png(&jpeg), None, target).unwrap();
+    // A mean of 1.51 at #197; decoded at a quarter, 4.59.
+    let (_, mean) = difference(&reduced, &whole);
+    assert!(mean <= 3.0, "off the whole decode by {mean:.2} on average");
 }
 
 /// A cover comes from an untrusted EPUB, and decoding runs on the library worker, on the iPhone
