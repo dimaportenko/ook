@@ -1818,7 +1818,13 @@ fn chrome_el(
                 )
                 // The list is given the glass's whole height: the column's `shrink` takes the
                 // padding off it (`a_scrolling_toc_or_aa_list_is_the_glass_less_its_padding…`).
-                .child(toc_list(book.toc(), current, max_height, theme)),
+                .child(toc_list(
+                    book.toc(),
+                    book.toc_pages().as_deref(),
+                    current,
+                    max_height,
+                    theme,
+                )),
             );
         }
         let popover = popover.build(kit, layer);
@@ -1901,6 +1907,30 @@ const TOC_INDENT: f32 = 16.0;
 /// 340 pt popover (#318 §5: "cap indentation before it obscures text").
 const TOC_DEPTH_CAP: usize = 4;
 
+/// The room between a ToC title's text and its page number (#374 §4).
+const TOC_NUMBER_GAP: f32 = 12.0;
+/// A ToC page number's size (#374 §4): the title's.
+const TOC_NUMBER_SIZE: f32 = 15.0;
+/// The advance of one tabular figure at [`TOC_NUMBER_SIZE`] in the UI face (9.73 pt), rounded up (read
+/// in `the_toc_shows_no_numbers_until_counted`).
+const TOC_DIGIT: f32 = 10.0;
+/// How many figures the number column always holds (#374 §3, the user's answer 1): every book
+/// under 10,000 pages keeps its rows still when the count lands.
+const TOC_NUMBER_DIGITS: usize = 4;
+
+/// The ToC's number column's width for `numbers` (#374 §3): four tabular figures, fixed for the
+/// book from the ToC's first frame, so a title's wrap never changes when the numbers arrive. A
+/// book whose last number has five figures widens it once, when its count lands.
+fn toc_number_width(numbers: Option<&[Option<usize>]>) -> f32 {
+    let widest = numbers
+        .into_iter()
+        .flatten()
+        .flatten()
+        .max()
+        .map_or(0, |n| n.to_string().len());
+    TOC_DIGIT * widest.max(TOC_NUMBER_DIGITS) as f32
+}
+
 /// A ToC row's leading inset at `depth`: 12, and 16 more a level, to [`TOC_DEPTH_CAP`].
 fn toc_inset(depth: usize) -> f32 {
     TOC_LEAD + TOC_INDENT * depth.min(TOC_DEPTH_CAP) as f32
@@ -1914,8 +1944,19 @@ fn entry_key(i: usize) -> String {
 /// The ToC's entries as a list scrolling inside `max_height`, indented by depth, the current one
 /// marked. Picking one closes the ToC and jumps to it. Up and Down move between the entries,
 /// Return picks one, and the other page-turn keys stay in the list.
-fn toc_list(entries: &[TocEntry], current: Option<usize>, max_height: f32, theme: Theme) -> El {
+///
+/// Each row ends in its entry's book-wide page (#375), from `numbers` (`Book::toc_pages`, behind
+/// the folio's gate): a fixed column, blank until the book is counted under the layout on screen.
+fn toc_list(
+    entries: &[TocEntry],
+    numbers: Option<&[Option<usize>]>,
+    current: Option<usize>,
+    max_height: f32,
+    theme: Theme,
+) -> El {
+    let number_width = toc_number_width(numbers);
     let rows = entries.iter().enumerate().map(|(i, entry)| {
+        let number = numbers.and_then(|n| n.get(i).copied().flatten());
         let target = entry.target.clone();
         let mut row = row()
             .key(entry_key(i))
@@ -1941,19 +1982,48 @@ fn toc_list(entries: &[TocEntry], current: Option<usize>, max_height: f32, theme
                 }
             })
             .child(
-                text(entry.label.clone())
-                    .key(format!("toc-{i}-label"))
-                    .a11y_hidden()
-                    .font(TextStyle::new(15.0, if Some(i) == current { 600.0 } else { 400.0 }))
-                    // The current entry in the accent's ink on its tint (#318 §2, §5): weight,
-                    // tint and colour, apart from the hover's plain wash.
-                    .color(if Some(i) == current {
-                        theme::accent_ink(theme)
-                    } else {
-                        theme::ink(theme)
-                    })
-                    .wrap()
-                    .shrink(),
+                // The title and its number side by side, both from the pair's top, so the number
+                // sits on the title's first line (#374 §4): both 15 pt, so their tops and
+                // baselines meet. The pair is centred in the row as the title alone was.
+                row()
+                    .grow(1.0)
+                    .shrink()
+                    .gap(TOC_NUMBER_GAP)
+                    .child(
+                        text(entry.label.clone())
+                            .key(format!("toc-{i}-label"))
+                            .a11y_hidden()
+                            .font(TextStyle::new(15.0, if Some(i) == current { 600.0 } else { 400.0 }))
+                            // The current entry in the accent's ink on its tint (#318 §2, §5):
+                            // weight, tint and colour, apart from the hover's plain wash.
+                            .color(if Some(i) == current {
+                                theme::accent_ink(theme)
+                            } else {
+                                theme::ink(theme)
+                            })
+                            .wrap()
+                            .grow(1.0)
+                            .shrink(),
+                    )
+                    .child(
+                        // The page a tap lands on (#374 §4), right-aligned at the row's padding, in
+                        // a column that never shrinks (Rune's elements don't unless asked: the
+                        // title alone takes `shrink`); one line, quiet, regular, tabular figures,
+                        // no thousands separator. Hidden from accessibility: VoiceOver reads the
+                        // row's label, the title alone (decision 4).
+                        row()
+                            .key(format!("toc-{i}-number"))
+                            .a11y_hidden()
+                            .w(number_width)
+                            .justify_end()
+                            .child(
+                                text(number.map_or_else(String::new, |n| n.to_string()))
+                                    .key(format!("toc-{i}-page"))
+                                    .font(TextStyle::new(TOC_NUMBER_SIZE, 400.0))
+                                    .font_features([(*b"tnum", 1)])
+                                    .color(theme::quiet(theme)),
+                            ),
+                    ),
             );
         if Some(i) == current {
             row = row

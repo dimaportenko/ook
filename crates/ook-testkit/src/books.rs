@@ -1,0 +1,130 @@
+//! Small EPUBs built in code, for tests that need a shape no committed fixture has.
+
+use std::io::Write;
+use std::sync::OnceLock;
+
+/// The id of [`toc_book`]'s paragraph `i` in its long chapter.
+fn para_id(i: usize) -> String {
+    format!("p{i}")
+}
+
+/// How many paragraphs [`toc_book`]'s long chapter has.
+const LONG_PARAS: usize = 16;
+
+/// Where [`toc_book`]'s two fragment entries point in its long chapter: a paragraph a page or more
+/// in (at a phone's page, its third), and a span two words into it, on the same line.
+pub const TOC_BOOK_FRAGMENTS: [&str; 2] = ["p8", "p8-again"];
+
+/// The ToC entry index of each of [`toc_book`]'s entries, by what it is (#374, "Testing
+/// Decisions"; one ToC, in reading order):
+pub mod toc_book_entry {
+    /// "Opening", spine 0, no fragment: the long chapter's start.
+    pub const START: usize = 0;
+    /// "The middle", spine 0 at `#p8`: a page or more into the long chapter.
+    pub const FRAGMENT: usize = 1;
+    /// "Still the middle", spine 0 at `#p8-again`: two words into the same paragraph, on its page.
+    pub const SAME_PAGE: usize = 2;
+    /// "Nowhere", spine 0 at `#gone`, which no element has: lands on the chapter's start (#17).
+    pub const MISSING: usize = 3;
+    /// "Second", spine 1, no fragment.
+    pub const SECOND: usize = 4;
+    /// "Second again": the same target as [`SECOND`].
+    pub const DUPLICATE: usize = 5;
+    /// "Notes", spine 2, `linear="no"`.
+    pub const NOTES: usize = 6;
+    /// A title long enough to wrap twice in a 304 pt ToC, spine 3.
+    pub const LONG_TITLE: usize = 7;
+}
+
+/// The long title of [`toc_book_entry::LONG_TITLE`].
+pub const TOC_BOOK_LONG_TITLE: &str =
+    "An unusually long chapter title that keeps going well past the width of a narrow table of contents";
+
+/// A paragraph of plain prose, about 420 characters, numbered so each is its own.
+fn prose(i: usize) -> String {
+    format!(
+        "Paragraph <span id=\"p{i}-again\">{i}.</span> The lamp on the desk threw a narrow circle of light across the open pages, \
+         and the room beyond it stayed dark and still. Somewhere below, a door closed, and the old \
+         house settled into the quiet of the late evening. She turned another page and read on, \
+         following the long sentences down the column as they wound their way toward the end of \
+         the chapter, one careful line after another."
+    )
+}
+
+fn document(title: &str, body: &str) -> String {
+    format!(
+        r#"<?xml version="1.0" encoding="utf-8"?><html xmlns="http://www.w3.org/1999/xhtml"><head><title>{title}</title></head><body>{body}</body></html>"#
+    )
+}
+
+/// The ToC test book (#374, "Testing Decisions"; a few KB, CC0: written for the tests): four
+/// content documents.
+///
+/// - spine 0, `long.xhtml`: [`LONG_PARAS`] paragraphs (`id="p0"`…), several pages at a phone's
+///   page; ToC entries at its start, at [`TOC_BOOK_FRAGMENTS`] (two paragraphs on one page, a
+///   page or more in) and at a fragment no element has;
+/// - spine 1, `second.xhtml`: two entries with the same target;
+/// - spine 2, `notes.xhtml`, `linear="no"`, with an entry;
+/// - spine 3, `last.xhtml`: an entry titled [`TOC_BOOK_LONG_TITLE`].
+///
+/// Entry indices are in [`toc_book_entry`]. An EPUB 2 with an NCX, stored uncompressed.
+pub fn toc_book() -> &'static [u8] {
+    static BOOK: OnceLock<Vec<u8>> = OnceLock::new();
+    BOOK.get_or_init(build_toc_book)
+}
+
+fn build_toc_book() -> Vec<u8> {
+    let long: String = (0..LONG_PARAS)
+        .map(|i| format!(r#"<p id="{}">{}</p>"#, para_id(i), prose(i)))
+        .collect();
+    let long = document("Opening", &format!("<h1>Opening</h1>{long}"));
+    let second = document("Second", "<h1>Second</h1><p>A short chapter of its own.</p>");
+    let notes = document("Notes", "<h1>Notes</h1><p>Notes outside the reading order.</p>");
+    let last = document("Last", "<h1>Last</h1><p>The last chapter, with a long title.</p>");
+    let [a, b] = TOC_BOOK_FRAGMENTS;
+    let entries = [
+        ("Opening", "long.xhtml".to_owned()),
+        ("The middle", format!("long.xhtml#{a}")),
+        ("Still the middle", format!("long.xhtml#{b}")),
+        ("Nowhere", "long.xhtml#gone".to_owned()),
+        ("Second", "second.xhtml".to_owned()),
+        ("Second again", "second.xhtml".to_owned()),
+        ("Notes", "notes.xhtml".to_owned()),
+        (TOC_BOOK_LONG_TITLE, "last.xhtml".to_owned()),
+    ];
+    let points: String = entries
+        .iter()
+        .enumerate()
+        .map(|(i, (label, src))| {
+            format!(
+                r#"<navPoint id="n{i}" playOrder="{}"><navLabel><text>{label}</text></navLabel><content src="{src}"/></navPoint>"#,
+                i + 1
+            )
+        })
+        .collect();
+    let ncx = format!(
+        r#"<?xml version="1.0" encoding="utf-8"?><ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1"><head><meta name="dtb:uid" content="toc-book"/></head><docTitle><text>ToC book</text></docTitle><navMap>{points}</navMap></ncx>"#
+    );
+    let opf = r#"<?xml version="1.0" encoding="utf-8"?><package xmlns="http://www.idpf.org/2007/opf" version="2.0" unique-identifier="id"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">toc-book</dc:identifier><dc:title>ToC book</dc:title><dc:language>en</dc:language></metadata><manifest><item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/><item id="long" href="long.xhtml" media-type="application/xhtml+xml"/><item id="second" href="second.xhtml" media-type="application/xhtml+xml"/><item id="notes" href="notes.xhtml" media-type="application/xhtml+xml"/><item id="last" href="last.xhtml" media-type="application/xhtml+xml"/></manifest><spine toc="ncx"><itemref idref="long"/><itemref idref="second"/><itemref idref="notes" linear="no"/><itemref idref="last"/></spine></package>"#;
+    let files = [
+        (
+            "META-INF/container.xml",
+            r#"<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"#.to_owned(),
+        ),
+        ("content.opf", opf.to_owned()),
+        ("toc.ncx", ncx),
+        ("long.xhtml", long),
+        ("second.xhtml", second),
+        ("notes.xhtml", notes),
+        ("last.xhtml", last),
+    ];
+    let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    let stored = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    zip.start_file("mimetype", stored).expect("a zip entry");
+    zip.write_all(b"application/epub+zip").expect("written");
+    for (name, body) in files {
+        zip.start_file(name, stored).expect("a zip entry");
+        zip.write_all(body.as_bytes()).expect("written");
+    }
+    zip.finish().expect("the zip finishes").into_inner()
+}

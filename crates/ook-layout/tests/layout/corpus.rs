@@ -832,7 +832,8 @@ fn corpus_count_every_book() {
                 let mut engine = ReaderEngine::new();
                 engine.register_book_fonts(&BookFonts::of(&publication), &publication);
                 last = Instant::now();
-                let counts = count_pages(&mut engine, &publication, &key, |_| {
+                let toc = toc_targets(&publication);
+                let counts = count_pages(&mut engine, &publication, &key, &toc, |_| {
                     chapter_times.push(last.elapsed());
                     last = Instant::now();
                     true
@@ -844,7 +845,7 @@ fn corpus_count_every_book() {
             let took = start.elapsed();
             match counted {
                 Ok(Some(counts)) => {
-                    let pages: u32 = counts.iter().sum();
+                    let pages: u32 = counts.pages.iter().sum();
                     total += took;
                     pages_total += u64::from(pages);
                     eprintln!(
@@ -913,7 +914,10 @@ fn corpus_count_matches_the_worker() {
                 let publication = StylesheetCache::new(Publication::open(book).unwrap());
                 let mut engine = ReaderEngine::new();
                 engine.register_book_fonts(&BookFonts::of(&publication), &publication);
-                let counts = count_pages(&mut engine, &publication, &key, |_| true).expect("not cancelled");
+                let toc = toc_targets(&publication);
+                let counts = count_pages(&mut engine, &publication, &key, &toc, |_| true)
+                    .expect("not cancelled")
+                    .pages;
                 let mut worker = ReaderEngine::new();
                 worker.register_book_fonts(&BookFonts::of(&publication), &publication);
                 let laid: Vec<u32> = (0..publication.spine().len())
@@ -958,4 +962,9 @@ fn corpus_count_matches_the_worker() {
         books.len()
     );
     assert_eq!(disagreements, 0, "the counter and the worker disagree");
+}
+
+/// The ToC's targets, in entry order: what the book view gives its counter (#375).
+fn toc_targets(publication: &Publication) -> Vec<ook_core::LinkTarget> {
+    publication.toc().iter().map(|e| e.target.clone()).collect()
 }

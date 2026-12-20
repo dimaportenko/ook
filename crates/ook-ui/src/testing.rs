@@ -332,16 +332,40 @@ pub fn join_dropped_counters(rt: &mut Runtime<State>) -> usize {
     rt.state.book.as_mut().map_or(0, Book::join_dropped_counters)
 }
 
+/// Lays the open book out at the size a resize is pausing at, now, past its deadline, as the
+/// poll at the deadline would: the relayout's jobs go to the worker, and nothing is taken in yet.
+/// For "the book is laid out under a new key, the page on screen still under the old one",
+/// without racing the worker.
+pub fn settle_resize_now(rt: &mut Runtime<State>) {
+    rt.state.book.as_mut().expect("a book").settle_resize(f64::INFINITY);
+}
+
 /// Lands `counts` as the open book's count under its latest layout, as a finished count does
 /// (#361): kept, and in debug builds checked against the chapters already laid out. For the debug
 /// cross-check's tests, which feed it a wrong one.
+///
+/// Each ToC entry's page in its chapter is where the chapters held under that layout put it (0
+/// elsewhere): see [`feed_toc_count`] to feed a wrong one.
 pub fn feed_count(rt: &mut Runtime<State>, counts: Vec<u32>) {
-    rt.state.book.as_mut().expect("a book").feed_count(counts);
+    // As a landing does, the view runs again.
+    rt.update(|s, _| s.book.as_mut().expect("a book").feed_count(counts, None));
+}
+
+/// [`feed_count`] with each ToC entry's page in its chapter given too (#375): for the cross-check's
+/// test of a wrong one.
+pub fn feed_toc_count(rt: &mut Runtime<State>, counts: Vec<u32>, toc: Vec<u32>) {
+    rt.update(|s, _| s.book.as_mut().expect("a book").feed_count(counts, Some(toc)));
 }
 
 /// The open book's page count under its latest layout, once it's in (#360).
 pub fn page_counts(rt: &Runtime<State>) -> Option<Vec<u32>> {
     rt.state.book().and_then(Book::page_counts).map(<[u32]>::to_vec)
+}
+
+/// Each ToC entry's page in its chapter under the open book's latest layout, as its count has it
+/// (#375).
+pub fn toc_counts(rt: &Runtime<State>) -> Option<Vec<u32>> {
+    rt.state.book().and_then(Book::toc_counts).map(<[u32]>::to_vec)
 }
 
 /// Picks `theme` as the panel's Theme picker does (#203), without the panel: for tests of what a

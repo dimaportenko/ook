@@ -548,7 +548,7 @@ fn a_memory_warning_keeps_a_finished_count() {
 /// chapter is laid out under it.
 #[test]
 #[cfg(debug_assertions)]
-#[should_panic(expected = "count cross-check")]
+#[should_panic(expected = "count cross-check: spine")]
 fn a_wrong_count_is_caught_when_a_chapter_is_laid_out() {
     let mut rt = open(counting(1), MAC);
     let right_counts = {
@@ -569,7 +569,7 @@ fn a_wrong_count_is_caught_when_a_chapter_is_laid_out() {
 /// chapter on screen is off, so the check has to look at the right entry.)
 #[test]
 #[cfg(debug_assertions)]
-#[should_panic(expected = "count cross-check")]
+#[should_panic(expected = "count cross-check: spine")]
 fn a_mismatch_is_caught_for_the_chapters_already_held() {
     let mut fresh = open(counting(1), MAC);
     testing::count_book(&mut fresh);

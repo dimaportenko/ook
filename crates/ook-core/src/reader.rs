@@ -30,6 +30,33 @@ impl BookPage {
     }
 }
 
+/// Each ToC entry's book-wide page once the book is counted (#374 §1): entry *i*'s page within
+/// its chapter (`in_chapter[i]`, the counter's, by the navigator's own rule) as a [`BookPage`]
+/// number, `sum(pages[..spine]) + in_chapter[i] + 1`. Derived each time, never stored (ADR-0003,
+/// ADR-0008). `None` for an entry the counts don't hold (a page past its chapter, a spine item
+/// past them, an entry with no page): a number that might be wrong is never shown.
+///
+/// One pass over `pages` for the pages before each spine item, so a long ToC (2,014 entries in the
+/// corpus) costs no more than its length.
+pub fn toc_pages(pages: &[u32], entries: &[TocEntry], in_chapter: &[u32]) -> Vec<Option<usize>> {
+    let before: Vec<usize> = (pages.iter())
+        .scan(0, |sum, &p| {
+            let at = *sum;
+            *sum += p as usize;
+            Some(at)
+        })
+        .collect();
+    entries
+        .iter()
+        .enumerate()
+        .map(|(i, entry)| {
+            let page = *in_chapter.get(i)? as usize;
+            let spine = entry.target.spine_index;
+            (page < *pages.get(spine)? as usize).then(|| before[spine] + page + 1)
+        })
+        .collect()
+}
+
 /// The folio under the page (#359 §2) for `page` (0-based) of a chapter of `count` pages, with the
 /// book-wide page once it's counted, the short form on a page `narrow`er than 360 pt:
 ///
@@ -197,6 +224,29 @@ mod tests {
         // A page the counts don't hold, or a spine item past them: no number.
         assert_eq!(BookPage::of(&counts, 2, 12), None);
         assert_eq!(BookPage::of(&counts, 5, 0), None);
+    }
+
+    // A ToC entry's book-wide page (#374 §1): its chapter's first page, a page partway in, and in
+    // the last chapter; a page the counts don't hold gets none.
+    #[test]
+    fn a_toc_entry_s_page_adds_the_chapters_before() {
+        let entry = |spine_index| TocEntry {
+            label: String::new(),
+            depth: 0,
+            target: crate::LinkTarget {
+                spine_index,
+                fragment: None,
+            },
+        };
+        let pages = [1, 3, 12, 1, 5];
+        let entries = [entry(0), entry(2), entry(2), entry(4), entry(1), entry(9)];
+        let in_chapter = [0, 0, 7, 3, 3, 0];
+        assert_eq!(
+            toc_pages(&pages, &entries, &in_chapter),
+            [Some(1), Some(5), Some(12), Some(21), None, None]
+        );
+        // An entry with no page of its own (a short list) gets none.
+        assert_eq!(toc_pages(&pages, &entries[..2], &[0]), [Some(1), None]);
     }
 
     // The page's label and the turn announcement's words (#359 §2): book-wide once counted, the

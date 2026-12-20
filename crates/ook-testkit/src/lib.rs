@@ -8,10 +8,15 @@
 //! - [`workspace_root`]: the checkout the tests run in, found at run time (#90). Name files with
 //!   it, not `env!("CARGO_MANIFEST_DIR")`: cargo can reuse a build from another checkout.
 //!
+//! - [`toc_book`]: a small EPUB built in code, for the ToC's page numbers (#375).
+//!
 //! [`Goldens`] is the same thing with the mode and the output directory passed in, so the
 //! helpers can be tested without touching the environment.
 
+mod books;
 mod golden;
+
+pub use books::{TOC_BOOK_FRAGMENTS, TOC_BOOK_LONG_TITLE, toc_book, toc_book_entry};
 
 pub use golden::{GoldenError, Goldens, Image, Mode, Tolerance, assert_json_golden, assert_png_golden};
 

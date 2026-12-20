@@ -30,6 +30,7 @@ mod settings;
 mod settings_look;
 mod settings_screen;
 mod theme;
+mod toc_pages;
 mod turns;
 mod typography;
 mod voiceover;

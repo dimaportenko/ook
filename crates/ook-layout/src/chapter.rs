@@ -100,6 +100,18 @@ impl Chapter {
         })
     }
 
+    /// The page a jump to this content document lands on (#374 §1): page 0 with no fragment, else
+    /// the [`page_of`](Chapter::page_of) its [`fragment_anchor`](Chapter::fragment_anchor), and
+    /// page 0 for a fragment the document doesn't have (#17). The one rule for both the
+    /// navigator's ToC jump (`ook-ui`'s `book::resolve`) and the counter's ToC pages, so the
+    /// number a ToC entry shows is where a tap on it lands. It doesn't log: the landing does, once,
+    /// where the spine item is known (`Book::go`); the counter would log on every count.
+    pub fn target_page(&self, fragment: Option<&str>) -> usize {
+        fragment
+            .and_then(|id| self.fragment_anchor(id))
+            .map_or(0, |anchor| self.page_of(&anchor))
+    }
+
     /// The pages, in reading order. There's always at least one.
     pub fn pages(&self) -> &[Page] {
         &self.pages
