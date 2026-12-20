@@ -8,3 +8,6 @@ proptest-regressions/
 
 # The walk's local captures (#328): regenerate with docs/slice13-walk/regenerate.sh, never commit
 docs/slice13-walk/*.png
+
+# Slice 14's walk captures (#365): regenerate with docs/slice14-walk/regenerate.sh, never commit
+docs/slice14-walk/*.png
