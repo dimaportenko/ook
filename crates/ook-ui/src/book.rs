@@ -899,8 +899,7 @@ impl Book {
         self.counted.as_ref().map(|(_, counts)| counts.as_slice())
     }
 
-    /// How many spine items the book has.
-    #[cfg(feature = "testing")]
+    /// How many spine items the book has: the scrubber's chapter steps (#363) and tests.
     pub fn spine_len(&self) -> usize {
         self.spine.len()
     }
