@@ -106,10 +106,11 @@ fn a_count_stops_between_chapters() {
 
 /// Each ToC entry's page in its chapter, as the counter records it, is where the navigator's jump
 /// to it lands (#374 §1): the shared rule ([`Chapter::target_page`]) on the chapter the worker lays
-/// out (styled once, restyled under the other viewport, then the key), for the ToC test book (a
+/// out (styled once, restyled under the other viewport, then the key). Over the ToC test book (a
 /// fragment a page or more in, a second on the same page, a missing one, a duplicate, a
-/// `linear="no"` document) and pg1661's, at a phone's page and a Mac window's. So the number the
-/// ToC shows is where a tap lands.
+/// `linear="no"` document) at a phone's page and a Mac window's, and pg1661 (four fragments inside
+/// one file) at the phone's: a second pg1661 viewport costs ~0.5 s of a loop at its limit, for no
+/// shape the test book lacks. So the number the ToC shows is where a tap lands.
 #[test]
 fn a_toc_target_s_page_is_where_its_jump_lands() {
     use ook_testkit::toc_book_entry as entry;
@@ -117,15 +118,21 @@ fn a_toc_target_s_page_is_where_its_jump_lands() {
         key(390.0, 707.0, Typography::default()),
         key(1280.0, 760.0, Typography::default()),
     ];
+    let other = |key: &LayoutKey| if *key == phone { mac } else { phone };
     let test_book =
         StylesheetCache::new(Publication::from_bytes(ook_testkit::toc_book()).expect("the test book opens"));
-    for (name, book) in [("the test book", test_book), ("pg1661", open("pg1661.epub"))] {
+    let books = [
+        ("the test book", test_book, vec![phone, mac]),
+        ("pg1661", open("pg1661.epub"), vec![phone]),
+    ];
+    for (name, book, keys) in books {
         let targets = toc(&book);
         assert!(!targets.is_empty(), "{name} has a ToC");
-        // The worker's way at both keys, from one styling a chapter: restyled at the phone's, the
-        // Mac's (the Mac's after the phone's), then the phone's again (the phone's after the Mac's).
+        // The worker's way at each key, from one styling of a chapter: restyled under the other
+        // viewport, then each key in turn, each after the one before (the phone's after the Mac's,
+        // the Mac's after the phone's).
         let mut worker = engine(&book);
-        let mut chapters: Vec<Option<[Chapter; 2]>> = vec![None; book.spine().len()];
+        let mut chapters: Vec<Option<Vec<Chapter>>> = vec![None; book.spine().len()];
         for target in &targets {
             chapters[target.spine_index].get_or_insert_with(|| {
                 let i = target.spine_index;
@@ -135,13 +142,14 @@ fn a_toc_target_s_page_is_where_its_jump_lands() {
                     bytes: &bytes,
                 };
                 let mut styled = worker.style_or_failed(document, &book);
-                worker.restyle(&mut styled, &phone.typography, phone.viewport);
-                let mac_after_phone = worker.restyle(&mut styled, &mac.typography, mac.viewport);
-                let phone_after_mac = worker.restyle(&mut styled, &phone.typography, phone.viewport);
-                [phone_after_mac, mac_after_phone]
+                let first = other(&keys[0]);
+                worker.restyle(&mut styled, &first.typography, first.viewport);
+                (keys.iter())
+                    .map(|key| worker.restyle(&mut styled, &key.typography, key.viewport))
+                    .collect()
             });
         }
-        for (k, key) in [phone, mac].iter().enumerate() {
+        for (k, key) in keys.iter().enumerate() {
             let count = count_pages(&mut engine(&book), &book, key, &targets, |_| true).expect("not cancelled");
             assert_eq!(count.toc.len(), targets.len(), "{name}: one page an entry");
             for (i, target) in targets.iter().enumerate() {
