@@ -706,6 +706,20 @@ fn the_scrubber_rests_at_0_frames() {
     rt.pointer_up(x0 + 80.0, y);
     assert!(shown(&rt));
     still(&mut rt, "after a cancelled drag");
+    // Opened by the keys and stepped (#363): its ring and each jump come to rest too.
+    go_to_page(&mut rt);
+    still(&mut rt, "focused by ⌥⌘G");
+    for (k, what) in [
+        (Key::Right, "after →"),
+        (Key::PageDown, "after Page Down"),
+        (Key::Home, "after Home"),
+    ] {
+        key(&mut rt, k);
+        assert!(shown(&rt));
+        still(&mut rt, what);
+    }
+    key(&mut rt, Key::Escape);
+    still(&mut rt, "hidden by Escape, the folio focused");
 }
 
 /// A count that lands mid-drag waits for the release (§4): the drag keeps the track it started on,
@@ -1108,7 +1122,7 @@ fn option_command_g_opens_the_scrubber_focused() {
     let shot = capture(&mut rt, "book");
     assert_no_ring(&rt, &shot, 2.0, "scrubber-thumb", Side::Up, "opened by a click");
     key(&mut rt, Key::Escape);
-    assert!(!shown(&rt));
+    assert!(!shown(&rt), "Escape hides the scrubber a click opened");
 
     go_to_page(&mut rt);
     assert!(shown(&rt), "⌥⌘G shows it");
@@ -1294,6 +1308,46 @@ fn before_the_count_each_step_is_a_chapter() {
     assert_eq!(here(&rt), spot(ENDNOTES, 0), "End is the last chapter");
     key(&mut rt, Key::Home);
     assert_eq!(here(&rt), spot(0, 0), "Home is the first");
+}
+
+/// Opened by ⌥⌘G, a still press on the thumb is a drag with its bubble (#364): Escape cancels the
+/// drag (the bubble goes, nothing jumps, the scrubber stays); a second Escape hides it and puts the
+/// focus on the folio, since the keys opened it, though the press took the focus off the slider.
+/// No ring: the press was a pointer's, which hides rings until the next Tab (#351).
+#[test]
+fn escape_after_a_still_press_from_the_keys_cancels_then_hides() {
+    let mut rt = counted(CHAPTER_1);
+    go_to_page(&mut rt);
+    let before = here(&rt);
+    let (x0, y) = (thumb_x(&rt), track_y(&rt));
+    rt.pointer_move(x0, y);
+    rt.pointer_down(x0, y);
+    rt.frame(FRAME);
+    assert!(bubble(&rt).is_some(), "the still press shows the bubble");
+    key(&mut rt, Key::Escape);
+    assert!(bubble(&rt).is_none(), "Escape cancelled the drag: the bubble went");
+    assert!(shown(&rt), "and the scrubber stays");
+    rt.pointer_up(x0, y);
+    rest(&mut rt);
+    assert_eq!(here(&rt), before, "no jump");
+    key(&mut rt, Key::Escape);
+    assert!(!shown(&rt), "the second Escape hides it");
+    assert_eq!(focused(&rt), Some("folio"), "the folio has the focus");
+    let shot = capture(&mut rt, "book");
+    assert_no_ring(&rt, &shot, 2.0, "folio", Side::Left, "after a pointer press");
+    // The next Tab rings again: Shift+Tab back onto the folio from the slider's absence.
+    key(&mut rt, Key::Tab);
+    key_with(
+        &mut rt,
+        Key::Tab,
+        Mods {
+            shift: true,
+            ..Mods::default()
+        },
+    );
+    assert_eq!(focused(&rt), Some("folio"));
+    let shot = capture(&mut rt, "book");
+    assert_ring(&rt, &shot, 2.0, "folio", Side::Left, "after Tab");
 }
 
 /// Escape hides the scrubber and focuses the folio, ringed as the keys that brought it there had
@@ -1500,13 +1554,10 @@ fn before_the_count_the_slider_says_the_chapter() {
     let mut rt = mac(CHAPTER_1);
     show(&mut rt);
     let tree = rt.accessibility_tree();
-    let value = tree_node(&tree, "scrubber-slider").value().map(str::to_owned);
-    let count = rt.state.book().unwrap().toc().len();
-    let _ = count;
-    let value = value.expect("a value");
-    assert!(
-        value.ends_with(", chapter 2 of 4") || value == "Chapter 2 of 4",
-        "{value}"
+    assert_eq!(
+        tree_node(&tree, "scrubber-slider").value(),
+        Some("Chapter I, chapter 2 of 4"),
+        "the ToC's label, then the chapter's ordinal"
     );
     assert!(slider_action(&mut rt, Action::Increment, None));
     assert_eq!(here(&rt), spot(CHAPTER_2, 0), "a chapter");

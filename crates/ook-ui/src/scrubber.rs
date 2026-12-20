@@ -54,6 +54,9 @@ pub(crate) struct Scrubber {
     /// its events reaches the page after it's gone (§4: "it hides the scrubber and doesn't
     /// turn").
     swiping: bool,
+    /// The keys opened it (⌥⌘G, Return or Space on the folio, VoiceOver's activation): Escape puts
+    /// the focus back on the folio, even after a press on the slider took it away.
+    keyed: bool,
 }
 
 /// A drag on the group: where its thumb is, as a fraction of the track.
@@ -148,6 +151,7 @@ pub(crate) fn drag_scene(s: &mut State, value: f32) {
             by_chapter: true,
         }),
         swiping: false,
+        keyed: false,
     };
 }
 
@@ -170,6 +174,7 @@ fn toggle(s: &mut State, tx: &mut Tx) {
             ..Scrubber::default()
         };
         if tx.press_point().is_none() {
+            s.scrubber.keyed = true;
             tx.focus(SLIDER_KEY, tx.focus_visible());
         }
     }
@@ -193,17 +198,20 @@ pub(crate) fn open_focused(s: &mut State, tx: &mut Tx) {
             ..Scrubber::default()
         };
     }
+    s.scrubber.keyed = true;
     fade(s, tx);
     tx.focus(SLIDER_KEY, true);
 }
 
-/// Escape (§4): hides it. The focus goes to the folio, ringed as the keys that brought it there
-/// had it, by Rune's rescue of a focus whose element went (to the Tab stop before it, which is the
-/// folio: the group is built after it); `escape_hides_and_focuses_the_folio` pins that. Not
-/// mid-drag: that's the pointer's, and Rune cancels it.
+/// Escape (§4): hides it. If the keys opened it, the focus goes to the folio, ringed as the keys
+/// had it (a press on the slider since, which drops the focus and the ring, leaves none: #351).
+/// Not mid-drag: that's the pointer's, and Rune cancels it.
 pub(crate) fn escape(s: &mut State, tx: &mut Tx) -> bool {
     if !s.scrubber.shown || s.scrubber.dragging() {
         return false;
+    }
+    if s.scrubber.keyed {
+        tx.focus(FOLIO_KEY, tx.focus_visible());
     }
     hide(s);
     fade(s, tx);
@@ -230,16 +238,26 @@ fn go_to_step(s: &mut State, n: usize, tx: &mut Tx) {
         return;
     };
     let n = n.min(last);
-    if book.page_counts_on_screen().is_some() && book.book_page().is_some() {
-        let fraction = if last == 0 { 0.0 } else { n as f32 / last as f32 };
-        match book.track(false).landing(fraction) {
-            Some(Landing::Page(spot)) if spot != from => book.jump_to_page(spot.spine_index, spot.page),
-            _ => return,
-        }
-    } else if n != from.spine_index {
-        book.jump(n, None);
-    } else {
-        return;
+    // Counted, step `n` is the book's page `n + 1`: the spine item and page it falls in.
+    let page = book.page_counts_on_screen().and_then(|counts| {
+        let mut left = n;
+        counts.iter().enumerate().find_map(|(spine_index, &count)| {
+            let count = count as usize;
+            if left < count {
+                return Some(Spot {
+                    spine_index,
+                    page: left,
+                });
+            }
+            left -= count;
+            None
+        })
+    });
+    match page {
+        Some(spot) if spot != from => book.jump_to_page(spot.spine_index, spot.page),
+        Some(_) => return,
+        None if n != from.spine_index => book.jump(n, None),
+        None => return,
     }
     s.gesture.page_moved();
     s.turned.get_or_insert(crate::Turned {

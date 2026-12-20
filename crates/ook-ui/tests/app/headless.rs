@@ -705,7 +705,9 @@ fn edge_drag_selects_and_keys_still_turn() {
 
 /// ADR-0005 rule 6: Shift with an arrow extends the selection and never turns; a plain arrow
 /// turns. That holds after a mouse drag, with nothing focused (a press never focuses the page,
-/// #84), and with the page focused by Shift+Tab (#86), which keeps the selection.
+/// #84), and with the page focused by Shift+Tab (#86). Shift+Tab passes the folio on its way
+/// there (#363), and focusing it takes the drag's selection, so the page's caret starts at its
+/// start: Shift+→ extends from there.
 #[test]
 fn shift_arrows_extend_the_selection_and_plain_arrows_turn() {
     let (mut rt, count) = league();
