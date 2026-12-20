@@ -104,7 +104,8 @@ fn assert_folio_lands(rt: &Rt, what: &str) {
 /// there at once, whether the ToC is open or closed: the fade moves nothing else. A turn of the
 /// phone blanks the numbers at once, never faded out, and the ToC opened with the count in has
 /// them in its first frame. Turning back to the cached key brings them back with the relaid-out
-/// page at once, and the page mounted in that frame doesn't fade in. Frames from the landing to the last animating one are recorded.
+/// page at once, and the page mounted in that frame doesn't fade in. Frames from the landing to
+/// the last animating one are recorded.
 #[test]
 fn the_toc_numbers_fade_in_together() {
     // With the ToC closed the landing moves only the folio, and lands it at once.
