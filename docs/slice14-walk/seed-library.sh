@@ -9,7 +9,7 @@ unset OPENAI_API_KEY GEMINI_API_KEY ANTHROPIC_API_KEY
 DATA=${1:?usage: seed-library.sh DATA_DIR}
 [ -f corpus/pg-2600.epub ] || { echo "seed: corpus/ missing: run \`just corpus\`" >&2; exit 1; }
 cargo build -p ook-core --example import
-# The long ones first: War and Peace (3,145 pages at 390 x 707, 1.2 s to count) and Shakespeare's complete works
+# The long ones first: War and Peace (about 3,000 pages at 390 x 707, 1.2 s to count) and Shakespeare's complete works
 # (7,300 pages, 2.4 s). Then medium and short ones, and the fixtures.
 target/debug/examples/import --data-dir "$DATA" \
   corpus/pg-2600.epub corpus/pg-100.epub \

@@ -2076,7 +2076,7 @@ One viewport is 18.5–19.3 s, against §1's 21.4 s for the whole corpus at 390 
 | Folio click (scrubber shown) | 47 | 47 |
 | Folio click, then a track click (the jump, the scrubber hides) | 36 | 36 |
 
-47 frames at 60 fps is 0.78 s from the click to the last animating frame, **inside "frames stop ≤ ~800 ms" with 20 ms to spare**, and the same 47 as slice 13's listbox (a timed overlay curve plus Rune's own settle). From spine 20 the jump lands on the chapter at 85 % of the track (the snap's clock never lets the counter land, so by chapter): `CHAPTER VIII`, where the control stays on `CHAPTER XIX`. The device reading is #366's. These headless tests also pass in `just check` at `1cb6595`: `scrubber::the_scrubber_rests_at_0_frames` (shown after its fade, mid-drag, after ⌥⌘G, →, Page Down, Home and Escape), `counting::counting_draws_no_frames_until_it_lands` and `counting::a_memory_warning_restarts_the_count`.
+47 frames at 60 fps is 0.78 s from the click to the last animating frame, **inside "frames stop ≤ ~800 ms" with 20 ms to spare**, and the same 47 as slice 13's listbox (a timed overlay curve plus Rune's own settle). From spine 20 the jump lands on the chapter at 85 % of the track (the snap's clock never lets the counter land, so by chapter): `CHAPTER VIII`, where the control stays on `CHAPTER XIX`. **The device reading is what counts:** the 47 frames come from a script that forces 60 fps on a virtual clock, not from a display link. **Frames at rest with the count landed and the scrubber shown are not measured by any snap:** a scene's clock never lets the counter land, so every capture above is by chapter and uncounted, and a scene can't cheaply be made to land it. That case rests on the headless tests, which pass in `just check` at `1cb6595`: `scrubber::the_scrubber_rests_at_0_frames` (shown after its fade, mid-drag, after ⌥⌘G, →, Page Down, Home and Escape), `counting::counting_draws_no_frames_until_it_lands` (0 animating frames while it counts, one view run when it lands, then at rest) and `counting::a_memory_warning_restarts_the_count`. Counted-and-shown at rest is left to #366's device reading ("Frames at rest", with the scrubber shown).
 
 ### The simulator (interim evidence; the simulator doesn't count for iOS)
 
@@ -2101,7 +2101,7 @@ The GPU blur's look and cost, a real finger on the thumb, and the moving blur's 
 | Workspace total | 9.41 / 9.31 / 9.26 s | 10.38 / 10.29 / 10.26 s |
 | `ls target/debug/deps \| wc -l` | 8,635 | 9,064 |
 
-The slice added 69 `app` tests (+0.7 s, about 10 ms each: the counter is gated, and only the counting tests open it) and 1.0 s to the workspace: **10.3 s against decision 6's "about 10 s", 3 % over.** #348's precedent was a margin of 3.6 % over with the same wording ("within about 10 s, almost no margin"); the loop is at its limit again. Not filed.
+The slice added 69 `app` tests (+0.7 s, about 10 ms each: the counter is gated, and only the counting tests open it) and 1.0 s to the workspace: **10.3 s against decision 6's "about 10 s", 3 % over.** #348's precedent was a margin of 3.6 % over with the same wording ("within about 10 s, almost no margin"); the loop is at its limit again. Not filed; **a re-read on a quiet machine (as #348 did) should settle it before the next slice.**
 
 ### Walk captures and Ticket 7's setup
 

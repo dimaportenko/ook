@@ -19,7 +19,7 @@ Headless `--snap` captures of `1cb6595` (main after #372, the last slice-14 buil
 | Increase Contrast (`--prefer increase-contrast`) | `ic-mac-day-shown`, `ic-phone-night-drag` |
 | After a scrub jump (a `--script`: the folio, then the track at 85 %) | `mac-day-after-jump` |
 
-Every scene was run with `--settle` and read `at-rest frames 0`. The script run reads the frames a real window wouldn't draw as "at-rest", because a script forces every frame: its `animating frames` is the reading (36 at 3 s and at 8 s).
+Every scene was run with `--settle` and read `at-rest frames 0`. The script run reads the frames a real window wouldn't draw as "at-rest", because a script forces every frame: its `animating frames` is the reading: 47 for the folio click alone and 36 for show + jump, the same at 3 s and at 8 s. That's a script forcing 60 fps on a virtual clock (47 frames = 0.78 s), so it's a headless reading; #366's device reading is what counts. No snap measures the counted-and-shown case: a scene's clock never lets the counter land (the headless tests `counting_draws_no_frames_until_it_lands` and `the_scrubber_rests_at_0_frames` cover it, and #366 the device).
 
 ## Regenerating the set
 
