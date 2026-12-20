@@ -76,7 +76,10 @@ fn until_contrasts(from: [u8; 3], toward: [u8; 3], against: &[([u8; 3], f32)]) -
 }
 
 /// How far toward the ink the ToC's worst row composite is from the paper (#377): a hovered row's
-/// 6 % wash on the glass over blurred page text.
+/// 6 % wash on the glass over blurred page text. Read from the pixels beside the numbers
+/// (`toc_look::toc_numbers_hold_their_contrast`, 800 × 600): Night's hovered row is the furthest,
+/// about 20 % (`[67, 67, 66]` on Night's `[25, 25, 24]` paper), Day's about 9 % and Sepia's 7 %;
+/// 22 % leaves a little over Night's.
 const TOC_WORST: f32 = 0.22;
 
 /// The warm shadow colour (#318 §2), the scrim's hue.

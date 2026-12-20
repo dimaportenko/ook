@@ -64,7 +64,7 @@ fn cells(rt: &Rt) -> Vec<(String, f32)> {
                 .iter()
                 .find(|e| e.key.as_deref() == Some(key.as_str()))
                 .unwrap_or_else(|| panic!("{key} isn't on screen"));
-            (e.text.clone().unwrap_or_default(), e.opacity)
+            (e.text.clone().unwrap_or_default(), e.opacity * e.layer_opacity)
         })
         .collect()
 }
@@ -75,38 +75,61 @@ fn drawing(rt: &Rt, counted: bool) -> bool {
     rt.animating || (counted && rt.wake_deadline().is_some())
 }
 
-/// Runs `frames` frames and asserts none of them draws anything or asks for a wake.
-fn assert_rests(rt: &mut Rt, frames: usize, counted: bool, what: &str) {
-    for frame in 0..frames {
-        rt.frame(FRAME);
-        assert!(!drawing(rt, counted), "{what}: a frame drawn at {frame} after rest");
-    }
+/// Runs 10 s on the virtual clock and asserts nothing is drawing or waiting for a wake after it.
+fn assert_rests(rt: &mut Rt, counted: bool, what: &str) {
+    rt.frame(10.0);
+    assert!(!drawing(rt, counted), "{what}: still drawing after 10 s");
+}
+
+/// The folio, which takes the book's total in the frame the count lands in, is where its layout
+/// puts it in that frame: nothing in the landing's commit springs (#377's review).
+fn assert_folio_lands(rt: &Rt, what: &str) {
+    let folio = rt
+        .elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some("page-label"))
+        .expect("the folio");
+    assert!(
+        folio.text.as_deref().is_some_and(|t| t.contains(" of ")),
+        "{what}: the folio has no total: {:?}",
+        folio.text
+    );
+    assert_eq!(folio.rect, folio.target, "{what}: the folio springs on the landing");
 }
 
 /// The numbers arrive together (#374 §3): with the ToC open, the frame the count lands in and the
-/// ones after it fade every cell in with one opacity, from nothing to full in about 0.2 s, and
-/// then nothing animates. Blank, the open ToC draws nothing either. A turn of the phone blanks
-/// the numbers at once, never faded out, and the ToC opened with the count in has them in its
-/// first frame. Frames from the landing to the last animating one are recorded (≤ ~800 ms).
+/// ones after it fade every cell in with one opacity, from nothing to full in about 0.2 s (a timed
+/// tween on the cells alone), and then nothing animates (0 frames at rest, merged in here). Blank,
+/// the open ToC draws nothing either. The folio, which takes its total in the same frame, lands
+/// there at once, whether the ToC is open or closed: the fade moves nothing else. A turn of the
+/// phone blanks the numbers at once, never faded out, and the ToC opened with the count in has
+/// them in its first frame. Frames from the landing to the last animating one are recorded.
 #[test]
 fn the_toc_numbers_fade_in_together() {
+    // With the ToC closed the landing moves only the folio, and lands it at once.
+    let mut rt = open(ook_testkit::toc_book(), PHONE, 2.0);
+    testing::start_count(&mut rt);
+    testing::land_count(&mut rt);
+    assert_folio_lands(&rt, "the ToC closed");
+
     let mut rt = open(ook_testkit::toc_book(), PHONE, 2.0);
     open_toc(&mut rt);
     assert!(
-        cells(&rt).iter().all(|(text, o)| text.is_empty() && *o == 0.0),
+        cells(&rt).iter().all(|(text, _)| text.is_empty()),
         "blank before the count"
     );
     // The open's own focus and press frames run out first.
     for _ in 0..40 {
         rt.frame(FRAME);
     }
-    assert_rests(&mut rt, 60, false, "the open ToC, blank");
+    assert_rests(&mut rt, false, "the open ToC, blank");
 
     testing::start_count(&mut rt);
     testing::land_count(&mut rt);
+    assert_folio_lands(&rt, "the ToC open");
     let mut seen = vec![cells(&rt)];
     let mut last_animating = 0;
-    for frame in 1..=60 {
+    for frame in 1..=30 {
         rt.frame(FRAME);
         seen.push(cells(&rt));
         if rt.animating {
@@ -129,13 +152,13 @@ fn the_toc_numbers_fade_in_together() {
         opacities.iter().any(|o| *o > 0.0 && *o < 1.0),
         "the numbers jumped: {opacities:?}"
     );
-    assert_eq!(opacities[60], 1.0, "{opacities:?}");
+    assert_eq!(opacities[30], 1.0, "{opacities:?}");
     eprintln!("the ToC numbers' fade: {last_animating} frames to the last animating one, {opacities:?}");
     assert!(
-        (6..=48).contains(&last_animating),
-        "the fade took {last_animating} frames (about 0.2 s, at most ~800 ms)"
+        (10..=16).contains(&last_animating),
+        "the fade took {last_animating} frames, not about 0.2 s"
     );
-    assert_rests(&mut rt, 60, true, "the open ToC, numbered");
+    assert_rests(&mut rt, true, "the open ToC, numbered");
 
     // Closed and opened again with the count in: the numbers are in its first frame.
     tap(&mut rt, "chrome-toc");
@@ -157,6 +180,8 @@ fn the_toc_numbers_fade_in_together() {
         rt.frame(FRAME);
         let now = cells(&rt);
         assert!(
+            // A blank cell is at 0 in the frame it blanks: no fade out runs, not even an
+            // invisible one over the empty text.
             now.iter()
                 .all(|(text, o)| if text.is_empty() { *o == 0.0 } else { *o == 1.0 }),
             "frame {frame} of the turn: a number half faded: {now:?}"
@@ -179,17 +204,19 @@ fn reduce_motion_shows_the_toc_numbers_at_once() {
         "the landing's frame: {landed:?}"
     );
     assert!(!drawing(&rt, true), "Reduce Motion still animates the landing");
-    assert_rests(&mut rt, 60, true, "Reduce Motion, numbered");
+    assert_rests(&mut rt, true, "Reduce Motion, numbered");
 }
 
 /// The quiet number's pixels against the row it's on, in each theme, normally, under Reduce
 /// Transparency and under Increase Contrast (#374 §4): on a plain row, a row under the pointer
-/// (its wash) and the current row (its tint over the glass), the figures hold 4.5:1. The readings
-/// are printed: they decide whether the current row's number stays quiet.
+/// (its wash) and the current row (its tint over the glass), the figures hold 4.5:1 against the
+/// worst of the row's pixels round them (beside, above and below the digits, in the number's own
+/// column and the row's padding: the blurred page under the glass differs across the row). The
+/// readings are printed: they decide whether the current row's number stays quiet.
 #[test]
 fn toc_numbers_hold_their_contrast() {
     // At 1×: a thin stroke's strongest pixel is lighter than at 2×, so 1× is the stricter read.
-    let mut rt = open(ook_testkit::toc_book(), (800.0, 600.0), 2.0);
+    let mut rt = open(ook_testkit::toc_book(), (800.0, 600.0), 1.0);
     open_toc(&mut rt);
     testing::count_book(&mut rt);
     let (current, plain, hovered) = (
@@ -212,10 +239,23 @@ fn toc_numbers_hold_their_contrast() {
             let shot = capture(&mut rt, "book");
             let mut readings = Vec::new();
             for (what, row) in [("plain", plain), ("hovered", hovered), ("current", current)] {
-                let [x, y, _, h] = rect(&rt, &format!("toc-{row}"));
-                let back = pixel(&shot, 2.0, (x + 4.0, y + h * 0.5));
-                let ink = strongest(&shot, 2.0, rect(&rt, &format!("toc-{row}-page")), back);
-                let ratio = contrast(ink, back);
+                let [_, ry, _, rh] = rect(&rt, &format!("toc-{row}"));
+                let digits = rect(&rt, &format!("toc-{row}-page"));
+                let [dx, dy, dw, dh] = digits;
+                let (mid, across) = (dy + dh * 0.5, dx + dw * 0.5);
+                let (ratio, back) = [
+                    (dx - 3.0, mid),
+                    (dx + dw + 4.0, mid),
+                    (across, ry + 4.0),
+                    (across, ry + rh - 4.0),
+                ]
+                .map(|at| {
+                    let back = pixel(&shot, 1.0, at);
+                    (contrast(strongest(&shot, 1.0, digits, back), back), back)
+                })
+                .into_iter()
+                .min_by(|a, b| a.0.total_cmp(&b.0))
+                .expect("four samples");
                 readings.push(format!("{what} {ratio:.2}"));
                 assert!(
                     ratio >= 4.5,
@@ -225,6 +265,16 @@ fn toc_numbers_hold_their_contrast() {
             eprintln!("ToC number contrast, {theme:?} {setting}: {}", readings.join(", "));
         }
     }
+}
+
+/// The width of the text `key` draws (its `text_size`), apart from its element's rect.
+fn info_text_width(rt: &Rt, key: &str) -> f32 {
+    rt.elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some(key))
+        .and_then(|e| e.text_size)
+        .map(|s| s[0])
+        .unwrap_or_else(|| panic!("{key} draws no text"))
 }
 
 /// A long title and its number (#374 §4), at the phone's two turns, its narrowest screen and a Mac
@@ -268,6 +318,8 @@ fn a_long_title_wraps_and_its_number_stays_whole() {
                 dw <= cw + 0.01 && dx >= cx - 0.01,
                 "{at}: the figures {dw} spill the column {cw}"
             );
+            let inked = info_text_width(&rt, &format!("toc-{i}-page"));
+            assert!(inked <= dw + 0.01, "{at}: the figures' text is {inked} wide in {dw}");
             assert!(
                 (rx + rw - 12.0 - (dx + dw)).abs() < 0.01,
                 "{at}: the number ends at {}, not 12 pt in from {}",

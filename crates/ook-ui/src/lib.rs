@@ -36,9 +36,9 @@ use ook_core::{ReadingSettings, Spot, Theme, TocEntry, Typography};
 use ook_core::{folio, folio_label, page_words};
 use ook_layout::Viewport;
 use rune::{
-    Align, App, AppSpec, ColorScheme, Current, Cursor, Cx, El, GesturePhase, Icon, Key, KeyEvent, Link, LinkPaint,
-    LiveRegion, PointerButton, PointerKind, StatusBarStyle, SystemChrome, TextStyle, Tx, WakeKey, Waker, WheelEvent,
-    col, el, positioned_text, row, text,
+    Align, Anim, App, AppSpec, ColorScheme, Current, Cursor, Curve, Cx, Easing, El, GesturePhase, Icon, Key, KeyEvent,
+    Link, LinkPaint, LiveRegion, PointerButton, PointerKind, StatusBarStyle, SystemChrome, TextStyle, Tx, WakeKey,
+    Waker, WheelEvent, col, el, positioned_text, row, text,
 };
 use rune_kit::{ControlSize, IconButton, IconButtonVariant, Kit, Placement, Popover, SelectState, popover};
 
@@ -773,17 +773,28 @@ const OPENING_SLOW: WakeKey = WakeKey::new(3);
 const COUNT_DUE: WakeKey = WakeKey::new(5);
 
 /// How the ToC's numbers arrive (#374 §3, #377): when they appear with the ToC open (the count
-/// landed, or a cached one came back with the chapter on screen) every cell fades in together, in
-/// the one transaction of this frame's commit, at once under Reduce Motion; when they go (a new
-/// layout key) it's at once, never a fade out. With the ToC closed nothing is drawn for them, and
-/// the ToC's own opening (`instant`) shows them in its first frame. After the book's poll.
+/// landed, or a cached one came back with the chapter on screen) every cell fades in together on
+/// its own timed opacity ([`TOC_NUMBER_FADE`]), and nothing else in the commit moves: the folio
+/// taking its total in the same frame lands at once, as it does with the ToC closed. Under Reduce
+/// Motion they appear at once. When they go (a new layout key) it's at once, never a fade out.
+/// With the ToC closed nothing is drawn for them, and a ToC opened over a counted book has them in
+/// its first frame (a cell mounted at its opacity doesn't fade). After the book's poll.
+///
+/// A poll's commit has no input, and Rune lands every change of such an "unprompted" commit at
+/// once, an element's `opacity_motion` included (Rune `47afa67`: `frame/step.rs` sets
+/// `Tx::unprompted` unless the commit asked for motion, and `commit/apply.rs` makes it snap). So
+/// the commit asks for motion (`animated`) and gives its layout no curve (`motion_curve(INSTANT)`):
+/// the cells' opacity runs on their own curve, and nothing else springs (`animated` alone sprang
+/// the folio). Drop the `animated` once Rune runs `opacity_motion` in an unprompted commit (the
+/// Rune issue drafted in #377's PR; not posted).
 fn follow_toc_numbers(s: &mut State, tx: &mut rune::Tx) -> bool {
     let shown = s.book.as_ref().is_some_and(Book::toc_numbers_shown);
     if shown == std::mem::replace(&mut s.toc_numbers, shown) || !s.toc_open {
         return false;
     }
-    if shown {
-        scrubber::fade(s, tx);
+    if shown && !s.reduced_motion.get() {
+        tx.animated();
+        tx.motion_curve(Anim::INSTANT);
     } else {
         tx.instant();
     }
@@ -1937,6 +1948,8 @@ const TOC_NUMBER_SIZE: f32 = 15.0;
 /// The advance of one tabular figure at [`TOC_NUMBER_SIZE`] in the UI face (9.73 pt), rounded up (read
 /// in `the_toc_shows_no_numbers_until_counted`).
 const TOC_DIGIT: f32 = 10.0;
+/// The ToC's numbers' fade in (#374 §3: about 0.2 s, the ToC's own show is the reference).
+const TOC_NUMBER_FADE: Curve = Curve::tween(0.2, Easing::ENTER);
 /// How many figures the number column always holds (#374 §3, the user's answer 1): every book
 /// under 10,000 pages keeps its rows still when the count lands.
 const TOC_NUMBER_DIGITS: usize = 4;
@@ -1962,6 +1975,18 @@ fn toc_inset(depth: usize) -> f32 {
 /// The key of ToC entry `i`'s row.
 fn entry_key(i: usize) -> String {
     format!("toc-{i}")
+}
+
+/// ToC entry `i`'s page number, or its blank cell: quiet, regular, tabular figures, fading in on
+/// its own curve as it appears ([`follow_toc_numbers`]).
+fn toc_number(i: usize, number: Option<usize>, theme: Theme) -> El {
+    text(number.map_or_else(String::new, |n| n.to_string()))
+        .key(format!("toc-{i}-page"))
+        .font(TextStyle::new(TOC_NUMBER_SIZE, 400.0))
+        .font_features([(*b"tnum", 1)])
+        .color(theme::roles(theme).quiet_on_toc)
+        .opacity(if number.is_some() { 1.0 } else { 0.0 })
+        .opacity_motion(TOC_NUMBER_FADE)
 }
 
 /// The ToC's entries as a list scrolling inside `max_height`, indented by depth, the current one
@@ -2039,15 +2064,7 @@ fn toc_list(
                             .a11y_hidden()
                             .w(number_width)
                             .justify_end()
-                            .child(
-                                text(number.map_or_else(String::new, |n| n.to_string()))
-                                    .key(format!("toc-{i}-page"))
-                                    .font(TextStyle::new(TOC_NUMBER_SIZE, 400.0))
-                                    .font_features([(*b"tnum", 1)])
-                                    .color(theme::roles(theme).quiet_on_toc)
-                                    // Fading in together when the count lands (`follow_toc_numbers`).
-                                    .opacity(if number.is_some() { 1.0 } else { 0.0 }),
-                            ),
+                            .child(toc_number(i, number, theme)),
                     ),
             );
         if Some(i) == current {
