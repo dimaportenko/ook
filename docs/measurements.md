@@ -2136,7 +2136,7 @@ Release, #306's commands (`cargo build --release -p ook-macos`; `xcodebuild -con
 | 2 | 37.5 s | 16 → 10 | same, 3.02 s | same, 122 ms |
 | 3 | 37.5 s | 10 → 13 | same, 3.01 s | same, 123 ms |
 
-67,249 pages each time. Against #365's **37.4–38.0 s** (mean 37.7 s): the mean here is 37.9 s (**+0.4 %**); the worst run, 38.6 s (+1.6 % over #365's worst, started at load 57), is inside the **+2 %** flag. **Not flagged.** Per book (390 × 844, 3 runs, ms): `pg-1661` 233 / 212 / 210 (#365: 214 / 208 / 212), Moby-Dick 547 / 539 / 540 (544 / 536 / 544), Crime and Punishment 487 / 487 / 488 (494 / 486 / 486), `pg-2600` 1.24 / 1.17 / 1.17 s (1.18 / 1.16 / 1.18), `pg-100` 2.38 / 2.26 / 2.27 s (2.29 / 2.25 / 2.26), Mahabharata 3.02 / 3.02 / 3.01 s (3.09 / 3.02 / 3.06). The only reading above 1.02× is run 1's first, loaded pass (`pg-1661` 1.09×, `pgimg-1342` 345 against 305 ms).
+67,249 pages each time. Against #365's **37.4–38.0 s** (mean 37.7 s): the mean here is 37.9 s (**+0.4 %**); the worst run, 38.6 s (+1.6 % over #365's worst run, 38.0 s; it started at load 57), is inside the **+2 %** flag. **Not flagged.** Per book (390 × 844, 3 runs, ms): `pg-1661` 233 / 212 / 210 (#365: 214 / 208 / 212), Moby-Dick 547 / 539 / 540 (544 / 536 / 544), Crime and Punishment 487 / 487 / 488 (494 / 486 / 486), `pg-2600` 1.24 / 1.17 / 1.17 s (1.18 / 1.16 / 1.18), `pg-100` 2.38 / 2.26 / 2.27 s (2.29 / 2.25 / 2.26), Mahabharata 3.02 / 3.02 / 3.01 s (3.09 / 3.02 / 3.06). Only run 1, the loaded pass, reads above 1.02×: `pg-1661` 1.09×, `pgimg-1342` 1.13× (345 against 305 ms), `pg-2600` 1.05× and `pg-100` 1.04×. Runs 2 and 3 are within 1.02× of #365 on every book.
 
 ### `just perf`
 
@@ -2178,8 +2178,8 @@ Once at `1a93a28` (keys unset, load 33 at start and end). The first-open, typogr
 | Workspace total | 10.72 / 10.49 / 10.90 s | 10.86 / 10.75 / 11.05 s |
 | `ls target/debug/deps \| wc -l` (after prune and build) | 8,640 | 8,337 |
 
-The slice added 13 `app` tests and **+0.15–0.26 s to the workspace** (about 2 %; median 10.72 → 10.86 s): **10.5–11.1 s against decision 6's "about 10 s", with the base itself above 10 s at this load.** The `app` binary's own times are noisy at this load (13.7 s for the first base run, 15.6–16.0 s otherwise); the head is at most about 0.4 s above the base in the later pairs. Slice 14's quiet-machine reading was 10.3 s. **A re-read on a quiet machine should settle it before the next slice;** nothing was merged or removed here (no test was added by this ticket).
+The slice added 13 `app` tests and **+0.14–0.26 s to the workspace** (1–2.5 %; median 10.72 → 10.86 s): **10.5–11.1 s against decision 6's "about 10 s", with the base itself above 10 s at this load.** The `app` binary's own times are noisy at this load (13.7 s for the first base run, 15.6–16.0 s otherwise); the head is about 0.5 s above the base in the later pairs. Slice 14's quiet-machine reading was 10.3 s. **A re-read on a quiet machine should settle it before the next slice;** merging overlapping tests is left for that re-read (this ticket added none and removed none).
 
 ### Walk setup
 
-`#379`'s "Before you start" was filled in on the issue: the commit, `just walk <ref> --library` over the seeded walk library (`docs/slice14-walk/seed-library.sh`), and the iPhone Debug build commands. **#366 (open) doesn't list the two ToC device readings**, so they stay in #379's iPhone half (the user's answer 2): (a) 0 frames with the ToC open and numbered, at rest, (b) frames stop after the numbers fade in.
+`#379`'s "Before you start" was filled in on the issue: the commit, `just walk <ref> --library` over the seeded walk library (`docs/slice14-walk/seed-library.sh`), and the iPhone Debug build commands. **The two ToC device readings are in #366** (the user's answer 2: slice 15 has merged before #366 runs): (a) 0 frames with the ToC open and numbered, at rest, (b) frames stop within about 800 ms after the numbers fade in. #379's iPhone half points there.
