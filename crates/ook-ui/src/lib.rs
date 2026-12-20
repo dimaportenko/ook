@@ -772,27 +772,32 @@ const OPENING_SLOW: WakeKey = WakeKey::new(3);
 /// under a new layout key.
 const COUNT_DUE: WakeKey = WakeKey::new(5);
 
-/// How the ToC's numbers arrive (#374 §3, #377): when they appear with the ToC open (the count
-/// landed, or a cached one came back with the chapter on screen) every cell fades in together on
-/// its own timed opacity ([`TOC_NUMBER_FADE`]), and nothing else in the commit moves: the folio
-/// taking its total in the same frame lands at once, as it does with the ToC closed. Under Reduce
-/// Motion they appear at once. When they go (a new layout key) it's at once, never a fade out.
-/// With the ToC closed nothing is drawn for them, and a ToC opened over a counted book has them in
-/// its first frame (a cell mounted at its opacity doesn't fade). After the book's poll.
+/// How the ToC's numbers arrive (#374 §3, #377): when they appear with the ToC open, and the
+/// count's landing is all this frame's poll brought, every cell fades in together on its own timed
+/// opacity ([`TOC_NUMBER_FADE`]), and nothing else in the commit moves: the folio taking its total
+/// in the same frame lands at once. When the poll brought anything else (a cached count coming
+/// back with the relaid-out page's chapter, #376), or under Reduce Motion, they appear at once.
+/// When they go (a new layout key) it's at once, never a fade out. A ToC opened over a counted
+/// book has them in its first frame (a cell mounted at its opacity doesn't fade). Last in the
+/// poll: `others` is whether anything before it changed the view besides the count.
 ///
 /// A poll's commit has no input, and Rune lands every change of such an "unprompted" commit at
-/// once, an element's `opacity_motion` included (Rune `47afa67`: `frame/step.rs` sets
-/// `Tx::unprompted` unless the commit asked for motion, and `commit/apply.rs` makes it snap). So
-/// the commit asks for motion (`animated`) and gives its layout no curve (`motion_curve(INSTANT)`):
-/// the cells' opacity runs on their own curve, and nothing else springs (`animated` alone sprang
-/// the folio). Drop the `animated` once Rune runs `opacity_motion` in an unprompted commit (the
-/// Rune issue drafted in #377's PR; not posted).
-fn follow_toc_numbers(s: &mut State, tx: &mut rune::Tx) -> bool {
+/// once, an element's `opacity_motion` included (Rune `47afa67`: `runtime/frame/step.rs` sets
+/// `Tx::unprompted` unless the commit asked for motion, and `runtime/commit/apply.rs` makes it
+/// snap). So the commit asks for motion (`animated`) and gives its layout no curve
+/// (`motion_curve(INSTANT)`): the cells' opacity runs on their own curve, and no layout springs
+/// (`animated` alone sprang the folio). Asking for motion also stops the commit landing its mounts
+/// and unmounts at once (`commit/apply.rs`: `cut = instant || tx.unprompted`), so a page mounted in
+/// the same commit would fade in: hence only when nothing else came. Drop all of this once Rune
+/// runs `opacity_motion` in an unprompted commit (the Rune issue drafted in #377's PR; not posted).
+fn follow_toc_numbers(s: &mut State, others: bool, tx: &mut rune::Tx) -> bool {
     let shown = s.book.as_ref().is_some_and(Book::toc_numbers_shown);
+    // With the ToC closed nothing of it is drawn, and its commit stays as the rest of the poll
+    // made it: a closed-ToC landing stays unprompted, so it can't un-land a mount in it.
     if shown == std::mem::replace(&mut s.toc_numbers, shown) || !s.toc_open {
         return false;
     }
-    if shown && !s.reduced_motion.get() {
+    if shown && !others && !s.reduced_motion.get() {
         tx.animated();
         tx.motion_curve(Anim::INSTANT);
     } else {
@@ -824,12 +829,15 @@ fn poll(s: &mut State, clock: f64, tx: &mut rune::Tx) -> bool {
         book.settle_resize(clock);
         book.poll()
     });
+    // Whether this poll changed the view with more than the count's landing (#377).
+    let mut others = s.book.as_ref().is_some_and(Book::took_in);
     if let Some(book) = s.book.as_mut() {
         match book.watch_opening(clock) {
             OpeningWatch::Nothing => {}
             OpeningWatch::Arm(due) => tx.wake_at_key(OPENING_SLOW, due),
             OpeningWatch::Show => {
                 changed = true;
+                others = true;
                 // The screen is no longer blank; a screen reader can't see that.
                 tx.announce("Opening…", LiveRegion::Polite);
             }
@@ -844,31 +852,32 @@ fn poll(s: &mut State, clock: f64, tx: &mut rune::Tx) -> bool {
             CountWatch::Cancel => tx.cancel_wake(COUNT_DUE),
         }
     }
-    let changed = follow_toc_numbers(s, tx) || changed;
     // Surfaces are exclusive (#318 §7): the ToC, Aa or Ask AI opening hides the scrubber (#362).
     // Before the held turn's tick, which a surface open drops either way.
-    let changed = (surface_open(s) && scrubber::hide(s)) || changed;
+    let others = (surface_open(s) && scrubber::hide(s)) || others;
     // Before the strip follows: a held turn that fires here slides in this frame.
-    let changed = follow_held(s, tx) || changed;
-    let changed = follow_strip(s, tx) || changed;
+    let others = follow_held(s, tx) || others;
+    let others = follow_strip(s, tx) || others;
     // Before this frame's turn can set it: what the keyboard focus did since the last.
-    let changed = follow_read_on(s, tx) || changed;
+    let others = follow_read_on(s, tx) || others;
     // After the strip took in a turn that waited for its chapter.
     announce_turn(s, tx);
     // After the book's poll, which took in the raster that swaps the theme, if it came.
-    let changed = follow_theme(s, tx) || changed;
+    let others = follow_theme(s, tx) || others;
     // Rune polls once a frame, after the frame's whole action queue and before the view commits,
     // so these see the frame's turns and ToC jumps as well as a landing that waited for its
     // chapter. A handler that drops the book in the same frame (Close) saves for itself.
     library::save_position(s);
     // The library worker's imports go on whichever screen shows.
-    let changed = library::poll(s) || changed;
+    let others = library::poll(s) || others;
     // A keychain answer for Settings › AI, on whichever screen shows.
-    let changed = ai_settings::poll(s, tx) || changed;
+    let others = ai_settings::poll(s, tx) || others;
     // The prompt template's save once typing stops (#248).
-    let changed = prompt_template::poll(s, clock, tx) || changed;
+    let others = prompt_template::poll(s, clock, tx) || others;
     // A streaming chat reply's pieces, at most every 1/30 s (#266).
-    let changed = chat::poll(s, clock, tx) || changed;
+    let others = chat::poll(s, clock, tx) || others;
+    // Last: it asks for motion only when nothing above changed the view.
+    let changed = follow_toc_numbers(s, others, tx) || others || changed;
     chat::refocus_after_press(s, tx);
     panel::reveal_above_keyboard(s, tx);
     focus_follows(s, tx);

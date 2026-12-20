@@ -103,7 +103,8 @@ fn assert_folio_lands(rt: &Rt, what: &str) {
 /// the open ToC draws nothing either. The folio, which takes its total in the same frame, lands
 /// there at once, whether the ToC is open or closed: the fade moves nothing else. A turn of the
 /// phone blanks the numbers at once, never faded out, and the ToC opened with the count in has
-/// them in its first frame. Frames from the landing to the last animating one are recorded.
+/// them in its first frame. Turning back to the cached key brings them back with the relaid-out
+/// page at once, and the page mounted in that frame doesn't fade in. Frames from the landing to the last animating one are recorded.
 #[test]
 fn the_toc_numbers_fade_in_together() {
     // With the ToC closed the landing moves only the folio, and lands it at once.
@@ -187,6 +188,48 @@ fn the_toc_numbers_fade_in_together() {
             "frame {frame} of the turn: a number half faded: {now:?}"
         );
     }
+
+    // Turned back to a key the book has a count for (#361's cache): the numbers come back with the
+    // page's relaid-out chapter, in one poll, and land at once there: the commit mustn't fade in
+    // the page mounted in it (#377's review: asking for motion there faded `text-*` in).
+    settle(&mut rt);
+    testing::count_book(&mut rt);
+    assert_rests(&mut rt, true, "the open ToC, numbered in landscape");
+    let generation = rt.state.book().unwrap().layouts().1;
+    rt.set_viewport(PHONE, 2.0);
+    let mut back = None;
+    for frame in 0..240 {
+        if testing::owed(&rt) {
+            testing::await_update(&mut rt);
+        }
+        rt.frame(FRAME);
+        // Until the pause after the resize lays the book out again, the page and its numbers are
+        // still the landscape key's.
+        let relaid = rt.state.book().unwrap().layouts().1 != generation;
+        let shown = cells(&rt).iter().all(|(text, _)| !text.is_empty());
+        if relaid && shown && back.is_none() {
+            back = Some(frame);
+        }
+        if back.is_some() {
+            let faded: Vec<_> = rt
+                .elements()
+                .into_iter()
+                .filter(|e| e.key.as_deref().is_some_and(|k| k.starts_with("text-")))
+                .filter(|e| e.opacity * e.layer_opacity < 1.0)
+                .map(|e| (e.key, e.opacity * e.layer_opacity))
+                .collect();
+            assert!(
+                faded.is_empty(),
+                "frame {frame} after turning back: the page fades: {faded:?}"
+            );
+            let cells = cells(&rt);
+            assert!(cells.iter().all(|(_, o)| *o == 1.0), "frame {frame}: {cells:?}");
+        }
+        if back.is_some() && !testing::owed(&rt) && !rt.animating {
+            break;
+        }
+    }
+    assert!(back.is_some(), "the numbers didn't come back from the cache");
 }
 
 /// Reduce Motion (#374 §3): the numbers are at full opacity in the frame the count lands in, and

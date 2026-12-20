@@ -329,6 +329,9 @@ pub struct Book {
     /// each ToC entry's page in its chapter (#375). Only the current layout's is ever used: a new
     /// key drops it, and takes it back from `counts` if that has one.
     counted: Option<(u64, Count)>,
+    /// Whether the last [`Book::poll`] took in anything from the worker (a chapter, a raster, a
+    /// landing), not counting the counter's count: what else that poll's commit may mount (#377).
+    took_in: bool,
     /// The counts of the last [`COUNT_KEYS`] layout keys, least recently used first (#361), in
     /// memory only, so rotating back or undoing a font step shows the total at once. Everything
     /// goes when the book closes.
@@ -645,6 +648,7 @@ impl Book {
             count_hold: None,
             count_between: None,
             counted: None,
+            took_in: false,
             counts: Vec::new(),
             counter: None,
             count_due: None,
@@ -1693,7 +1697,8 @@ impl Book {
 
     /// Takes in whatever the worker has finished. True when something changed.
     pub fn poll(&mut self) -> bool {
-        let mut changed = self.take_count();
+        let counted = self.take_count();
+        let mut changed = false;
         #[cfg(feature = "testing")]
         while let Some(update) = self.waited.pop_front() {
             changed |= self.apply(update);
@@ -1701,11 +1706,21 @@ impl Book {
         loop {
             match self.updates.try_recv() {
                 Ok(update) => changed |= self.apply(update),
-                Err(TryRecvError::Empty) => return changed,
+                Err(TryRecvError::Empty) => break,
                 // Everything the worker sent is taken in first: its own failure wins.
-                Err(TryRecvError::Disconnected) => return self.lost_worker() || changed,
+                Err(TryRecvError::Disconnected) => {
+                    changed = self.lost_worker() || changed;
+                    break;
+                }
             }
         }
+        self.took_in = changed;
+        counted || changed
+    }
+
+    /// Whether the last [`Book::poll`] took in anything besides the count (#377).
+    pub(crate) fn took_in(&self) -> bool {
+        self.took_in
     }
 
     /// The worker is gone and has nothing more to send (#129: it died without unwinding, or
