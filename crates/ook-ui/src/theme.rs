@@ -75,6 +75,13 @@ fn until_contrasts(from: [u8; 3], toward: [u8; 3], against: &[([u8; 3], f32)]) -
         .unwrap_or(toward)
 }
 
+/// How far toward the ink the ToC's worst row composite is from the paper (#377): a hovered row's
+/// 6 % wash on the glass over blurred page text. Read from the pixels beside the numbers
+/// (`toc_look::toc_numbers_hold_their_contrast`, 800 × 600): Night's hovered row is the furthest,
+/// about 20 % (`[67, 67, 66]` on Night's `[25, 25, 24]` paper), Day's about 9 % and Sepia's 7 %;
+/// 22 % leaves a little over Night's.
+const TOC_WORST: f32 = 0.22;
+
 /// The warm shadow colour (#318 §2), the scrim's hue.
 const SHADOW: [u8; 3] = [0x17, 0x13, 0x11];
 
@@ -122,6 +129,10 @@ pub(crate) struct Roles {
     /// toward the ink until it holds 4.5:1 on the glass over dimmed art, which is darker (Night:
     /// lighter) than the paper.
     pub(crate) quiet_on_glass: Color,
+    /// The ToC's page numbers (#377): [`Roles::quiet`] moved toward the ink until it holds 4.6:1
+    /// on a row's worst composite, a hovered row's wash on the glass over blurred page text, which
+    /// is darker (Night: lighter) than the paper by more than the dimmed art's 18 %.
+    pub(crate) quiet_on_toc: Color,
     /// Hairlines between rows: 13 %. Under Increase Contrast, moved toward the ink until it holds
     /// 3:1 on the paper.
     pub(crate) separator: Color,
@@ -245,6 +256,7 @@ impl Roles {
             accent: rgb(accent),
             quiet: rgb(quiet),
             quiet_on_glass: rgb(until_contrast(quiet, ink, dimmed, 4.6)),
+            quiet_on_toc: rgb(until_contrast(quiet, ink, mix_rgb(paper, ink, TOC_WORST), 4.6)),
             separator: rgb(separator),
             rule: if increased {
                 rgb(separator)

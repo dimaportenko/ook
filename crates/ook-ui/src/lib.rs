@@ -36,9 +36,9 @@ use ook_core::{ReadingSettings, Spot, Theme, TocEntry, Typography};
 use ook_core::{folio, folio_label, page_words};
 use ook_layout::Viewport;
 use rune::{
-    Align, App, AppSpec, ColorScheme, Current, Cursor, Cx, El, GesturePhase, Icon, Key, KeyEvent, Link, LinkPaint,
-    LiveRegion, PointerButton, PointerKind, StatusBarStyle, SystemChrome, TextStyle, Tx, WakeKey, Waker, WheelEvent,
-    col, el, positioned_text, row, text,
+    Align, Anim, App, AppSpec, ColorScheme, Current, Cursor, Curve, Cx, Easing, El, GesturePhase, Icon, Key, KeyEvent,
+    Link, LinkPaint, LiveRegion, PointerButton, PointerKind, StatusBarStyle, SystemChrome, TextStyle, Tx, WakeKey,
+    Waker, WheelEvent, col, el, positioned_text, row, text,
 };
 use rune_kit::{ControlSize, IconButton, IconButtonVariant, Kit, Placement, Popover, SelectState, popover};
 
@@ -301,6 +301,9 @@ pub struct State {
     wake: Option<Waker>,
     /// Whether the ToC popover is open (below the chrome).
     toc_open: bool,
+    /// Whether the ToC's numbers were showing as of the last poll (#377): their appearing with the
+    /// ToC open fades them in, and their going is at once.
+    toc_numbers: bool,
     /// Whether the reading settings panel is open (below the chrome, #203). Never with the ToC.
     panel_open: bool,
     /// The chat panel and its chat (#266): open over the book, never with the ToC or the panel.
@@ -394,6 +397,7 @@ impl State {
             reading: None,
             wake: None,
             toc_open: false,
+            toc_numbers: false,
             panel_open: false,
             chat: chat::Chat::default(),
             settings_screen: None,
@@ -768,6 +772,40 @@ const OPENING_SLOW: WakeKey = WakeKey::new(3);
 /// under a new layout key.
 const COUNT_DUE: WakeKey = WakeKey::new(5);
 
+/// How the ToC's numbers arrive (#374 §3, #377): when they appear with the ToC open, and the
+/// count's landing is all this frame's poll brought, every cell fades in together on its own timed
+/// opacity ([`TOC_NUMBER_FADE`]), and nothing else in the commit moves: the folio taking its total
+/// in the same frame lands at once. When the poll brought anything else (a cached count coming
+/// back with the relaid-out page's chapter, #376), or under Reduce Motion, they appear at once.
+/// When they go (a new layout key) it's at once, never a fade out. A ToC opened over a counted
+/// book has them in its first frame (a cell mounted at its opacity doesn't fade). Last in the
+/// poll: `others` is whether anything before it changed the view besides the count.
+///
+/// A poll's commit has no input, and Rune lands every change of such an "unprompted" commit at
+/// once, an element's `opacity_motion` included (Rune `47afa67`: `runtime/frame/step.rs` sets
+/// `Tx::unprompted` unless the commit asked for motion, and `runtime/commit/apply.rs` makes it
+/// snap). So the commit asks for motion (`animated`) and gives its layout no curve
+/// (`motion_curve(INSTANT)`): the cells' opacity runs on their own curve, and no layout springs
+/// (`animated` alone sprang the folio). Asking for motion also stops the commit landing its mounts
+/// and unmounts at once (`commit/apply.rs`: `cut = instant || tx.unprompted`), so a page mounted in
+/// the same commit would fade in: hence only when nothing else came. Drop all of this once Rune
+/// runs `opacity_motion` in an unprompted commit (the Rune issue drafted in #377's PR; not posted).
+fn follow_toc_numbers(s: &mut State, others: bool, tx: &mut rune::Tx) -> bool {
+    let shown = s.book.as_ref().is_some_and(Book::toc_numbers_shown);
+    // With the ToC closed nothing of it is drawn, and its commit stays as the rest of the poll
+    // made it: a closed-ToC landing stays unprompted, so it can't un-land a mount in it.
+    if shown == std::mem::replace(&mut s.toc_numbers, shown) || !s.toc_open {
+        return false;
+    }
+    if shown && !others && !s.reduced_motion.get() {
+        tx.animated();
+        tx.motion_curve(Anim::INSTANT);
+    } else {
+        tx.instant();
+    }
+    true
+}
+
 fn poll(s: &mut State, clock: f64, tx: &mut rune::Tx) -> bool {
     // Once, in the first frame, before its layout: the library's heading is in Literata from its
     // first draw (`cold_launch_draws_the_heading_in_literata_from_frame_zero`).
@@ -791,12 +829,15 @@ fn poll(s: &mut State, clock: f64, tx: &mut rune::Tx) -> bool {
         book.settle_resize(clock);
         book.poll()
     });
+    // Whether this poll changed the view with more than the count's landing (#377).
+    let mut others = s.book.as_ref().is_some_and(Book::took_in);
     if let Some(book) = s.book.as_mut() {
         match book.watch_opening(clock) {
             OpeningWatch::Nothing => {}
             OpeningWatch::Arm(due) => tx.wake_at_key(OPENING_SLOW, due),
             OpeningWatch::Show => {
                 changed = true;
+                others = true;
                 // The screen is no longer blank; a screen reader can't see that.
                 tx.announce("Opening…", LiveRegion::Polite);
             }
@@ -813,28 +854,30 @@ fn poll(s: &mut State, clock: f64, tx: &mut rune::Tx) -> bool {
     }
     // Surfaces are exclusive (#318 §7): the ToC, Aa or Ask AI opening hides the scrubber (#362).
     // Before the held turn's tick, which a surface open drops either way.
-    let changed = (surface_open(s) && scrubber::hide(s)) || changed;
+    let others = (surface_open(s) && scrubber::hide(s)) || others;
     // Before the strip follows: a held turn that fires here slides in this frame.
-    let changed = follow_held(s, tx) || changed;
-    let changed = follow_strip(s, tx) || changed;
+    let others = follow_held(s, tx) || others;
+    let others = follow_strip(s, tx) || others;
     // Before this frame's turn can set it: what the keyboard focus did since the last.
-    let changed = follow_read_on(s, tx) || changed;
+    let others = follow_read_on(s, tx) || others;
     // After the strip took in a turn that waited for its chapter.
     announce_turn(s, tx);
     // After the book's poll, which took in the raster that swaps the theme, if it came.
-    let changed = follow_theme(s, tx) || changed;
+    let others = follow_theme(s, tx) || others;
     // Rune polls once a frame, after the frame's whole action queue and before the view commits,
     // so these see the frame's turns and ToC jumps as well as a landing that waited for its
     // chapter. A handler that drops the book in the same frame (Close) saves for itself.
     library::save_position(s);
     // The library worker's imports go on whichever screen shows.
-    let changed = library::poll(s) || changed;
+    let others = library::poll(s) || others;
     // A keychain answer for Settings › AI, on whichever screen shows.
-    let changed = ai_settings::poll(s, tx) || changed;
+    let others = ai_settings::poll(s, tx) || others;
     // The prompt template's save once typing stops (#248).
-    let changed = prompt_template::poll(s, clock, tx) || changed;
+    let others = prompt_template::poll(s, clock, tx) || others;
     // A streaming chat reply's pieces, at most every 1/30 s (#266).
-    let changed = chat::poll(s, clock, tx) || changed;
+    let others = chat::poll(s, clock, tx) || others;
+    // Last: it asks for motion only when nothing above changed the view.
+    let changed = follow_toc_numbers(s, others, tx) || others || changed;
     chat::refocus_after_press(s, tx);
     panel::reveal_above_keyboard(s, tx);
     focus_follows(s, tx);
@@ -1914,6 +1957,8 @@ const TOC_NUMBER_SIZE: f32 = 15.0;
 /// The advance of one tabular figure at [`TOC_NUMBER_SIZE`] in the UI face (9.73 pt), rounded up (read
 /// in `the_toc_shows_no_numbers_until_counted`).
 const TOC_DIGIT: f32 = 10.0;
+/// The ToC's numbers' fade in (#374 §3: about 0.2 s, the ToC's own show is the reference).
+const TOC_NUMBER_FADE: Curve = Curve::tween(0.2, Easing::ENTER);
 /// How many figures the number column always holds (#374 §3, the user's answer 1): every book
 /// under 10,000 pages keeps its rows still when the count lands.
 const TOC_NUMBER_DIGITS: usize = 4;
@@ -1939,6 +1984,18 @@ fn toc_inset(depth: usize) -> f32 {
 /// The key of ToC entry `i`'s row.
 fn entry_key(i: usize) -> String {
     format!("toc-{i}")
+}
+
+/// ToC entry `i`'s page number, or its blank cell: quiet, regular, tabular figures, fading in on
+/// its own curve as it appears ([`follow_toc_numbers`]).
+fn toc_number(i: usize, number: Option<usize>, theme: Theme) -> El {
+    text(number.map_or_else(String::new, |n| n.to_string()))
+        .key(format!("toc-{i}-page"))
+        .font(TextStyle::new(TOC_NUMBER_SIZE, 400.0))
+        .font_features([(*b"tnum", 1)])
+        .color(theme::roles(theme).quiet_on_toc)
+        .opacity(if number.is_some() { 1.0 } else { 0.0 })
+        .opacity_motion(TOC_NUMBER_FADE)
 }
 
 /// The ToC's entries as a list scrolling inside `max_height`, indented by depth, the current one
@@ -2016,13 +2073,7 @@ fn toc_list(
                             .a11y_hidden()
                             .w(number_width)
                             .justify_end()
-                            .child(
-                                text(number.map_or_else(String::new, |n| n.to_string()))
-                                    .key(format!("toc-{i}-page"))
-                                    .font(TextStyle::new(TOC_NUMBER_SIZE, 400.0))
-                                    .font_features([(*b"tnum", 1)])
-                                    .color(theme::quiet(theme)),
-                            ),
+                            .child(toc_number(i, number, theme)),
                     ),
             );
         if Some(i) == current {
