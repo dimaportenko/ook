@@ -706,6 +706,20 @@ fn the_scrubber_rests_at_0_frames() {
     rt.pointer_up(x0 + 80.0, y);
     assert!(shown(&rt));
     still(&mut rt, "after a cancelled drag");
+    // Opened by the keys and stepped (#363): its ring and each jump come to rest too.
+    go_to_page(&mut rt);
+    still(&mut rt, "focused by ⌥⌘G");
+    for (k, what) in [
+        (Key::Right, "after →"),
+        (Key::PageDown, "after Page Down"),
+        (Key::Home, "after Home"),
+    ] {
+        key(&mut rt, k);
+        assert!(shown(&rt));
+        still(&mut rt, what);
+    }
+    key(&mut rt, Key::Escape);
+    still(&mut rt, "hidden by Escape, the folio focused");
 }
 
 /// A count that lands mid-drag waits for the release (§4): the drag keeps the track it started on,
@@ -996,27 +1010,575 @@ fn under_increase_contrast_the_track_holds_3_to_1() {
     }
 }
 
-/// The scrubber is no Tab stop before #363 (review round 1 on #370): Tab round the window with it
-/// shown never lands on it, and it's still shown.
+// ---- Keys, focus and VoiceOver (#363, spec #359 §4 and §6) ----
+
+use rune::a11y::{Action, ActionData, Node, TreeUpdate};
+
+use crate::paper_and_glass::{Shot, ring_along};
+
+/// ⌥⌘G as the Mac sends it: Command with Option held, `g`.
+const OPTION_COMMAND: Mods = Mods {
+    shift: false,
+    cmd: true,
+    alt: true,
+    ctrl: false,
+    logo: true,
+};
+
+fn key_with(rt: &mut Rt, key: Key, mods: Mods) {
+    rt.key(KeyEvent { key, mods });
+    rest(rt);
+}
+
+fn go_to_page(rt: &mut Rt) {
+    key_with(rt, Key::Command('g'), OPTION_COMMAND);
+}
+
+fn focused(rt: &Rt) -> Option<&str> {
+    rt.presented_focus_key()
+}
+
+/// `links.epub` on a narrow window, counted: more than ten pages, for a step of ten.
+fn counted_narrow(spine: usize) -> Rt {
+    let mut rt = open(testing::counting(services(spine)), (320.0, 480.0), 2.0);
+    testing::count_book(&mut rt);
+    settle(&mut rt);
+    rt
+}
+
+/// The book-wide page number on screen, from 1 (counted).
+fn number(rt: &Rt) -> usize {
+    rt.state
+        .book()
+        .and_then(|b| b.book_page())
+        .expect("a counted page")
+        .number
+}
+
+/// The folio's words, as drawn.
+fn folio_words(rt: &Rt) -> String {
+    rt.elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some("page-label"))
+        .and_then(|e| e.text)
+        .expect("the folio is on screen")
+}
+
+/// The ring's width and gap, in device pixels, along the ray out of `key`'s element: from the
+/// top of its middle (`Up`) or the left of its middle.
+#[derive(Clone, Copy)]
+enum Side {
+    Up,
+    Left,
+}
+
+fn ring_of(rt: &Rt, shot: &Shot, scale: f32, key: &str, side: Side, theme: Theme) -> (f32, f32) {
+    let [x, y, w, h] = rect(rt, key);
+    let (edge, dir) = match side {
+        Side::Up => ((x + w / 2.0, y), (0.0, -1.0)),
+        Side::Left => ((x, y + h / 2.0), (-1.0, 0.0)),
+    };
+    ring_along(shot, scale, edge, dir, theme.accent())
+}
+
+/// 2 pt of accent with a 3 pt gap, within a device pixel (#324, #327).
+fn assert_ring(rt: &Rt, shot: &Shot, scale: f32, key: &str, side: Side, case: &str) {
+    let (width, gap) = ring_of(rt, shot, scale, key, side, Theme::Day);
+    assert!(
+        (width - 2.0 * scale).abs() <= 1.0 && (gap - 3.0 * scale).abs() <= 1.0,
+        "{case}: the ring round {key} is {width:.2} px wide with a {gap:.2} px gap at {scale}×"
+    );
+}
+
+fn assert_no_ring(rt: &Rt, shot: &Shot, scale: f32, key: &str, side: Side, case: &str) {
+    let (width, _) = ring_of(rt, shot, scale, key, side, Theme::Day);
+    assert!(
+        width < scale * 0.5,
+        "{case}: a ring round {key} ({width:.2} px of accent)"
+    );
+}
+
+/// Tab until `target` has the focus (at most 12 stops).
+fn tab_to(rt: &mut Rt, target: &str) {
+    for _ in 0..12 {
+        if focused(rt) == Some(target) {
+            return;
+        }
+        key(rt, Key::Tab);
+    }
+    assert_eq!(focused(rt), Some(target), "Tab never reached {target}");
+}
+
+/// ⌥⌘G (decision 2) opens the scrubber from anywhere on the book screen with the focus on it and
+/// its ring round the thumb, 2 pt with a 3 pt gap, since the keys moved the focus (#351); with the
+/// scrubber already shown it moves the focus there. A click on the folio shows it with the focus
+/// where it was and no ring.
 #[test]
-fn the_scrubber_is_no_tab_stop() {
+fn option_command_g_opens_the_scrubber_focused() {
+    let mut rt = counted(CHAPTER_1);
+    // A click opens it with no focus on it and no ring.
+    show(&mut rt);
+    assert_ne!(focused(&rt), Some("scrubber-slider"), "a click leaves the focus");
+    let shot = capture(&mut rt, "book");
+    assert_no_ring(&rt, &shot, 2.0, "scrubber-thumb", Side::Up, "opened by a click");
+    key(&mut rt, Key::Escape);
+    assert!(!shown(&rt), "Escape hides the scrubber a click opened");
+
+    go_to_page(&mut rt);
+    assert!(shown(&rt), "⌥⌘G shows it");
+    assert_eq!(focused(&rt), Some("scrubber-slider"));
+    let shot = capture(&mut rt, "book");
+    assert_ring(&rt, &shot, 2.0, "scrubber-thumb", Side::Up, "after ⌥⌘G");
+    // The ring is the thumb's: the slider's own box, 44 pt tall, draws none.
+    assert_no_ring(&rt, &shot, 2.0, "scrubber-slider", Side::Up, "round the slider");
+
+    // Shown already: the focus comes back to it after Tab took it away.
+    key(&mut rt, Key::Tab);
+    assert_ne!(focused(&rt), Some("scrubber-slider"));
+    go_to_page(&mut rt);
+    assert!(shown(&rt) && focused(&rt) == Some("scrubber-slider"));
+}
+
+/// ⌘G stays Find Next (decision 2), and ⇧⌥⌘G isn't it either.
+#[test]
+fn command_g_alone_does_not_open_the_scrubber() {
+    let mut rt = mac(CHAPTER_1);
+    key_with(
+        &mut rt,
+        Key::Command('g'),
+        Mods {
+            cmd: true,
+            logo: true,
+            ..Mods::default()
+        },
+    );
+    assert!(!shown(&rt), "⌘G");
+    key_with(
+        &mut rt,
+        Key::Command('g'),
+        Mods {
+            shift: true,
+            ..OPTION_COMMAND
+        },
+    );
+    assert!(!shown(&rt), "⇧⌥⌘G");
+}
+
+/// ⌥⌘G does nothing with the chat open (it holds the keys), nor with the ToC or Aa open (surfaces
+/// are exclusive).
+#[test]
+fn option_command_g_does_nothing_over_a_surface() {
+    let mut rt = crate::chat::mac_with(crate::chat::keyed(), []);
+    crate::chat::open_chat(&mut rt);
+    go_to_page(&mut rt);
+    assert!(!shown(&rt), "with the chat open");
+    key(&mut rt, Key::Escape);
+    for opener in ["chrome-toc", "chrome-settings"] {
+        let at = centre(&rt, opener);
+        click(&mut rt, at);
+        go_to_page(&mut rt);
+        assert!(!shown(&rt), "with {opener} open");
+        key(&mut rt, Key::Escape);
+    }
+    go_to_page(&mut rt);
+    assert!(shown(&rt), "with nothing open");
+}
+
+/// The folio is a Tab stop after the page, then the scrubber while it's shown (§4's tab order):
+/// Tab from the page lands on the folio, with its ring (a 12 pt radius, 2 pt, 3 pt out), then on
+/// the scrubber, then the chrome again. Return and Space on the folio open it with the focus on
+/// the thumb and its ring; the same again hides it, keeping the focus on the folio.
+#[test]
+fn return_on_the_focused_folio_opens_the_scrubber_focused() {
+    for press in [Key::Enter, Key::Text(" ".into())] {
+        let mut rt = counted(CHAPTER_1);
+        tab_to(&mut rt, "page-0");
+        key(&mut rt, Key::Tab);
+        assert_eq!(focused(&rt), Some("folio"), "Tab after the page");
+        let shot = capture(&mut rt, "book");
+        assert_ring(&rt, &shot, 2.0, "folio", Side::Left, "Tab onto the folio");
+
+        key(&mut rt, press.clone());
+        assert!(shown(&rt), "{press:?} on the folio shows it");
+        assert_eq!(focused(&rt), Some("scrubber-slider"), "{press:?}: focus on the slider");
+        assert_eq!(here(&rt), spot(CHAPTER_1, 0), "{press:?} turned nothing");
+        let shot = capture(&mut rt, "book");
+        assert_ring(&rt, &shot, 2.0, "scrubber-thumb", Side::Up, "opened by the keys");
+
+        // Tab goes on to the chrome, the scrubber stays.
+        key(&mut rt, Key::Tab);
+        assert!(shown(&rt) && focused(&rt) != Some("scrubber-slider"));
+        // Back to the folio: the same key hides it, and the folio keeps the focus.
+        tab_to(&mut rt, "folio");
+        key(&mut rt, press.clone());
+        if shown(&rt) {
+            // Tab from the chrome reached the folio before the scrubber's own stop, never after.
+            panic!("{press:?} on the folio left it shown");
+        }
+        assert_eq!(focused(&rt), Some("folio"));
+    }
+}
+
+/// Tab order (§4): the page's Next page, the folio, the scrubber, then round to the chrome.
+#[test]
+fn the_scrubber_is_a_tab_stop_after_the_folio() {
     let mut rt = mac(CHAPTER_1);
     show(&mut rt);
+    tab_to(&mut rt, "page-0");
     let mut seen = Vec::new();
-    for _ in 0..12 {
-        rt.key(KeyEvent {
-            key: Key::Tab,
-            mods: Mods::default(),
-        });
-        rt.frame(FRAME);
-        seen.push(rt.presented_focus_key().map(str::to_owned));
+    for _ in 0..3 {
+        key(&mut rt, Key::Tab);
+        seen.push(focused(&rt).map(str::to_owned));
     }
-    assert!(
-        seen.iter()
-            .all(|k| !k.as_deref().is_some_and(|k| k.starts_with("scrubber"))),
-        "Tab reached it: {seen:?}"
+    assert_eq!(
+        seen,
+        [Some("folio"), Some("scrubber-slider"), Some("chrome-close")].map(|k| k.map(str::to_owned)),
+        "Tab from the page"
     );
-    assert!(seen.iter().any(Option::is_some), "Tab moved the focus somewhere");
+}
+
+/// ←/→ step one page, as a jump with no slide that keeps the scrubber shown: the page, the folio and
+/// the thumb follow, and the focus stays on the slider.
+#[test]
+fn arrow_on_the_focused_scrubber_steps_one_page_and_stays() {
+    let mut rt = counted(CHAPTER_1);
+    go_to_page(&mut rt);
+    let (n, thumb, words) = (number(&rt), thumb_x(&rt), folio_words(&rt));
+    rt.key(KeyEvent {
+        key: Key::Right,
+        mods: Mods::default(),
+    });
+    // Its first frame: no slide (the page is where it lands), and still shown.
+    rt.frame(0.0);
+    assert!(shown(&rt), "stays shown");
+    let [x, ..] = rect(&rt, &format!("page-{}", here(&rt).page));
+    assert_eq!(
+        x,
+        rect(&rt, "book")[0],
+        "a jump, not a slide: the page is at the window's left"
+    );
+    rest(&mut rt);
+    assert_eq!(number(&rt), n + 1, "one page on");
+    assert!(thumb_x(&rt) > thumb, "the thumb follows");
+    assert_ne!(folio_words(&rt), words, "the folio follows");
+    assert_eq!(focused(&rt), Some("scrubber-slider"));
+    key(&mut rt, Key::Right);
+    assert_eq!(number(&rt), n + 2, "and on, with the scrubber still shown");
+    key(&mut rt, Key::Left);
+    key(&mut rt, Key::Left);
+    assert_eq!(number(&rt), n, "←← back");
+    assert!(shown(&rt));
+}
+
+/// Page Down and Page Up jump ten pages, Home and End to the book's ends; Down and Up step one.
+#[test]
+fn page_down_on_the_focused_scrubber_jumps_ten() {
+    let mut rt = counted_narrow(0);
+    let total = rt.state.book().and_then(|b| b.book_page()).expect("counted").total;
+    assert!(total > 11, "the fixture has more than ten pages: {total}");
+    go_to_page(&mut rt);
+    assert_eq!(number(&rt), 1);
+    key(&mut rt, Key::PageDown);
+    assert_eq!(number(&rt), 11, "ten pages on");
+    assert!(shown(&rt), "and still shown");
+    key(&mut rt, Key::PageUp);
+    assert_eq!(number(&rt), 1, "ten back");
+    key(&mut rt, Key::End);
+    assert_eq!(number(&rt), total, "End");
+    key(&mut rt, Key::Right);
+    assert_eq!(number(&rt), total, "→ past the end stays");
+    key(&mut rt, Key::Home);
+    assert_eq!(number(&rt), 1, "Home");
+    key(&mut rt, Key::Down);
+    assert_eq!(number(&rt), 1, "↓ is back a page, clamped");
+    key(&mut rt, Key::Up);
+    assert_eq!(number(&rt), 2, "↑");
+}
+
+/// Before the count lands each step is a chapter: →, Page Down, End.
+#[test]
+fn before_the_count_each_step_is_a_chapter() {
+    let mut rt = mac(0);
+    go_to_page(&mut rt);
+    assert!(rt.state.book().and_then(|b| b.book_page()).is_none(), "not counted");
+    key(&mut rt, Key::Right);
+    assert_eq!(here(&rt), spot(CHAPTER_1, 0), "→ is a chapter");
+    assert!(shown(&rt));
+    key(&mut rt, Key::End);
+    assert_eq!(here(&rt), spot(ENDNOTES, 0), "End is the last chapter");
+    key(&mut rt, Key::Home);
+    assert_eq!(here(&rt), spot(0, 0), "Home is the first");
+}
+
+/// Opened by ⌥⌘G, a still press on the thumb is a drag with its bubble (#364): Escape cancels the
+/// drag (the bubble goes, nothing jumps, the scrubber stays); a second Escape hides it and puts the
+/// focus on the folio, since the keys opened it, though the press took the focus off the slider.
+/// No ring: the press was a pointer's, which hides rings until the next Tab (#351).
+#[test]
+fn escape_after_a_still_press_from_the_keys_cancels_then_hides() {
+    let mut rt = counted(CHAPTER_1);
+    go_to_page(&mut rt);
+    let before = here(&rt);
+    let (x0, y) = (thumb_x(&rt), track_y(&rt));
+    rt.pointer_move(x0, y);
+    rt.pointer_down(x0, y);
+    rt.frame(FRAME);
+    assert!(bubble(&rt).is_some(), "the still press shows the bubble");
+    key(&mut rt, Key::Escape);
+    assert!(bubble(&rt).is_none(), "Escape cancelled the drag: the bubble went");
+    assert!(shown(&rt), "and the scrubber stays");
+    rt.pointer_up(x0, y);
+    rest(&mut rt);
+    assert_eq!(here(&rt), before, "no jump");
+    key(&mut rt, Key::Escape);
+    assert!(!shown(&rt), "the second Escape hides it");
+    assert_eq!(focused(&rt), Some("folio"), "the folio has the focus");
+    let shot = capture(&mut rt, "book");
+    assert_no_ring(&rt, &shot, 2.0, "folio", Side::Left, "after a pointer press");
+    // The next Tab rings again: Shift+Tab back onto the folio from the slider's absence.
+    key(&mut rt, Key::Tab);
+    key_with(
+        &mut rt,
+        Key::Tab,
+        Mods {
+            shift: true,
+            ..Mods::default()
+        },
+    );
+    assert_eq!(focused(&rt), Some("folio"));
+    let shot = capture(&mut rt, "book");
+    assert_ring(&rt, &shot, 2.0, "folio", Side::Left, "after Tab");
+}
+
+/// Escape hides the scrubber and focuses the folio, ringed as the keys that brought it there had
+/// it. Escape with it shown by a click only hides it, and Space then turns.
+#[test]
+fn escape_hides_and_focuses_the_folio() {
+    let mut rt = counted(CHAPTER_1);
+    go_to_page(&mut rt);
+    key(&mut rt, Key::Escape);
+    assert!(!shown(&rt), "hidden");
+    assert_eq!(focused(&rt), Some("folio"), "the folio has the focus");
+    let shot = capture(&mut rt, "book");
+    assert_ring(&rt, &shot, 2.0, "folio", Side::Left, "after Escape");
+
+    // Opened by a click, Escape only hides it: the focus stays where it was (nowhere), so Space
+    // then turns the page rather than pressing the folio again.
+    let mut rt = counted(CHAPTER_1);
+    show(&mut rt);
+    key(&mut rt, Key::Escape);
+    assert!(!shown(&rt), "hidden");
+    assert_eq!(focused(&rt), None, "no focus handed to the folio");
+    key(&mut rt, Key::Text(" ".into()));
+    assert!(!shown(&rt), "Space didn't press the folio");
+    assert_eq!(here(&rt), spot(CHAPTER_1, 1), "Space turned");
+}
+
+/// Space with nothing focused still turns the page and hides a shown scrubber; with the slider
+/// focused it turns nothing and leaves the scrubber shown (§4).
+#[test]
+fn space_turns_unless_the_scrubber_has_the_focus() {
+    let mut rt = mac(CHAPTER_1);
+    show(&mut rt);
+    key(&mut rt, Key::Text(" ".into()));
+    assert!(!shown(&rt), "hidden");
+    assert_eq!(here(&rt), spot(CHAPTER_1, 1), "turned");
+
+    go_to_page(&mut rt);
+    key(&mut rt, Key::Text(" ".into()));
+    assert!(shown(&rt), "Space on the slider leaves it shown");
+    assert_eq!(here(&rt), spot(CHAPTER_1, 1), "and turns nothing");
+}
+
+/// iOS draws no ring, hardware keyboard or not (#351): ⌥⌘G still moves the focus to the slider,
+/// and nothing is drawn round the thumb nor, after Tab, round the folio.
+#[test]
+fn ios_draws_no_ring_round_the_folio_or_the_thumb() {
+    let mut rt = open(
+        Services {
+            ios: true,
+            ..counting_services(CHAPTER_1)
+        },
+        (390.0, 844.0),
+        3.0,
+    );
+    rt.set_titlebar_inset(0.0);
+    rt.set_safe_area([59.0, 0.0, 34.0, 0.0]);
+    testing::count_book(&mut rt);
+    rest(&mut rt);
+    go_to_page(&mut rt);
+    assert_eq!(focused(&rt), Some("scrubber-slider"));
+    let shot = capture(&mut rt, "book");
+    assert_no_ring(&rt, &shot, 3.0, "scrubber-thumb", Side::Up, "iOS, after ⌥⌘G");
+    key(&mut rt, Key::Escape);
+    assert_eq!(focused(&rt), Some("folio"));
+    let shot = capture(&mut rt, "book");
+    assert_no_ring(&rt, &shot, 3.0, "folio", Side::Left, "iOS, the folio focused");
+}
+
+fn counting_services(spine: usize) -> Services {
+    testing::counting(services(spine))
+}
+
+// ---- VoiceOver ----
+
+fn tree_node<'a>(tree: &'a TreeUpdate, key: &str) -> &'a Node {
+    tree.nodes
+        .iter()
+        .find(|(_, n)| n.author_id() == Some(key))
+        .map(|(_, n)| n)
+        .unwrap_or_else(|| panic!("no node {key}"))
+}
+
+fn native_focus(rt: &Rt) -> Option<String> {
+    let tree = rt.accessibility_tree();
+    tree.nodes
+        .iter()
+        .find(|(id, _)| *id == tree.focus)
+        .and_then(|(_, n)| n.author_id().map(str::to_string))
+}
+
+/// The folio is a button, whose label says where you are and what it does, with its expanded
+/// state, in the tree both ways; VoiceOver's activation of it shows the scrubber and moves
+/// VoiceOver's focus to the slider; hidden again, the label says Show.
+#[test]
+fn the_folio_button_is_labelled_and_activating_it_focuses_the_slider() {
+    let mut rt = counted(CHAPTER_1);
+    let n = number(&rt);
+    let total = rt.state.book().and_then(|b| b.book_page()).unwrap().total;
+    let tree = rt.accessibility_tree();
+    let folio = tree_node(&tree, "folio");
+    assert_eq!(folio.role(), rune::a11y::Role::Button);
+    assert_eq!(
+        folio.label(),
+        Some(format!("Page {n} of {total}. Show page scrubber").as_str())
+    );
+    assert_eq!(folio.is_expanded(), Some(false));
+
+    assert!(
+        rt.accessibility_action("folio", Action::Click, None),
+        "Rune took the activation"
+    );
+    rest(&mut rt);
+    assert!(shown(&rt), "shown");
+    assert_eq!(
+        native_focus(&rt).as_deref(),
+        Some("scrubber-slider"),
+        "VoiceOver is on the slider"
+    );
+    let tree = rt.accessibility_tree();
+    let folio = tree_node(&tree, "folio");
+    assert_eq!(
+        folio.label(),
+        Some(format!("Page {n} of {total}. Hide page scrubber").as_str())
+    );
+    assert_eq!(folio.is_expanded(), Some(true));
+
+    // VoiceOver's escape gesture is Escape: hidden, and the focus back on the folio.
+    key(&mut rt, Key::Escape);
+    assert!(!shown(&rt));
+    assert_eq!(native_focus(&rt).as_deref(), Some("folio"));
+}
+
+/// While counting the folio button's label is the chapter's part (the pages after this one); on a
+/// one-page chapter just the action.
+#[test]
+fn the_folio_button_names_the_chapter_while_counting() {
+    let rt = mac(CHAPTER_1);
+    let pages = rt.state.book().unwrap().pages().len();
+    assert!(pages > 2, "a chapter of several pages: {pages}");
+    let tree = rt.accessibility_tree();
+    assert_eq!(
+        tree_node(&tree, "folio").label(),
+        Some(format!("{} pages left in chapter. Show page scrubber", pages - 1).as_str())
+    );
+    let rt = mac(0);
+    let pages = rt.state.book().unwrap().pages().len();
+    assert_eq!(pages, 1, "the contents page is one page");
+    let tree = rt.accessibility_tree();
+    assert_eq!(tree_node(&tree, "folio").label(), Some("Show page scrubber"));
+}
+
+fn slider_action(rt: &mut Rt, action: Action, data: Option<ActionData>) -> bool {
+    let ok = rt.accessibility_action("scrubber-slider", action, data);
+    rest(rt);
+    ok
+}
+
+/// The slider: `role="slider"` labelled "Go to page", the value in words (`Page 124 of 380,
+/// chapter`), its range in pages; VoiceOver's increment and decrement step a page and keep it
+/// shown, announced as a turn is, and its set value goes to a page.
+#[test]
+fn the_slider_is_adjustable_by_voiceover() {
+    let mut rt = counted(CHAPTER_1);
+    go_to_page(&mut rt);
+    let n = number(&rt);
+    let total = rt.state.book().and_then(|b| b.book_page()).unwrap().total;
+    let tree = rt.accessibility_tree();
+    let slider = tree_node(&tree, "scrubber-slider");
+    assert_eq!(slider.role(), rune::a11y::Role::Slider);
+    assert_eq!(slider.label(), Some("Go to page"));
+    let value = slider.value().expect("a value in words").to_owned();
+    assert!(value.starts_with(&format!("Page {n} of {total}, ")), "{value}");
+    assert_eq!(slider.numeric_value(), Some((n - 1) as f64));
+    assert_eq!(slider.max_numeric_value(), Some((total - 1) as f64));
+
+    assert!(slider_action(&mut rt, Action::Increment, None));
+    assert_eq!(number(&rt), n + 1, "Increment");
+    assert!(shown(&rt), "stays shown");
+    let announced = {
+        let tree = rt.accessibility_tree();
+        tree.nodes
+            .iter()
+            .find(|(_, node)| node.role() == rune::a11y::Role::Status)
+            .and_then(|(_, node)| node.label().map(|l| l.trim_end_matches('\u{200b}').to_owned()))
+    };
+    assert_eq!(
+        announced,
+        Some(format!("Page {} of {total}", n + 1)),
+        "announced as a turn is"
+    );
+    assert_eq!(
+        native_focus(&rt).as_deref(),
+        Some("scrubber-slider"),
+        "VoiceOver stays on the slider"
+    );
+    assert!(slider_action(&mut rt, Action::Decrement, None));
+    assert_eq!(number(&rt), n, "Decrement");
+    assert!(slider_action(
+        &mut rt,
+        Action::SetValue,
+        Some(ActionData::NumericValue(5.0))
+    ));
+    assert_eq!(number(&rt), 6, "set value 5 is page 6");
+    assert!(shown(&rt));
+}
+
+/// Before the count the value is the chapter's, and a step is a chapter.
+#[test]
+fn before_the_count_the_slider_says_the_chapter() {
+    let mut rt = mac(CHAPTER_1);
+    show(&mut rt);
+    let tree = rt.accessibility_tree();
+    assert_eq!(
+        tree_node(&tree, "scrubber-slider").value(),
+        Some("Chapter I, chapter 2 of 4"),
+        "the ToC's label, then the chapter's ordinal"
+    );
+    assert!(slider_action(&mut rt, Action::Increment, None));
+    assert_eq!(here(&rt), spot(CHAPTER_2, 0), "a chapter");
+    assert!(shown(&rt));
+}
+
+/// The scrubber's accessibility tree, shown over a counted book (`a11y/book_scrubber.json`).
+#[test]
+fn a11y_book_scrubber() {
+    let mut rt = counted(CHAPTER_1);
+    show(&mut rt);
+    ook_testkit::assert_json_golden(
+        "crates/ook-ui/tests/golden/a11y/book_scrubber.json",
+        &rt.accessibility_json(),
+    );
 }
 
 // ---- The preview bubble (#364, spec #359 §5) ----

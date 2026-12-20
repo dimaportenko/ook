@@ -33,7 +33,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use ook_core::{ReadingSettings, Spot, Theme, TocEntry, Typography};
-use ook_core::{folio, page_words};
+use ook_core::{folio, folio_label, page_words};
 use ook_layout::Viewport;
 use rune::{
     Align, App, AppSpec, ColorScheme, Current, Cursor, Cx, El, GesturePhase, Icon, Key, KeyEvent, Link, LinkPaint,
@@ -890,15 +890,21 @@ fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if s.chat.is_open() {
         return false;
     }
-    // Escape hides the scrubber (#362); mid-drag it's the slider's, which puts the thumb back.
-    if ev.key == Key::Escape && s.scrubber.shown && !s.scrubber.dragging() {
-        scrubber::hide(s);
-        scrubber::fade(s, tx);
+    // ⌥⌘G opens the scrubber with the focus on it (#359 decision 2, #363), from anywhere on the
+    // book screen but a surface: the chat (above) and the ToC and Aa (their key layers) hold the
+    // keys, and a text field's in them. ⌘G is left alone.
+    if scrubber::is_go_to_page(ev) {
+        scrubber::open_focused(s, tx);
+        return true;
+    }
+    // Escape hides the scrubber (#362), and from its thumb focuses the folio (#363); mid-drag it's
+    // the pointer's, which puts the thumb back.
+    if ev.key == Key::Escape && scrubber::escape(s, tx) {
         return true;
     }
     let Some(delta) = turn_delta(ev) else { return false };
     // A turn key turns, and the scrubber is gone in the turn's first frame (#359 §4): it's no
-    // surface to the turn (the keys and the focus on it are #363's).
+    // surface to the turn, unless it has the focus (above).
     if scrubber::hide(s) {
         tx.instant();
     }
@@ -1588,14 +1594,13 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
                 safe
             };
             // The scrubber floats over the page, over its turn buttons and its text (#362): the
-            // page's viewport is the same whether it's shown or not.
-            let safe = safe.children(scrubber::scrubber_els(
-                s,
-                book,
-                current,
-                [page.width, page.height],
-                reduced,
-            ));
+            // page's viewport is the same whether it's shown or not. Its scrim is here; its group
+            // comes after the folio, so Tab goes the folio, then the slider (#363).
+            let (scrim, over) = match scrubber::scrubber_els(s, book, current, [page.width, page.height], reduced) {
+                Some((scrim, over)) => (Some(scrim), over),
+                None => (None, Vec::new()),
+            };
+            let safe = safe.children(scrim);
             // The folio, the scrubber's button, over the page's bottom gutter and reaching into
             // the safe area below it: after the page, so it's over the scrim, and before the
             // overlays, so their scrims are over it.
@@ -1605,10 +1610,12 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
                 book.book_page(),
                 page.width < FOLIO_NARROW,
             );
+            let label = folio_label(current.page, book.pages().len(), book.book_page(), s.scrubber.shown);
             let page_at = [left, top + band + bar, page.width, page.height];
             return stage
                 .child(safe)
-                .child(scrubber::folio_el(s, words, page_at, bottom, theme))
+                .child(scrubber::folio_el(s, words, label, page_at, bottom, theme))
+                .child(scrubber::in_page(over, page_at))
                 .children(layer);
         }
     };

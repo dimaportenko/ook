@@ -20,6 +20,6 @@ pub use config::Config;
 pub use epub::{BookMeta, Encrypted, LinkTarget, Publication, Resource};
 pub use library::{ImportSummary, Importer, Library, Staged};
 pub use nav::{Awaited, Move, Navigator, Spot, Target};
-pub use reader::{BookPage, chapter_label, folio, page_words};
+pub use reader::{BookPage, chapter_label, folio, folio_label, page_words, scrubber_words};
 pub use settings::{Choice, FontFamily, ReadingSettings, Theme, Typography};
 pub use toc::TocEntry;

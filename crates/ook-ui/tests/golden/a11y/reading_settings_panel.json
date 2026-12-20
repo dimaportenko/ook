@@ -150,6 +150,25 @@
           ]
         },
         {
+          "actions": [
+            "click",
+            "focus",
+            "expand"
+          ],
+          "bounds": [
+            388.0,
+            576.0,
+            24.0,
+            24.0
+          ],
+          "key": "folio",
+          "name": "Show page scrubber",
+          "role": "button",
+          "states": [
+            "collapsed"
+          ]
+        },
+        {
           "bounds": [
             366.0,
             86.0,

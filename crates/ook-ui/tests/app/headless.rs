@@ -705,7 +705,9 @@ fn edge_drag_selects_and_keys_still_turn() {
 
 /// ADR-0005 rule 6: Shift with an arrow extends the selection and never turns; a plain arrow
 /// turns. That holds after a mouse drag, with nothing focused (a press never focuses the page,
-/// #84), and with the page focused by Shift+Tab (#86), which keeps the selection.
+/// #84), and with the page focused by Shift+Tab (#86). Shift+Tab passes the folio on its way
+/// there (#363), and focusing it takes the drag's selection, so the page's caret starts at its
+/// start: Shift+→ extends from there.
 #[test]
 fn shift_arrows_extend_the_selection_and_plain_arrows_turn() {
     let (mut rt, count) = league();
@@ -719,13 +721,18 @@ fn shift_arrows_extend_the_selection_and_plain_arrows_turn() {
     assert_eq!(focus(&rt), None, "the drag focused the page");
     assert_eq!(shown(&rt), 0, "Shift+→ turned");
 
-    // Shift+Tab: the page is the last Tab stop, after the chrome's buttons (#198), and focusing a
-    // button on the way would take the selection.
+    // Shift+Tab: the page is the last Tab stop but the folio (#363), after the chrome's buttons
+    // (#198). Focusing a button takes the selection, so Shift+Tab, which from nothing passes the
+    // folio on its way to the page, no longer keeps a mouse drag's selection (#363's deviation:
+    // the folio is the last stop, by the ticket): the caret browsing starts at the page's start.
+    press(&mut rt, Key::Tab, true);
+    assert_eq!(focus(&rt), Some("folio"), "Shift+Tab first lands on the folio");
     press(&mut rt, Key::Tab, true);
     assert_eq!(focus(&rt), Some("page-0"), "Shift+Tab focuses the page");
     press(&mut rt, Key::Right, true);
     press(&mut rt, Key::Right, true);
-    assert_eq!(copy(&mut rt).as_deref(), Some("Holmes pulled me"));
+    let from_start: String = text.chars().take(2).collect();
+    assert_eq!(copy(&mut rt), Some(from_start), "extends from the page's start");
     assert_eq!(shown(&rt), 0, "Shift+→ turned");
     press(&mut rt, Key::Right, false);
     assert_eq!((shown(&rt), label(&rt)), (1, format!("2 of {count}")));
@@ -749,7 +756,7 @@ fn tab_to_page(rt: &mut Runtime<ook_ui::State>) {
 
 /// The way into the page is Tab (a press never focuses it, #84), so Tab and Shift+Tab reach the
 /// page on screen and never the hidden neighbours the strip keeps either side of it (#86). The
-/// chrome's buttons come before it, as they read before it (#198).
+/// chrome's buttons come before it, as they read before it (#198), and the folio after it (#363).
 #[test]
 fn tab_reaches_only_the_page_on_screen() {
     // The Red-Headed League's first page: the previous chapter's last pages are mounted before
@@ -760,11 +767,13 @@ fn tab_reaches_only_the_page_on_screen() {
         "chrome-toc",
         "chrome-ask-ai",
         "page-0",
+        // The scrubber's button, after the page (#363).
+        "folio",
     ];
     for shift in [false, true] {
         let (mut rt, _) = league();
         let mut seen = Vec::new();
-        for _ in 0..10 {
+        for _ in 0..12 {
             press(&mut rt, Key::Tab, shift);
             seen.push(focus(&rt).unwrap_or("nothing").to_owned());
         }
@@ -795,9 +804,9 @@ fn focus_follows_the_page_on_screen_across_turns() {
     press(&mut rt, Key::Right, false);
     assert_eq!(rt.state.book().unwrap().spine_index(), Some(3));
     assert_eq!(focus(&rt), Some("page-0"), "after a turn across the boundary");
-    // Tab goes round to the chrome, never to a hidden neighbour, and back.
+    // Tab goes on to the folio, never to a hidden neighbour, and back.
     press(&mut rt, Key::Tab, false);
-    assert_eq!(focus(&rt), Some("chrome-close"), "Tab after the turns");
+    assert_eq!(focus(&rt), Some("folio"), "Tab after the turns");
     press(&mut rt, Key::Tab, true);
     assert_eq!(focus(&rt), Some("page-0"), "Shift+Tab after the turns");
 

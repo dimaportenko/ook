@@ -39,7 +39,7 @@ The quiet line centred under the **page**: the book-wide page and the pages left
 _Avoid_: Page label, page number, footer
 
 **Scrubber**:
-The track that floats over the bottom of the **page** on **glass**, shown by a tap or click on the **folio**, for going to any page of the book: drag it or tap its track (slice 14, #362). Showing it never lays the page out again. It's a **surface** while shown.
+The track that floats over the bottom of the **page** on **glass**, shown by a tap or click on the **folio**, for going to any page of the book: drag it or tap its track (slice 14, #362). Showing it never lays the page out again. It's a **surface** while shown. From the keyboard (#363) ⌥⌘G, or Return or Space on the focused **folio**, opens it with the focus on its slider, which ←/→, Page Up/Down, Home and End step as jumps that keep it shown, and Escape hides; VoiceOver sees an adjustable slider "Go to page".
 _Avoid_: Slider, progress bar, seek bar
 
 **Landing**:

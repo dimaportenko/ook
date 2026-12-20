@@ -17,18 +17,30 @@
 //! tap (a press that never moves past [`TAP_SLOP`]) jumps to the point tapped, unless it's on the
 //! thumb's visible disc: then nothing happens, and the scrubber stays.
 //!
-//! Keys, focus and VoiceOver are #363's: the scrubber is no Tab stop and no accessibility node
-//! yet (its pointer handling is ours, not Rune's headless `Slider`, whose node is always
-//! focusable), and the folio keeps out of the accessibility tree.
+//! **Keys, focus and VoiceOver** (#363). Its pointer handling is ours, not Rune's headless
+//! `Slider` (whose node is always focusable), so the slider's keyboard and accessibility node are
+//! the group's content, keyed `scrubber-slider` ([`SLIDER_KEY`]): a Tab stop after the folio (the
+//! group is built after it), `role="slider"` labelled "Go to page" with a value in words, and
+//! Rune's `on_step` (←/→ a step; VoiceOver's increment and decrement, and its set value, which
+//! Rune turns into steps from the range's step) with `on_step_limit` (Home/End) and
+//! [`page_keys`] (Page Down and Up, ten). Only its focus ring is drawn round the thumb. A step is a
+//! **jump that keeps it shown** ([`go_to_step`]), a page once counted and a chapter before. The
+//! folio is a button, labelled with where you are and what it does, with its expanded state.
+//! ⌥⌘G, Return or Space on the folio, and VoiceOver's activation open it with the focus on the
+//! slider; a click or a tap leaves the focus where it was. The slider is left to right only:
+//! nothing in Ook lays out right to left, and its thumb and fill are placed from the left.
 //!
 //! **The preview bubble** (#364, §5): while a drag is under way, on glass above the thumb, the page
 //! and the chapter it would land on; hidden from accessibility (the slider's value text says it).
 
 use ook_core::scrub::Landing;
 use ook_core::{Spot, Theme};
-use rune::{Align, Anim, Curve, Easing, El, GesturePhase, TextStyle, Transition, Tx, WheelEvent, col, el, row, text};
+use rune::{
+    Align, Anim, Curve, Easing, El, GesturePhase, KeyEvent, TextStyle, Transition, Tx, WheelEvent, col, el, row, text,
+};
 
 use crate::book::Book;
+use crate::theme::FOCUS_RING;
 use crate::{State, pills, theme};
 
 /// The scrubber: whether it's shown, and the pointer drag under way on it.
@@ -42,6 +54,9 @@ pub(crate) struct Scrubber {
     /// its events reaches the page after it's gone (§4: "it hides the scrubber and doesn't
     /// turn").
     swiping: bool,
+    /// The keys opened it (⌥⌘G, Return or Space on the folio, VoiceOver's activation): Escape puts
+    /// the focus back on the folio, even after a press on the slider took it away.
+    keyed: bool,
 }
 
 /// A drag on the group: where its thumb is, as a fraction of the track.
@@ -136,10 +151,20 @@ pub(crate) fn drag_scene(s: &mut State, value: f32) {
             by_chapter: true,
         }),
         swiping: false,
+        keyed: false,
     };
 }
 
-/// The folio button's press: shows the scrubber, or hides it, with its fade.
+/// The folio button's key: where Escape's focus comes back to.
+pub(crate) const FOLIO_KEY: &str = "folio";
+/// The slider's key (the group's content, which holds the focus): where ⌥⌘G and the folio's
+/// keyboard press put the focus.
+pub(crate) const SLIDER_KEY: &str = "scrubber-slider";
+
+/// The folio button's press: shows the scrubber, or hides it, with its fade. A press with no
+/// pointer (Return or Space on the focused folio, VoiceOver's activation) that shows it moves the
+/// focus to the slider, as ⌥⌘G does (§4, §6); a click or a tap leaves the focus where it was, with
+/// no ring (#351).
 fn toggle(s: &mut State, tx: &mut Tx) {
     if s.scrubber.shown {
         hide(s);
@@ -148,8 +173,122 @@ fn toggle(s: &mut State, tx: &mut Tx) {
             shown: true,
             ..Scrubber::default()
         };
+        if tx.press_point().is_none() {
+            s.scrubber.keyed = true;
+            tx.focus(SLIDER_KEY, tx.focus_visible());
+        }
     }
     fade(s, tx);
+}
+
+/// ⌥⌘G (#359 decision 2, Preview's "Go to Page…"): not ⌘G, which stays Find Next.
+pub(crate) fn is_go_to_page(ev: &KeyEvent) -> bool {
+    ev.is_command('g') && ev.mods.alt && !ev.mods.shift && !ev.mods.ctrl
+}
+
+/// Shows the scrubber, if it isn't, with the focus on its thumb and its ring: the keys moved the
+/// focus (#351).
+pub(crate) fn open_focused(s: &mut State, tx: &mut Tx) {
+    if s.book.is_none() {
+        return;
+    }
+    if !s.scrubber.shown {
+        s.scrubber = Scrubber {
+            shown: true,
+            ..Scrubber::default()
+        };
+    }
+    s.scrubber.keyed = true;
+    fade(s, tx);
+    tx.focus(SLIDER_KEY, true);
+}
+
+/// Escape (§4): hides it. If the keys opened it, the focus goes to the folio, ringed as the keys
+/// had it (a press on the slider since, which drops the focus and the ring, leaves none: #351).
+/// Not mid-drag: that's the pointer's, and Rune cancels it.
+pub(crate) fn escape(s: &mut State, tx: &mut Tx) -> bool {
+    if !s.scrubber.shown || s.scrubber.dragging() {
+        return false;
+    }
+    if s.scrubber.keyed {
+        tx.focus(FOLIO_KEY, tx.focus_visible());
+    }
+    hide(s);
+    fade(s, tx);
+    true
+}
+
+/// Where the slider is, in steps, and how many it has: the page of the book once it's counted, the
+/// chapter before. `None` with no page on screen.
+fn steps(book: &Book) -> Option<(usize, usize)> {
+    let spot = book.spot()?;
+    match (book.book_page(), book.page_counts_on_screen()) {
+        (Some(page), Some(_)) => Some((page.number - 1, page.total.saturating_sub(1))),
+        _ => Some((spot.spine_index, book.spine_len().saturating_sub(1))),
+    }
+}
+
+/// Goes to step `n` of the slider (clamped): a jump with no slide that keeps the scrubber shown,
+/// so the keys, VoiceOver's increment and decrement and its set value can go on (§4). Announced as
+/// a turn is (`announce_turn`), but never as an assistive turn that moves VoiceOver's focus to the
+/// page: it stays on the slider.
+fn go_to_step(s: &mut State, n: usize, tx: &mut Tx) {
+    let Some(book) = &mut s.book else { return };
+    let (Some(from), Some((_, last))) = (book.spot(), steps(book)) else {
+        return;
+    };
+    let n = n.min(last);
+    // Counted, step `n` is the book's page `n + 1`: the spine item and page it falls in.
+    let page = book.page_counts_on_screen().and_then(|counts| {
+        let mut left = n;
+        counts.iter().enumerate().find_map(|(spine_index, &count)| {
+            let count = count as usize;
+            if left < count {
+                return Some(Spot {
+                    spine_index,
+                    page: left,
+                });
+            }
+            left -= count;
+            None
+        })
+    });
+    match page {
+        Some(spot) if spot != from => book.jump_to_page(spot.spine_index, spot.page),
+        Some(_) => return,
+        None if n != from.spine_index => book.jump(n, None),
+        None => return,
+    }
+    s.gesture.page_moved();
+    s.turned.get_or_insert(crate::Turned {
+        from,
+        assistive: false,
+        jumped: false,
+    });
+    tx.instant();
+}
+
+/// Page Down and Page Up on the slider (§4): ten on and ten back, as they turn pages.
+fn page_keys(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    let m = &ev.mods;
+    if m.shift || m.cmd || m.alt || m.ctrl {
+        return false;
+    }
+    let delta = match ev.key {
+        rune::Key::PageDown => 10,
+        rune::Key::PageUp => -10,
+        _ => return false,
+    };
+    step_by(s, delta, tx);
+    true
+}
+
+/// A step of `delta` steps (±1, ±10) from where the slider is.
+fn step_by(s: &mut State, delta: i32, tx: &mut Tx) {
+    let Some((here, _)) = s.book.as_ref().and_then(steps) else {
+        return;
+    };
+    go_to_step(s, here.saturating_add_signed(delta as isize), tx);
 }
 
 /// A show or a hide that plays the glass's fade and rise (§4), even from a drag's release or a
@@ -192,12 +331,19 @@ pub(crate) fn folio_height(bottom: f32) -> f32 {
 /// and [`folio_height`] into the safe area. `[x, y, width]` is the page's left, its top and its
 /// width in window points, `height` its height. Hover and press washes; in semibold accent ink
 /// while the scrubber is shown.
-pub(crate) fn folio_el(s: &State, words: String, [x, y, width, height]: [f32; 4], bottom: f32, theme: Theme) -> El {
+pub(crate) fn folio_el(
+    s: &State,
+    words: String,
+    name: String,
+    [x, y, width, height]: [f32; 4],
+    bottom: f32,
+    theme: Theme,
+) -> El {
     let open = s.scrubber.shown;
     let h = folio_height(bottom);
     let label = text(words)
         .key("page-label")
-        // The page's document label says it already (the button's own is #363's).
+        // The button's label says it, with the action.
         .a11y_hidden()
         // Quiet, 13 pt, in tabular figures (#318 §5): its width holds as it counts.
         .font(TextStyle::new(13.0, if open { 600.0 } else { 400.0 }))
@@ -209,8 +355,17 @@ pub(crate) fn folio_el(s: &State, words: String, [x, y, width, height]: [f32; 4]
         })
         .align(Align::Center);
     let button = row()
-        .key("folio")
-        .a11y_hidden()
+        .key(FOLIO_KEY)
+        // A button with where you are and what it does, open or closed (#359 §6). A Tab stop on
+        // the Mac, after the page's Next page; Return and Space press it.
+        .role("button")
+        .label(name)
+        .expanded(open)
+        .focusable(true)
+        // A click or a tap leaves the focus where it was, so Space still turns the page after it
+        // (§4); only Tab, or VoiceOver, puts it here.
+        .keyboard_focus_only()
+        .press_on_return()
         .h_full()
         .px(FOLIO_PAD)
         .pt(FOLIO_TEXT_TOP)
@@ -227,11 +382,19 @@ pub(crate) fn folio_el(s: &State, words: String, [x, y, width, height]: [f32; 4]
 }
 
 /// The scrubber over the page on screen (`current`, a page `width` × `height`), in the page's
-/// points: the scrim that takes every press beside it, then the glass group with the track and
-/// the thumb. Nothing while it's hidden.
-pub(crate) fn scrubber_els(s: &State, book: &Book, current: Spot, [width, height]: [f32; 2], reduced: bool) -> Vec<El> {
+/// points: the scrim that takes every press beside it, and the glass group with the track and the
+/// thumb, then the bubble while a drag is under way, which the caller puts after the folio in the
+/// tree (Tab goes the folio, then the slider) in a frame as big as the page ([`in_page`]). Nothing
+/// while it's hidden.
+pub(crate) fn scrubber_els(
+    s: &State,
+    book: &Book,
+    current: Spot,
+    [width, height]: [f32; 2],
+    reduced: bool,
+) -> Option<(El, Vec<El>)> {
     if !s.scrubber.shown {
-        return Vec::new();
+        return None;
     }
     let theme = s.theme();
     let r = theme::roles(theme);
@@ -246,6 +409,8 @@ pub(crate) fn scrubber_els(s: &State, book: &Book, current: Spot, [width, height
     let line_y = (gh - TRACK) / 2.0;
     let track = el()
         .key("scrubber-track")
+        // Drawn parts of the slider, which is the one node (#363).
+        .a11y_hidden()
         .absolute(TRACK_INSET, line_y)
         .size(travel, TRACK)
         .radius(TRACK / 2.0)
@@ -254,6 +419,8 @@ pub(crate) fn scrubber_els(s: &State, book: &Book, current: Spot, [width, height
         .fill(r.rule);
     let fill = el()
         .key("scrubber-fill")
+        // Drawn parts of the slider, which is the one node (#363).
+        .a11y_hidden()
         .absolute(TRACK_INSET, line_y)
         .size(value * travel, TRACK)
         .radius(TRACK / 2.0)
@@ -263,6 +430,8 @@ pub(crate) fn scrubber_els(s: &State, book: &Book, current: Spot, [width, height
     let [near, far] = r.glass.clear.shadows;
     let thumb = el()
         .key("scrubber-thumb")
+        // Drawn parts of the slider, which is the one node (#363).
+        .a11y_hidden()
         .absolute(x - THUMB / 2.0, (gh - THUMB) / 2.0)
         .size(THUMB, THUMB)
         .radius(THUMB / 2.0)
@@ -271,9 +440,34 @@ pub(crate) fn scrubber_els(s: &State, book: &Book, current: Spot, [width, height
         .box_shadow(near)
         .box_shadow(far)
         // 1:1 with the pointer, never on a spring, even in the commit that fades the bubble in.
-        .frame_motion(Anim::INSTANT);
+        .frame_motion(Anim::INSTANT)
+        // The slider's focus ring is drawn round the thumb (#363, #351): 2 pt, 3 pt out, only
+        // once the keys moved the focus; the slider itself draws none.
+        .focus_ring_for(SLIDER_KEY, FOCUS_RING.width, FOCUS_RING.offset, r.focus);
+    // The slider (#363): the group's content, which already takes the press, is the Tab stop after
+    // the folio (no press focuses it), `role="slider"` labelled "Go to page", its range in steps
+    // and its value in words. The keys and VoiceOver's increment, decrement and set value are
+    // Rune's, through `on_step`; Left and Right are Rune's slider keys.
+    let (here, last) = steps(book).unwrap_or_default();
+    let words = ook_core::scrubber_words(
+        book.book_page(),
+        book.toc_chapter(),
+        current.spine_index,
+        book.spine_len(),
+    );
     let content = el()
-        .key("scrubber-slider")
+        .key(SLIDER_KEY)
+        .role("slider")
+        .label("Go to page")
+        .range_value(here as f64, 0.0, last as f64)
+        .range_step(1.0)
+        .a11y_value(words)
+        .keyboard_focus_only()
+        // Page Down is forward and Page Up back here, as they turn pages: Rune's slider keys
+        // (NSSlider's) raise it with Page Up. Ten pages, or chapters before the count.
+        .on_key_preview(page_keys)
+        .on_step(|s: &mut State, delta, tx: &mut Tx| step_by(s, delta, tx))
+        .on_step_limit(|s: &mut State, to_end, tx: &mut Tx| go_to_step(s, if to_end { usize::MAX } else { 0 }, tx))
         .size(gw, gh)
         .child(track)
         .child(fill)
@@ -317,14 +511,14 @@ pub(crate) fn scrubber_els(s: &State, book: &Book, current: Spot, [width, height
             }
         })
         .on_wheel(scrim_wheel);
-    let mut els = vec![scrim, group];
+    let mut over = vec![group];
     if let Some(drag) = s.scrubber.drag {
         let by_chapter = s.scrubber.press.is_some_and(|p| p.by_chapter);
         let thumb_x = gx + TRACK_INSET + drag.value * travel;
         let rect = bubble_rect(thumb_x, [gx, gy, gw, gh]);
-        els.extend(bubble_el(s, book, drag.value, by_chapter, rect, reduced));
+        over.extend(bubble_el(s, book, drag.value, by_chapter, rect, reduced));
     }
-    els
+    Some((scrim, over))
 }
 
 /// The preview bubble (§5) for the thumb at `value`, at `rect`: popover glass with a real blur
@@ -384,6 +578,15 @@ fn bubble_el(
     .child(line1)
     .child(line2);
     Some(bubble)
+}
+
+/// A frame the page's size and place in the window, holding the scrubber's group and its bubble
+/// while shown: they're in the page's points, and placed after the folio, outside the page's own
+/// element, so Tab goes the folio, then the slider (the bubble is hidden from accessibility and
+/// never focused). Always there, so the glass's show is its own fade (a frame earlier than one in
+/// a frame that mounts with it).
+pub(crate) fn in_page(over: Vec<El>, [x, y, width, height]: [f32; 4]) -> El {
+    el().absolute(x, y).size(width, height).children(over)
 }
 
 /// A wheel or trackpad over the page while the scrubber is shown (§4): it hides it and turns

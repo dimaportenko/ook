@@ -332,6 +332,25 @@
           "key": "turn-next",
           "name": "Next page",
           "role": "button"
+        },
+        {
+          "actions": [
+            "click",
+            "focus",
+            "expand"
+          ],
+          "bounds": [
+            388.0,
+            576.0,
+            24.0,
+            24.0
+          ],
+          "key": "folio",
+          "name": "Show page scrubber",
+          "role": "button",
+          "states": [
+            "collapsed"
+          ]
         }
       ],
       "key": "book",

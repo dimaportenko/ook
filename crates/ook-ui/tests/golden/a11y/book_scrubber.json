@@ -1,0 +1,482 @@
+{
+  "bounds": [
+    0.0,
+    0.0,
+    800.0,
+    600.0
+  ],
+  "children": [
+    {
+      "bounds": [
+        0.0,
+        0.0,
+        800.0,
+        600.0
+      ],
+      "children": [
+        {
+          "bounds": [
+            0.0,
+            28.0,
+            800.0,
+            56.0
+          ],
+          "children": [
+            {
+              "actions": [
+                "click",
+                "focus"
+              ],
+              "bounds": [
+                30.0,
+                34.0,
+                44.0,
+                44.0
+              ],
+              "key": "chrome-close",
+              "name": "Close book",
+              "role": "button"
+            },
+            {
+              "bounds": [
+                366.9,
+                46.6,
+                66.1,
+                18.8
+              ],
+              "key": "chapter-label",
+              "name": "Chapter I",
+              "role": "label"
+            },
+            {
+              "bounds": [
+                622.0,
+                34.0,
+                44.0,
+                44.0
+              ],
+              "children": [
+                {
+                  "actions": [
+                    "click",
+                    "focus",
+                    "expand"
+                  ],
+                  "bounds": [
+                    622.0,
+                    34.0,
+                    44.0,
+                    44.0
+                  ],
+                  "key": "chrome-settings",
+                  "name": "Reading settings",
+                  "role": "button",
+                  "states": [
+                    "collapsed"
+                  ]
+                }
+              ],
+              "key": "reading-settings-trigger",
+              "role": "group"
+            },
+            {
+              "bounds": [
+                674.0,
+                34.0,
+                44.0,
+                44.0
+              ],
+              "children": [
+                {
+                  "actions": [
+                    "click",
+                    "focus",
+                    "expand"
+                  ],
+                  "bounds": [
+                    674.0,
+                    34.0,
+                    44.0,
+                    44.0
+                  ],
+                  "key": "chrome-toc",
+                  "name": "Table of contents",
+                  "role": "button",
+                  "states": [
+                    "collapsed"
+                  ]
+                }
+              ],
+              "key": "toc-trigger",
+              "role": "group"
+            },
+            {
+              "actions": [
+                "click",
+                "focus"
+              ],
+              "bounds": [
+                726.0,
+                34.0,
+                44.0,
+                44.0
+              ],
+              "key": "chrome-ask-ai",
+              "name": "Ask AI",
+              "role": "button"
+            }
+          ],
+          "key": "chrome",
+          "role": "toolbar"
+        },
+        {
+          "actions": [
+            "click",
+            "focus",
+            "set-text-selection"
+          ],
+          "bounds": [
+            0.0,
+            84.0,
+            800.0,
+            516.0
+          ],
+          "children": [
+            {
+              "bounds": [
+                0.0,
+                84.0,
+                800.0,
+                66.6
+              ],
+              "key": "text-0-0",
+              "level": 2,
+              "name": "Chapter I",
+              "role": "heading"
+            },
+            {
+              "bounds": [
+                0.0,
+                150.6,
+                800.0,
+                61.3
+              ],
+              "children": [
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "bounds": [
+                    147.9,
+                    184.2,
+                    6.5,
+                    27.8
+                  ],
+                  "key": "0",
+                  "name": "1",
+                  "role": "link"
+                }
+              ],
+              "key": "text-0-1",
+              "name": "“You could not possibly have come at a better time, my dear Watson,” he said cordially.1",
+              "role": "paragraph"
+            },
+            {
+              "bounds": [
+                0.0,
+                211.9,
+                800.0,
+                22.4
+              ],
+              "key": "text-0-2",
+              "name": "“I was afraid that you were engaged.”",
+              "role": "paragraph"
+            },
+            {
+              "bounds": [
+                0.0,
+                234.3,
+                800.0,
+                22.4
+              ],
+              "children": [
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "bounds": [
+                    421.8,
+                    234.3,
+                    117.0,
+                    22.4
+                  ],
+                  "key": "1",
+                  "name": "the second part",
+                  "role": "link"
+                }
+              ],
+              "key": "text-0-3",
+              "name": "“So I am. Very much so.” The rest of it is in the second part.",
+              "role": "paragraph"
+            },
+            {
+              "bounds": [
+                0.0,
+                256.7,
+                800.0,
+                67.2
+              ],
+              "children": [
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "bounds": [
+                    412.2,
+                    256.7,
+                    311.5,
+                    22.4
+                  ],
+                  "key": "2",
+                  "name": "has been my partner and helper in many",
+                  "role": "link"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "bounds": [
+                    76.3,
+                    279.1,
+                    211.2,
+                    22.4
+                  ],
+                  "key": "2",
+                  "name": "of my most successful cases",
+                  "role": "link"
+                }
+              ],
+              "key": "text-0-4",
+              "name": "“Not at all. This gentleman, Mr. Wilson, has been my partner and helper in many of my most successful cases, and I have no doubt that he will be of the utmost use to me in yours also.”",
+              "role": "paragraph"
+            },
+            {
+              "bounds": [
+                0.0,
+                323.9,
+                800.0,
+                44.8
+              ],
+              "children": [
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "bounds": [
+                    109.9,
+                    346.3,
+                    138.0,
+                    22.4
+                  ],
+                  "key": "3",
+                  "name": "Project Gutenberg",
+                  "role": "link"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "bounds": [
+                    319.4,
+                    346.3,
+                    77.3,
+                    22.4
+                  ],
+                  "key": "4",
+                  "name": "the reader",
+                  "role": "link"
+                }
+              ],
+              "key": "text-0-5",
+              "name": "The stout gentleman half rose from his chair and gave a bob of greeting. The story is at Project Gutenberg; write to the reader.",
+              "role": "paragraph"
+            },
+            {
+              "bounds": [
+                0.0,
+                368.7,
+                800.0,
+                74.8
+              ],
+              "children": [
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "bounds": [
+                    281.1,
+                    368.7,
+                    56.6,
+                    22.4
+                  ],
+                  "key": "5",
+                  "name": "a script",
+                  "role": "link"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "bounds": [
+                    346.7,
+                    368.7,
+                    88.2,
+                    22.4
+                  ],
+                  "key": "6",
+                  "name": "a telephone",
+                  "role": "link"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "bounds": [
+                    443.9,
+                    368.7,
+                    147.8,
+                    22.4
+                  ],
+                  "key": "7",
+                  "name": "a missing fragment",
+                  "role": "link"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "bounds": [
+                    628.1,
+                    368.7,
+                    95.6,
+                    22.4
+                  ],
+                  "key": "8",
+                  "name": "a file outside",
+                  "role": "link"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "bounds": [
+                    76.3,
+                    391.1,
+                    69.5,
+                    22.4
+                  ],
+                  "key": "8",
+                  "name": "the spine",
+                  "role": "link"
+                }
+              ],
+              "key": "text-0-6",
+              "name": "Links that go nowhere: a script, a telephone, a missing fragment and a file outside the spine.",
+              "role": "paragraph"
+            },
+            {
+              "actions": [
+                "click"
+              ],
+              "bounds": [
+                390.0,
+                413.5,
+                20.0,
+                30.0
+              ],
+              "key": "image-0-0",
+              "name": "An ornament",
+              "role": "link"
+            },
+            {
+              "bounds": [
+                0.0,
+                443.5,
+                800.0,
+                156.5
+              ],
+              "key": "text-0-7",
+              "name": "“Try the settee,” said Holmes, relapsing into his armchair and putting his fingertips together, as was his custom when in judicial moods. “I know, my dear Watson, that you share my love of all that is bizarre and outside the conventions and humdrum routine of everyday life. You have shown your relish for it by the ",
+              "role": "paragraph"
+            }
+          ],
+          "key": "page-0",
+          "name": "Page 2 of 9",
+          "role": "document",
+          "states": [
+            "read-only"
+          ]
+        },
+        {
+          "actions": [
+            "click",
+            "focus",
+            "collapse"
+          ],
+          "bounds": [
+            314.6,
+            576.0,
+            170.8,
+            24.0
+          ],
+          "key": "folio",
+          "name": "Page 2 of 9. Hide page scrubber",
+          "role": "button",
+          "states": [
+            "expanded"
+          ]
+        },
+        {
+          "actions": [
+            "focus",
+            "increment",
+            "decrement",
+            "set-value"
+          ],
+          "bounds": [
+            24.0,
+            528.0,
+            752.0,
+            44.0
+          ],
+          "key": "scrubber-slider",
+          "name": "Go to page",
+          "range": [
+            1.0,
+            0.0,
+            8.0,
+            1.0
+          ],
+          "role": "slider",
+          "value": "Page 2 of 9, Chapter I"
+        }
+      ],
+      "key": "book",
+      "role": "group"
+    },
+    {
+      "bounds": [
+        0.0,
+        0.0,
+        1.0,
+        1.0
+      ],
+      "role": "status",
+      "states": [
+        "live-polite"
+      ]
+    }
+  ],
+  "name": "Ook",
+  "role": "window"
+}

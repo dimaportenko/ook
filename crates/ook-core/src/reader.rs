@@ -73,6 +73,44 @@ pub fn page_words(page: usize, count: usize, book: Option<BookPage>) -> String {
     }
 }
 
+/// The folio button's accessible label (#359 §6, #363): where the reader is, then what it does.
+/// `Page 124 of 380. Show page scrubber`, or `… Hide page scrubber` while `shown`. While the book
+/// is being counted the chapter's part stands in: `3 pages left in chapter. Show page scrubber`
+/// (`1 page left in chapter`, `Last page in chapter`), and on a one-page chapter just the action.
+pub fn folio_label(page: usize, count: usize, book: Option<BookPage>, shown: bool) -> String {
+    let action = if shown {
+        "Hide page scrubber"
+    } else {
+        "Show page scrubber"
+    };
+    let left = count.saturating_sub(page + 1);
+    let place = match (book, count, left) {
+        (Some(book), ..) => Some(format!("Page {} of {}", book.number, book.total)),
+        (None, 0 | 1, _) => None,
+        (None, _, 0) => Some("Last page in chapter".to_string()),
+        (None, _, 1) => Some("1 page left in chapter".to_string()),
+        (None, _, left) => Some(format!("{left} pages left in chapter")),
+    };
+    match place {
+        Some(place) => format!("{place}. {action}"),
+        None => action.to_string(),
+    }
+}
+
+/// The scrubber's value for a screen reader (#359 §6, #363): `Page 124 of 380, The Red-Headed
+/// League` once the book is counted, `The Red-Headed League, chapter 3 of 15` before. `label` is
+/// the chapter's ToC label; a chapter the ToC doesn't name is "Chapter 3 of 15" (its own ordinal,
+/// said once).
+pub fn scrubber_words(book: Option<BookPage>, label: Option<&str>, spine_index: usize, spine_count: usize) -> String {
+    let ordinal = format!("Chapter {} of {}", spine_index + 1, spine_count);
+    match (book, label) {
+        (Some(book), Some(label)) => format!("Page {} of {}, {label}", book.number, book.total),
+        (Some(book), None) => format!("Page {} of {}, {ordinal}", book.number, book.total),
+        (None, Some(label)) => format!("{label}, {}", ordinal.to_lowercase()),
+        (None, None) => ordinal,
+    }
+}
+
 /// The label for the chapter at `spine_index` (0-based) of `spine_count`: its ToC label (see
 /// [`toc::label_for_spine`]), else "Chapter N of M".
 pub fn chapter_label(entries: &[TocEntry], spine_index: usize, spine_count: usize) -> String {
@@ -167,6 +205,53 @@ mod tests {
     fn the_page_words_say_whose_pages() {
         assert_eq!(page_words(2, 12, None), "3 of 12 in this chapter");
         assert_eq!(page_words(2, 12, book(124, 380)), "124 of 380");
+    }
+
+    // The folio button's label in every state (#359 §6): counted, counting by what's left, a
+    // one-page chapter, each with the scrubber hidden and shown.
+    #[test]
+    fn the_folio_button_says_where_you_are_and_what_it_does() {
+        let rows: &[(usize, usize, Option<BookPage>, &str)] = &[
+            (8, 12, book(124, 380), "Page 124 of 380. Show page scrubber"),
+            (0, 1, book(1, 380), "Page 1 of 380. Show page scrubber"),
+            (8, 12, None, "3 pages left in chapter. Show page scrubber"),
+            (10, 12, None, "1 page left in chapter. Show page scrubber"),
+            (11, 12, None, "Last page in chapter. Show page scrubber"),
+            (0, 1, None, "Show page scrubber"),
+            (0, 0, None, "Show page scrubber"),
+        ];
+        for &(page, count, book, shown_off) in rows {
+            assert_eq!(
+                folio_label(page, count, book, false),
+                shown_off,
+                "{page} of {count}, {book:?}"
+            );
+            assert_eq!(
+                folio_label(page, count, book, true),
+                shown_off.replace("Show", "Hide"),
+                "{page} of {count}, {book:?}, shown"
+            );
+        }
+    }
+
+    // The scrubber's value: the page and chapter once counted, the chapter alone before; a chapter
+    // the ToC doesn't name says its ordinal once.
+    #[test]
+    fn the_scrubber_value_says_the_page_and_the_chapter() {
+        let red = Some("The Red-Headed League");
+        assert_eq!(
+            scrubber_words(book(124, 380), red, 2, 15),
+            "Page 124 of 380, The Red-Headed League"
+        );
+        assert_eq!(
+            scrubber_words(None, red, 2, 15),
+            "The Red-Headed League, chapter 3 of 15"
+        );
+        assert_eq!(
+            scrubber_words(book(1, 380), None, 0, 15),
+            "Page 1 of 380, Chapter 1 of 15"
+        );
+        assert_eq!(scrubber_words(None, None, 0, 15), "Chapter 1 of 15");
     }
 
     // Ported from ook-reader's `ui/reader.rs`.
