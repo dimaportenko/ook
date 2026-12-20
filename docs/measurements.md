@@ -1983,3 +1983,126 @@ The footprint includes the 1170 × 9600 px headless frame, the same in both. All
 
 - `just check`: green. The test binaries copied into empty folders, alternating, three runs (the worktree's `target/debug/deps`: 27,929 entries; `notices` skipped in both, since one of the two always disagrees with the worktree's `Cargo.lock`): `layout` 1.62 / 0.86 / 0.88 s → 1.54 / 0.87 / 0.86 s, `app` 10.35 / 8.86 / 8.59 s → 10.02 / 8.09 / 8.23 s.
 - **Release sizes: over the 256 KiB flag on both platforms.** `ook-macos`: 67,732,704 → 68,056,704 B (**+324,000 B, +316.4 KiB**). iOS `Ook.app/Ook` (Release, `generic/platform=iOS`, `CODE_SIGNING_ALLOWED=NO`): 63,025,168 → 63,346,600 B (**+321,432 B, +313.9 KiB**). It's all zune-jpeg 0.5.17: main with only the bump is 68,120,688 B on macOS (+388 KB), and this change's own code nets −64 KB (`image`'s resize and JPEG glue drop out). By symbol on macOS: `zune_jpeg` +320 KB, `image` −83 KB, `ook_layout` +17 KB.
+
+## Slice 14 (without the phone) at `1cb6595` (#365)
+
+Measured by an agent on 2026-12-20, 03:07–04:00. The commit is `main` at **`1cb6595`**: every slice-14 build ticket (#360–#364, PRs #368–#372). The "before" is **`25a7995`**, the commit before ticket 0 (#358). Rune is `47afa67` at both. Spec: #359 §1 and "Performance and device evidence".
+
+- **Machine:** Apple M1 Pro (10 cores), macOS, two worktrees (`ook-365` on `1cb6595`, `ook-365-base` on `25a7995`, removed after), each with its own `target/` copied warm. `corpus/` was linked in from the main checkout.
+- **Load:** the 1-minute load average was **18–40** during the Release builds and `just perf` (other agents and Spotlight), 7–39 during `just corpus` (per run below), and 6–33 across the test-loop readings. Nothing of ours ran beside a measurement (`pgrep -f 'cargo|xcodebuild|rustc'` was empty before each one). **Timings are upper bounds: compare base with head, not with other rounds.** Builds ran under `nice -n 10`; timed runs did not.
+- **No real Mac window, no device, no key, no keychain, no user book.** Headless runs use Rune's memory store. The simulator's library is public-domain books only (below).
+
+### Binary sizes (decision 3: flag over 256 KiB per platform, ask at 1 MiB)
+
+Release, #306's commands: `cargo build --release -p ook-macos`, and `xcodebuild -configuration Release -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO` (`Ook.app/Ook`). Both commits were built on this machine.
+
+| Binary | `25a7995` | `1cb6595` | Growth | vs 256 KiB |
+|---|---|---|---|---|
+| macOS `ook-macos` | 68,055,216 B | **68,197,280 B** | **+142,064 B (+138.7 KiB)** | under |
+| iOS `Ook.app/Ook` | 63,345,024 B | **63,484,312 B** | **+139,288 B (+136.0 KiB)** | under |
+
+Slice 14 as a whole is about +139 KiB on each platform, about half the flag. The tickets' own readings were +30 to +34 KiB (the counter, #360/#361), +3 KiB (#364) and +17 / +12 KiB (#363), against different `main`s; the scrubber's ticket (#362) is the rest. **No flag.** Both base sizes equal the ones #368 recorded.
+
+### `just perf`, before and after
+
+`just perf` (release, `--ignored`, skipping `corpus_`, `rune_gap_`, `live_` and `snap_`, keys unset) once at each commit, in its own worktree with the same `corpus/`. The test makes three runs where it has them. Load average 24–27 when each started.
+
+| Test | `25a7995` | `1cb6595` | Budget |
+|---|---|---|---|
+| `first_open_pg1661_spine_3` | 49.1 / 45.9 / 44.7 ms | 46.3 / 49.3 / 46.9 ms | < 300 ms: pass |
+| `first_open_pg1661_spine_3_humanist_150` | 49.8 / 42.6 / 41.3 ms | 52.5 / 42.1 / 42.9 ms | < 300 ms: pass |
+| `first_open_eliot_poetry_humanist_150` | 88.6 / 82.9 / 77.4 ms | 86.6 / 83.4 / 79.1 ms | < 300 ms: pass |
+| `first_open_pgimg_1342_illustration` | 71.6 / 68.0 / 66.4 ms | 78.1 / 74.5 / 67.1 ms | < 300 ms: pass |
+| `first_open_pgimg_1342_fresh` | 69.1 / 66.3 / 63.5 ms | 84.8 / 72.3 / 63.8 ms | < 300 ms: pass |
+| `first_open_wasteland_otf_obf` | 39.1 / 22.4 / 23.5 ms | 24.6 / 31.8 / 28.1 ms | < 300 ms: pass |
+| `typography_change` font size up / down (pg1661, 3 runs) | 41.3 / 43.4 / 33.7 ms; 40.3 / 34.9 / 33.9 ms | 47.3 / 34.9 / 33.7 ms; 37.2 / 38.5 / 33.9 ms | < 250 ms (#207): pass |
+| `theme_change` → Night / → Sepia | 3.8, 3.1, 2.9 / 7.7, 3.2, 3.0 ms | 4.7, 4.3, 2.9 / 4.0, 3.3, 2.9 ms | record |
+| `layout_time_machine_longest_chapter` / `layout_red_headed_league`, first run | 23.3 / 29.1 ms | 27.9 / 26.8 ms | 200 ms: pass |
+| `restyle_pg1661_spine_3`, restyle (median of 21) | 15.98 ms | 16.09 ms | record |
+| `markdown_reply_draws_at_most_30_frames_a_second` | 31 at 120 Hz, 31 at 60 Hz | 31 at 120 Hz, 31 at 60 Hz | ≤ 31: pass |
+| `chat_frame_long_reply` (headless model, 90 frames) | median 1.06, p95 2.61, max 39.4 ms | median 1.05, p95 4.18, max 41.6 ms | record |
+| `a11y_tree_after_turn`, pg1661 sp 3 / Eliot p. 10 | 36 nodes, 108 µs / 36 nodes, 70 µs | 37 nodes, 113 µs / 37 nodes, 77 µs | flag > 4 ms: not flagged |
+| `count_book_time_machine`, phone 390 × 707 (163 pages) | — | 95 / 84 / 83 ms | record |
+| `count_book_time_machine`, Mac 1280 × 760 (86 pages) | — | 79 / 78 / 78 ms | record |
+| `count_book_pg1661`, phone 390 × 707 (547 pages) | — | 245 / 218 / 216 ms | #359 §1: 227–231 ms (390 × 695, 554 pages): **0.95–1.06×** |
+| `count_book_pg1661`, Mac 1280 × 760 (295 pages) | — | 201 / 199 / 199 ms | §1: 224 ms (294 pages): **0.89×** |
+
+- **The first open and the typography change are unchanged:** every run at both commits is under budget, with run-to-run spread larger than any difference (`pgimg_1342_fresh`'s first run is 84.8 against 69.1 ms, the first, cold run at 24–27 load; its second and third are 72.3 / 63.8 against 66.3 / 63.5). The counter starts only after the page is drawn and 1 s of quiet, so these tests (which never wait that long) can't see it.
+- The a11y node count rose by one (36 → 37): the folio button (#363). `chat_frame_long_reply`'s p95 moved 2.61 → 4.18 ms on one run each, as at slice 13 (2.7 → 4.7): a CPU-drawn model under load, not the phone's reading.
+
+### `just corpus`: the count sweep (`corpus_count_every_book`)
+
+`cargo test --release -p ook-layout --test layout -- --ignored --nocapture corpus_count` (the `corpus_count_*` half of `just corpus`; the corpus was already fetched, so the download step wasn't run), three runs. Every one of the 69 books counts at both viewports (390 × 844 and 1280 × 800) with no panic and **0 disagreements** between the counter's path and a laid-out chapter. Load average at each run's start and end: 39 → 23, 23 → 18, 18 → 7.
+
+| Run | Pages | Time (both viewports) | Median book (390 / 1280) | Slowest book | Slowest chapter |
+|---|---|---|---|---|---|
+| 1 | 67,249 | 38.0 s | 143 / 139 ms | `idpf-mahabharata` 3.09 s at 390 × 844 | `idpf-childrens-literature` `EPUB/s04.xhtml`, 122 ms |
+| 2 | 67,249 | 37.4 s | 140 / 137 ms | `idpf-mahabharata` 3.02 s | same, 120 ms |
+| 3 | 67,249 | 37.8 s | 143 / 140 ms | `idpf-mahabharata` 3.06 s | same, 121 ms |
+
+One viewport is 18.5–19.3 s, against §1's 21.4 s for the whole corpus at 390 × 695 (a different viewport and a load of 18–35); §1's median book was 145 ms, and the 90th percentile 628 ms (here 471–494 ms).
+
+**Against #359 §1, book by book** (390 × 844 here against §1's 390 × 695; Mac 1280 × 800 against 1280 × 760). The page counts differ with the viewport; the times follow the text:
+
+| Book | §1, 3 runs | Here, 3 runs (390 × 844) | Ratio | Here (1280 × 800) | §1 (1280 × 760) |
+|---|---|---|---|---|---|
+| `pg-1661` | 227 / 230 / 231 ms | 214 / 208 / 212 ms | 0.92× | 203–206 ms | 224 ms |
+| SE Moby-Dick | 545 / 549 / 576 ms | 544 / 536 / 544 ms | 0.97× | 522–533 ms | 565 ms |
+| SE Crime and Punishment | 490 / 491 / 493 ms | 494 / 486 / 486 ms | 1.0× | 471–479 ms | 465 ms |
+| `pgimg-1342` | 298 / 302 / 328 ms | 305 / 273 / 300 ms | 0.95× | 265–268 ms | 282 ms |
+| SE Eliot, *Poetry* | 68 / 68 / 69 ms | 64 / 63 / 63 ms | 0.92× | 60–61 ms | 65 ms |
+| `pg-2600` (War and Peace) | 1.25 / 1.25 / 1.26 s | 1.18 / 1.16 / 1.18 s | 0.93× | 1.13–1.15 s | 1.23 s |
+| `pg-100` (Shakespeare) | 2.36 / 2.39 / 2.41 s | 2.29 / 2.25 / 2.26 s | 0.95× | 2.22–2.25 s | 2.35 s |
+| `idpf-mahabharata` | 3.10 / 3.10 / 3.17 s | 3.09 / 3.02 / 3.06 s | 0.98× | 3.00–3.05 s | 3.03 s |
+
+**No book is over 2× its §1 reading** (the highest is 1.0×; the machine was under a load of 7–39). The estimate for the phone (×2 to ×3.5) stands for #366: pg1661 0.4–0.75 s, War and Peace 2.3–4.1 s, pg-100 4.5–7.9 s, Mahabharata 6.1–10.8 s.
+
+**One flag, a chapter, not a book: `idpf-childrens-literature` `EPUB/s04.xhtml` counts in 120–122 ms at 390 × 844 (129 ms in #369's run).** §1 named 56–78 ms as the slowest chapters (Eliot's `poetry.xhtml` at 56–58 ms, `idpf-linear-algebra`'s at up to 78 ms), so this one is **1.6× the highest and 2.1× Eliot's**. §1 didn't list it. The whole book is 220 pages in 124 ms (a median book), so it's the book's one heavy chapter, and the count runs on its own thread at utility QoS, where nothing waits on a chapter (a typography change, a jump and a raster are on the layout worker). It matters only for the cost of cancelling: a count cancelled mid-chapter wastes up to 120 ms on the Mac, about 0.25–0.4 s on the phone (§1 said ≤ ~80 ms). Not investigated further. If #366 reads a long wait for the count to stop, this is the chapter to look at.
+
+### Headless frames at rest, with the scrubber shown
+
+`ook-macos --features devtools --snap … --settle` at `1cb6595` (`docs/slice14-walk/regenerate.sh`), *War and Peace* at spine 100, reading Rune's `animating frames` and `at-rest frames`. **All 29 scenes read `animating frames 0, at-rest frames 0`:**
+
+- the scrubber hidden (`book`), shown (`book-scrubber`) and dragged (`book-scrubber-drag`, the bubble), each in Day, Sepia and Night, at 1280 × 900 and 390 × 844;
+- shown and dragged in compact landscape (844 × 390), each theme;
+- shown under `--prefer reduce-transparency` (Mac Day, phone Night), dragged under it (phone Night);
+- shown (Mac Day) and dragged (phone Night) under `--prefer increase-contrast`.
+
+**The folio tap and a scrub jump, by `--script`** (1280 × 900, Day; the script waits for the page, clicks `folio`, then clicks the track at x 1000). A script forces every frame, so "at-rest frames" is what a real window wouldn't draw (264 of 301); **`animating frames` is the reading, and it stops:**
+
+| Script | `--at 3` | `--at 8` |
+|---|---|---|
+| Control (waits for the page only) | 0 | 0 |
+| Folio click (scrubber shown) | 47 | 47 |
+| Folio click, then a track click (the jump, the scrubber hides) | 36 | 36 |
+
+47 frames at 60 fps is 0.78 s from the click to the last animating frame, **inside "frames stop ≤ ~800 ms" with 20 ms to spare**, and the same 47 as slice 13's listbox (a timed overlay curve plus Rune's own settle). From spine 20 the jump lands on the chapter at 85 % of the track (the snap's clock never lets the counter land, so by chapter): `CHAPTER VIII`, where the control stays on `CHAPTER XIX`. The device reading is #366's. These headless tests also pass in `just check` at `1cb6595`: `scrubber::the_scrubber_rests_at_0_frames` (shown after its fade, mid-drag, after ⌥⌘G, →, Page Down, Home and Escape), `counting::counting_draws_no_frames_until_it_lands` and `counting::a_memory_warning_restarts_the_count`.
+
+### The simulator (interim evidence; the simulator doesn't count for iOS)
+
+`Ook iPhone 16 Pro` (iOS 27.2, **402 × 874 pt**, not 390 × 844), the unsigned Debug build of `1cb6595` (`just check-ios`), stamp `1cb6595-dirty`: the tree was dirty only by a throwaway, uncommitted landscape hook in `SceneDelegate.swift` (reverted). Its dev library is public-domain books only; *War and Peace* was added from the corpus. Screenshots kept locally (`docs/slice14-walk/sim-*.png`, ignored), taken with `xcrun simctl io booted screenshot`. Taps and the thumb's drag came from the committed tap probe; the book is mid-book and counted (`1929 of 2982 · 7 left in chapter` in portrait, `1523 of 4294 · 6 left in chapter` in landscape). The simulator was shut down after.
+
+- **The scrubber shown, 402 × 874,** Day, Sepia and Night: the group sits on glass over the page's last lines, with the thumb and the filled track in the accent; the folio below it is in accent ink.
+- **The bubble, mid-drag,** each theme: `Page 1543 of 2982` over the chapter label, centred above the thumb, inside the group's ends, with the page's lines blurred through both the group and the bubble. The page didn't move.
+- **Landscape (874 × 402),** each theme, shown and mid-drag: the group clears the 47 pt side insets and sits above the folio.
+- **`SIMCTL_CHILD_RUNE_REDUCE_TRANSPARENCY=1`:** the group and the bubble draw opaque (no text through them): portrait Day (shown), portrait Night (dragged), landscape Day (shown).
+- **Not done in the simulator:** Increase Contrast (no setting to flip without touching the Simulator's preferences, which the notes forbid; the headless `--prefer increase-contrast` captures stand in), and a finger.
+- **The iOS tree** (`idb ui describe-all`, spot check): the folio is `Button | Page 1 of 2982. Show page scrubber | collapsed`, then `… Hide page scrubber | expanded`, and the slider is `Slider | Go to page | Page 1 of 2982, Chapter 1 of 367` (44 pt tall, x 12–390). That's #372's tree, the counted form.
+
+The GPU blur's look and cost, a real finger on the thumb, and the moving blur's hitches are #366's and #367's.
+
+### The test loop
+
+`cargo test -p ook-ui --test app` and `cargo test --workspace` (the sum of the binaries' `finished in`), warm and in place, three runs each at each commit, `just prune-deps` first. Load average 6.7–33 (not quiet): **upper bounds.**
+
+| | `25a7995` (481 tests in `app`) | `1cb6595` (550 tests in `app`) |
+|---|---|---|
+| `app`, warm | 8.58 / 8.17 / 8.44 s | 9.23 / 9.09 / 9.13 s |
+| Workspace total | 9.41 / 9.31 / 9.26 s | 10.38 / 10.29 / 10.26 s |
+| `ls target/debug/deps \| wc -l` | 8,635 | 9,064 |
+
+The slice added 69 `app` tests (+0.7 s, about 10 ms each: the counter is gated, and only the counting tests open it) and 1.0 s to the workspace: **10.3 s against decision 6's "about 10 s", 3 % over.** #348's precedent was a margin of 3.6 % over with the same wording ("within about 10 s, almost no margin"); the loop is at its limit again. Not filed.
+
+### Walk captures and Ticket 7's setup
+
+[`docs/slice14-walk/regenerate.sh`](slice14-walk/regenerate.sh): 30 PNGs (1280 × 900 and 390 × 844 in each theme with the scrubber hidden, shown and dragged; landscape; Reduce Transparency; Increase Contrast; after a jump), **generated locally and not committed** (its [README](slice14-walk/README.md) lists them). `seed-library.sh` seeds the walk library. #367's "Before you start" was filled in on the issue.
