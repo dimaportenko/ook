@@ -2106,3 +2106,80 @@ The slice added 69 `app` tests (+0.7 s, about 10 ms each: the counter is gated, 
 ### Walk captures and Ticket 7's setup
 
 [`docs/slice14-walk/regenerate.sh`](slice14-walk/regenerate.sh): 30 PNGs (1280 × 900 and 390 × 844 in each theme with the scrubber hidden, shown and dragged; landscape; Reduce Transparency; Increase Contrast; after a jump), **generated locally and not committed** (its [README](slice14-walk/README.md) lists them). `seed-library.sh` seeds the walk library. #367's "Before you start" was filled in on the issue.
+
+## Slice 15 (without the phone) at `1a93a28` (#378)
+
+Measured by an agent on 2026-12-20, 21:10–22:45. The commit is `main` at **`1a93a28`**: every slice-15 build ticket (#375–#377, PRs #381–#383). The "before" is **`0fae874`**, the commit before ticket 0 (#375): slice 14's code at `1cb6595` plus docs. Rune is `47afa67` at both. Spec: #374, "Performance and device evidence".
+
+- **Machine:** Apple M1 Pro (10 cores), macOS, two worktrees (`ook-378` on `1a93a28`, `ook-378-base` on `0fae874`), each with its own warm `target/`; `corpus/` linked from the main checkout.
+- **Load:** the 1-minute load average was **6–66** during the builds, `just corpus` and `just perf` (other agents; per run below) and **22–103** (5-minute 87–103) during the test-loop readings. One heavy build at a time, under `nice -n 10`; timed runs did not. **Timings are upper bounds: compare base with head.**
+- **No real Mac window, no device, no key, no keychain, no user book.**
+
+### Binary sizes (decision 3: flag over 256 KiB per platform, ask at 1 MiB)
+
+Release, #306's commands (`cargo build --release -p ook-macos`; `xcodebuild -configuration Release -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO`, `Ook.app/Ook`). Both commits built on this machine.
+
+| Binary | `0fae874` | `1a93a28` | Growth | vs 256 KiB |
+|---|---|---|---|---|
+| macOS `ook-macos` | 68,197,280 B | **68,216,432 B** | **+19,152 B (+18.7 KiB)** | under |
+| iOS `Ook.app/Ook` | 63,484,512 B | **63,506,760 B** | **+22,248 B (+21.7 KiB)** | under |
+
+**No flag.** The bases equal slice 14's `1cb6595` sizes (68,197,280 B; 63,484,312 B, ±200 B as before).
+
+### `just corpus`: the count sweep
+
+`cargo test --release -p ook-layout --test layout -- --ignored --nocapture corpus_count` (both `corpus_count_*` tests; corpus already fetched), three runs. **0 disagreements** in each: 69 books at both viewports, **14,138 ToC entries' pages** checked against the worker's chapters (`corpus_count_matches_the_worker`).
+
+| Run | Sweep (`corpus_count_every_book`) | Load at start → end | Slowest book | Slowest chapter |
+|---|---|---|---|---|
+| 1 | 38.6 s | 57 → 16 | `idpf-mahabharata` 3.02 s | `idpf-childrens-literature` `EPUB/s04.xhtml` 122 ms |
+| 2 | 37.5 s | 16 → 10 | same, 3.02 s | same, 122 ms |
+| 3 | 37.5 s | 10 → 13 | same, 3.01 s | same, 123 ms |
+
+67,249 pages each time. Against #365's **37.4–38.0 s** (mean 37.7 s): the mean here is 37.9 s (**+0.4 %**); the worst run, 38.6 s (+1.6 % over #365's worst, started at load 57), is inside the **+2 %** flag. **Not flagged.** Per book (390 × 844, 3 runs, ms): `pg-1661` 233 / 212 / 210 (#365: 214 / 208 / 212), Moby-Dick 547 / 539 / 540 (544 / 536 / 544), Crime and Punishment 487 / 487 / 488 (494 / 486 / 486), `pg-2600` 1.24 / 1.17 / 1.17 s (1.18 / 1.16 / 1.18), `pg-100` 2.38 / 2.26 / 2.27 s (2.29 / 2.25 / 2.26), Mahabharata 3.02 / 3.02 / 3.01 s (3.09 / 3.02 / 3.06). The only reading above 1.02× is run 1's first, loaded pass (`pg-1661` 1.09×, `pgimg-1342` 345 against 305 ms).
+
+### `just perf`
+
+Once at `1a93a28` (keys unset, load 33 at start and end). The first-open, typography, theme and chat rows read like slice 14's (every first open 24–93 ms against < 300 ms; typography 35–40 ms against < 250 ms; `a11y_tree_after_turn` 37 nodes, 111–121 µs). The count rows, against #365:
+
+| Row | #365 (`1cb6595`) | `1a93a28` | Ratio |
+|---|---|---|---|
+| `count_book_time_machine`, phone 390 × 707 (163 pages) | 95 / 84 / 83 ms | 96 / 84 / 84 ms | 1.0× |
+| `count_book_time_machine`, Mac 1280 × 760 (86 pages) | 79 / 78 / 78 ms | 80 / 79 / 79 ms | 1.0× |
+| `count_book_pg1661`, phone (547 pages) | 245 / 218 / 216 ms | 244 / 223 / 220 ms | 1.0× |
+| `count_book_pg1661`, Mac (295 pages) | 201 / 199 / 199 ms | 203 / 200 / 201 ms | 1.0× |
+
+**No row near the 1.2× flag.** The test book has a ToC; the per-entry resolve is below what the rows can see (spec §1: +0.09 % over the corpus).
+
+### Headless frames at rest, with the ToC open
+
+`ook-macos --features devtools --snap … --scene book-toc… --settle` at `1a93a28`, *War and Peace* at spine 100. **All 14 captures read `animating frames 0, at-rest frames 0`:** Mac 1280 × 900 and phone 390 × 844, landscape 844 × 390, each in Day, Sepia and Night; Reduce Transparency (Mac Day, phone Night); Increase Contrast (Mac Day, phone Night); Reduce Motion (phone Day). A `--script` run that waits 3 s and 8 s (480 forced frames) also reads 0 animating frames.
+
+**The numbered ToC at rest is not measured by any snap.** A snap's clock never lets the counter land: in every capture, and in the 8 s script run (`--tree`), all 385 `toc-N-page` cells hold `""` at opacity 0 (the column is reserved and blank). No devtools-only way to land the count is cheap (the count runs on its own thread and its wake is a real-time event the snap's virtual clock doesn't wait for), so none was added. "Numbered and at rest" rests on #377's headless tests (`the_open_toc_rests_at_0_frames_after_the_numbers_land`, `the_toc_numbers_fade_in_together`, `reduce_motion_shows_the_toc_numbers_at_once`), which pass in `just check` at this commit; the device reading is #379's.
+
+### The simulator (interim evidence; the simulator doesn't count for iOS)
+
+`Ook iPhone 16 Pro` (iOS 27.2, **402 × 874 pt**), the unsigned Debug build of `1a93a28` (`just check-ios`, stamp `1a93a28`; the landscape runs used a throwaway, uncommitted `requestGeometryUpdate` in `SceneDelegate.swift`, reverted). Public-domain books only: *War and Peace* and Shakespeare's *Complete Works* imported with the `import` example into the app's `.dev` folder. Taps from `idb` in portrait and the tap probe in landscape. Screenshots kept locally, not committed. Shut down after.
+
+- **Portrait, counted** (`1036 of 2982 · 4 left in chapter`): *War and Peace* in Day and Night, Shakespeare in Sepia. The numbers sit right-aligned in the quiet grey, tabular, on the title's first line, in an even column (`955`, `1002`, `1035`, 3 and 4 digits), and the current row keeps its tint and accent title with a quiet number.
+- **Long titles:** Shakespeare's `The Complete Works of William Shakespeare` and `SCENE I. Rossillon. A room in the Countess's palace.` wrap to two lines in portrait and in landscape (874 × 402); the number is whole on the first line each time. Fragment entries have their own pages (`ACT I` 111, `SCENE II` 123, `SCENE III` 127; `THE SONNETS` 6, `THE END` 105).
+- **Landscape,** *War and Peace* Day (`1523 of 4294`) and Shakespeare in Sepia and Night: numbers present, readable, the popover right of the page.
+- **`SIMCTL_CHILD_RUNE_REDUCE_TRANSPARENCY=1`:** portrait Night and Day, landscape Day: the ToC and the header draw opaque, numbers readable.
+- **The iOS tree** (`idb ui describe-all`, portrait, War and Peace): the rows are `Button | CHAPTER XV` … `Button | BOOK SIX: 1808 - 10`, `Button | CHAPTER VI`; the labels are the titles alone and no node carries a number. The ToC button reads `Table of contents | expanded`.
+- **Not done in the simulator:** Increase Contrast (no setting to flip without touching Simulator's preferences; the headless `--prefer increase-contrast` captures stand in), Reduce Motion's fade (a fade can't be timed by screenshot), a real device's GPU blur and frames.
+
+### The test loop
+
+`cargo test -p ook-ui --test app` with the two commits' `app` binaries copied into empty folders and run alternately (base, head) 3 times, from each crate directory; and `cargo test --workspace` (the sum of the binaries' `finished in`), 3 alternating runs. `just prune-deps` first. **The machine was heavily loaded** (load 22–66 for the `app` runs, 5-minute 87–103 for the workspace runs), so every number is an upper bound.
+
+| | `0fae874` (550 tests in `app`) | `1a93a28` (563 tests in `app`) |
+|---|---|---|
+| `app`, warm | 13.66 / 15.97 / 15.61 s | 15.84 / 16.00 / 16.07 s |
+| Workspace total | 10.72 / 10.49 / 10.90 s | 10.86 / 10.75 / 11.05 s |
+| `ls target/debug/deps \| wc -l` (after prune and build) | 8,640 | 8,337 |
+
+The slice added 13 `app` tests and **+0.15–0.26 s to the workspace** (about 2 %; median 10.72 → 10.86 s): **10.5–11.1 s against decision 6's "about 10 s", with the base itself above 10 s at this load.** The `app` binary's own times are noisy at this load (13.7 s for the first base run, 15.6–16.0 s otherwise); the head is at most about 0.4 s above the base in the later pairs. Slice 14's quiet-machine reading was 10.3 s. **A re-read on a quiet machine should settle it before the next slice;** nothing was merged or removed here (no test was added by this ticket).
+
+### Walk setup
+
+`#379`'s "Before you start" was filled in on the issue: the commit, `just walk <ref> --library` over the seeded walk library (`docs/slice14-walk/seed-library.sh`), and the iPhone Debug build commands. **#366 (open) doesn't list the two ToC device readings**, so they stay in #379's iPhone half (the user's answer 2): (a) 0 frames with the ToC open and numbered, at rest, (b) frames stop after the numbers fade in.
