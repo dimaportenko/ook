@@ -59,9 +59,7 @@ fn entries(rt: &Rt) -> usize {
 /// Every row's, title's and number cell's rect, in entry order.
 fn geometry(rt: &Rt) -> Vec<[[f32; 4]; 3]> {
     (0..entries(rt))
-        .map(|i| {
-            ["", "-label", "-number"].map(|part| rect(rt, &format!("toc-{i}{part}")))
-        })
+        .map(|i| ["", "-label", "-number"].map(|part| rect(rt, &format!("toc-{i}{part}"))))
         .collect()
 }
 
@@ -74,9 +72,18 @@ fn a_toc_number_is_where_its_tap_lands() {
     let mut rt = open();
     testing::count_book(&mut rt);
     let in_chapter = testing::toc_counts(&rt).expect("counted");
-    assert!(in_chapter[entry::FRAGMENT] >= 1, "the fragment is a page or more in: {in_chapter:?}");
+    assert!(
+        in_chapter[entry::FRAGMENT] >= 1,
+        "the fragment is a page or more in: {in_chapter:?}"
+    );
     // Last the fragment, so the two at the chapter's start aren't a page the book is already on.
-    for i in [entry::SECOND, entry::FRAGMENT, entry::MISSING, entry::START, entry::FRAGMENT] {
+    for i in [
+        entry::SECOND,
+        entry::FRAGMENT,
+        entry::MISSING,
+        entry::START,
+        entry::FRAGMENT,
+    ] {
         open_toc(&mut rt);
         let number = drawn(&rt, &format!("toc-{i}-page"));
         assert!(!number.is_empty(), "entry {i} has no number");
@@ -84,7 +91,10 @@ fn a_toc_number_is_where_its_tap_lands() {
         assert!(rt.presented("toc-list").is_none(), "the ToC stayed open");
         let folio = drawn(&rt, "page-label");
         let landed = folio.split(' ').next().unwrap_or_default();
-        assert_eq!(number, landed, "entry {i}: the ToC said {number}, the tap landed on {folio:?}");
+        assert_eq!(
+            number, landed,
+            "entry {i}: the ToC said {number}, the tap landed on {folio:?}"
+        );
     }
 }
 
@@ -109,7 +119,11 @@ fn the_toc_shows_no_numbers_until_counted() {
         let number = drawn(&rt, &format!("toc-{i}-page"));
         assert!(number.parse::<usize>().is_ok(), "entry {i}'s number is {number:?}");
     }
-    assert_eq!(geometry(&rt), before, "a row, title or cell moved when the count landed");
+    assert_eq!(
+        geometry(&rt),
+        before,
+        "a row, title or cell moved when the count landed"
+    );
     for (i, [row, title, cell]) in before.iter().enumerate() {
         assert_eq!(title[1], cell[1], "entry {i}'s number isn't on its title's first line");
         let right = cell[0] + cell[2];
@@ -117,7 +131,10 @@ fn the_toc_shows_no_numbers_until_counted() {
             (row[0] + row[2] - 12.0 - right).abs() < 0.01,
             "entry {i}'s number ends at {right}, not 12 pt in from {row:?}"
         );
-        assert!(title[0] + title[2] + 12.0 <= cell[0] + 0.01, "entry {i}'s title runs into its number");
+        assert!(
+            title[0] + title[2] + 12.0 <= cell[0] + 0.01,
+            "entry {i}'s title runs into its number"
+        );
     }
     // Four figures fit the column; a fifth widens it by one figure, once the count says so. The
     // `linear="no"` document (spine 2, not held from spine 0) counted long puts the last entry's
@@ -138,7 +155,11 @@ fn the_toc_shows_no_numbers_until_counted() {
             "{figures} figures {digits:?} overflow their column {cell:?}"
         );
         let expected = width * figures as f32 / 4.0;
-        assert!((cell[2] - expected).abs() < 0.01, "{figures} figures: the column is {}", cell[2]);
+        assert!(
+            (cell[2] - expected).abs() < 0.01,
+            "{figures} figures: the column is {}",
+            cell[2]
+        );
     }
 }
 
@@ -162,12 +183,12 @@ fn toc_numbers_are_hidden_from_accessibility() {
     }
     for (_, node) in &tree.nodes {
         let id = node.author_id().unwrap_or_default();
-        assert!(!id.ends_with("-page") && !id.ends_with("-number"), "{id} is in the tree");
+        assert!(
+            !id.ends_with("-page") && !id.ends_with("-number"),
+            "{id} is in the tree"
+        );
         for said in [node.label(), node.value(), node.description()].into_iter().flatten() {
-            assert!(
-                !numbers.iter().any(|n| said == n),
-                "{id} says {said:?}, a ToC number"
-            );
+            assert!(!numbers.iter().any(|n| said == n), "{id} says {said:?}, a ToC number");
         }
     }
 }

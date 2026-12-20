@@ -135,7 +135,9 @@ fn run(
     between: Option<&Gate>,
 ) -> Option<Option<Count>> {
     // Unwinding is what makes this catch work: no profile may set `panic = "abort"`.
-    let counted = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| count(source, key, toc, cancel, between)));
+    let counted = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        count(source, key, toc, cancel, between)
+    }));
     match counted {
         Ok(Ok(counts)) => counts.map(Some),
         Ok(Err(e)) => {

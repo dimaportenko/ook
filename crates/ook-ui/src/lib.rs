@@ -1818,7 +1818,13 @@ fn chrome_el(
                 )
                 // The list is given the glass's whole height: the column's `shrink` takes the
                 // padding off it (`a_scrolling_toc_or_aa_list_is_the_glass_less_its_padding…`).
-                .child(toc_list(book.toc(), book.toc_pages().as_deref(), current, max_height, theme)),
+                .child(toc_list(
+                    book.toc(),
+                    book.toc_pages().as_deref(),
+                    current,
+                    max_height,
+                    theme,
+                )),
             );
         }
         let popover = popover.build(kit, layer);
@@ -1916,7 +1922,12 @@ const TOC_NUMBER_DIGITS: usize = 4;
 /// book from the ToC's first frame, so a title's wrap never changes when the numbers arrive. A
 /// book whose last number has five figures widens it once, when its count lands.
 fn toc_number_width(numbers: Option<&[Option<usize>]>) -> f32 {
-    let widest = numbers.into_iter().flatten().flatten().max().map_or(0, |n| n.to_string().len());
+    let widest = numbers
+        .into_iter()
+        .flatten()
+        .flatten()
+        .max()
+        .map_or(0, |n| n.to_string().len());
     TOC_DIGIT * widest.max(TOC_NUMBER_DIGITS) as f32
 }
 

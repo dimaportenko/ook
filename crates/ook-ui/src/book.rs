@@ -35,8 +35,8 @@ use ook_core::{
     Typography, chapter_label, toc::entry_index_for_spine,
 };
 use ook_layout::{
-    BookFonts, Chapter, ChapterCache, ContentDocument, Count, LayoutKey, Page, RasterContext, ReaderEngine, StyledDocument,
-    StylesheetCache, Viewport, raster,
+    BookFonts, Chapter, ChapterCache, ContentDocument, Count, LayoutKey, Page, RasterContext, ReaderEngine,
+    StyledDocument, StylesheetCache, Viewport, raster,
 };
 use rune::{Pixels, PositionedText, TextSelection, Waker};
 

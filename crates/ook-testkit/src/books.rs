@@ -37,7 +37,8 @@ pub mod toc_book_entry {
 }
 
 /// The long title of [`toc_book_entry::LONG_TITLE`].
-pub const TOC_BOOK_LONG_TITLE: &str = "An unusually long chapter title that keeps going well past the width of a narrow table of contents";
+pub const TOC_BOOK_LONG_TITLE: &str =
+    "An unusually long chapter title that keeps going well past the width of a narrow table of contents";
 
 /// A paragraph of plain prose, about 420 characters, numbered so each is its own.
 fn prose(i: usize) -> String {

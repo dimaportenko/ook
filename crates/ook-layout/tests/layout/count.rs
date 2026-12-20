@@ -117,7 +117,8 @@ fn a_toc_target_s_page_is_where_its_jump_lands() {
         key(390.0, 707.0, Typography::default()),
         key(1280.0, 760.0, Typography::default()),
     ];
-    let test_book = StylesheetCache::new(Publication::from_bytes(ook_testkit::toc_book()).expect("the test book opens"));
+    let test_book =
+        StylesheetCache::new(Publication::from_bytes(ook_testkit::toc_book()).expect("the test book opens"));
     for (name, book) in [("the test book", test_book), ("pg1661", open("pg1661.epub"))] {
         let targets = toc(&book);
         assert!(!targets.is_empty(), "{name} has a ToC");
