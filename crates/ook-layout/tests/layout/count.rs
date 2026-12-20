@@ -1,8 +1,10 @@
 //! The book's page count (#360, ADR-0008): the counter's path, a second engine of its own, gives
 //! the pages the book view's worker lays out under the same key.
 
-use ook_core::{FontFamily, Publication, Typography};
-use ook_layout::{BookFonts, ContentDocument, LayoutKey, ReaderEngine, StylesheetCache, Viewport, count_pages};
+use ook_core::{FontFamily, LinkTarget, Publication, Typography};
+use ook_layout::{
+    BookFonts, Chapter, ContentDocument, LayoutKey, ReaderEngine, StylesheetCache, Viewport, count_pages,
+};
 
 fn key(width: f32, height: f32, typography: Typography) -> LayoutKey {
     LayoutKey {
@@ -17,10 +19,34 @@ fn open(name: &str) -> StylesheetCache<Publication> {
     StylesheetCache::new(Publication::open(ook_testkit::fixture(name)).expect("the fixture opens"))
 }
 
+/// The ToC's targets, in entry order, as the book view gives them to its counter.
+fn toc(book: &StylesheetCache<Publication>) -> Vec<LinkTarget> {
+    book.toc().iter().map(|e| e.target.clone()).collect()
+}
+
 fn engine(book: &StylesheetCache<Publication>) -> ReaderEngine {
     let mut engine = ReaderEngine::new();
     engine.register_book_fonts(&BookFonts::of(book), book);
     engine
+}
+
+/// Chapter `i` laid out the worker's way (`book.rs`): styled once and kept, restyled under
+/// `before` (a resize, a typography change) and then under `key`, in `engine`.
+fn worker_chapter(
+    engine: &mut ReaderEngine,
+    book: &StylesheetCache<Publication>,
+    i: usize,
+    before: &LayoutKey,
+    key: &LayoutKey,
+) -> Chapter {
+    let bytes = book.content_document(i).unwrap_or_default();
+    let document = ContentDocument {
+        href: &book.spine()[i],
+        bytes: &bytes,
+    };
+    let mut styled = engine.style_or_failed(document, book);
+    engine.restyle(&mut styled, &before.typography, before.viewport);
+    engine.restyle(&mut styled, &key.typography, key.viewport)
 }
 
 /// The worker's way (`book.rs`): each chapter styled once and kept, restyled under one key and
@@ -29,16 +55,7 @@ fn engine(book: &StylesheetCache<Publication>) -> ReaderEngine {
 fn laid_out(book: &StylesheetCache<Publication>, before: &LayoutKey, key: &LayoutKey) -> Vec<u32> {
     let mut engine = engine(book);
     (0..book.spine().len())
-        .map(|i| {
-            let bytes = book.content_document(i).unwrap_or_default();
-            let document = ContentDocument {
-                href: &book.spine()[i],
-                bytes: &bytes,
-            };
-            let mut styled = engine.style_or_failed(document, book);
-            engine.restyle(&mut styled, &before.typography, before.viewport);
-            engine.restyle(&mut styled, &key.typography, key.viewport).pages().len() as u32
-        })
+        .map(|i| worker_chapter(&mut engine, book, i, before, key).pages().len() as u32)
         .collect()
 }
 
@@ -57,7 +74,9 @@ fn a_count_equals_the_laid_out_chapters() {
     for name in ["links.epub", "images.epub", "embedded-font.epub", "sloppy-epub2.epub"] {
         let book = open(name);
         for (k, key) in keys.iter().enumerate() {
-            let counted = count_pages(&mut engine(&book), &book, key, |_| true).expect("not cancelled");
+            let counted = count_pages(&mut engine(&book), &book, key, &[], |_| true)
+                .expect("not cancelled")
+                .pages;
             let other = &keys[1 - k];
             assert_eq!(counted, laid_out(&book, other, key), "{name} at {:?}", key.viewport);
             assert_eq!(counted.len(), book.spine().len(), "{name}: one count a spine item");
@@ -75,6 +94,7 @@ fn a_count_stops_between_chapters() {
         &mut engine(&book),
         &book,
         &key(390.0, 707.0, Typography::default()),
+        &[],
         |i| {
             asked.push(i);
             i < 2
@@ -82,4 +102,64 @@ fn a_count_stops_between_chapters() {
     );
     assert_eq!(counted, None);
     assert_eq!(asked, [0, 1, 2]);
+}
+
+/// Each ToC entry's page in its chapter, as the counter records it, is where the navigator's jump
+/// to it lands (#374 §1): the shared rule ([`Chapter::target_page`]) on the chapter the worker lays
+/// out (styled once, restyled under the other viewport, then the key), for the ToC test book (a
+/// fragment a page or more in, a second on the same page, a missing one, a duplicate, a
+/// `linear="no"` document) and pg1661's, at a phone's page and a Mac window's. So the number the
+/// ToC shows is where a tap lands.
+#[test]
+fn a_toc_target_s_page_is_where_its_jump_lands() {
+    use ook_testkit::toc_book_entry as entry;
+    let [phone, mac] = [
+        key(390.0, 707.0, Typography::default()),
+        key(1280.0, 760.0, Typography::default()),
+    ];
+    let test_book = StylesheetCache::new(Publication::from_bytes(ook_testkit::toc_book()).expect("the test book opens"));
+    for (name, book) in [("the test book", test_book), ("pg1661", open("pg1661.epub"))] {
+        let targets = toc(&book);
+        assert!(!targets.is_empty(), "{name} has a ToC");
+        // The worker's way at both keys, from one styling a chapter: restyled at the phone's, the
+        // Mac's (the Mac's after the phone's), then the phone's again (the phone's after the Mac's).
+        let mut worker = engine(&book);
+        let mut chapters: Vec<Option<[Chapter; 2]>> = vec![None; book.spine().len()];
+        for target in &targets {
+            chapters[target.spine_index].get_or_insert_with(|| {
+                let i = target.spine_index;
+                let bytes = book.content_document(i).unwrap_or_default();
+                let document = ContentDocument {
+                    href: &book.spine()[i],
+                    bytes: &bytes,
+                };
+                let mut styled = worker.style_or_failed(document, &book);
+                worker.restyle(&mut styled, &phone.typography, phone.viewport);
+                let mac_after_phone = worker.restyle(&mut styled, &mac.typography, mac.viewport);
+                let phone_after_mac = worker.restyle(&mut styled, &phone.typography, phone.viewport);
+                [phone_after_mac, mac_after_phone]
+            });
+        }
+        for (k, key) in [phone, mac].iter().enumerate() {
+            let count = count_pages(&mut engine(&book), &book, key, &targets, |_| true).expect("not cancelled");
+            assert_eq!(count.toc.len(), targets.len(), "{name}: one page an entry");
+            for (i, target) in targets.iter().enumerate() {
+                let chapter = &chapters[target.spine_index].as_ref().expect("laid out above")[k];
+                assert_eq!(
+                    count.toc[i] as usize,
+                    chapter.target_page(target.fragment.as_deref()),
+                    "{name} at {:?}: entry {i} ({target:?})",
+                    key.viewport
+                );
+            }
+            if name == "the test book" && k == 0 {
+                // The book has the shapes the test is for: a fragment a page or more in, a second
+                // on its page, a missing one at the chapter's start, and a duplicate.
+                assert!(count.toc[entry::FRAGMENT] >= 1, "{count:?}");
+                assert_eq!(count.toc[entry::SAME_PAGE], count.toc[entry::FRAGMENT]);
+                assert_eq!(count.toc[entry::MISSING], 0);
+                assert_eq!(count.toc[entry::DUPLICATE], count.toc[entry::SECOND]);
+            }
+        }
+    }
 }

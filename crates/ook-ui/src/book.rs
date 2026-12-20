@@ -35,7 +35,7 @@ use ook_core::{
     Typography, chapter_label, toc::entry_index_for_spine,
 };
 use ook_layout::{
-    BookFonts, Chapter, ChapterCache, ContentDocument, LayoutKey, Page, RasterContext, ReaderEngine, StyledDocument,
+    BookFonts, Chapter, ChapterCache, ContentDocument, Count, LayoutKey, Page, RasterContext, ReaderEngine, StyledDocument,
     StylesheetCache, Viewport, raster,
 };
 use rune::{Pixels, PositionedText, TextSelection, Waker};
@@ -325,14 +325,14 @@ pub struct Book {
     count_hold: Option<Gate>,
     /// The tests' hold between the counter's chapters (never set in the apps).
     count_between: Option<Gate>,
-    /// The book's page count under layout `generation`, once it's in: each spine item's pages.
-    /// Only the current layout's is ever used: a new key drops it, and takes it back from
-    /// `counts` if that has one.
-    counted: Option<(u64, Vec<u32>)>,
+    /// The book's page count under layout `generation`, once it's in: each spine item's pages, and
+    /// each ToC entry's page in its chapter (#375). Only the current layout's is ever used: a new
+    /// key drops it, and takes it back from `counts` if that has one.
+    counted: Option<(u64, Count)>,
     /// The counts of the last [`COUNT_KEYS`] layout keys, least recently used first (#361), in
     /// memory only, so rotating back or undoing a font step shows the total at once. Everything
     /// goes when the book closes.
-    counts: Vec<(LayoutKey, Vec<u32>)>,
+    counts: Vec<(LayoutKey, Count)>,
     /// The count under way, if any.
     counter: Option<Counter>,
     /// When a count may start under layout `generation`, on the app's clock: [`COUNT_QUIET`] after
@@ -768,7 +768,7 @@ impl Book {
 
     /// Keeps a count landed under the latest key (a cached key is never counted again), dropping
     /// the least recently used beyond [`COUNT_KEYS`].
-    fn keep_count(&mut self, counts: Vec<u32>) {
+    fn keep_count(&mut self, counts: Count) {
         let Some(key) = self.layout_key() else { return };
         self.counts.push((key, counts));
         if self.counts.len() > COUNT_KEYS {
@@ -777,7 +777,8 @@ impl Book {
     }
 
     /// A memory warning (#361): a count under way stops, after its chapter, and starts again a
-    /// quiet second later; the kept counts stay (8 KB for the longest book). A count that had
+    /// quiet second later; the kept counts stay (16 KB for the longest book, its ToC's pages
+    /// included). A count that had
     /// finished and not yet been taken in is taken in first, not thrown away. True when a counter
     /// was there, so the app runs a frame that arms the restart (the next poll waits the quiet
     /// second from itself: nothing is armed meanwhile).
@@ -798,7 +799,7 @@ impl Book {
 
     /// A count landed under layout `generation` (the latest): kept for its key, checked against
     /// the chapters already laid out under it (debug builds), and the book's count.
-    fn land(&mut self, generation: u64, counts: Vec<u32>) {
+    fn land(&mut self, generation: u64, counts: Count) {
         self.keep_count(counts.clone());
         self.check_held_chapters(&counts);
         self.counted = Some((generation, counts));
@@ -806,10 +807,10 @@ impl Book {
 
     /// Debug builds: the chapters already laid out under the latest key agree with a count that
     /// just landed for it ([`cross_check`]).
-    fn check_held_chapters(&self, counts: &[u32]) {
+    fn check_held_chapters(&self, counts: &Count) {
         if cfg!(debug_assertions) {
             for (spine_index, held) in self.chapters.iter().filter(|(_, h)| h.generation == self.generation) {
-                cross_check(counts, *spine_index, held.chapter.pages().len());
+                cross_check(counts, &self.toc, *spine_index, &held.chapter);
             }
         }
     }
@@ -827,9 +828,13 @@ impl Book {
         {
             self.count_wakes_at_start = self.count_wakes.count();
         }
+        // The ToC's targets from the book's own ToC (the worker's), so entry indices are the
+        // panel's rows by construction (#374 §1).
+        let toc = self.toc.iter().map(|e| e.target.clone()).collect();
         self.counter = Some(Counter::start(
             source.clone(),
             key,
+            toc,
             self.generation,
             wake.clone(),
             between,
@@ -874,7 +879,7 @@ impl Book {
         if self.chapters.get(&spot.spine_index)?.generation != *generation {
             return None;
         }
-        BookPage::of(counts, spot.spine_index, spot.page)
+        BookPage::of(&counts.pages, spot.spine_index, spot.page)
     }
 
     /// What the scrubber's track measures (#362): the book's pages once it's counted under the
@@ -896,7 +901,17 @@ impl Book {
     /// item's pages under the layout it's laid out under.
     pub(crate) fn page_counts_on_screen(&self) -> Option<&[u32]> {
         self.book_page()?;
-        self.counted.as_ref().map(|(_, counts)| counts.as_slice())
+        self.counted.as_ref().map(|(_, counts)| counts.pages.as_slice())
+    }
+
+    /// Each ToC entry's book-wide page (#375, `ook_core::toc_pages`), behind the folio's gate
+    /// ([`Book::page_counts_on_screen`], #374 §3): `None` until the book is counted under the
+    /// layout the page on screen is laid out under, so a number from another size or setting is
+    /// never shown. Derived each time, never stored (ADR-0008).
+    pub fn toc_pages(&self) -> Option<Vec<Option<usize>>> {
+        let pages = self.page_counts_on_screen()?;
+        let (_, count) = self.counted.as_ref()?;
+        Some(ook_core::toc_pages(pages, &self.toc, &count.toc))
     }
 
     /// How many spine items the book has: the scrubber's chapter steps (#363) and tests.
@@ -910,14 +925,33 @@ impl Book {
         self.counted
             .as_ref()
             .filter(|(g, _)| *g == self.generation)
-            .map(|(_, c)| c.as_slice())
+            .map(|(_, c)| c.pages.as_slice())
+    }
+
+    /// Each ToC entry's page in its chapter under the latest layout, as the count has it (#375).
+    #[cfg(feature = "testing")]
+    pub fn toc_counts(&self) -> Option<&[u32]> {
+        self.counted
+            .as_ref()
+            .filter(|(g, _)| *g == self.generation)
+            .map(|(_, c)| c.toc.as_slice())
     }
 
     /// Lands `counts` under the latest layout as a finished count does ([`Book::land`], with its
-    /// cross-check of the held chapters): for a test to feed a deliberately wrong one.
+    /// cross-check of the held chapters): for a test to feed a deliberately wrong one. `toc`, each
+    /// ToC entry's page in its chapter, defaults to where the chapters held under the latest layout
+    /// put it (0 in any other), so only what a test means to get wrong is wrong.
     #[cfg(feature = "testing")]
-    pub(crate) fn feed_count(&mut self, counts: Vec<u32>) {
-        self.land(self.generation, counts);
+    pub(crate) fn feed_count(&mut self, pages: Vec<u32>, toc: Option<Vec<u32>>) {
+        let toc = toc.unwrap_or_else(|| {
+            (self.toc.iter())
+                .map(|e| {
+                    let held = (self.chapters.get(&e.target.spine_index)).filter(|h| h.generation == self.generation);
+                    held.map_or(0, |h| h.chapter.target_page(e.target.fragment.as_deref()) as u32)
+                })
+                .collect()
+        });
+        self.land(self.generation, Count { pages, toc });
     }
 
     /// Whether a count is under way.
@@ -1835,7 +1869,7 @@ impl Book {
             },
         );
         if let Some((_, counts)) = &self.counted {
-            cross_check(counts, spine_index, chapter.pages().len());
+            cross_check(counts, &self.toc, spine_index, &chapter);
         }
         let nav = self.nav.as_mut().expect("checked above");
         let mut next = nav.laid_out(spine_index, chapter.pages().len(), |t| resolve(&chapter, t));
@@ -1918,8 +1952,9 @@ fn resolve(chapter: &Chapter, target: &Target) -> usize {
         Target::Start => 0,
         Target::End => chapter.pages().len() - 1,
         Target::Anchor(anchor) => chapter.page_of(anchor),
-        // A missing fragment is page 0; the landing logs it (`Book::go`).
-        Target::Fragment(id) => chapter.fragment_anchor(id).map_or(0, |a| chapter.page_of(&a)),
+        // The counter's ToC pages use the same rule (#374 §1). A missing fragment is page 0;
+        // the landing logs it (`Book::go`).
+        Target::Fragment(id) => chapter.target_page(Some(id)),
         // The navigator resolves it itself; clamped to the chapter there.
         Target::Page(page) => *page,
     }
@@ -2372,18 +2407,35 @@ pub(crate) fn publication(source: &Source) -> Result<Publication, String> {
 
 /// The debug cross-check (#361, ADR-0008): a chapter laid out for the window under a key the book
 /// has a count for must have the pages that count says, since the counter's engine and the
-/// window's lay out alike. A mismatch is logged and asserted; release builds skip it.
-pub(crate) fn cross_check(counts: &[u32], spine_index: usize, laid: usize) {
+/// window's lay out alike; and each entry of `toc` naming that chapter must land, by the shared
+/// rule ([`Chapter::target_page`]), on the page the count recorded for it (#375). A mismatch is
+/// logged and asserted; release builds skip it.
+pub(crate) fn cross_check(counts: &Count, toc: &[TocEntry], spine_index: usize, chapter: &Chapter) {
     if !cfg!(debug_assertions) {
         return;
     }
-    let counted = counts.get(spine_index).copied();
+    let laid = chapter.pages().len();
+    let counted = counts.pages.get(spine_index).copied();
     if counted != Some(laid as u32) {
         log::error!("spine {spine_index}: the count says {counted:?} pages, the layout has {laid}");
         debug_assert!(
             false,
             "count cross-check: spine {spine_index} counted as {counted:?} pages, laid out with {laid}"
         );
+    }
+    for (i, entry) in toc.iter().enumerate() {
+        if entry.target.spine_index != spine_index {
+            continue;
+        }
+        let recorded = counts.toc.get(i).copied();
+        let lands = chapter.target_page(entry.target.fragment.as_deref());
+        if recorded != Some(lands as u32) {
+            log::error!("ToC entry {i} (spine {spine_index}): the count says page {recorded:?}, it lands on {lands}");
+            debug_assert!(
+                false,
+                "count cross-check: ToC entry {i} counted on page {recorded:?} of spine {spine_index}, lands on {lands}"
+            );
+        }
     }
 }
 

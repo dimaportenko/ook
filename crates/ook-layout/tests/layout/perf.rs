@@ -236,9 +236,10 @@ fn count_row(name: &str, path: std::path::PathBuf) {
                 let t = Instant::now();
                 let mut engine = ReaderEngine::new();
                 engine.register_book_fonts(&BookFonts::of(&book), &book);
-                let counts = count_pages(&mut engine, &book, &key, |_| true).expect("not cancelled");
+                let toc: Vec<_> = book.toc().iter().map(|e| e.target.clone()).collect();
+                let counts = count_pages(&mut engine, &book, &key, &toc, |_| true).expect("not cancelled");
                 let took = t.elapsed();
-                pages = counts.iter().sum::<u32>();
+                pages = counts.pages.iter().sum::<u32>();
                 format!("{:.0}", took.as_secs_f64() * 1e3)
             })
             .collect();

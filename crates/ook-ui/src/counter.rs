@@ -5,7 +5,7 @@
 //! `Waker`: it opens its own `Publication` on the same file (or bytes), registers the book's fonts
 //! in its own `ReaderEngine` (#183: the same faces the worker's sees) and reads each stylesheet
 //! once through its own `StylesheetCache`. It lays out every spine item in order, keeping only
-//! the page count, and checks the cancel flag between chapters. When it's done it sends one
+//! the page count and the page each ToC entry lands on in it (#375), and checks the cancel flag between chapters. When it's done it sends one
 //! message with the whole count, wakes the app once, drops the engine and the publication, and
 //! the thread ends: no per-chapter progress, each of which would be a frame.
 
@@ -13,7 +13,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 
-use ook_layout::{BookFonts, LayoutKey, ReaderEngine, StylesheetCache, count_pages};
+use ook_core::LinkTarget;
+use ook_layout::{BookFonts, Count, LayoutKey, ReaderEngine, StylesheetCache, count_pages};
 use rune::Waker;
 
 use crate::Source;
@@ -24,7 +25,7 @@ pub(crate) struct Counter {
     pub(crate) generation: u64,
     cancel: Arc<AtomicBool>,
     /// The count, or `None` when it failed (a panic, or a book the counter couldn't open).
-    result: Receiver<Option<Vec<u32>>>,
+    result: Receiver<Option<Count>>,
     /// What a test waited for, left for the next poll to take in, as the counter's wake would.
     #[cfg(feature = "testing")]
     waited: Option<Counted>,
@@ -38,18 +39,20 @@ pub(crate) struct Counter {
 pub(crate) enum Counted {
     /// Still counting.
     Not,
-    Done(Vec<u32>),
+    Done(Count),
     /// It failed: the folio keeps the chapter part, and the book stays readable.
     Failed,
 }
 
 impl Counter {
     /// Starts counting `source` under `key` for layout `generation` on a new thread, which calls
-    /// `wake` once, when the count is in. `between` is the tests' hold between its chapters (never
+    /// `wake` once, when the count is in. `toc` is the book's ToC's targets, in entry order (#375):
+    /// the count records each one's page in its chapter. `between` is the tests' hold between its chapters (never
     /// set in the apps): closed, the count waits before each chapter after the first.
     pub(crate) fn start(
         source: Source,
         key: LayoutKey,
+        toc: Vec<LinkTarget>,
         generation: u64,
         wake: Waker,
         between: Option<Gate>,
@@ -59,7 +62,7 @@ impl Counter {
         let flag = cancel.clone();
         let spawned = std::thread::Builder::new().name("ook-count".into()).spawn(move || {
             utility_qos();
-            let Some(counts) = run(&source, &key, &flag, between.as_ref()) else {
+            let Some(counts) = run(&source, &key, &toc, &flag, between.as_ref()) else {
                 return;
             };
             // The book has moved on: nobody is waiting, so no wake.
@@ -124,9 +127,15 @@ impl Drop for Counter {
 ///
 /// The panic is printed twice, as the layout worker's is: once by the default panic hook (with
 /// the location), once here as the count's one line.
-fn run(source: &Source, key: &LayoutKey, cancel: &AtomicBool, between: Option<&Gate>) -> Option<Option<Vec<u32>>> {
+fn run(
+    source: &Source,
+    key: &LayoutKey,
+    toc: &[LinkTarget],
+    cancel: &AtomicBool,
+    between: Option<&Gate>,
+) -> Option<Option<Count>> {
     // Unwinding is what makes this catch work: no profile may set `panic = "abort"`.
-    let counted = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| count(source, key, cancel, between)));
+    let counted = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| count(source, key, toc, cancel, between)));
     match counted {
         Ok(Ok(counts)) => counts.map(Some),
         Ok(Err(e)) => {
@@ -143,13 +152,15 @@ fn run(source: &Source, key: &LayoutKey, cancel: &AtomicBool, between: Option<&G
     }
 }
 
-/// Opens the book, registers its fonts and counts it, `None` once cancelled.
+/// Opens the book, registers its fonts and counts it, with each of `toc`'s pages in its chapter,
+/// `None` once cancelled.
 fn count(
     source: &Source,
     key: &LayoutKey,
+    toc: &[LinkTarget],
     cancel: &AtomicBool,
     between: Option<&Gate>,
-) -> Result<Option<Vec<u32>>, String> {
+) -> Result<Option<Count>, String> {
     #[cfg(feature = "testing")]
     crate::testing::fault::count_panics(source);
     let book = StylesheetCache::new(crate::book::publication(source)?);
@@ -159,7 +170,7 @@ fn count(
     }
     let mut engine = ReaderEngine::new();
     engine.register_book_fonts(&BookFonts::of(&book), &book);
-    Ok(count_pages(&mut engine, &book, key, |spine_index| {
+    Ok(count_pages(&mut engine, &book, key, toc, |spine_index| {
         if spine_index > 0
             && let Some(gate) = between
         {
