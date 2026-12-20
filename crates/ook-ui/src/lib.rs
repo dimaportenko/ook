@@ -1982,13 +1982,12 @@ fn toc_list(
                 }
             })
             .child(
-                // The title and its number, top-aligned, so the number sits on the title's first
-                // line (#374 §4): both 15 pt, so their tops and baselines meet. The pair is centred
-                // in the row as the title alone was.
+                // The title and its number side by side, both from the pair's top, so the number
+                // sits on the title's first line (#374 §4): both 15 pt, so their tops and
+                // baselines meet. The pair is centred in the row as the title alone was.
                 row()
                     .grow(1.0)
                     .shrink()
-                    .items_start()
                     .gap(TOC_NUMBER_GAP)
                     .child(
                         text(entry.label.clone())
@@ -2008,14 +2007,14 @@ fn toc_list(
                     )
                     .child(
                         // The page a tap lands on (#374 §4), right-aligned at the row's padding, in
-                        // a column that never shrinks; one line, quiet, regular, tabular figures,
+                        // a column that never shrinks (Rune's elements don't unless asked: the
+                        // title alone takes `shrink`); one line, quiet, regular, tabular figures,
                         // no thousands separator. Hidden from accessibility: VoiceOver reads the
                         // row's label, the title alone (decision 4).
                         row()
                             .key(format!("toc-{i}-number"))
                             .a11y_hidden()
                             .w(number_width)
-                            .shrink_by(0.0)
                             .justify_end()
                             .child(
                                 text(number.map_or_else(String::new, |n| n.to_string()))

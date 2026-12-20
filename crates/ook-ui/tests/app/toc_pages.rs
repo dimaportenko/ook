@@ -151,8 +151,8 @@ fn the_toc_shows_no_numbers_until_counted() {
         let cell = rect(&rt, &format!("toc-{}-number", entry::LONG_TITLE));
         let digits = rect(&rt, &page);
         assert!(
-            digits[2] <= cell[2] && digits[0] >= cell[0] - 0.01,
-            "{figures} figures {digits:?} overflow their column {cell:?}"
+            digits[2] <= cell[2] && (digits[0] + digits[2] - cell[0] - cell[2]).abs() < 0.01,
+            "{figures} figures {digits:?} aren't right-aligned in their column {cell:?}"
         );
         let expected = width * figures as f32 / 4.0;
         assert!(
