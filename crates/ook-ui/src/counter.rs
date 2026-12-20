@@ -5,9 +5,10 @@
 //! `Waker`: it opens its own `Publication` on the same file (or bytes), registers the book's fonts
 //! in its own `ReaderEngine` (#183: the same faces the worker's sees) and reads each stylesheet
 //! once through its own `StylesheetCache`. It lays out every spine item in order, keeping only
-//! the page count and the page each ToC entry lands on in it (#375), and checks the cancel flag between chapters. When it's done it sends one
-//! message with the whole count, wakes the app once, drops the engine and the publication, and
-//! the thread ends: no per-chapter progress, each of which would be a frame.
+//! the page count and the page each ToC entry lands on in it (#375), and checks the cancel flag
+//! between chapters. When it's done it sends one message with the whole count, wakes the app
+//! once, drops the engine and the publication, and the thread ends: no per-chapter progress, each
+//! of which would be a frame.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -47,8 +48,9 @@ pub(crate) enum Counted {
 impl Counter {
     /// Starts counting `source` under `key` for layout `generation` on a new thread, which calls
     /// `wake` once, when the count is in. `toc` is the book's ToC's targets, in entry order (#375):
-    /// the count records each one's page in its chapter. `between` is the tests' hold between its chapters (never
-    /// set in the apps): closed, the count waits before each chapter after the first.
+    /// the count records each one's page in its chapter. `between` is the tests' hold between its
+    /// chapters (never set in the apps): closed, the count waits before each chapter after the
+    /// first.
     pub(crate) fn start(
         source: Source,
         key: LayoutKey,

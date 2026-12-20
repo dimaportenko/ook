@@ -125,7 +125,12 @@ fn the_toc_shows_no_numbers_until_counted() {
         "a row, title or cell moved when the count landed"
     );
     for (i, [row, title, cell]) in before.iter().enumerate() {
-        assert_eq!(title[1], cell[1], "entry {i}'s number isn't on its title's first line");
+        // The digits' own rect: the cell stretches to the title's height.
+        let digits = rect(&rt, &format!("toc-{i}-page"));
+        assert_eq!(
+            title[1], digits[1],
+            "entry {i}'s number isn't on its title's first line"
+        );
         let right = cell[0] + cell[2];
         assert!(
             (row[0] + row[2] - 12.0 - right).abs() < 0.01,
@@ -191,6 +196,88 @@ fn toc_numbers_are_hidden_from_accessibility() {
             assert!(!numbers.iter().any(|n| said == n), "{id} says {said:?}, a ToC number");
         }
     }
+}
+
+/// Whether ToC entry `i` shows a number, and the folio has the book's total, as drawn.
+fn shown(rt: &Rt, i: usize) -> (bool, bool) {
+    let text = |key: &str| {
+        rt.elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some(key))
+            .and_then(|e| e.text)
+            .unwrap_or_default()
+    };
+    (
+        !text(&format!("toc-{i}-page")).is_empty(),
+        text("page-label").contains(" of "),
+    )
+}
+
+/// Turns the phone to `size` and runs every frame to rest, asserting in each that the ToC shows
+/// its numbers exactly when the folio has its total (#374 §3, the folio's gate). Between frames,
+/// before the worker's reply is taken in, the book itself is asked too: `Book::toc_pages` is
+/// `None` whenever `Book::book_page` is. Returns whether the numbers are shown at the end, and
+/// whether the book was ever counted under the new key while the page on screen was still laid
+/// out under the old one (the moment a number could go stale).
+fn rotate_watching(rt: &mut Rt, size: (f32, f32)) -> (bool, bool) {
+    rt.set_viewport(size, 2.0);
+    let generation = rt.state.book().unwrap().layouts().1;
+    let mut stale_moment = false;
+    for frame in 0..240 {
+        let book = rt.state.book().unwrap();
+        assert_eq!(
+            book.toc_pages().is_some(),
+            book.book_page().is_some(),
+            "{size:?}, before frame {frame}: the ToC's numbers without the folio's gate"
+        );
+        stale_moment |= testing::page_counts(rt).is_some() && book.book_page().is_none();
+        if testing::owed(rt) {
+            testing::await_update(rt);
+        }
+        rt.frame(1.0 / 60.0);
+        let (number, total) = shown(rt, entry::FRAGMENT);
+        assert_eq!(
+            number, total,
+            "{size:?}, frame {frame}: a number with the folio's total {total}"
+        );
+        if rt.state.book().unwrap().layouts().1 != generation && !testing::owed(rt) && !rt.animating {
+            break;
+        }
+    }
+    settle(rt);
+    let (number, total) = shown(rt, entry::FRAGMENT);
+    assert_eq!(number, total, "{size:?} at rest");
+    (number, stale_moment)
+}
+
+/// The numbers follow the folio's gate (#374 §3), in every frame: a rotation drops them with the
+/// folio's total, and rotating back brings them back from the cache only once the page on screen
+/// is laid out under that key again, never a number from the other size before. (Headless, no
+/// view runs between the relayout and the chapter's landing, so that moment is read from
+/// `Book::toc_pages` itself: in the apps any view run there, a scroll of the ToC, would draw it.)
+#[test]
+fn the_toc_numbers_show_only_with_the_folio_s_total() {
+    let mut rt = open();
+    testing::count_book(&mut rt);
+    open_toc(&mut rt);
+    assert_eq!(shown(&rt, entry::FRAGMENT), (true, true));
+    let landscape = (PHONE.1, PHONE.0);
+    assert!(!rotate_watching(&mut rt, landscape).0, "a number after rotating");
+    testing::count_book(&mut rt);
+    // Both keys counted: each turn from here is a cache hit. Whether the worker's reply is taken
+    // in by the frame that lays the book out again or a later one is the worker's timing (under
+    // load, about 1 turn in 150 misses the moment), so the test turns six times and needs the
+    // moment once.
+    let mut seen = 0;
+    for size in [PHONE, landscape, PHONE, landscape, PHONE, landscape] {
+        let (shown, stale_moment) = rotate_watching(&mut rt, size);
+        assert!(shown, "{size:?}: the cached count's numbers didn't come back");
+        seen += stale_moment as usize;
+    }
+    assert!(
+        seen > 0,
+        "no turn had a cached count over a page from the other size: the test saw nothing"
+    );
 }
 
 /// The debug cross-check covers the ToC (#375, ADR-0008): a count whose page for a ToC entry

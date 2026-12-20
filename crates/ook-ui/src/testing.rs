@@ -335,6 +335,7 @@ pub fn join_dropped_counters(rt: &mut Runtime<State>) -> usize {
 /// Lands `counts` as the open book's count under its latest layout, as a finished count does
 /// (#361): kept, and in debug builds checked against the chapters already laid out. For the debug
 /// cross-check's tests, which feed it a wrong one.
+///
 /// Each ToC entry's page in its chapter is where the chapters held under that layout put it (0
 /// elsewhere): see [`feed_toc_count`] to feed a wrong one.
 pub fn feed_count(rt: &mut Runtime<State>, counts: Vec<u32>) {

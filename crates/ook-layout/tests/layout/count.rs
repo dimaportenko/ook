@@ -106,69 +106,58 @@ fn a_count_stops_between_chapters() {
 
 /// Each ToC entry's page in its chapter, as the counter records it, is where the navigator's jump
 /// to it lands (#374 §1): the shared rule ([`Chapter::target_page`]) on the chapter the worker lays
-/// out (styled once, restyled under the other viewport, then the key). Over the ToC test book (a
+/// out (styled once, restyled under the other viewport, then the key), over the ToC test book (a
 /// fragment a page or more in, a second on the same page, a missing one, a duplicate, a
-/// `linear="no"` document) at a phone's page and a Mac window's, and pg1661 (four fragments inside
-/// one file) at the phone's: a second pg1661 viewport costs ~0.5 s of a loop at its limit, for no
-/// shape the test book lacks. So the number the ToC shows is where a tap lands.
+/// `linear="no"` document) at a phone's page and a Mac window's. So the number the ToC shows is
+/// where a tap lands. Real books are `just corpus`'s (`corpus_count_matches_the_worker`, #376):
+/// pg1661 here cost the loop 0.35 s for no shape the test book lacks.
 #[test]
 fn a_toc_target_s_page_is_where_its_jump_lands() {
     use ook_testkit::toc_book_entry as entry;
-    let [phone, mac] = [
+    let keys = [
         key(390.0, 707.0, Typography::default()),
         key(1280.0, 760.0, Typography::default()),
     ];
-    let other = |key: &LayoutKey| if *key == phone { mac } else { phone };
-    let test_book =
-        StylesheetCache::new(Publication::from_bytes(ook_testkit::toc_book()).expect("the test book opens"));
-    let books = [
-        ("the test book", test_book, vec![phone, mac]),
-        ("pg1661", open("pg1661.epub"), vec![phone]),
-    ];
-    for (name, book, keys) in books {
-        let targets = toc(&book);
-        assert!(!targets.is_empty(), "{name} has a ToC");
-        // The worker's way at each key, from one styling of a chapter: restyled under the other
-        // viewport, then each key in turn, each after the one before (the phone's after the Mac's,
-        // the Mac's after the phone's).
-        let mut worker = engine(&book);
-        let mut chapters: Vec<Option<Vec<Chapter>>> = vec![None; book.spine().len()];
-        for target in &targets {
-            chapters[target.spine_index].get_or_insert_with(|| {
-                let i = target.spine_index;
-                let bytes = book.content_document(i).unwrap_or_default();
-                let document = ContentDocument {
-                    href: &book.spine()[i],
-                    bytes: &bytes,
-                };
-                let mut styled = worker.style_or_failed(document, &book);
-                let first = other(&keys[0]);
-                worker.restyle(&mut styled, &first.typography, first.viewport);
-                (keys.iter())
-                    .map(|key| worker.restyle(&mut styled, &key.typography, key.viewport))
-                    .collect()
-            });
+    let book = StylesheetCache::new(Publication::from_bytes(ook_testkit::toc_book()).expect("the test book opens"));
+    let targets = toc(&book);
+    // The worker's way at each key, from one styling of a chapter: restyled at the Mac's, the
+    // phone's (after the Mac's), then the Mac's again (after the phone's).
+    let mut worker = engine(&book);
+    let mut chapters: Vec<Option<Vec<Chapter>>> = vec![None; book.spine().len()];
+    for target in &targets {
+        chapters[target.spine_index].get_or_insert_with(|| {
+            let i = target.spine_index;
+            let bytes = book.content_document(i).unwrap_or_default();
+            let document = ContentDocument {
+                href: &book.spine()[i],
+                bytes: &bytes,
+            };
+            let mut styled = worker.style_or_failed(document, &book);
+            worker.restyle(&mut styled, &keys[1].typography, keys[1].viewport);
+            (keys.iter())
+                .map(|key| worker.restyle(&mut styled, &key.typography, key.viewport))
+                .collect()
+        });
+    }
+    for (k, key) in keys.iter().enumerate() {
+        let count = count_pages(&mut engine(&book), &book, key, &targets, |_| true).expect("not cancelled");
+        assert_eq!(count.toc.len(), targets.len(), "one page an entry");
+        for (i, target) in targets.iter().enumerate() {
+            let chapter = &chapters[target.spine_index].as_ref().expect("laid out above")[k];
+            assert_eq!(
+                count.toc[i] as usize,
+                chapter.target_page(target.fragment.as_deref()),
+                "at {:?}: entry {i} ({target:?})",
+                key.viewport
+            );
         }
-        for (k, key) in keys.iter().enumerate() {
-            let count = count_pages(&mut engine(&book), &book, key, &targets, |_| true).expect("not cancelled");
-            assert_eq!(count.toc.len(), targets.len(), "{name}: one page an entry");
-            for (i, target) in targets.iter().enumerate() {
-                let chapter = &chapters[target.spine_index].as_ref().expect("laid out above")[k];
-                assert_eq!(
-                    count.toc[i] as usize,
-                    chapter.target_page(target.fragment.as_deref()),
-                    "{name} at {:?}: entry {i} ({target:?})",
-                    key.viewport
-                );
-            }
-            if name == "the test book" && k == 0 {
-                // The book has the shapes the test is for: a fragment a page or more in, a second
-                // on its page, a missing one at the chapter's start, and a duplicate.
-                assert!(count.toc[entry::FRAGMENT] >= 1, "{count:?}");
-                assert_eq!(count.toc[entry::SAME_PAGE], count.toc[entry::FRAGMENT]);
-                assert_eq!(count.toc[entry::MISSING], 0);
-                assert_eq!(count.toc[entry::DUPLICATE], count.toc[entry::SECOND]);
-            }
+        if k == 0 {
+            // The book has the shapes the test is for: a fragment a page or more in, a second on
+            // its page, a missing one at the chapter's start, and a duplicate.
+            assert!(count.toc[entry::FRAGMENT] >= 1, "{count:?}");
+            assert_eq!(count.toc[entry::SAME_PAGE], count.toc[entry::FRAGMENT]);
+            assert_eq!(count.toc[entry::MISSING], 0);
+            assert_eq!(count.toc[entry::DUPLICATE], count.toc[entry::SECOND]);
         }
     }
 }

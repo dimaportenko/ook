@@ -35,13 +35,24 @@ impl BookPage {
 /// number, `sum(pages[..spine]) + in_chapter[i] + 1`. Derived each time, never stored (ADR-0003,
 /// ADR-0008). `None` for an entry the counts don't hold (a page past its chapter, a spine item
 /// past them, an entry with no page): a number that might be wrong is never shown.
+///
+/// One pass over `pages` for the pages before each spine item, so a long ToC (2,014 entries in the
+/// corpus) costs no more than its length.
 pub fn toc_pages(pages: &[u32], entries: &[TocEntry], in_chapter: &[u32]) -> Vec<Option<usize>> {
+    let before: Vec<usize> = (pages.iter())
+        .scan(0, |sum, &p| {
+            let at = *sum;
+            *sum += p as usize;
+            Some(at)
+        })
+        .collect();
     entries
         .iter()
         .enumerate()
         .map(|(i, entry)| {
             let page = *in_chapter.get(i)? as usize;
-            BookPage::of(pages, entry.target.spine_index, page).map(|b| b.number)
+            let spine = entry.target.spine_index;
+            (page < *pages.get(spine)? as usize).then(|| before[spine] + page + 1)
         })
         .collect()
 }
