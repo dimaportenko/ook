@@ -1351,7 +1351,7 @@ fn escape_after_a_still_press_from_the_keys_cancels_then_hides() {
 }
 
 /// Escape hides the scrubber and focuses the folio, ringed as the keys that brought it there had
-/// it. Escape with it shown by a click only hides it.
+/// it. Escape with it shown by a click only hides it, and Space then turns.
 #[test]
 fn escape_hides_and_focuses_the_folio() {
     let mut rt = counted(CHAPTER_1);
@@ -1362,10 +1362,16 @@ fn escape_hides_and_focuses_the_folio() {
     let shot = capture(&mut rt, "book");
     assert_ring(&rt, &shot, 2.0, "folio", Side::Left, "after Escape");
 
+    // Opened by a click, Escape only hides it: the focus stays where it was (nowhere), so Space
+    // then turns the page rather than pressing the folio again.
+    let mut rt = counted(CHAPTER_1);
     show(&mut rt);
     key(&mut rt, Key::Escape);
-    assert!(!shown(&rt));
-    assert_ne!(focused(&rt), Some("scrubber-slider"));
+    assert!(!shown(&rt), "hidden");
+    assert_eq!(focused(&rt), None, "no focus handed to the folio");
+    key(&mut rt, Key::Text(" ".into()));
+    assert!(!shown(&rt), "Space didn't press the folio");
+    assert_eq!(here(&rt), spot(CHAPTER_1, 1), "Space turned");
 }
 
 /// Space with nothing focused still turns the page and hides a shown scrubber; with the slider
