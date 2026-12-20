@@ -904,6 +904,11 @@ impl Book {
         self.counted.as_ref().map(|(_, counts)| counts.pages.as_slice())
     }
 
+    /// Whether the ToC shows its numbers: [`Book::toc_pages`] is `Some`, without working them out.
+    pub(crate) fn toc_numbers_shown(&self) -> bool {
+        self.page_counts_on_screen().is_some()
+    }
+
     /// Each ToC entry's book-wide page (#375, `ook_core::toc_pages`), behind the folio's gate
     /// ([`Book::page_counts_on_screen`], #374 §3): `None` until the book is counted under the
     /// layout the page on screen is laid out under, so a number from another size or setting is

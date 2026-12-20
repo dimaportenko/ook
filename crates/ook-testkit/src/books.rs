@@ -70,7 +70,7 @@ fn document(title: &str, body: &str) -> String {
 /// Entry indices are in [`toc_book_entry`]. An EPUB 2 with an NCX, stored uncompressed.
 pub fn toc_book() -> &'static [u8] {
     static BOOK: OnceLock<Vec<u8>> = OnceLock::new();
-    BOOK.get_or_init(|| build_toc_book(false))
+    BOOK.get_or_init(|| build_toc_book(Shape::Plain))
 }
 
 /// [`toc_book`] with a fifth content document, spine 4, `broken.xhtml`, that isn't a document at
@@ -79,10 +79,33 @@ pub fn toc_book() -> &'static [u8] {
 /// failed chapter's entries (#376); entries 8 and 9.
 pub fn toc_book_with_a_broken_chapter() -> &'static [u8] {
     static BOOK: OnceLock<Vec<u8>> = OnceLock::new();
-    BOOK.get_or_init(|| build_toc_book(true))
+    BOOK.get_or_init(|| build_toc_book(Shape::Broken))
 }
 
-fn build_toc_book(broken: bool) -> Vec<u8> {
+/// [`toc_book`] with [`TOC_BOOK_DEEP`] entries nested under [`toc_book_entry::LONG_TITLE`] (#377):
+/// one a level, down to the fifth level (depth 4, the ToC's indent cap), the last with the long
+/// title again. Their indices follow [`toc_book_entry::LONG_TITLE`].
+pub fn toc_book_deep() -> &'static [u8] {
+    static BOOK: OnceLock<Vec<u8>> = OnceLock::new();
+    BOOK.get_or_init(|| build_toc_book(Shape::Deep))
+}
+
+/// How many entries [`toc_book_deep`] nests under [`toc_book_entry::LONG_TITLE`].
+pub const TOC_BOOK_DEEP: usize = 4;
+
+/// Which of the ToC test books to build.
+#[derive(Clone, Copy, PartialEq)]
+enum Shape {
+    /// [`toc_book`].
+    Plain,
+    /// [`toc_book_deep`].
+    Deep,
+    /// [`toc_book_with_a_broken_chapter`].
+    Broken,
+}
+
+fn build_toc_book(shape: Shape) -> Vec<u8> {
+    let broken = shape == Shape::Broken;
     let long: String = (0..LONG_PARAS)
         .map(|i| format!(r#"<p id="{}">{}</p>"#, para_id(i), prose(i)))
         .collect();
@@ -105,15 +128,30 @@ fn build_toc_book(broken: bool) -> Vec<u8> {
         entries.push(("Broken", "broken.xhtml".to_owned()));
         entries.push(("Broken, somewhere", "broken.xhtml#somewhere".to_owned()));
     }
+    let point = |i: usize, label: &str, src: &str, inside: &str| {
+        format!(
+            r#"<navPoint id="n{i}" playOrder="{}"><navLabel><text>{label}</text></navLabel><content src="{src}"/>{inside}</navPoint>"#,
+            i + 1
+        )
+    };
+    // The long title's descendants, innermost first: the deepest has the long title again.
+    let tail = toc_book_entry::LONG_TITLE;
+    let nested = if shape == Shape::Deep {
+        (1..=TOC_BOOK_DEEP).rev().fold(String::new(), |inside, level| {
+            let label = if level == TOC_BOOK_DEEP {
+                TOC_BOOK_LONG_TITLE.to_owned()
+            } else {
+                format!("Level {level}")
+            };
+            point(tail + level, &label, "last.xhtml", &inside)
+        })
+    } else {
+        String::new()
+    };
     let points: String = entries
         .iter()
         .enumerate()
-        .map(|(i, (label, src))| {
-            format!(
-                r#"<navPoint id="n{i}" playOrder="{}"><navLabel><text>{label}</text></navLabel><content src="{src}"/></navPoint>"#,
-                i + 1
-            )
-        })
+        .map(|(i, (label, src))| point(i, label, src, if i == tail { &nested } else { "" }))
         .collect();
     let ncx = format!(
         r#"<?xml version="1.0" encoding="utf-8"?><ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1"><head><meta name="dtb:uid" content="toc-book"/></head><docTitle><text>ToC book</text></docTitle><navMap>{points}</navMap></ncx>"#

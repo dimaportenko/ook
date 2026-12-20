@@ -301,6 +301,9 @@ pub struct State {
     wake: Option<Waker>,
     /// Whether the ToC popover is open (below the chrome).
     toc_open: bool,
+    /// Whether the ToC's numbers were showing as of the last poll (#377): their appearing with the
+    /// ToC open fades them in, and their going is at once.
+    toc_numbers: bool,
     /// Whether the reading settings panel is open (below the chrome, #203). Never with the ToC.
     panel_open: bool,
     /// The chat panel and its chat (#266): open over the book, never with the ToC or the panel.
@@ -394,6 +397,7 @@ impl State {
             reading: None,
             wake: None,
             toc_open: false,
+            toc_numbers: false,
             panel_open: false,
             chat: chat::Chat::default(),
             settings_screen: None,
@@ -768,6 +772,24 @@ const OPENING_SLOW: WakeKey = WakeKey::new(3);
 /// under a new layout key.
 const COUNT_DUE: WakeKey = WakeKey::new(5);
 
+/// How the ToC's numbers arrive (#374 §3, #377): when they appear with the ToC open (the count
+/// landed, or a cached one came back with the chapter on screen) every cell fades in together, in
+/// the one transaction of this frame's commit, at once under Reduce Motion; when they go (a new
+/// layout key) it's at once, never a fade out. With the ToC closed nothing is drawn for them, and
+/// the ToC's own opening (`instant`) shows them in its first frame. After the book's poll.
+fn follow_toc_numbers(s: &mut State, tx: &mut rune::Tx) -> bool {
+    let shown = s.book.as_ref().is_some_and(Book::toc_numbers_shown);
+    if shown == std::mem::replace(&mut s.toc_numbers, shown) || !s.toc_open {
+        return false;
+    }
+    if shown {
+        scrubber::fade(s, tx);
+    } else {
+        tx.instant();
+    }
+    true
+}
+
 fn poll(s: &mut State, clock: f64, tx: &mut rune::Tx) -> bool {
     // Once, in the first frame, before its layout: the library's heading is in Literata from its
     // first draw (`cold_launch_draws_the_heading_in_literata_from_frame_zero`).
@@ -811,6 +833,7 @@ fn poll(s: &mut State, clock: f64, tx: &mut rune::Tx) -> bool {
             CountWatch::Cancel => tx.cancel_wake(COUNT_DUE),
         }
     }
+    let changed = follow_toc_numbers(s, tx) || changed;
     // Surfaces are exclusive (#318 §7): the ToC, Aa or Ask AI opening hides the scrubber (#362).
     // Before the held turn's tick, which a surface open drops either way.
     let changed = (surface_open(s) && scrubber::hide(s)) || changed;
@@ -2021,7 +2044,9 @@ fn toc_list(
                                     .key(format!("toc-{i}-page"))
                                     .font(TextStyle::new(TOC_NUMBER_SIZE, 400.0))
                                     .font_features([(*b"tnum", 1)])
-                                    .color(theme::quiet(theme)),
+                                    .color(theme::roles(theme).quiet_on_toc)
+                                    // Fading in together when the count lands (`follow_toc_numbers`).
+                                    .opacity(if number.is_some() { 1.0 } else { 0.0 }),
                             ),
                     ),
             );
