@@ -126,17 +126,19 @@ fn key(rt: &mut Rt, key: Key) {
     settle(rt);
 }
 
-/// Shift+Tab: from nothing focused, it reaches the page on screen first, the last Tab stop after
-/// the chrome's buttons (#198).
+/// Shift+Tab twice: from nothing focused, it reaches the folio first, the last Tab stop (#363),
+/// and then the page on screen, the last one before it, after the chrome's buttons (#198).
 fn back_tab(rt: &mut Rt) {
-    rt.key(KeyEvent {
-        key: Key::Tab,
-        mods: Mods {
-            shift: true,
-            ..Mods::default()
-        },
-    });
-    settle(rt);
+    for _ in 0..2 {
+        rt.key(KeyEvent {
+            key: Key::Tab,
+            mods: Mods {
+                shift: true,
+                ..Mods::default()
+            },
+        });
+        settle(rt);
+    }
 }
 
 /// Whether the chrome is shown: it's always, and nothing on the page hides it (#198).
