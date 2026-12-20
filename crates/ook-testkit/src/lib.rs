@@ -16,7 +16,7 @@
 mod books;
 mod golden;
 
-pub use books::{TOC_BOOK_FRAGMENTS, TOC_BOOK_LONG_TITLE, toc_book, toc_book_entry};
+pub use books::{TOC_BOOK_FRAGMENTS, TOC_BOOK_LONG_TITLE, toc_book, toc_book_entry, toc_book_with_a_broken_chapter};
 
 pub use golden::{GoldenError, Goldens, Image, Mode, Tolerance, assert_json_golden, assert_png_golden};
 

@@ -161,3 +161,25 @@ fn a_toc_target_s_page_is_where_its_jump_lands() {
         }
     }
 }
+
+/// A chapter that fails to parse is the one "couldn't be shown" page in the count (#374 §2), and
+/// its entries, with a fragment or without, show that page: the count records 0 for each, which is
+/// where a tap lands on it (the page saying so), and the chapter's neighbours count as before.
+#[test]
+fn a_failed_chapter_s_entries_show_its_one_page() {
+    let book = StylesheetCache::new(
+        Publication::from_bytes(ook_testkit::toc_book_with_a_broken_chapter()).expect("the test book opens"),
+    );
+    let targets = toc(&book);
+    assert_eq!(targets.len(), 10);
+    let key = key(390.0, 707.0, Typography::default());
+    let count = count_pages(&mut engine(&book), &book, &key, &targets, |_| true).expect("not cancelled");
+    assert_eq!(count.pages.len(), 5);
+    assert_eq!(count.pages[4], 1, "the failed chapter is one page: {count:?}");
+    assert_eq!(&count.toc[8..], [0, 0], "its entries land on that page");
+    // The jump lands where the count says, on the chapter the worker lays out.
+    let chapter = worker_chapter(&mut engine(&book), &book, 4, &key, &key);
+    assert_eq!(chapter.pages().len(), 1);
+    assert_eq!(chapter.target_page(Some("somewhere")), 0);
+    assert_eq!(chapter.target_page(None), 0);
+}
