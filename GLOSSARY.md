@@ -31,7 +31,7 @@ A **page** in the **page strip**: a spine item and the page's index in that **co
 _Avoid_: Page number, location
 
 **Page count**:
-How many **pages** the whole **publication** has: real screens, every spine item laid out at the window's page under the **reading settings** (its layout key), counted in the background by a second engine (ADR-0008). Kept in memory only, per layout key, and counted again each time the book opens; a change of size or typography drops it until it's counted again, a theme change keeps it. A page's book-wide number is derived from it and the **spot**, never stored.
+How many **pages** the whole **publication** has: real screens, every spine item laid out at the window's page under the **reading settings** (its layout key), counted in the background by a second engine (ADR-0008), and the page in its chapter each ToC entry lands on, from which each entry's book-wide page is derived for the ToC (slice 15). Kept in memory only, per layout key, and counted again each time the book opens; a change of size or typography drops it until it's counted again, a theme change keeps it. A page's book-wide number is derived from it and the **spot**, never stored.
 _Avoid_: Page total, book length, pagination
 
 **Folio**:
