@@ -233,7 +233,8 @@ fn rotate_watching(rt: &mut Rt, size: (f32, f32), cached: bool) -> bool {
         for frame in 0.. {
             rt.frame(1.0 / 60.0);
             assert_gated(rt, &format!("{size:?}, frame {frame} of the pause"));
-            if rt.wake_deadline().is_some() {
+            // The resize's pause (150 ms), not another wake, such as a count's restart (1 s).
+            if rt.wake_deadline().is_some_and(|due| due - rt.clock() < 0.5) {
                 break;
             }
             assert!(frame < 10, "{size:?}: the resize armed no wake");
@@ -276,14 +277,23 @@ fn rotate_watching(rt: &mut Rt, size: (f32, f32), cached: bool) -> bool {
 /// (`a_resize_blanks_the_toc_numbers_until_recounted`: never a stale number, in any frame), and
 /// rotating back brings them back from the cache (`rotating_back_shows_the_toc_numbers_from_the_
 /// cache`) only once the page on screen is laid out under that key again, never a number from the
-/// other size before, and with no counter run. Then a theme change and a memory warning keep them
-/// (`a_theme_change_keeps_the_toc_numbers`). (Headless, no view runs between the relayout and the
+/// other size before, and with no counter run. Then a theme change keeps them
+/// (`a_theme_change_keeps_the_toc_numbers`), and a memory warning that cancels a count in flight
+/// leaves the cached ones. (Headless, no view runs between the relayout and the
 /// chapter's landing, so that moment is read from `Book::toc_pages` itself: in the apps any view
 /// run there, a scroll of the ToC, would draw it.)
 #[test]
 fn the_toc_numbers_show_only_with_the_folio_s_total() {
-    let mut rt = open();
-    testing::count_book(&mut rt);
+    // The counter is held between its chapters, so a count can be in flight when a test says.
+    let services = testing::hold_count_between_chapters(Services::compiled_in(ook_testkit::toc_book()));
+    let mut rt = testing::headless(testing::counting(services), PHONE, 2.0);
+    settle(&mut rt);
+    let count = |rt: &mut Rt| {
+        testing::start_count(rt);
+        testing::release_count_between_chapters(rt);
+        testing::land_count(rt);
+    };
+    count(&mut rt);
     open_toc(&mut rt);
     assert_eq!(shown(&rt, entry::FRAGMENT), (true, true));
     let numbers = |rt: &Rt| -> Vec<String> { (0..entries(rt)).map(|i| drawn(rt, &format!("toc-{i}-page"))).collect() };
@@ -294,7 +304,7 @@ fn the_toc_numbers_show_only_with_the_folio_s_total() {
         numbers(&rt).iter().all(String::is_empty),
         "a number drawn after rotating"
     );
-    testing::count_book(&mut rt);
+    count(&mut rt);
     let sideways = numbers(&rt);
     assert_ne!(sideways, portrait, "the landscape page has other numbers");
     // Both keys counted: rotating back is a cache hit, with no counter run.
@@ -306,15 +316,33 @@ fn the_toc_numbers_show_only_with_the_folio_s_total() {
     assert_eq!(numbers(&rt), portrait, "the cached numbers are the ones from before");
     assert_eq!(testing::count_wakes(&rt), wakes, "a count ran");
     assert!(!testing::counting_now(&rt), "a count is under way");
-    // A theme change keeps them (the theme isn't in the key), and a memory warning, which cancels
-    // a count in flight, keeps the counted ones.
+    // A theme change keeps them (the theme isn't in the key).
     testing::choose_theme(&mut rt, ook_core::Theme::Night);
     assert_eq!(numbers(&rt), portrait, "the theme change took the numbers");
     assert_gated(&rt, "after the theme change");
-    rt.update_if(ook_ui::on_memory_warning);
-    rt.frame(0.0);
-    assert_eq!(numbers(&rt), portrait, "the memory warning took the numbers");
-    assert!(!testing::counting_now(&rt), "a count started");
+    // A memory warning cancels a count in flight and keeps the cached results (#361): a third,
+    // uncounted size starts a count, held before its second chapter; the warning stops it; and
+    // rotating back to the counted size brings its numbers back with no recount.
+    assert!(
+        !rotate_watching(&mut rt, (360.0, 780.0), false),
+        "a number at a third size"
+    );
+    testing::close_count_between_chapters(&mut rt);
+    testing::start_count(&mut rt);
+    assert!(testing::counting_now(&rt), "no count in flight");
+    let wakes = testing::count_wakes(&rt);
+    assert!(rt.update_if(ook_ui::on_memory_warning), "no frame asked for");
+    assert!(!testing::counting_now(&rt), "the count outlived the warning");
+    testing::release_count_between_chapters(&mut rt);
+    assert_eq!(testing::join_dropped_counters(&mut rt), 1);
+    assert_eq!(testing::count_wakes(&rt), wakes, "the cancelled count woke the app");
+    assert!(
+        rotate_watching(&mut rt, PHONE, true),
+        "the cached numbers didn't come back after the warning"
+    );
+    assert_eq!(numbers(&rt), portrait, "the memory warning took the cached numbers");
+    assert!(!testing::counting_now(&rt), "a recount started");
+    assert_eq!(testing::count_wakes(&rt), wakes, "a count ran");
 }
 
 /// The counted book's ToC numbers, from the book itself, by entry.

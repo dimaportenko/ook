@@ -172,14 +172,25 @@ fn a_failed_chapter_s_entries_show_its_one_page() {
     );
     let targets = toc(&book);
     assert_eq!(targets.len(), 10);
+    let other = key(1280.0, 760.0, Typography::default());
     let key = key(390.0, 707.0, Typography::default());
     let count = count_pages(&mut engine(&book), &book, &key, &targets, |_| true).expect("not cancelled");
     assert_eq!(count.pages.len(), 5);
     assert_eq!(count.pages[4], 1, "the failed chapter is one page: {count:?}");
     assert_eq!(&count.toc[8..], [0, 0], "its entries land on that page");
-    // The jump lands where the count says, on the chapter the worker lays out.
-    let chapter = worker_chapter(&mut engine(&book), &book, 4, &key, &key);
+    // The jump lands where the count says, on the chapter the worker lays out: styled, restyled
+    // under the other viewport first, then the key. And it really is the failure page.
+    let chapter = worker_chapter(&mut engine(&book), &book, 4, &other, &key);
     assert_eq!(chapter.pages().len(), 1);
+    let bytes = book.content_document(4).unwrap_or_default();
+    let document = ContentDocument {
+        href: &book.spine()[4],
+        bytes: &bytes,
+    };
+    assert!(
+        engine(&book).style(document, &book).is_err(),
+        "broken.xhtml parses: this isn't a failed chapter"
+    );
     assert_eq!(chapter.target_page(Some("somewhere")), 0);
     assert_eq!(chapter.target_page(None), 0);
 }
