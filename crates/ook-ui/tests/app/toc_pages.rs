@@ -213,41 +213,62 @@ fn shown(rt: &Rt, i: usize) -> (bool, bool) {
     )
 }
 
+/// Asserts the ToC shows a number exactly when the folio has the book's total, as drawn.
+fn assert_gated(rt: &Rt, when: &str) {
+    let (number, total) = shown(rt, entry::FRAGMENT);
+    assert_eq!(number, total, "{when}: a number with the folio's total {total}");
+}
+
 /// Turns the phone to `size` and runs every frame to rest, asserting in each that the ToC shows
-/// its numbers exactly when the folio has its total (#374 §3, the folio's gate). Between frames,
-/// before the worker's reply is taken in, the book itself is asked too: `Book::toc_pages` is
-/// `None` whenever `Book::book_page` is. Returns whether the numbers are shown at the end, and
-/// whether the book was ever counted under the new key while the page on screen was still laid
-/// out under the old one (the moment a number could go stale).
-fn rotate_watching(rt: &mut Rt, size: (f32, f32)) -> (bool, bool) {
+/// its numbers exactly when the folio has its total (#374 §3, the folio's gate). With `cached`
+/// (the new key's count is kept), the relayout is made at once, when the resize registers, and
+/// before the worker's reply can be taken in the book is asked: counted under the new key, the
+/// page on screen still under the old one, so neither the folio's total nor the ToC's numbers.
+/// Returns whether the numbers are shown at the end.
+fn rotate_watching(rt: &mut Rt, size: (f32, f32), cached: bool) -> bool {
     rt.set_viewport(size, 2.0);
     let generation = rt.state.book().unwrap().layouts().1;
-    let mut stale_moment = false;
-    for frame in 0..240 {
+    if cached {
+        // `frame(0.0)` doesn't register the resize: its first frame arms the pause's wake.
+        for frame in 0.. {
+            rt.frame(1.0 / 60.0);
+            assert_gated(rt, &format!("{size:?}, frame {frame} of the pause"));
+            if rt.wake_deadline().is_some() {
+                break;
+            }
+            assert!(frame < 10, "{size:?}: the resize armed no wake");
+        }
+        testing::settle_resize_now(rt);
         let book = rt.state.book().unwrap();
-        assert_eq!(
-            book.toc_pages().is_some(),
-            book.book_page().is_some(),
-            "{size:?}, before frame {frame}: the ToC's numbers without the folio's gate"
+        assert_ne!(book.layouts().1, generation, "{size:?}: not laid out again");
+        assert!(
+            testing::page_counts(rt).is_some(),
+            "{size:?}: the new key's count isn't recalled"
         );
-        stale_moment |= testing::page_counts(rt).is_some() && book.book_page().is_none();
+        assert_eq!(
+            book.book_page(),
+            None,
+            "{size:?}: a total over a page from the other size"
+        );
+        assert_eq!(
+            book.toc_pages(),
+            None,
+            "{size:?}: ToC numbers over a page from the other size"
+        );
+    }
+    for frame in 0..240 {
         if testing::owed(rt) {
             testing::await_update(rt);
         }
         rt.frame(1.0 / 60.0);
-        let (number, total) = shown(rt, entry::FRAGMENT);
-        assert_eq!(
-            number, total,
-            "{size:?}, frame {frame}: a number with the folio's total {total}"
-        );
+        assert_gated(rt, &format!("{size:?}, frame {frame}"));
         if rt.state.book().unwrap().layouts().1 != generation && !testing::owed(rt) && !rt.animating {
             break;
         }
     }
     settle(rt);
-    let (number, total) = shown(rt, entry::FRAGMENT);
-    assert_eq!(number, total, "{size:?} at rest");
-    (number, stale_moment)
+    assert_gated(rt, &format!("{size:?} at rest"));
+    shown(rt, entry::FRAGMENT).0
 }
 
 /// The numbers follow the folio's gate (#374 §3), in every frame: a rotation drops them with the
@@ -262,21 +283,12 @@ fn the_toc_numbers_show_only_with_the_folio_s_total() {
     open_toc(&mut rt);
     assert_eq!(shown(&rt, entry::FRAGMENT), (true, true));
     let landscape = (PHONE.1, PHONE.0);
-    assert!(!rotate_watching(&mut rt, landscape).0, "a number after rotating");
+    assert!(!rotate_watching(&mut rt, landscape, false), "a number after rotating");
     testing::count_book(&mut rt);
-    // Both keys counted: each turn from here is a cache hit. Whether the worker's reply is taken
-    // in by the frame that lays the book out again or a later one is the worker's timing (under
-    // load, about 1 turn in 150 misses the moment), so the test turns six times and needs the
-    // moment once.
-    let mut seen = 0;
-    for size in [PHONE, landscape, PHONE, landscape, PHONE, landscape] {
-        let (shown, stale_moment) = rotate_watching(&mut rt, size);
-        assert!(shown, "{size:?}: the cached count's numbers didn't come back");
-        seen += stale_moment as usize;
-    }
+    // Both keys counted: rotating back is a cache hit.
     assert!(
-        seen > 0,
-        "no turn had a cached count over a page from the other size: the test saw nothing"
+        rotate_watching(&mut rt, PHONE, true),
+        "the cached count's numbers didn't come back"
     );
 }
 

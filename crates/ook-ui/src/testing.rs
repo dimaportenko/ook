@@ -332,6 +332,14 @@ pub fn join_dropped_counters(rt: &mut Runtime<State>) -> usize {
     rt.state.book.as_mut().map_or(0, Book::join_dropped_counters)
 }
 
+/// Lays the open book out at the size a resize is pausing at, now, past its deadline, as the
+/// poll at the deadline would: the relayout's jobs go to the worker, and nothing is taken in yet.
+/// For "the book is laid out under a new key, the page on screen still under the old one",
+/// without racing the worker.
+pub fn settle_resize_now(rt: &mut Runtime<State>) {
+    rt.state.book.as_mut().expect("a book").settle_resize(f64::INFINITY);
+}
+
 /// Lands `counts` as the open book's count under its latest layout, as a finished count does
 /// (#361): kept, and in debug builds checked against the chapters already laid out. For the debug
 /// cross-check's tests, which feed it a wrong one.
