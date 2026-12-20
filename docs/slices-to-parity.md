@@ -660,14 +660,14 @@ Parity is reached when the sign-off passes.
 
 **Platforms:** macOS, iOS. **Depends on:** 14 (its page count, cache and folio gate). Post-parity.
 
-**Scope.** Spec: [#374](https://github.com/dimaportenko/ook/issues/374), with the user's four decisions of 2026-12-20.
+**Scope.** Spec: [#374](https://github.com/dimaportenko/ook/issues/374), with the user's decisions and answers of 2026-12-20 (no question open).
 - **Exact pages:** each ToC entry shows the book-wide page a tap on it lands on, fragments included. The counter records each ToC target's page in its chapter as it counts, by the navigator's own rule, so the number and the landing agree. In memory only, per layout key (ADR-0008's addendum).
-- **Blank until counted:** the numbers' column is reserved, so rows don't move, and the numbers fade in together when the count lands (at once under Reduce Motion). They follow the folio: a resize, a rotation or an Aa step blanks them until the new key is counted or recalled; a theme change keeps them.
+- **Blank until counted:** the numbers' column is reserved (four digits wide; a book over 9,999 pages widens it once when the count lands), so rows don't move, and the numbers fade in together in about 0.2 s when the count lands (at once under Reduce Motion). They follow the folio: a resize, a rotation or an Aa step blanks them until the new key is counted or recalled; a theme change keeps them.
 - **The look:** right-aligned, the quiet text role, tabular figures; the current entry keeps its highlight; titles wrap and numbers never do.
 - **VoiceOver reads the titles only:** the numbers are hidden from accessibility. VoiceOver by ear stays paused.
 - **Rune stays at `47afa67`.**
 
-**Tickets, in order:** #375 (the tracer: the shared resolution, the counter's ToC pages, the reserved column, the numbers in one frame), then #376 (edge cases and lifecycle) and #377 (the fade, contrast and long titles) in parallel, then #378 (measurements without the phone). **Waiting for the user:** #379 (the walk).
+**Tickets, in order:** #375 (the tracer: the shared resolution, the counter's ToC pages, the reserved column, the numbers in one frame), then #376 (edge cases and lifecycle) and #377 (the fade, contrast and long titles) in parallel, then #378 (measurements without the phone). **Waiting for the user:** #379 (the walk). The two ToC device readings (the open, numbered ToC at rest; frames stopping after the fade) join the phone round #366 if slice 15 has merged by then, otherwise #379's iPhone half takes them.
 
 **Tests.** As slice 14's: the counter gated, counting tests on one small book built in the test; pixel assertions on regions; the a11y goldens unchanged; no screen-sized PNG goldens. The loop is at its limit (#365), so every PR reports the `app` binary's time with its `deps` counts.
 
