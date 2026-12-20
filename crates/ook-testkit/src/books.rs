@@ -70,10 +70,19 @@ fn document(title: &str, body: &str) -> String {
 /// Entry indices are in [`toc_book_entry`]. An EPUB 2 with an NCX, stored uncompressed.
 pub fn toc_book() -> &'static [u8] {
     static BOOK: OnceLock<Vec<u8>> = OnceLock::new();
-    BOOK.get_or_init(build_toc_book)
+    BOOK.get_or_init(|| build_toc_book(false))
 }
 
-fn build_toc_book() -> Vec<u8> {
+/// [`toc_book`] with a fifth content document, spine 4, `broken.xhtml`, that isn't a document at
+/// all (it fails to parse, so the book shows its one "couldn't be shown" page), and two more
+/// entries naming it: one with no fragment and one at `#somewhere`. For the layout tests of a
+/// failed chapter's entries (#376); entries 8 and 9.
+pub fn toc_book_with_a_broken_chapter() -> &'static [u8] {
+    static BOOK: OnceLock<Vec<u8>> = OnceLock::new();
+    BOOK.get_or_init(|| build_toc_book(true))
+}
+
+fn build_toc_book(broken: bool) -> Vec<u8> {
     let long: String = (0..LONG_PARAS)
         .map(|i| format!(r#"<p id="{}">{}</p>"#, para_id(i), prose(i)))
         .collect();
@@ -82,7 +91,7 @@ fn build_toc_book() -> Vec<u8> {
     let notes = document("Notes", "<h1>Notes</h1><p>Notes outside the reading order.</p>");
     let last = document("Last", "<h1>Last</h1><p>The last chapter, with a long title.</p>");
     let [a, b] = TOC_BOOK_FRAGMENTS;
-    let entries = [
+    let mut entries = vec![
         ("Opening", "long.xhtml".to_owned()),
         ("The middle", format!("long.xhtml#{a}")),
         ("Still the middle", format!("long.xhtml#{b}")),
@@ -92,6 +101,10 @@ fn build_toc_book() -> Vec<u8> {
         ("Notes", "notes.xhtml".to_owned()),
         (TOC_BOOK_LONG_TITLE, "last.xhtml".to_owned()),
     ];
+    if broken {
+        entries.push(("Broken", "broken.xhtml".to_owned()));
+        entries.push(("Broken, somewhere", "broken.xhtml#somewhere".to_owned()));
+    }
     let points: String = entries
         .iter()
         .enumerate()
@@ -105,19 +118,34 @@ fn build_toc_book() -> Vec<u8> {
     let ncx = format!(
         r#"<?xml version="1.0" encoding="utf-8"?><ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1"><head><meta name="dtb:uid" content="toc-book"/></head><docTitle><text>ToC book</text></docTitle><navMap>{points}</navMap></ncx>"#
     );
-    let opf = r#"<?xml version="1.0" encoding="utf-8"?><package xmlns="http://www.idpf.org/2007/opf" version="2.0" unique-identifier="id"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">toc-book</dc:identifier><dc:title>ToC book</dc:title><dc:language>en</dc:language></metadata><manifest><item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/><item id="long" href="long.xhtml" media-type="application/xhtml+xml"/><item id="second" href="second.xhtml" media-type="application/xhtml+xml"/><item id="notes" href="notes.xhtml" media-type="application/xhtml+xml"/><item id="last" href="last.xhtml" media-type="application/xhtml+xml"/></manifest><spine toc="ncx"><itemref idref="long"/><itemref idref="second"/><itemref idref="notes" linear="no"/><itemref idref="last"/></spine></package>"#;
-    let files = [
+    let opf = r#"<?xml version="1.0" encoding="utf-8"?><package xmlns="http://www.idpf.org/2007/opf" version="2.0" unique-identifier="id"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">toc-book</dc:identifier><dc:title>ToC book</dc:title><dc:language>en</dc:language></metadata><manifest><item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/><item id="long" href="long.xhtml" media-type="application/xhtml+xml"/><item id="second" href="second.xhtml" media-type="application/xhtml+xml"/><item id="notes" href="notes.xhtml" media-type="application/xhtml+xml"/><item id="last" href="last.xhtml" media-type="application/xhtml+xml"/></manifest><spine toc="ncx"><itemref idref="long"/><itemref idref="second"/><itemref idref="notes" linear="no"/><itemref idref="last"/>BROKEN_ITEMREF</spine></package>"#
+        .replace(
+            "BROKEN_ITEMREF",
+            if broken { r#"<itemref idref="broken"/>"# } else { "" },
+        )
+        .replace(
+            "</manifest>",
+            if broken {
+                r#"<item id="broken" href="broken.xhtml" media-type="application/xhtml+xml"/></manifest>"#
+            } else {
+                "</manifest>"
+            },
+        );
+    let mut files = vec![
         (
             "META-INF/container.xml",
             r#"<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"#.to_owned(),
         ),
-        ("content.opf", opf.to_owned()),
+        ("content.opf", opf),
         ("toc.ncx", ncx),
         ("long.xhtml", long),
         ("second.xhtml", second),
         ("notes.xhtml", notes),
         ("last.xhtml", last),
     ];
+    if broken {
+        files.push(("broken.xhtml", "this is not a document <<<".to_owned()));
+    }
     let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
     let stored = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
     zip.start_file("mimetype", stored).expect("a zip entry");

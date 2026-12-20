@@ -828,11 +828,11 @@ fn corpus_count_every_book() {
             let mut chapter_times: Vec<Duration> = Vec::new();
             let mut last = Instant::now();
             let start = last;
+            let toc = toc_targets(&publication);
             let counted = catch(|| {
                 let mut engine = ReaderEngine::new();
                 engine.register_book_fonts(&BookFonts::of(&publication), &publication);
                 last = Instant::now();
-                let toc = toc_targets(&publication);
                 let counts = count_pages(&mut engine, &publication, &key, &toc, |_| {
                     chapter_times.push(last.elapsed());
                     last = Instant::now();
@@ -849,9 +849,10 @@ fn corpus_count_every_book() {
                     total += took;
                     pages_total += u64::from(pages);
                     eprintln!(
-                        "{name:<62} {}×{}: {pages:>5} pages in {:>7.1} ms",
+                        "{name:<62} {}×{}: {pages:>5} pages, {:>4} ToC entries, in {:>7.1} ms",
                         viewport.width,
                         viewport.height,
+                        toc.len(),
                         took.as_secs_f64() * 1e3
                     );
                     if took > slowest_book.0 {
@@ -891,6 +892,10 @@ fn corpus_count_every_book() {
 /// worker's way is each chapter styled once, restyled under the other viewport first (a resize)
 /// and then under the key, in an engine of its own with the book's fonts. Prints each book that
 /// disagrees, chapter by chapter, and fails on any.
+///
+/// Every ToC entry's counted page (`Count::toc`) is checked against where its jump lands too
+/// (#376): `Chapter::target_page` on the worker's chapter, the same chapter the page counts come
+/// from.
 #[test]
 #[ignore = "corpus sweep: run with `just corpus`"]
 fn corpus_count_matches_the_worker() {
@@ -902,7 +907,7 @@ fn corpus_count_matches_the_worker() {
         scale: 2.0,
         font_set: 0,
     };
-    let mut disagreements = 0;
+    let (mut disagreements, mut entries) = (0, 0);
     for book in &books {
         let name = book.file_stem().unwrap().to_string_lossy().into_owned();
         if Publication::open(book).is_err() {
@@ -915,11 +920,13 @@ fn corpus_count_matches_the_worker() {
                 let mut engine = ReaderEngine::new();
                 engine.register_book_fonts(&BookFonts::of(&publication), &publication);
                 let toc = toc_targets(&publication);
-                let counts = count_pages(&mut engine, &publication, &key, &toc, |_| true)
-                    .expect("not cancelled")
-                    .pages;
+                let counted = count_pages(&mut engine, &publication, &key, &toc, |_| true).expect("not cancelled");
+                let (counts, toc_counts) = (counted.pages, counted.toc);
                 let mut worker = ReaderEngine::new();
                 worker.register_book_fonts(&BookFonts::of(&publication), &publication);
+                // Each spine item's pages, and the page the worker's chapter jumps to for every ToC
+                // entry naming it (`Chapter::target_page`, the navigator's own rule, #374 §1).
+                let mut laid_toc = vec![0u32; toc.len()];
                 let laid: Vec<u32> = (0..publication.spine().len())
                     .map(|i| {
                         let bytes = publication.content_document(i).unwrap_or_default();
@@ -929,19 +936,38 @@ fn corpus_count_matches_the_worker() {
                         };
                         let mut styled = worker.style_or_failed(document, &publication);
                         worker.restyle(&mut styled, &before.typography, before.viewport);
-                        worker.restyle(&mut styled, &key.typography, key.viewport).pages().len() as u32
+                        let chapter = worker.restyle(&mut styled, &key.typography, key.viewport);
+                        for (page, target) in laid_toc.iter_mut().zip(&toc) {
+                            if target.spine_index == i {
+                                *page = chapter.target_page(target.fragment.as_deref()) as u32;
+                            }
+                        }
+                        chapter.pages().len() as u32
                     })
                     .collect();
-                (counts, laid)
+                (counts, laid, toc_counts, laid_toc)
             });
             match counted {
-                Ok((counts, laid)) if counts == laid => {}
-                Ok((counts, laid)) => {
+                Ok((counts, laid, toc_counts, laid_toc)) if counts == laid && toc_counts == laid_toc => {
+                    entries += toc_counts.len();
+                }
+                Ok((counts, laid, toc_counts, laid_toc)) => {
                     disagreements += 1;
-                    let chapters: Vec<_> = (0..counts.len())
+                    let mut chapters: Vec<_> = (0..counts.len())
                         .filter(|&i| counts[i] != laid[i])
                         .map(|i| format!("spine {i}: counted {} laid {}", counts[i], laid[i]))
                         .collect();
+                    chapters.extend(
+                        (0..toc_counts.len().max(laid_toc.len()))
+                            .filter(|&i| toc_counts.get(i) != laid_toc.get(i))
+                            .map(|i| {
+                                format!(
+                                    "ToC entry {i}: counted page {:?} jump lands on {:?}",
+                                    toc_counts.get(i),
+                                    laid_toc.get(i)
+                                )
+                            }),
+                    );
                     eprintln!(
                         "{name} at {}×{}: {}",
                         viewport.width,
@@ -958,7 +984,7 @@ fn corpus_count_matches_the_worker() {
     }
     panic::set_hook(quiet);
     eprintln!(
-        "counted and laid out {} books at two viewports: {disagreements} disagreements",
+        "counted and laid out {} books at two viewports, {entries} ToC entries' pages checked: {disagreements} disagreements",
         books.len()
     );
     assert_eq!(disagreements, 0, "the counter and the worker disagree");

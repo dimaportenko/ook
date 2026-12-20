@@ -316,6 +316,14 @@ pub fn release_count_between_chapters(rt: &mut Runtime<State>) {
     }
 }
 
+/// Holds the counter between its chapters again (see [`hold_count_between_chapters`]), after
+/// [`release_count_between_chapters`]: call it while no count is under way.
+pub fn close_count_between_chapters(rt: &mut Runtime<State>) {
+    if let Some(gate) = &rt.state.services.count_between {
+        gate.close();
+    }
+}
+
 /// The counter's wakes so far (each one a count it sent).
 pub fn count_wakes(rt: &Runtime<State>) -> u64 {
     rt.state.book().map_or(0, Book::count_wakes)
