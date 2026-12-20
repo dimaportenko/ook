@@ -32,6 +32,7 @@ The hand-off spec for the native rewrite of `ook-reader`. It orders the work int
 | 12 | Parity sign-off (**done**, 2026-12-16) | macOS, iOS | 1–11 |
 | 13 | Paper & Glass: Ook's UI and design system (post-parity) | macOS, iOS | 11 |
 | 14 | Book-wide pages and the scrubber (post-parity) | macOS, iOS | 13 |
+| 15 | Page numbers in the table of contents (post-parity) | macOS, iOS | 14 |
 
 Why this order:
 - Slices 1 and 2 build the riskiest part first: our own layout drawn through Rune and kept still at rest, on both platforms, with the device numbers measured before anything is built on top.
@@ -42,6 +43,7 @@ Why this order:
 - Slices 5 and 6 depend only on 3 and may run in parallel, as may 7 and 8.
 - Paper & Glass (13) restyles what slices 1–11 built and is the first slice after parity. It needs only slice 11's code, so the user started it before slice 12's walk (#304) was signed (see slice 13).
 - Book-wide pages (14) take "book-wide progress and book-wide page counts" off the cut list, on slice 13's glass.
+- ToC page numbers (15) come from slice 14's count, so they wait for it.
 
 ---
 
@@ -654,6 +656,23 @@ Parity is reached when the sign-off passes.
 
 ---
 
+## Slice 15. Page numbers in the table of contents
+
+**Platforms:** macOS, iOS. **Depends on:** 14 (its page count, cache and folio gate). Post-parity.
+
+**Scope.** Spec: [#374](https://github.com/dimaportenko/ook/issues/374), with the user's four decisions of 2026-12-20.
+- **Exact pages:** each ToC entry shows the book-wide page a tap on it lands on, fragments included. The counter records each ToC target's page in its chapter as it counts, by the navigator's own rule, so the number and the landing agree. In memory only, per layout key (ADR-0008's addendum).
+- **Blank until counted:** the numbers' column is reserved, so rows don't move, and the numbers fade in together when the count lands (at once under Reduce Motion). They follow the folio: a resize, a rotation or an Aa step blanks them until the new key is counted or recalled; a theme change keeps them.
+- **The look:** right-aligned, the quiet text role, tabular figures; the current entry keeps its highlight; titles wrap and numbers never do.
+- **VoiceOver reads the titles only:** the numbers are hidden from accessibility. VoiceOver by ear stays paused.
+- **Rune stays at `47afa67`.**
+
+**Tickets, in order:** #375 (the tracer: the shared resolution, the counter's ToC pages, the reserved column, the numbers in one frame), then #376 (edge cases and lifecycle) and #377 (the fade, contrast and long titles) in parallel, then #378 (measurements without the phone). **Waiting for the user:** #379 (the walk).
+
+**Tests.** As slice 14's: the counter gated, counting tests on one small book built in the test; pixel assertions on regions; the a11y goldens unchanged; no screen-sized PNG goldens. The loop is at its limit (#365), so every PR reports the `app` binary's time with its `deps` counts.
+
+---
+
 ## Cut list (not part of parity)
 
 Consolidated from the map's Out of scope section and this ticket. Each is a candidate after parity unless marked never.
@@ -671,6 +690,7 @@ Consolidated from the map's Out of scope section and this ticket. Each is a cand
 - Chapter ticks on the scrubber's track, page thumbnails while scrubbing, and a percent or time-left readout.
 - Folio wording by ToC entry instead of content document ("left in chapter" counts to the file's end).
 - Book-wide progress in the library (#318).
+- VoiceOver reading the ToC's page numbers, an estimate in the ToC before the count lands, the current ToC entry by page rather than by content document, and page ranges or chapter lengths in the ToC (slice 15, #374).
 - Real table layout, floats, drop caps (`::first-letter`), `::before`/`::after` content, vertical writing modes, and ruby annotations. Tables linearize, floats become blocks, and ruby shows only its base text.
 - Footnote popovers, and back navigation after a link jump or a scrubber jump. Full-screen or zoomable images.
 - An auto theme that follows the system's light or dark mode.
