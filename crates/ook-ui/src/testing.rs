@@ -282,6 +282,17 @@ pub fn finish_count(rt: &mut Runtime<State>) {
     );
 }
 
+/// Waits (up to 30 s) until the count under way has woken the app, without taking it in: a test's
+/// way to make the wake land before [`land_count`] waits for it.
+pub fn await_count_wake(rt: &Runtime<State>) {
+    let book = rt.state.book().expect("a book");
+    assert!(
+        book.wait_count_wake(Duration::from_secs(30)),
+        "the counter didn't wake the app for 30 s: {}",
+        book.debug_owed()
+    );
+}
+
 /// [`start_count`] then [`land_count`]: the book counted under its key, and the frame that shows it.
 pub fn count_book(rt: &mut Runtime<State>) {
     start_count(rt);

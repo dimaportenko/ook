@@ -26,7 +26,7 @@
 
 use ook_core::scrub::Landing;
 use ook_core::{Spot, Theme};
-use rune::{Align, Curve, Easing, El, GesturePhase, TextStyle, Transition, Tx, WheelEvent, col, el, row, text};
+use rune::{Align, Anim, Curve, Easing, El, GesturePhase, TextStyle, Transition, Tx, WheelEvent, col, el, row, text};
 
 use crate::book::Book;
 use crate::{State, pills, theme};
@@ -127,6 +127,8 @@ pub(crate) fn drag_scene(s: &mut State, value: f32) {
     s.scrubber = Scrubber {
         shown: true,
         drag: Some(Drag { value }),
+        // A drag under way with nothing to measure from: `start` and `grab` only place later moves,
+        // and a scene has none.
         press: Some(Press {
             start: 0.0,
             grab: None,
@@ -255,7 +257,9 @@ pub(crate) fn scrubber_els(s: &State, book: &Book, current: Spot, [width, height
         .absolute(TRACK_INSET, line_y)
         .size(value * travel, TRACK)
         .radius(TRACK / 2.0)
-        .fill(r.accent);
+        .fill(r.accent)
+        // 1:1 with the pointer even in the commit that fades the bubble in ([`on_press`]).
+        .frame_motion(Anim::INSTANT);
     let [near, far] = r.glass.clear.shadows;
     let thumb = el()
         .key("scrubber-thumb")
@@ -265,7 +269,9 @@ pub(crate) fn scrubber_els(s: &State, book: &Book, current: Spot, [width, height
         .fill(r.accent)
         .border(THUMB_RIM, r.paper)
         .box_shadow(near)
-        .box_shadow(far);
+        .box_shadow(far)
+        // 1:1 with the pointer, never on a spring, even in the commit that fades the bubble in.
+        .frame_motion(Anim::INSTANT);
     let content = el()
         .key("scrubber-slider")
         .size(gw, gh)
@@ -323,9 +329,8 @@ pub(crate) fn scrubber_els(s: &State, book: &Book, current: Spot, [width, height
 
 /// The preview bubble (§5) for the thumb at `value`, at `rect`: popover glass with a real blur
 /// (it sits over the page's text), and the page and the chapter in two lines. Hidden from
-/// accessibility: the slider's value text says it. It shows with the drag's first move and goes with
-/// its end, both at once, with Reduce Motion or without: it's the thumb's own readout, and the thumb
-/// follows the pointer 1:1, so the bubble does too.
+/// accessibility: the slider's value text says it. It fades in as the drag starts (at once under
+/// Reduce Motion: [`on_press`] decides), follows the thumb 1:1, and goes at once with the drag's end.
 fn bubble_el(
     s: &State,
     book: &Book,
@@ -367,6 +372,14 @@ fn bubble_el(
         theme::Layer::Popover,
         theme::Backdrop::Changing,
         reduced,
+    )
+    // Only its opacity moves, on its entrance: it's mounted in the commit that fades it in, and
+    // every later move is `instant`, so it follows the thumb with no spring. Its exit is at once:
+    // the release or the cancel that ends it is an `instant` commit.
+    .transition(Transition::opacity())
+    .transition_motion(
+        Curve::tween(SHOW_SECONDS, Easing::ENTER),
+        Curve::tween(HIDE_SECONDS, Easing::EXIT),
     )
     .child(line1)
     .child(line2);
@@ -414,6 +427,13 @@ fn on_press(s: &mut State, d: &mut rune::Drag, rest: f32, travel: f32, tx: &mut 
     match d.phase {
         rune::Phase::Down => {
             let off = d.start_x - (TRACK_INSET + rest * travel);
+            // A press on the thumb's disc starts a drag at once, and its bubble shows from the
+            // press on (§4, §5). A press beside it may be a tap, which jumps with none: it waits
+            // for the slop.
+            if off.abs() <= THUMB / 2.0 {
+                s.scrubber.drag = Some(Drag { value: rest });
+                fade(s, tx);
+            }
             s.scrubber.press = Some(Press {
                 start: d.start_x,
                 grab: (off.abs() <= GRAB).then_some(off),
@@ -430,10 +450,13 @@ fn on_press(s: &mut State, d: &mut rune::Drag, rest: f32, travel: f32, tx: &mut 
             }
             press.moved = true;
             let value = fraction_at(d.x - press.grab.unwrap_or(0.0), travel);
-            s.scrubber.drag = Some(Drag { value });
-            // The thumb follows 1:1 with no spring, and the bubble shows at once with the first
-            // move (it has no fade: an `animated` commit would spring the thumb to the pointer).
-            tx.instant();
+            // The bubble fades in with the drag's first move (the thumb, the fill and the bubble
+            // don't spring: `frame_motion`); later moves are at once, and leave that fade running.
+            if s.scrubber.drag.replace(Drag { value }).is_none() {
+                fade(s, tx);
+            } else {
+                tx.instant();
+            }
         }
         rune::Phase::Up => {
             let Some(press) = s.scrubber.press.take() else { return };
@@ -444,8 +467,11 @@ fn on_press(s: &mut State, d: &mut rune::Drag, rest: f32, travel: f32, tx: &mut 
             }
             let value = match (press.moved, press.grab) {
                 (true, grab) => fraction_at(d.x - grab.unwrap_or(0.0), travel),
-                // A tap on the thumb's disc: nothing, and the scrubber stays.
-                (false, Some(off)) if off.abs() <= THUMB / 2.0 => return,
+                // A tap on the thumb's disc: nothing, and the scrubber stays; its bubble goes at once.
+                (false, Some(off)) if off.abs() <= THUMB / 2.0 => {
+                    tx.instant();
+                    return;
+                }
                 (false, _) => fraction_at(press.start, travel),
             };
             release(s, value, press.by_chapter);

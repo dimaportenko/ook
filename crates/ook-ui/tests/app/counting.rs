@@ -196,6 +196,19 @@ fn a_resize_drops_the_total_until_recounted() {
     );
 }
 
+/// A count whose wake lands before the test waits for it (a small book counts in a few ms) is
+/// still landed: the wait counts wakes from the counter's start, not from when it began waiting
+/// (#371's CI: `land_count` waited 30 s for a second wake that never came).
+#[test]
+fn a_count_that_woke_before_the_wait_still_lands() {
+    let mut rt = open(counting(1), MAC);
+    testing::start_count(&mut rt);
+    testing::await_count_wake(&rt);
+    testing::land_count(&mut rt);
+    assert!(testing::page_counts(&rt).is_some(), "counted");
+    assert!(folio(&rt).contains(" of "), "the total drawn: {}", folio(&rt));
+}
+
 /// A key change while a count is under way (the counter held between its chapters): the old
 /// counter is dropped at once and stops at its next chapter, sending nothing and waking no one; no
 /// total is drawn over the new layout; and the book is counted again under the new key, its

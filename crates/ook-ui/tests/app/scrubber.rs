@@ -700,16 +700,8 @@ fn the_scrubber_rests_at_0_frames() {
     still(&mut rt, "shown");
     let (x0, y) = (thumb_x(&rt), track_y(&rt));
     press_and_move(&mut rt, (x0, y), &[x0 + 80.0]);
-    // Held still mid-drag the bubble is drawn once and stays as it is (Rune itself asks for frames
-    // while a press is held, with or without the bubble): it's the same for the next 3 s.
-    for _ in 0..30 {
-        rt.frame(FRAME);
-    }
-    let held = bubble_pose(&rt).expect("the bubble is up");
-    for frame in 0..180 {
-        rt.frame(FRAME);
-        assert_eq!(bubble_pose(&rt), Some(held), "the bubble changed at frame {frame}");
-    }
+    assert!(bubble(&rt).is_some(), "the bubble is up");
+    still(&mut rt, "held mid-drag");
     key(&mut rt, Key::Escape);
     rt.pointer_up(x0 + 80.0, y);
     assert!(shown(&rt));
@@ -1071,11 +1063,12 @@ fn the_bubble_shows_only_during_a_drag_with_the_page_and_the_chapter() {
     show(&mut rt);
     assert!(bubble(&rt).is_none(), "none before a drag");
     let total: u32 = testing::page_counts(&rt).unwrap().iter().sum();
-    let (x0, y) = (thumb_x(&rt), track_y(&rt));
+    // Beside the thumb's disc (but within its grab), a press may be a tap: none until it moves.
+    let (x0, y) = (thumb_x(&rt) + 18.0, track_y(&rt));
     rt.pointer_move(x0, y);
     rt.pointer_down(x0, y);
     rt.frame(FRAME);
-    assert!(bubble(&rt).is_none(), "none on the press alone");
+    assert!(bubble(&rt).is_none(), "none on a press beside the thumb");
     let far = track_x(&rt, 1.0);
     for x in [(x0 + far) / 2.0, far] {
         rt.pointer_move(x, y);
@@ -1196,10 +1189,10 @@ fn start_drag(rt: &mut Rt) {
     rt.frame(FRAME);
 }
 
-/// §5 and Reduce Motion: the bubble shows at once and goes at once, with the setting on or off. At
-/// rest on the first frame of the drag (no fade, no rise: it's the thumb's own readout, and the
-/// thumb follows the pointer 1:1), and gone on the first frame after the release. The thumb is
-/// under the pointer on the first frame, and never springs.
+/// §5 and Reduce Motion: the bubble fades in as a drag starts, within 200 ms, and then asks for no
+/// frame; under Reduce Motion it's at rest on the drag's first frame. Either way the thumb is under
+/// the pointer on every frame (it never springs), and the bubble goes on the first frame after the
+/// release.
 #[test]
 fn reduce_motion_shows_the_bubble_at_once() {
     for reduced in [false, true] {
@@ -1207,34 +1200,100 @@ fn reduce_motion_shows_the_bubble_at_once() {
         rt.set_system_reduced_motion(reduced);
         rest(&mut rt);
         show(&mut rt);
-        let (x0, y) = (thumb_x(&rt), track_y(&rt));
+        // Beside the disc, so the bubble comes with the first move, not the press.
+        let (x0, y) = (thumb_x(&rt) + 18.0, track_y(&rt));
+        let to = track_x(&rt, 0.5) + 18.0;
+        let want = to - 18.0;
         rt.pointer_move(x0, y);
         rt.pointer_down(x0, y);
         rt.frame(FRAME);
-        rt.pointer_move(x0 + 40.0, y);
+        rt.pointer_move(to, y);
         rt.frame(FRAME);
-        let first = bubble_pose(&rt).expect("drawn on the drag's first frame");
-        assert_eq!(first.0, 1.0, "reduced {reduced}: opaque at once");
-        assert!(
-            (thumb_x(&rt) - (x0 + 40.0)).abs() < 0.01,
-            "reduced {reduced}: the thumb is 1:1"
-        );
-        for _ in 0..14 {
+        let (first, rect) = bubble_pose(&rt).expect("drawn on the drag's first frame");
+        let mut opacities = vec![first];
+        for frame in 0..14 {
+            assert!(
+                (thumb_x(&rt) - want).abs() < 0.01,
+                "reduced {reduced}, frame {frame}: the thumb at {}",
+                thumb_x(&rt)
+            );
             rt.frame(FRAME);
+            let (opacity, now) = bubble_pose(&rt).unwrap();
+            assert_eq!(now, rect, "reduced {reduced}: the bubble moved on its own");
+            opacities.push(opacity);
         }
         assert_eq!(
-            bubble_pose(&rt),
-            Some(first),
-            "reduced {reduced}: no fade or rise after the first frame"
+            *opacities.last().unwrap(),
+            1.0,
+            "reduced {reduced}: at rest by 250 ms: {opacities:?}"
+        );
+        if reduced {
+            assert_eq!(first, 1.0, "Reduce Motion: no fade");
+        } else {
+            assert!(first < 0.5, "a fade in: {opacities:?}");
+        }
+        for frame in 0..60 {
+            rt.frame(FRAME);
+            assert!(
+                !rt.animating && rt.wake_deadline().is_none(),
+                "reduced {reduced}: a frame at {frame} after the fade"
+            );
+        }
+        // A later move: the thumb and the bubble follow it in its own frame, on no spring.
+        let [bx, ..] = rect;
+        rt.pointer_move(to + 30.0, y);
+        rt.frame(FRAME);
+        let (_, [moved, ..]) = bubble_pose(&rt).unwrap();
+        assert!(
+            (thumb_x(&rt) - (want + 30.0)).abs() < 0.01,
+            "reduced {reduced}: the thumb on a later move"
         );
         assert!(
-            (thumb_x(&rt) - (x0 + 40.0)).abs() < 0.01,
-            "reduced {reduced}: it never sprang"
+            (moved - (bx + 30.0)).abs() < 0.01,
+            "reduced {reduced}: the bubble at {moved}, not {}",
+            bx + 30.0
         );
         rt.pointer_up(track_x(&rt, 0.3), track_y(&rt));
         rt.frame(FRAME);
         assert!(bubble(&rt).is_none(), "reduced {reduced}: gone on the first frame");
     }
+}
+
+/// §4 and §5: a press on the thumb's disc starts a drag at once, so its bubble shows from the press
+/// on, before any move: the page and chapter on screen. Let go where it went down, it's a tap on
+/// the thumb: the bubble goes and the scrubber stays. Escape after such a press cancels it the
+/// same way. (A press beside the disc waits for the slop: the test above, and a track tap shows
+/// none: `the_bubble_shows_only_during_a_drag_…`.)
+#[test]
+fn a_press_on_the_thumb_shows_the_bubble_at_once() {
+    let mut rt = counted(CHAPTER_1);
+    show(&mut rt);
+    let total: u32 = testing::page_counts(&rt).unwrap().iter().sum();
+    let before = here(&rt);
+    let (x0, y) = (thumb_x(&rt), track_y(&rt));
+    rt.pointer_move(x0, y);
+    rt.pointer_down(x0, y);
+    rt.frame(FRAME);
+    assert!(bubble(&rt).is_some(), "shown on the press");
+    let book = rt.state.book().unwrap().book_page().unwrap();
+    assert_eq!(bubble_lines(&rt)[0], format!("Page {} of {total}", book.number));
+    assert!((thumb_x(&rt) - x0).abs() < 0.01, "the thumb didn't move");
+    rt.pointer_up(x0, y);
+    rt.frame(FRAME);
+    assert!(bubble(&rt).is_none(), "gone at the release");
+    assert!(shown(&rt), "a tap on the thumb keeps the scrubber");
+    assert_eq!(here(&rt), before, "and jumps nowhere");
+    rest(&mut rt);
+    rt.pointer_move(x0, y);
+    rt.pointer_down(x0, y);
+    rt.frame(FRAME);
+    assert!(bubble(&rt).is_some());
+    key(&mut rt, Key::Escape);
+    assert!(bubble(&rt).is_none(), "gone at Escape");
+    assert!(shown(&rt), "Escape cancelled the drag, and the scrubber stays");
+    rt.pointer_up(x0, y);
+    rest(&mut rt);
+    assert_eq!(here(&rt), before);
 }
 
 /// The hit bounds of the scrubber's parts and the bubble, and whether each blurs, as drawn.
@@ -1374,13 +1433,12 @@ fn the_bubble_and_the_scrubber_hold_contrast_in_each_theme() {
             rest_drag(&mut rt);
             let shot = capture(&mut rt, "book");
             let what = format!("{theme:?} over {over}");
-            let [bx, by, bw, bh] = rect(&rt, "scrubber-bubble");
+            let [bx, by, _, bh] = rect(&rt, "scrubber-bubble");
             let glass = pixel(&shot, 2.0, (bx + 4.0, by + bh / 2.0));
             let mut seen = Vec::new();
             for line in ["scrubber-bubble-page", "scrubber-bubble-chapter"] {
                 let ink = strongest(&shot, 2.0, rect(&rt, line), glass);
                 let ratio = contrast(ink, glass);
-                eprintln!("CONTRAST {what}: {line} {ratio:.2}:1");
                 assert!(ratio >= 4.5, "{what}: {line} is {ratio:.2}:1 on {glass:?}");
                 seen.push(ratio);
             }
@@ -1388,42 +1446,23 @@ fn the_bubble_and_the_scrubber_hold_contrast_in_each_theme() {
                 seen[0] > seen[1] + 1.0,
                 "{what}: the chapter line is the quiet one: {seen:?}"
             );
-            let _ = bw;
-            let [gx, gy, gw, gh] = rect(&rt, "scrubber");
+            let [gx, gy, gw, _] = rect(&rt, "scrubber");
             let beside = pixel(&shot, 2.0, (gx + gw - 30.0, gy + 8.0));
             let (tx, ty) = centre(&rt, "scrubber-thumb");
             let thumb = ratio_of(&shot, (tx, ty), beside);
             let [x, y, _, h] = rect(&rt, "scrubber-track");
             let filled = pixel(&shot, 2.0, ((x + tx) / 2.0, y + h / 2.0));
-            let edge = pixel(&shot, 2.0, (gx + gw / 2.0, gy + 0.5));
-            let outside = pixel(&shot, 2.0, (gx + gw / 2.0, gy - 3.0));
-            eprintln!(
-                "CONTRAST {what}: thumb {thumb:.2} fill {:.2} edge {:.2}",
-                contrast(filled, beside),
-                contrast(edge, outside)
-            );
-            let _ = gh;
             assert!(thumb >= 3.0, "{what}: the thumb is {thumb:.2}:1");
             assert!(contrast(filled, beside) >= 3.0, "{what}: the filled track");
-            // The group's edge is the glass's own 1 pt rim, faint by design (#318: 13 % ink): it
-            // holds 3:1 only under Increase Contrast, where it's ink on opaque glass
-            // (`under_increase_contrast_the_bubble_has_an_ink_rim`). The thumb and the track name
-            // the control either way (WCAG 1.4.11).
+            // The group's edge isn't measured: it's the slice 13 glass rim (13 % ink), 3:1 only under
+            // Increase Contrast (`under_increase_contrast_the_bubble_has_an_ink_rim`); the thumb and
+            // the filled track meet WCAG 1.4.11 (coordinator's decision on #371).
         }
     }
 }
 
 fn ratio_of(shot: &(usize, Vec<u8>), at: (f32, f32), against: [u8; 3]) -> f32 {
     crate::paper_and_glass::contrast(pixel(shot, 2.0, at), against)
-}
-
-/// The bubble's lines in a drag started and let go, to read the spine's length off the chapter line.
-fn bubble_lines_when(rt: &mut Rt) -> [String; 2] {
-    drag_to(rt, 0.55);
-    let lines = bubble_lines(rt);
-    key(rt, Key::Escape);
-    rt.pointer_up(0.0, 0.0);
-    lines
 }
 
 /// §5: a chapter label too long for the bubble is one line, cut short at its end: no ink in the
@@ -1440,9 +1479,7 @@ fn a_long_chapter_label_is_cut_short_inside_the_bubble() {
         let mut rt = open(services.clone(), MAC, 2.0);
         show(&mut rt);
         if counted {
-            // The spine's length is in the chapter line before the count: "Chapter 9 of 15".
-            let [_, of] = bubble_lines_when(&mut rt);
-            let spine: usize = of.rsplit(' ').next().unwrap().parse().unwrap();
+            let spine = rt.state.book().unwrap().spine_len();
             // Each chapter the window holds is counted as laid out (a count is cross-checked
             // against them); the rest as 20 pages.
             let book = rt.state.book().unwrap();
