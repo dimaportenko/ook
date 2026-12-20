@@ -117,7 +117,8 @@ pub(crate) struct Roles {
     /// Quieter text: 68 % ink over the paper, moved toward the ink until it holds 4.5:1 on the
     /// paper (#318 §2, "strengthen quiet text toward ink": Sepia's 68 % is 3.57:1).
     pub(crate) quiet: Color,
-    /// Quiet text on a modal's glass (the delete dialog's message): [`Roles::quiet`] moved
+    /// Quiet text on a modal's glass (the delete dialog's message) and on the scrubber bubble's,
+    /// which sits over page text (Sepia's `quiet` is 4.44:1 on it): [`Roles::quiet`] moved
     /// toward the ink until it holds 4.5:1 on the glass over dimmed art, which is darker (Night:
     /// lighter) than the paper.
     pub(crate) quiet_on_glass: Color,

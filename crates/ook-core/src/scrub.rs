@@ -9,6 +9,8 @@
 //! the start of the chapter it's in.
 
 use crate::nav::Spot;
+use crate::reader::{BookPage, chapter_label};
+use crate::toc::TocEntry;
 
 /// What the track measures.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -111,6 +113,32 @@ impl Track<'_> {
     }
 }
 
+/// The preview bubble's two lines for a place on the track (#359 §5): counted, `Page 124 of 380`
+/// and the chapter's label (its ToC label, else "Chapter N of M"); before the count, the chapter's
+/// label and then "Chapter N of M". `None` on an empty track.
+pub fn preview(track: &Track<'_>, fraction: f32, toc: &[TocEntry], spine_count: usize) -> Option<[String; 2]> {
+    match track.landing(fraction)? {
+        Landing::Page(Spot { spine_index, page }) => {
+            let book = BookPage::of(
+                match track {
+                    Track::Pages(counts) => counts,
+                    Track::Chapters(_) => return None,
+                },
+                spine_index,
+                page,
+            )?;
+            Some([
+                format!("Page {} of {}", book.number, book.total),
+                chapter_label(toc, spine_index, spine_count),
+            ])
+        }
+        Landing::Chapter(spine_index) => Some([
+            chapter_label(toc, spine_index, spine_count),
+            format!("Chapter {} of {}", spine_index + 1, spine_count),
+        ]),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -182,5 +210,40 @@ mod tests {
         assert_eq!(track.fraction(spot(2, 0), 5), Some(0.5));
         assert_eq!(track.landing(0.74), Some(Landing::Chapter(2)));
         assert_eq!(track.landing(0.75), Some(Landing::Chapter(3)));
+    }
+
+    /// The bubble's lines in both states: the page and the chapter's label once counted (the ToC's
+    /// label, else "Chapter N of M"); before, the label and "Chapter N of M".
+    #[test]
+    fn the_preview_says_the_page_and_the_chapter() {
+        use crate::epub::LinkTarget;
+        let entry = |label: &str, spine_index| TocEntry {
+            label: label.to_owned(),
+            depth: 0,
+            target: LinkTarget {
+                spine_index,
+                fragment: None,
+            },
+        };
+        // Spine item 0 has no entry; 1 and 2 are "Cover" (a skipped document keeps the entry
+        // before it); 3 is "Two".
+        let toc = [entry("Cover", 1), entry("Two", 3)];
+        let counts = [1, 3, 0, 6];
+        let counted = Track::Pages(&counts);
+        let at = |f| preview(&counted, f, &toc, 4);
+        assert_eq!(at(0.0), Some(["Page 1 of 10".into(), "Chapter 1 of 4".into()]));
+        assert_eq!(at(1.0), Some(["Page 10 of 10".into(), "Two".into()]));
+        assert_eq!(at(2.0 / 9.0), Some(["Page 3 of 10".into(), "Cover".into()]));
+        let shares = [0.1, 0.3, 0.6];
+        let by_chapter = Track::Chapters(&shares);
+        assert_eq!(
+            preview(&by_chapter, 0.2, &toc, 3),
+            Some(["Cover".into(), "Chapter 2 of 3".into()])
+        );
+        assert_eq!(
+            preview(&by_chapter, 0.5, &toc, 3),
+            Some(["Cover".into(), "Chapter 3 of 3".into()])
+        );
+        assert_eq!(preview(&Track::Pages(&[]), 0.5, &toc, 0), None);
     }
 }

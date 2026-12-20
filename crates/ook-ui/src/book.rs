@@ -346,6 +346,9 @@ pub struct Book {
     /// The counter's wakes, counted (`testing::land_count` waits on one).
     #[cfg(feature = "testing")]
     count_wakes: crate::testing::WakeProbe,
+    /// [`Book::count_wakes`] when the count under way started: its one wake is the next past it.
+    #[cfg(feature = "testing")]
+    count_wakes_at_start: u64,
     /// The threads of counters a new key dropped, for a test to join.
     #[cfg(feature = "testing")]
     dropped_counters: Vec<std::thread::JoinHandle<()>>,
@@ -651,6 +654,8 @@ impl Book {
             #[cfg(feature = "testing")]
             count_wakes: crate::testing::WakeProbe::default(),
             #[cfg(feature = "testing")]
+            count_wakes_at_start: 0,
+            #[cfg(feature = "testing")]
             dropped_counters: Vec::new(),
         }
     }
@@ -816,6 +821,12 @@ impl Book {
         };
         let Some(key) = self.layout_key() else { return };
         let between = self.count_between.clone();
+        // Read before the thread starts: a small book counts in a few ms, and its wake may land
+        // before a test gets to wait for it (#371's CI).
+        #[cfg(feature = "testing")]
+        {
+            self.count_wakes_at_start = self.count_wakes.count();
+        }
         self.counter = Some(Counter::start(
             source.clone(),
             key,
@@ -876,11 +887,22 @@ impl Book {
         }
     }
 
+    /// The scrubber's preview bubble for `fraction` of the track (#364): its two lines.
+    pub(crate) fn preview(&self, fraction: f32, by_chapter: bool) -> Option<[String; 2]> {
+        ook_core::scrub::preview(&self.track(by_chapter), fraction, &self.toc, self.spine.len())
+    }
+
     /// The page count the page on screen is numbered by, as [`Book::book_page`] has it: each spine
     /// item's pages under the layout it's laid out under.
     pub(crate) fn page_counts_on_screen(&self) -> Option<&[u32]> {
         self.book_page()?;
         self.counted.as_ref().map(|(_, counts)| counts.as_slice())
+    }
+
+    /// How many spine items the book has.
+    #[cfg(feature = "testing")]
+    pub fn spine_len(&self) -> usize {
+        self.spine.len()
     }
 
     /// The page count under the latest layout, once it's in: each spine item's pages.
@@ -923,12 +945,19 @@ impl Book {
         joined
     }
 
+    /// Waits up to `timeout` for the counter's wake alone, and takes nothing: for a test that lets
+    /// the wake land before `testing::land_count` waits (the order #371's CI hit by chance).
+    #[cfg(feature = "testing")]
+    pub(crate) fn wait_count_wake(&self, timeout: std::time::Duration) -> bool {
+        self.count_wakes.wait_past(self.count_wakes_at_start, timeout).is_some()
+    }
+
     /// Waits up to `timeout` for the count under way and for the counter's wake, and leaves the
     /// count for the next poll to take in, as the wake has it do. False on a timeout, or a count
     /// that came with no wake.
     #[cfg(feature = "testing")]
     pub(crate) fn wait_count(&mut self, timeout: std::time::Duration) -> bool {
-        let seen = self.count_wakes.count();
+        let seen = self.count_wakes_at_start;
         self.counter.as_mut().is_some_and(|c| c.wait(timeout)) && self.count_wakes.wait_past(seen, timeout).is_some()
     }
 
