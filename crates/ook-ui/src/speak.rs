@@ -18,6 +18,10 @@
 //!   words, a resize, a focus change: each was tried, #386). Rune's one same-selection report, at a
 //!   drag's release, comes after a drag that already changed it. So nothing of the selection at
 //!   Speak is kept.
+//! - **Also stopped** (#388): by Ask AI itself (`chat::ask_about`: the stage hears nothing while
+//!   the panel is open), and on iOS only by the window losing focus (`on_window_focus`, resign
+//!   active; the Mac's reading goes on). A swipe with a selection does nothing (ADR-0005 rule 5),
+//!   a resize or rotation keeps the selection: neither stops a reading.
 //! - **Nothing of a passage is logged** (decision 13): only errors.
 //!
 //! [`Services::speech`]: crate::Services::speech
