@@ -3,6 +3,9 @@
 # ../ook-walk-data`. Additive: it never empties the folder, and a book already there keeps its row. Needs `corpus/`,
 # here or in the main checkout (`just corpus`). Public domain or CC0 only.
 #
+# A relative DATA_DIR is taken from the repo root, not from where you run this. Close Ook first: opening the library, as
+# the import does, clears `books/.staging/`, where a running Ook may be adding a book.
+#
 # The same books are left in target/slice16-walk/, for AirDrop to the iPhone and the iPad.
 set -euo pipefail
 cd "$(dirname "$0")/../.."

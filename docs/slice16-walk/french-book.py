@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Writes the slice-16 walk's French book (#390, for #391): `french-book.py OUT.epub`.
 
-The opening of Voltaire's *Candide* (1759, public domain), as a small reflowable EPUB 3. Its language is only in the
-OPF's `dc:language`: no `xml:lang` anywhere, so a French voice here means the last step of the voice's ladder works
-(spec #385, decision 7). It replaces *Sous le vent*, whose text is drawn inside SVG pages and can't be selected.
+Abridged from the first chapter of Voltaire's *Candide* (1759, public domain), in modern spelling, as a small
+reflowable EPUB 3. Its language is only in the OPF's `dc:language`: no `xml:lang` anywhere, so a French voice here means the last step of the voice's ladder works
+(spec #385, decision 7). It replaces *Sous le vent*, whose text is inside SVG pages, where Ook doesn't draw it (#402).
 
-The same bytes every run, so importing it again adds nothing.
+The same bytes every run. A re-import is matched by source path, so importing it again from the same path adds nothing.
 """
 
 import sys

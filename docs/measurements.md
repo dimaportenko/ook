@@ -2221,12 +2221,12 @@ This rests on one test, `speak::speaking_draws_no_frames`, which passes at `9d36
 
 | Reading | Result | Budget |
 |---|---|---|
-| Animating frames across the words | **0** | 0 |
+| Still animating 30 frames after each word | **no**, all 6 times | no |
 | Wakes across the words | **0**, and no wake deadline | 0 |
 | Wakes when the reading ends | **1** | exactly 1 |
 | View runs, across the words and the end | **0** | 0 |
 
-No `--snap` scene reads aloud, so there is no `at-rest frames` line for a passage being read. The device's frames are #366's.
+No `--snap` scene reads aloud, so there is no `at-rest frames` line for a passage being read. **The test doesn't count frames:** it shows that nothing asks for one (no wake, no deadline, no view run, not animating). The count of frames drawn over 10 s of reading is #366's.
 
 ### The simulator (interim evidence; the simulator doesn't count for iOS)
 
@@ -2248,7 +2248,7 @@ No session call failed. Screenshots are kept locally (`docs/slice16-walk/sim-*.p
 ### The walk's books and voices
 
 - ***Sous le vent* can't be used.** It's a fixed-layout book with each page inside one inline SVG, and **Ook doesn't draw the SVGs' text** ([#402](https://github.com/dimaportenko/ook/issues/402)). All 13 spine items were captured with `--snap` (1280 × 900) and their pixels below the header counted: 10 are blank, spine 7 and 10 show their illustration, and spine 2 shows only the publisher's logo. So there is nothing to select. It's also CC BY-SA 3.0, not CC0. The corpus's other French book, `idpf-page-blanche`, is page images.
-- **Its replacement:** [`docs/slice16-walk/french-book.py`](slice16-walk/french-book.py) writes the opening of *Candide* (public domain) as a small EPUB. Its language is only in `dc:language`, the last step of the voice's ladder. It imports, opens and selects in the simulator.
+- **Its replacement:** [`docs/slice16-walk/french-book.py`](slice16-walk/french-book.py) writes an abridged first chapter of *Candide* (public domain) as a small EPUB. Its language is only in `dc:language`, the last step of the voice's ladder. It imports, opens and selects in the simulator.
 - [`docs/slice16-walk/seed-library.sh`](slice16-walk/seed-library.sh) adds *Crime and Punishment*, *Dracula*, *Candide* and *Sherlock Holmes* to a walk library, and leaves copies in `target/slice16-walk/` for the iPhone and the iPad. After slice 14's script (12 books) it adds two, *Dracula* and *Candide*, and a second run adds none.
 - **The voices this Mac should use,** from `voice_for` run over its list of installed voices (nothing was spoken):
 
