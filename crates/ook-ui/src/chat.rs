@@ -432,6 +432,11 @@ pub(crate) fn ask_about(s: &mut State, selected: Option<&str>, tx: &mut Tx) {
         // Rune drops the page's selection itself as the panel's modal mounts, so no test sees this
         // line today; a non-modal panel (the cut list) would need it.
         tx.clear_text_selection();
+        // The passage a reading belongs to (slice 16, decision 4). Not left to
+        // `on_selection_change`: the stage hears nothing while the panel is open, and the
+        // selection only goes when the modal drops it, so the reading would go on under the chat
+        // (#388, `ask_ai_stops_speaking`).
+        crate::speak::stop(s);
     }
     if !s.chat.open {
         s.chat.open = true;

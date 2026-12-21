@@ -18,6 +18,11 @@
 //!   words, a resize, a focus change: each was tried, #386). Rune's one same-selection report, at a
 //!   drag's release, comes after a drag that already changed it. So nothing of the selection at
 //!   Speak is kept.
+//! - **Also stopped** (#388): by Ask AI itself (`chat::ask_about`: the stage hears nothing while
+//!   the panel is open), and on iOS by leaving the app (`on_visibility`; Control Center or a
+//!   banner over Ook doesn't, and the Mac's reading goes on). A swipe with a selection does
+//!   nothing (ADR-0005 rule 5), and a resize or rotation keeps the selection: neither stops a
+//!   reading.
 //! - **Nothing of a passage is logged** (decision 13): only errors.
 //!
 //! [`Services::speech`]: crate::Services::speech
@@ -102,7 +107,8 @@ pub(crate) fn closed(s: &mut State) {
     s.speaking.logged_unvoiced = false;
 }
 
-/// Stops the passage being read, if one is: Stop Speaking, the selection going or changing, Close.
+/// Stops the passage being read, if one is: Stop Speaking, the selection going or changing, Ask AI,
+/// Close, leaving the app on iOS. Every stop goes through here.
 /// With none, Rune's `stop` reaches no synthesizer.
 pub(crate) fn stop(s: &mut State) {
     if let Some(speech) = &s.speaking.speech {

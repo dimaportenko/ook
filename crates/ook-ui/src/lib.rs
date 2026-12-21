@@ -738,11 +738,30 @@ pub fn app(services: Services) -> App<State> {
     };
     App::new(spec)
         .on_memory_warning(on_memory_warning)
+        .on_visibility(on_visibility)
         .init(move || State::new(services))
         // `--snap --settle` waits for the layout worker and the covers' decodes before capturing.
         .settle_ready(std::time::Duration::from_secs(10), |s: &State| {
             !s.book().is_some_and(Book::busy) && !s.shelf.decoding() && !s.keys.busy()
         })
+}
+
+/// The window went off screen or came back. On iOS that's leaving the app (Home, another app, the
+/// lock), which stops a reading (slice 16, decision 6); the Mac's goes on with its window
+/// minimised or covered.
+///
+/// Rune calls this inside `DidEnterBackground`, before the app is suspended. Not
+/// `on_window_focus` or `App::on_focus`: those hear resign-active, which Control Center and a
+/// banner send too (the reading goes on under them), and `El::on_window_focus` waits for the next
+/// frame, which comes only on return.
+///
+/// Headless tests call it through `Runtime::set_live_visible`; that iOS sends it on the phone is
+/// by hand (#391, iPhone step 6).
+fn on_visibility(s: &mut State, visible: bool, tx: &mut Tx) {
+    if !visible && s.services.ios {
+        speak::stop(s);
+    }
+    tx.live_only();
 }
 
 /// Keeps the waker for the books opened later, and opens the loose book, if there's one, with
