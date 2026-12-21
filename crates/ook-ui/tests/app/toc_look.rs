@@ -90,11 +90,18 @@ fn assert_folio_lands(rt: &Rt, what: &str) {
         .find(|e| e.key.as_deref() == Some("page-label"))
         .expect("the folio");
     assert!(
-        folio.text.as_deref().is_some_and(|t| t.contains(" of ")),
+        folio.text.as_deref().is_some_and(crate::counting::has_total),
         "{what}: the folio has no total: {:?}",
         folio.text
     );
-    assert_eq!(folio.rect, folio.target, "{what}: the folio springs on the landing");
+    // To a hundredth of a point: the centred text's presented and laid-out x can differ by float
+    // rounding, while a spring is whole points away.
+    let at_target = folio.rect.iter().zip(folio.target).all(|(a, b)| (a - b).abs() < 0.01);
+    assert!(
+        at_target,
+        "{what}: the folio springs on the landing: {:?}, to {:?}",
+        folio.rect, folio.target
+    );
 }
 
 /// The numbers arrive together (#374 §3): with the ToC open, the frame the count lands in and the

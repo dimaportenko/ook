@@ -236,13 +236,13 @@
             "expand"
           ],
           "bounds": [
-            335.8,
+            333.2,
             576.0,
-            128.5,
+            133.7,
             24.0
           ],
           "key": "folio",
-          "name": "36 pages left in chapter. Show page scrubber",
+          "name": "Page 1 of 37 in chapter. Show page scrubber",
           "role": "button",
           "states": [
             "collapsed"

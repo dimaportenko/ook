@@ -33,6 +33,13 @@ fn open(services: Services, size: (f32, f32)) -> Rt {
     rt
 }
 
+/// Whether the folio's words have the book's total: its first part, before any ` · `, is "N of M"
+/// and not the chapter's ("N of M in chapter").
+pub(crate) fn has_total(folio: &str) -> bool {
+    let first = folio.split(" · ").next().unwrap_or_default();
+    first.contains(" of ") && !first.contains(" in ch")
+}
+
 /// The folio, as drawn.
 fn folio(rt: &Rt) -> String {
     rt.elements()
@@ -106,16 +113,12 @@ fn assert_still_for(rt: &mut Rt, seconds: f64, state: &str) {
 /// pt the short form, both ways (#359 §2).
 #[test]
 fn the_folio_shows_the_chapter_part_until_counted() {
-    for (size, chapter_part) in [(MAC, " left in chapter"), (NARROW, " left")] {
+    for (size, unit) in [(MAC, "chapter"), (NARROW, "ch.")] {
         let mut rt = open(counting(1), size);
         let (page, count, counted) = where_(&rt);
         assert!(count >= 3 && counted.is_none(), "{size:?}: {count} pages, {counted:?}");
-        let left = count - page - 1;
-        assert_eq!(
-            folio(&rt),
-            format!("{left}{chapter_part}"),
-            "{size:?}: before the count"
-        );
+        let chapter_part = format!("{} of {count} in {unit}", page + 1);
+        assert_eq!(folio(&rt), chapter_part, "{size:?}: before the count");
         assert_eq!(page_label(&rt), format!("Page {} of {count} in this chapter", page + 1));
 
         testing::count_book(&mut rt);
@@ -128,11 +131,7 @@ fn the_folio_shows_the_chapter_part_until_counted() {
         let (_, _, Some((number, total))) = where_(&rt) else {
             unreachable!()
         };
-        assert_eq!(
-            folio(&rt),
-            format!("{number} of {total} · {left}{chapter_part}"),
-            "{size:?}"
-        );
+        assert_eq!(folio(&rt), format!("{number} of {total} · {chapter_part}"), "{size:?}");
         assert_eq!(page_label(&rt), format!("Page {number} of {total}"));
 
         right(&mut rt);
@@ -173,7 +172,7 @@ fn a_resize_drops_the_total_until_recounted() {
         let on_screen = held.iter().find(|&&(i, _)| i == spine).map(|&(_, g)| g);
         relaid |= on_screen == Some(latest) && latest != generation;
         // Every frame: a total is drawn only over a page of the layout it was counted under.
-        if folio(&rt).contains(" of ") {
+        if has_total(&folio(&rt)) {
             assert_eq!(on_screen, Some(generation), "frame {frame}: {}", folio(&rt));
         }
     }
@@ -181,7 +180,7 @@ fn a_resize_drops_the_total_until_recounted() {
     assert!(relaid, "the resize laid the page on screen out again");
     let (page, count, counted) = where_(&rt);
     assert_eq!(counted, None);
-    assert_eq!(folio(&rt), format!("{} left in chapter", count - page - 1));
+    assert_eq!(folio(&rt), format!("{} of {count} in chapter", page + 1));
 
     testing::count_book(&mut rt);
     let after = testing::page_counts(&rt).expect("counted again");
@@ -206,7 +205,7 @@ fn a_count_that_woke_before_the_wait_still_lands() {
     testing::await_count_wake(&rt);
     testing::land_count(&mut rt);
     assert!(testing::page_counts(&rt).is_some(), "counted");
-    assert!(folio(&rt).contains(" of "), "the total drawn: {}", folio(&rt));
+    assert!(has_total(&folio(&rt)), "the total drawn: {}", folio(&rt));
 }
 
 /// A key change while a count is under way (the counter held between its chapters): the old
@@ -225,7 +224,7 @@ fn a_key_change_mid_count_drops_the_old_count() {
             testing::await_update(&mut rt);
         }
         rt.frame(1.0 / 60.0);
-        assert!(!folio(&rt).contains(" of "), "frame {frame}: a total: {}", folio(&rt));
+        assert!(!has_total(&folio(&rt)), "frame {frame}: a total: {}", folio(&rt));
         if !testing::owed(&rt) && frame > 20 {
             break;
         }
@@ -236,7 +235,7 @@ fn a_key_change_mid_count_drops_the_old_count() {
     assert_eq!(testing::join_dropped_counters(&mut rt), 1, "the old counter's thread");
     assert_eq!(testing::count_wakes(&rt), wakes, "the dropped count woke the app");
     rt.frame(0.0);
-    assert!(!folio(&rt).contains(" of "), "{}", folio(&rt));
+    assert!(!has_total(&folio(&rt)), "{}", folio(&rt));
 
     testing::count_book(&mut rt);
     let counts = testing::page_counts(&rt).expect("counted under the new key");
@@ -300,7 +299,7 @@ fn a_theme_change_keeps_the_count() {
     let mut rt = open(counting(1), MAC);
     testing::count_book(&mut rt);
     let shown = folio(&rt);
-    assert!(shown.contains(" of "), "{shown}");
+    assert!(has_total(&shown), "{shown}");
     testing::choose_theme(&mut rt, Theme::Night);
     assert_eq!(rt.state.book().unwrap().shown_theme(), Theme::Night);
     assert_eq!(folio(&rt), shown);
@@ -358,7 +357,7 @@ fn counting_draws_no_frames_until_it_lands() {
     let runs = rt.stats.rebuilds;
     testing::land_count(&mut rt);
     assert_eq!(rt.stats.rebuilds, runs + 1, "the count landed in one view run");
-    assert!(folio(&rt).contains(" of "), "{}", folio(&rt));
+    assert!(has_total(&folio(&rt)), "{}", folio(&rt));
     assert_still_for(&mut rt, 10.0, "after the count");
 }
 
@@ -380,7 +379,7 @@ fn a_panic_in_the_count_leaves_the_book_readable() {
     assert_eq!(testing::page_counts(&rt), None);
     assert!(matches!(rt.state.book().unwrap().status(), Status::Ready));
     let (page, count, _) = where_(&rt);
-    assert_eq!(folio(&rt), format!("{} left in chapter", count - page - 1));
+    assert_eq!(folio(&rt), format!("{} of {count} in chapter", page + 1));
     assert_still_for(&mut rt, 3.0, "after the failed count");
     right(&mut rt);
     assert_eq!(where_(&rt).0, page + 1, "the book turns");
@@ -439,7 +438,7 @@ fn rotating_back_reuses_the_count() {
         "a recount was asked for"
     );
     let (_, _, book_wide) = where_(&rt);
-    assert!(book_wide.is_some() && folio(&rt).contains(" of "), "{}", folio(&rt));
+    assert!(book_wide.is_some() && has_total(&folio(&rt)), "{}", folio(&rt));
     assert_still_for(&mut rt, 3.0, "after rotating back");
     assert_eq!(testing::count_wakes(&rt), wakes, "no counter ran on the way back");
 
@@ -497,7 +496,7 @@ fn a_count_waits_a_second_after_the_last_resize_step() {
     }
     assert!(testing::counting_now(&rt), "no count started once the window was still");
     testing::land_count(&mut rt);
-    assert!(folio(&rt).contains(" of "), "{}", folio(&rt));
+    assert!(has_total(&folio(&rt)), "{}", folio(&rt));
 }
 
 /// A memory warning stops a count under way after its chapter, keeps the totals it has, and the
@@ -521,7 +520,7 @@ fn a_memory_warning_restarts_the_count() {
     testing::count_book(&mut rt);
     let counted = testing::page_counts(&rt).expect("counted again");
     let shown = folio(&rt);
-    assert!(shown.contains(" of "), "{shown}");
+    assert!(has_total(&shown), "{shown}");
 
     // A counted book keeps its totals, and nothing restarts.
     rt.update_if(ook_ui::on_memory_warning);
@@ -540,7 +539,7 @@ fn a_memory_warning_keeps_a_finished_count() {
     assert!(testing::page_counts(&rt).is_some(), "the finished count was dropped");
     assert!(!testing::counting_now(&rt));
     rt.frame(0.0);
-    assert!(folio(&rt).contains(" of "), "{}", folio(&rt));
+    assert!(has_total(&folio(&rt)), "{}", folio(&rt));
 }
 
 /// The debug cross-check: a chapter laid out for the window under a key the book has a count for

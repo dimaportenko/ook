@@ -933,7 +933,7 @@ fn follow_strip(s: &mut State, tx: &mut Tx) -> bool {
 /// page gutter.
 pub(crate) const LABEL_RISE: f32 = 20.0;
 
-/// Narrower than this the page's folio takes its short form (#359 §2: `124 of 380 · 3 left`).
+/// Narrower than this the page's folio takes its short form (#398: `124 of 380 · 9 of 12 in ch.`).
 const FOLIO_NARROW: f32 = 360.0;
 
 /// Page turns from the keyboard: →, Space and PageDown forward; ←, Shift+Space and PageUp back.
