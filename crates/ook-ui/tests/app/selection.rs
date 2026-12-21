@@ -17,8 +17,8 @@ type Rt = Runtime<ook_ui::State>;
 
 const FRAME: f64 = 1.0 / 120.0;
 /// An iPhone in portrait, at 3×, and its safe-area insets (top, right, bottom, left).
-const PHONE: (f32, f32) = (390.0, 844.0);
-const PORTRAIT_INSETS: [f32; 4] = [59.0, 0.0, 34.0, 0.0];
+pub(crate) const PHONE: (f32, f32) = (390.0, 844.0);
+pub(crate) const PORTRAIT_INSETS: [f32; 4] = [59.0, 0.0, 34.0, 0.0];
 
 /// The Red-Headed League (spine 3) on an iPhone-sized runtime, settled.
 fn phone() -> Rt {
@@ -36,7 +36,7 @@ fn mac() -> Rt {
     rt
 }
 
-fn league() -> Services {
+pub(crate) fn league() -> Services {
     Services {
         spine: Some(3),
         ..testing::services()
@@ -44,7 +44,7 @@ fn league() -> Services {
 }
 
 /// The page on screen, by its index in the chapter.
-fn current(rt: &Rt) -> usize {
+pub(crate) fn current(rt: &Rt) -> usize {
     rt.state.book().unwrap().current()
 }
 
@@ -110,7 +110,7 @@ pub(crate) fn edge_word(rt: &Rt, right: bool) -> (String, (f32, f32)) {
 }
 
 /// A finger down and up at `at`, a frame apart, heard by the frame after.
-fn tap(rt: &mut Rt, (x, y): (f32, f32)) {
+pub(crate) fn tap(rt: &mut Rt, (x, y): (f32, f32)) {
     rt.touch(1, TouchPhase::Started, x, y, 0.0);
     rt.frame(FRAME);
     rt.touch(1, TouchPhase::Ended, x, y, 0.0);
@@ -118,7 +118,7 @@ fn tap(rt: &mut Rt, (x, y): (f32, f32)) {
 }
 
 /// A mouse click at `at`: down, a frame, up, heard by the frame after.
-fn click(rt: &mut Rt, (x, y): (f32, f32)) {
+pub(crate) fn click(rt: &mut Rt, (x, y): (f32, f32)) {
     rt.pointer_move(x, y);
     rt.pointer_down(x, y);
     rt.frame(FRAME);
@@ -127,7 +127,7 @@ fn click(rt: &mut Rt, (x, y): (f32, f32)) {
 }
 
 /// `n` frames of 120 Hz.
-fn frames(rt: &mut Rt, n: usize) {
+pub(crate) fn frames(rt: &mut Rt, n: usize) {
     for _ in 0..n {
         rt.frame(FRAME);
     }
@@ -791,9 +791,10 @@ pub(crate) fn menu_ids(rt: &Rt) -> Vec<String> {
         .collect()
 }
 
-/// The menu offers Copy, Look Up, Search Web and Ask AI (#268), in that order, on the Mac's
-/// right-click (here outside any selection: Rune selects the word under it first) and the iPhone's
-/// edit menu, which Rune builds from the same menu (`El::selection_menu`, anomalyco/rune#6830).
+/// The menu offers Copy, Look Up, Search Web, Ask AI (#268) and Speak (#386), in that order, on the
+/// Mac's right-click (here outside any selection: Rune selects the word under it first) and the
+/// iPhone's edit menu, which Rune builds from the same menu (`El::selection_menu`,
+/// anomalyco/rune#6830).
 #[test]
 fn selection_menu_offers_look_up_and_search_web() {
     let mut rt = mac();
@@ -803,14 +804,18 @@ fn selection_menu_offers_look_up_and_search_web() {
     let (_, touched) = edge_word(&phone, false);
     long_press(&mut phone, touched);
     for (rt, platform) in [(&rt, "Mac"), (&phone, "iPhone")] {
-        assert_eq!(menu_ids(rt), ["copy", "look-up", "search-web", "ask-ai"], "{platform}");
+        assert_eq!(
+            menu_ids(rt),
+            ["copy", "look-up", "search-web", "ask-ai", "speak"],
+            "{platform}"
+        );
     }
 }
 
-/// With nothing selected, the menu's items are disabled (Ask AI's too, #268): Shift+F10 on the
-/// focused page opens it with no selection (Rune's caret browsing, since anomalyco/rune#6830), and
-/// Search Web would search for nothing. With a selection, the same keys offer them all; with a space alone
-/// selected, Copy only.
+/// With nothing selected, the menu's items are disabled (Ask AI's too, #268, and Speak's, #386):
+/// Shift+F10 on the focused page opens it with no selection (Rune's caret browsing, since
+/// anomalyco/rune#6830), and Search Web would search for nothing. With a selection, the same keys
+/// offer them all; with a space alone selected, Copy only.
 #[test]
 fn selection_menu_waits_for_a_selection() {
     let mut rt = mac();
@@ -828,7 +833,13 @@ fn selection_menu_waits_for_a_selection() {
     let off = |id: &str| (id.to_owned(), false);
     assert_eq!(
         menu_items(&rt),
-        [off("copy"), off("look-up"), off("search-web"), off("ask-ai")],
+        [
+            off("copy"),
+            off("look-up"),
+            off("search-web"),
+            off("ask-ai"),
+            off("speak")
+        ],
         "nothing to act on"
     );
     rt.resolve_popup(None).expect("dismissed");
@@ -841,7 +852,7 @@ fn selection_menu_waits_for_a_selection() {
     settle(&mut rt);
     rt.key(shift_f10.clone());
     rt.frame(FRAME);
-    assert_eq!(menu_ids(&rt), ["copy", "look-up", "search-web", "ask-ai"]);
+    assert_eq!(menu_ids(&rt), ["copy", "look-up", "search-web", "ask-ai", "speak"]);
     rt.resolve_popup(None).expect("dismissed");
     rt.frame(FRAME);
 
@@ -857,7 +868,13 @@ fn selection_menu_waits_for_a_selection() {
     let on = |id: &str| (id.to_owned(), true);
     assert_eq!(
         menu_items(&rt),
-        [on("copy"), off("look-up"), off("search-web"), off("ask-ai")]
+        [
+            on("copy"),
+            off("look-up"),
+            off("search-web"),
+            off("ask-ai"),
+            off("speak")
+        ]
     );
 }
 
@@ -875,7 +892,7 @@ fn right_click_drops_held_tap() {
     right_click(&mut rt, holmes);
     frames(&mut rt, 60);
     assert_eq!(current(&rt), 0, "the right-click fired the edge click's turn");
-    assert_eq!(menu_ids(&rt), ["copy", "look-up", "search-web", "ask-ai"]);
+    assert_eq!(menu_ids(&rt), ["copy", "look-up", "search-web", "ask-ai", "speak"]);
     rt.resolve_popup(Some("look-up")).expect("Look Up picked");
     rt.frame(FRAME);
     let asked = rt.take_look_up_requests();

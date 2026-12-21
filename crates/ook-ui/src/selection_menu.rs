@@ -1,5 +1,5 @@
-//! The selection menu (#179, #222, #237, #268): Rune's Copy, then Look Up, Search Web and Ask AI,
-//! on the Mac's right-click and the iPhone's edit menu. Rune builds the menu and its Copy and hands
+//! The selection menu (#179, #222, #237, #268, #386): Rune's Copy, then Look Up, Search Web, Ask AI
+//! and Speak, on the Mac's right-click and the iPhone's edit menu. Rune builds the menu and its Copy and hands
 //! it here (`El::selection_menu`, anomalyco/rune#6830), on the page, which holds the selection
 //! group.
 //!
@@ -17,15 +17,23 @@ const SEARCH: &str = "https://www.google.com/search?q=";
 /// The longest query Search Web sends, in chars (#216).
 const QUERY_CAP: usize = 200;
 
-/// Rune's menu with Look Up, Search Web and Ask AI after its Copy, for the selected text. With
-/// nothing selected they're disabled, as Rune's Copy is: Shift+F10 or the Menu key on the focused
-/// page opens the menu with no selection (Rune's caret browsing), and Search Web would search for
-/// nothing.
-pub(crate) fn build(_: &State, ctx: &SelectionMenuContext, menu: PopupMenu) -> PopupMenu {
+/// Rune's menu with Look Up, Search Web, Ask AI and Speak after its Copy, for the selected text.
+/// With nothing selected they're disabled, as Rune's Copy is: Shift+F10 or the Menu key on the
+/// focused page opens the menu with no selection (Rune's caret browsing), and Search Web would
+/// search for nothing. While a passage is being read, Speak is Stop Speaking, enabled with or
+/// without a selection (slice 16, decision 3): the menu reads that as it's built, so nothing
+/// redraws when the reading ends.
+pub(crate) fn build(s: &State, ctx: &SelectionMenuContext, menu: PopupMenu) -> PopupMenu {
     let selected = !ctx.text().trim().is_empty();
+    let speak = if s.speaking.is_active() {
+        PopupItem::new("stop-speaking", "Stop Speaking")
+    } else {
+        PopupItem::new("speak", "Speak").enabled(selected)
+    };
     menu.item(PopupItem::new("look-up", "Look Up").enabled(selected))
         .item(PopupItem::new("search-web", "Search Web").enabled(selected))
         .item(PopupItem::new("ask-ai", "Ask AI").enabled(selected))
+        .item(speak)
 }
 
 /// Our items, picked. Rune runs its own (Copy) itself. `ctx.text()` is what Copy copies: no line
@@ -46,6 +54,9 @@ pub(crate) fn pick(s: &mut State, id: &str, ctx: &SelectionMenuContext, tx: &mut
         }
         // What the chrome's Ask AI does (decision 1 on #264), with the menu's text.
         "ask-ai" => crate::chat::ask_about(s, Some(ctx.text()), tx),
+        // Read aloud, what Copy copies (slice 16, decision 2), in the default voice for now.
+        "speak" => crate::speak::speak(s, ctx),
+        "stop-speaking" => crate::speak::stop(s),
         _ => {}
     }
 }

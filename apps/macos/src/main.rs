@@ -83,6 +83,8 @@ fn services(args: Args, home: Option<&std::path::Path>) -> Services {
         frame_autosave: Some(FRAME_AUTOSAVE),
         // The login keychain (ADR-0007); a headless run (`--snap`) gets Rune's memory store.
         secrets: ook_ui::keychain::store(),
+        // The system's voice for Speak (slice 16), made at the first Speak, never at launch.
+        speech: ook_ui::system_speech(),
         ..Services::library(data)
     }
 }

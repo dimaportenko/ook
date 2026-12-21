@@ -1039,6 +1039,46 @@ pub fn with_replies(services: Services, scripts: impl IntoIterator<Item = Script
     }
 }
 
+pub use rune::{FakeSpeech, SpeechError};
+
+/// A test's synthesizer for Speak (slice 16): the `FakeSpeech` every `Speech` the app makes reads
+/// to, and how many it made (decision 9: one, at the first Speak).
+#[derive(Clone, Default)]
+pub struct TestSpeech {
+    /// What the app's `Speech` was asked to say and stop (`spoken()`, `stop_count()`), and the
+    /// driver of its events (`step_word()`, `finish_active()`, `fail_active(..)`).
+    pub fake: FakeSpeech,
+    made: Arc<AtomicUsize>,
+}
+
+impl TestSpeech {
+    /// How many times the app called its speech factory.
+    pub fn made(&self) -> usize {
+        self.made.load(Ordering::Relaxed)
+    }
+}
+
+/// `services` whose Speak reads to a [`TestSpeech`] this hands back.
+pub fn with_speech(services: Services) -> (Services, TestSpeech) {
+    let speech = TestSpeech::default();
+    let (fake, made) = (speech.fake.clone(), speech.made.clone());
+    let services = Services {
+        speech: Arc::new(move || {
+            made.fetch_add(1, Ordering::Relaxed);
+            rune::Speech::fake(&fake)
+        }),
+        ..services
+    };
+    (services, speech)
+}
+
+/// How many times anything woke the app through the waker Rune gave it at setup (the layout
+/// worker's, the keychain's, the chat's, and any other handed `State`'s). A headless runtime polls
+/// every frame anyway, so only this count shows a wake that would draw a frame on a device.
+pub fn app_wakes(rt: &Runtime<State>) -> u64 {
+    rt.state.wakes.count()
+}
+
 /// Whether the chat's tokio runtime has been built.
 pub fn chat_runtime_started(rt: &Runtime<State>) -> bool {
     rt.state.chat.runtime_started()

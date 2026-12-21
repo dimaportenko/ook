@@ -4803,6 +4803,7 @@ Used by:
 * rune-paint 0.0.1
 * rune-present 0.0.1
 * rune-render 0.0.1
+* rune-speech 0.0.1
 * rune-spell 0.0.1
 * rune-staging 0.0.1
 * rune-svg 0.0.1

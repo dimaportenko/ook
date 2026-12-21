@@ -103,7 +103,7 @@ A **gesture** that selects text: a long press, a mouse drag, a double tap or dou
 _Avoid_: Selection drag
 
 **Selection**:
-The text marked on the **page** on screen, made by a **selection gesture** (or VoiceOver's caret), cleared by a **tap** or a **page turn**, and always on one page. What a **passage** is taken from.
+The text marked on the **page** on screen, made by a **selection gesture** (or VoiceOver's caret), cleared by a **tap** or a **page turn**, and always on one page. What a **passage** is taken from. Text being read aloud by **Speak** stops when the selection goes or changes.
 _Avoid_: Highlight, range
 
 **Turn button**:
@@ -219,3 +219,9 @@ _Avoid_: Drawer, sheet, sidebar
 **Message**:
 One entry of a **chat**: the reader's (a **passage** in its **prompt template**, or a follow-up) or the model's reply. A reply streams in, and Stop or an error keeps what came.
 _Avoid_: Turn (a **page turn** is navigation), bubble, post
+
+## Hearing the selection
+
+**Speak**:
+The selection menu's item that reads the **selection** aloud in the system's voice for its language. While it reads, the item is Stop Speaking. Reading stops when its selection goes or changes.
+_Avoid_: Read aloud, TTS, narration
