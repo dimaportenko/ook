@@ -232,6 +232,20 @@ pub fn counting(services: Services) -> Services {
     }
 }
 
+/// Holds the counter back from starting a count (`Services::count_hold`, closed by default in test
+/// builds) until [`release_count`]: for a test that relays a counted book out and runs virtual time
+/// past the count's quiet second, so when the counter's thread finishes never matters (#394). Call
+/// it while no count is under way, on a runtime built from `Services` that weren't through
+/// [`counting`], which drops the gate.
+pub fn hold_count(rt: &mut Runtime<State>) {
+    rt.state.services.count_hold.as_ref().expect("a count gate").close();
+}
+
+/// Lets a count start (see [`hold_count`]), a second from the next frame's poll.
+pub fn release_count(rt: &mut Runtime<State>) {
+    rt.state.services.count_hold.as_ref().expect("a count gate").open();
+}
+
 /// Runs the virtual clock to the count's start (the wake a second after the page on screen was
 /// drawn under its key) and then the frame that starts it, without waiting for the count. Panics
 /// if no count is due within a few frames.
