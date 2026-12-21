@@ -791,9 +791,10 @@ pub(crate) fn menu_ids(rt: &Rt) -> Vec<String> {
         .collect()
 }
 
-/// The menu offers Copy, Look Up, Search Web, Ask AI (#268) and Speak (#386), in that order, on the Mac's
-/// right-click (here outside any selection: Rune selects the word under it first) and the iPhone's
-/// edit menu, which Rune builds from the same menu (`El::selection_menu`, anomalyco/rune#6830).
+/// The menu offers Copy, Look Up, Search Web, Ask AI (#268) and Speak (#386), in that order, on the
+/// Mac's right-click (here outside any selection: Rune selects the word under it first) and the
+/// iPhone's edit menu, which Rune builds from the same menu (`El::selection_menu`,
+/// anomalyco/rune#6830).
 #[test]
 fn selection_menu_offers_look_up_and_search_web() {
     let mut rt = mac();
@@ -803,14 +804,18 @@ fn selection_menu_offers_look_up_and_search_web() {
     let (_, touched) = edge_word(&phone, false);
     long_press(&mut phone, touched);
     for (rt, platform) in [(&rt, "Mac"), (&phone, "iPhone")] {
-        assert_eq!(menu_ids(rt), ["copy", "look-up", "search-web", "ask-ai", "speak"], "{platform}");
+        assert_eq!(
+            menu_ids(rt),
+            ["copy", "look-up", "search-web", "ask-ai", "speak"],
+            "{platform}"
+        );
     }
 }
 
-/// With nothing selected, the menu's items are disabled (Ask AI's too, #268, and Speak's, #386): Shift+F10 on the
-/// focused page opens it with no selection (Rune's caret browsing, since anomalyco/rune#6830), and
-/// Search Web would search for nothing. With a selection, the same keys offer them all; with a space alone
-/// selected, Copy only.
+/// With nothing selected, the menu's items are disabled (Ask AI's too, #268, and Speak's, #386):
+/// Shift+F10 on the focused page opens it with no selection (Rune's caret browsing, since
+/// anomalyco/rune#6830), and Search Web would search for nothing. With a selection, the same keys
+/// offer them all; with a space alone selected, Copy only.
 #[test]
 fn selection_menu_waits_for_a_selection() {
     let mut rt = mac();
@@ -828,7 +833,13 @@ fn selection_menu_waits_for_a_selection() {
     let off = |id: &str| (id.to_owned(), false);
     assert_eq!(
         menu_items(&rt),
-        [off("copy"), off("look-up"), off("search-web"), off("ask-ai"), off("speak")],
+        [
+            off("copy"),
+            off("look-up"),
+            off("search-web"),
+            off("ask-ai"),
+            off("speak")
+        ],
         "nothing to act on"
     );
     rt.resolve_popup(None).expect("dismissed");
@@ -857,7 +868,13 @@ fn selection_menu_waits_for_a_selection() {
     let on = |id: &str| (id.to_owned(), true);
     assert_eq!(
         menu_items(&rt),
-        [on("copy"), off("look-up"), off("search-web"), off("ask-ai"), off("speak")]
+        [
+            on("copy"),
+            off("look-up"),
+            off("search-web"),
+            off("ask-ai"),
+            off("speak")
+        ]
     );
 }
 

@@ -43,7 +43,8 @@ fn last_item(rt: &Rt) -> (String, String) {
 
 /// The open menu's `id`, picked, then settled.
 fn pick(rt: &mut Rt, id: &str) {
-    rt.resolve_popup(Some(id)).unwrap_or_else(|e| panic!("{id} not picked: {e:?}"));
+    rt.resolve_popup(Some(id))
+        .unwrap_or_else(|e| panic!("{id} not picked: {e:?}"));
     settle(rt);
 }
 
@@ -80,7 +81,7 @@ fn speak_reads_what_copy_copies() {
     right_click(&mut rt, inside);
     pick(&mut rt, "speak");
     let utterances = speech.fake.spoken();
-    assert_eq!(spoken(&speech), [copied.clone()]);
+    assert_eq!(spoken(&speech), std::slice::from_ref(&copied));
     assert_eq!(utterances[0].options.voice_id(), None, "the default voice");
     assert_eq!(copy(&mut rt), Some(copied), "Speak kept the selection");
     assert_eq!(speech.fake.stop_count(), 0, "the reading goes on");
@@ -131,18 +132,29 @@ fn clearing_the_selection_stops_speaking() {
     let (word, at) = edge_word(&rt, false);
     long_press(&mut rt, at);
     pick(&mut rt, "speak");
-    assert_eq!(spoken(&speech).iter().map(|s| s.trim_end()).collect::<Vec<_>>(), [word.as_str()]);
+    assert_eq!(
+        spoken(&speech).iter().map(|s| s.trim_end()).collect::<Vec<_>>(),
+        [word.as_str()]
+    );
     let (_, edge) = edge_word(&rt, true);
     tap(&mut rt, edge);
     frames(&mut rt, 60);
-    assert_eq!((speech.fake.stop_count(), current(&rt)), (1, 0), "iPhone: stopped, no turn");
+    assert_eq!(
+        (speech.fake.stop_count(), current(&rt)),
+        (1, 0),
+        "iPhone: stopped, no turn"
+    );
 
     let (mut rt, speech) = mac();
     speak_a_line(&mut rt);
     let (_, edge) = edge_word(&rt, true);
     click(&mut rt, edge);
     frames(&mut rt, 60);
-    assert_eq!((speech.fake.stop_count(), current(&rt)), (1, 0), "Mac: stopped, no turn");
+    assert_eq!(
+        (speech.fake.stop_count(), current(&rt)),
+        (1, 0),
+        "Mac: stopped, no turn"
+    );
 }
 
 /// Closing the book stops its reading (decision 5).
