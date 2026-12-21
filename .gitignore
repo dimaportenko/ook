@@ -11,3 +11,6 @@ docs/slice13-walk/*.png
 
 # Slice 14's walk captures (#365): regenerate with docs/slice14-walk/regenerate.sh, never commit
 docs/slice14-walk/*.png
+
+# Slice 16's simulator captures (#390): local only, never commit
+docs/slice16-walk/*.png
