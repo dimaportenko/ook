@@ -29,6 +29,7 @@ mod selection;
 mod settings;
 mod settings_look;
 mod settings_screen;
+mod speak;
 mod theme;
 mod toc_look;
 mod toc_pages;

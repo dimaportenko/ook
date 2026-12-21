@@ -59,6 +59,7 @@ mod scrubber;
 mod selection_menu;
 mod settings_screen;
 mod slide;
+mod speak;
 mod stepper;
 mod strip;
 #[cfg(feature = "testing")]
@@ -77,6 +78,7 @@ pub use chat::{Providers, providers};
 pub use gate::Gate;
 use gesture::{Arbiter, Element, Input, LinkAt, Phase, Pointer, Verdict};
 pub use settings_screen::NOTICES;
+pub use speak::{SpeechFactory, system as system_speech};
 
 /// Unix seconds now: the wall clock in the apps (`ook_core::clock::now_secs`), a settable one in
 /// tests (`testing::TestLibrary`), so no test reads the wall clock.
@@ -156,6 +158,11 @@ pub struct Services {
     /// headless test's stand-in for the iOS host. iOS draws no focus ring (#351,
     /// [`theme::set_focus_rings`]).
     pub ios: bool,
+    /// Makes the synthesizer Speak reads with (slice 16, decision 9), at the first Speak and
+    /// never at launch: Rune's `Speech::new` in the apps ([`system_speech`]), `Speech::fake` in
+    /// tests (`testing::with_speech`; a silent fake by default in test builds, so no test reaches
+    /// the system's voice).
+    pub speech: SpeechFactory,
 }
 
 impl Services {
@@ -185,6 +192,11 @@ impl Services {
             secrets_hold: None,
             providers: providers(),
             ios: cfg!(target_os = "ios"),
+            // A silent fake in test builds: a test drives one with `testing::with_speech`.
+            #[cfg(feature = "testing")]
+            speech: Arc::new(|| rune::Speech::fake(&rune::FakeSpeech::new())),
+            #[cfg(not(feature = "testing"))]
+            speech: speak::system(),
         }
     }
 
@@ -352,6 +364,8 @@ pub struct State {
     /// Whether text on the page is selected, as the page last heard (#181): a mouse press clears
     /// Rune's selection before the page hears the press (see `step`).
     selection_heard: bool,
+    /// Speak's synthesizer, once made, and the selection its passage came from (slice 16).
+    speaking: speak::Speaking,
     /// Whether the held tap's wake ([`HELD_TAP`]) is set (#217).
     held_wake: bool,
     /// The turns since the page on screen was last announced (#220): announced once they land.
@@ -418,6 +432,7 @@ impl State {
             folio_rect: [0.0; 4],
             scrubber: scrubber::Scrubber::default(),
             selection_heard: false,
+            speaking: speak::Speaking::default(),
             held_wake: false,
             turned: None,
             read_on: None,
@@ -586,6 +601,8 @@ fn open(s: &mut State, opening: Result<Opening, String>, tx: &mut Tx) {
     scrubber::hide(s);
     panel::close(s, tx);
     chat::end(s, tx);
+    // The old book's passage stops with its selection (decision 5).
+    speak::stop(s);
     // The old book's page took its selection with it.
     s.selection_heard = false;
     // A press held across Close and the reopen would otherwise end on the new book's page as
@@ -876,6 +893,8 @@ fn poll(s: &mut State, clock: f64, tx: &mut rune::Tx) -> bool {
     let others = prompt_template::poll(s, clock, tx) || others;
     // A streaming chat reply's pieces, at most every 1/30 s (#266).
     let others = chat::poll(s, clock, tx) || others;
+    // Speak's events, drained when the app polls anyway (no waker): never a view change.
+    speak::poll(s);
     // Last: it asks for motion only when nothing above changed the view.
     let changed = follow_toc_numbers(s, others, tx) || others || changed;
     chat::refocus_after_press(s, tx);
@@ -1137,6 +1156,8 @@ fn on_strip_drag(s: &mut State, d: &mut rune::Drag, tx: &mut Tx) {
 /// a mouse's `Down` reads, as its press has cleared Rune's own by then (see [`step`]).
 fn on_selection_change(s: &mut State, change: &rune::SelectionChange, tx: &mut Tx) {
     s.selection_heard = change.selection().is_some();
+    // A passage being read stops when its selection goes or changes (slice 16, decision 4).
+    speak::selection_changed(s, change.selection());
     tx.live_only();
 }
 
@@ -1748,6 +1769,8 @@ pub(crate) fn close_book(s: &mut State, tx: &mut Tx) {
     s.folio_rect = [0.0; 4];
     panel::close(s, tx);
     chat::end(s, tx);
+    // A passage being read stops with its book (decision 5).
+    speak::stop(s);
     library::show(s);
     tx.instant();
 }

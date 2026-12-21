@@ -2297,6 +2297,7 @@ dependencies = [
  "rune-present",
  "rune-preview",
  "rune-render",
+ "rune-speech",
  "rune-spell",
  "rune-staging",
  "rune-taffy",
@@ -2568,6 +2569,20 @@ dependencies = [
  "rune-text",
  "web-sys",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "rune-speech"
+version = "0.0.1"
+source = "git+https://github.com/anomalyco/rune?rev=47afa678d439ccdc3161f0fc96f65ed477732d58#47afa678d439ccdc3161f0fc96f65ed477732d58"
+dependencies = [
+ "js-sys",
+ "objc2",
+ "objc2-foundation",
+ "rune-core",
+ "wasm-bindgen",
+ "windows",
+ "windows-core",
 ]
 
 [[package]]

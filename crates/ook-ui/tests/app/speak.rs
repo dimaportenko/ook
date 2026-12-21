@@ -1,0 +1,201 @@
+//! Speak (slice 16, #386): the selection menu's item that reads the selection aloud, and its Stop
+//! Speaking. `ook_ui::app` under Rune's headless runtime, with `Speech::fake` as the synthesizer
+//! (`testing::with_speech`): what it was asked to say (`spoken()`) and stop (`stop_count()`) is
+//! what the system's voice would get. The menu is driven as the platform drives it: the Mac's
+//! right-click, the iPhone's long press, then the menu's pick (`rt.resolve_popup`).
+
+use ook_ui::testing::{self, SpeechError, TestLibrary, TestSpeech, settle};
+use rune::{PopupEntry, Runtime};
+
+use crate::selection::{
+    PHONE, PORTRAIT_INSETS, char_centre, click, copy, current, drag_words, edge_word, frames, league, long_press,
+    page_text, right_click, tap,
+};
+
+type Rt = Runtime<ook_ui::State>;
+
+/// The Red-Headed League on a Mac-sized runtime at 2×, settled, reading to a fake.
+fn mac() -> (Rt, TestSpeech) {
+    let (services, speech) = testing::with_speech(league());
+    let mut rt = testing::headless(services, (800.0, 600.0), 2.0);
+    settle(&mut rt);
+    (rt, speech)
+}
+
+/// The Red-Headed League on an iPhone-sized runtime at 3×, settled, reading to a fake.
+fn phone() -> (Rt, TestSpeech) {
+    let (services, speech) = testing::with_speech(league());
+    let mut rt = testing::headless(services, PHONE, 3.0);
+    rt.set_safe_area(PORTRAIT_INSETS);
+    rt.set_titlebar_inset(0.0);
+    settle(&mut rt);
+    (rt, speech)
+}
+
+/// The open menu's last item: its id and title.
+fn last_item(rt: &Rt) -> (String, String) {
+    let menu = rt.popup_menu().expect("a menu is open");
+    match menu.entries().last() {
+        Some(PopupEntry::Item(i)) => (i.id().to_owned(), i.title().to_owned()),
+        other => panic!("the menu ends with {other:?}"),
+    }
+}
+
+/// The open menu's `id`, picked, then settled.
+fn pick(rt: &mut Rt, id: &str) {
+    rt.resolve_popup(Some(id)).unwrap_or_else(|e| panic!("{id} not picked: {e:?}"));
+    settle(rt);
+}
+
+/// "Sherlock Holmes, one day in the autumn" selected by a mouse drag, right-clicked inside, and
+/// Speak picked.
+fn speak_a_line(rt: &mut Rt) {
+    drag_words(rt, "Sherlock", "autumn");
+    right_click_inside(rt);
+    pick(rt, "speak");
+}
+
+/// A right-click inside the selection of [`speak_a_line`]: it keeps the selection.
+fn right_click_inside(rt: &mut Rt) {
+    let inside = char_centre(rt, page_text(rt).find("Holmes").unwrap());
+    right_click(rt, inside);
+}
+
+/// What the fake was asked to say, in order.
+fn spoken(speech: &TestSpeech) -> Vec<String> {
+    speech.fake.spoken().into_iter().map(|u| u.text).collect()
+}
+
+/// Speak reads what Copy copies (decision 2): a selection across a line wrap and three paragraph
+/// breaks reads with no wrap and a `\n` for each break, in the default voice (the passage's
+/// language is #387's). Picking Speak keeps the selection: ⌘C still copies it, and the reading
+/// goes on.
+#[test]
+fn speak_reads_what_copy_copies() {
+    let (mut rt, speech) = mac();
+    drag_words(&mut rt, "Holmes pulled", "Very much");
+    let copied = copy(&mut rt).expect("⌘C copies the selection");
+    assert_eq!(copied.matches('\n').count(), 3, "{copied:?}");
+    let inside = char_centre(&rt, page_text(&rt).find("pulled").unwrap() + 2);
+    right_click(&mut rt, inside);
+    pick(&mut rt, "speak");
+    let utterances = speech.fake.spoken();
+    assert_eq!(spoken(&speech), [copied.clone()]);
+    assert_eq!(utterances[0].options.voice_id(), None, "the default voice");
+    assert_eq!(copy(&mut rt), Some(copied), "Speak kept the selection");
+    assert_eq!(speech.fake.stop_count(), 0, "the reading goes on");
+}
+
+/// While a passage is read, the menu's last item is Stop Speaking (decision 3), over the same
+/// selection; once the reading has ended, by itself or failing, it's Speak again, and Speak reads
+/// again.
+#[test]
+fn the_menu_offers_stop_while_speaking() {
+    let (mut rt, speech) = mac();
+    speak_a_line(&mut rt);
+    right_click_inside(&mut rt);
+    assert_eq!(last_item(&rt), ("stop-speaking".into(), "Stop Speaking".into()));
+    rt.resolve_popup(None).expect("dismissed");
+    settle(&mut rt);
+
+    assert!(speech.fake.finish_active());
+    right_click_inside(&mut rt);
+    assert_eq!(last_item(&rt), ("speak".into(), "Speak".into()), "after it finished");
+    pick(&mut rt, "speak");
+    assert_eq!(spoken(&speech).len(), 2, "read again");
+
+    assert!(speech.fake.fail_active(SpeechError::Backend("no audio".into())));
+    right_click_inside(&mut rt);
+    assert_eq!(last_item(&rt), ("speak".into(), "Speak".into()), "after it failed");
+    assert_eq!(speech.fake.stop_count(), 0);
+}
+
+/// Stop Speaking stops the reading, once, and the menu offers Speak again.
+#[test]
+fn stop_speaking_stops() {
+    let (mut rt, speech) = mac();
+    speak_a_line(&mut rt);
+    right_click_inside(&mut rt);
+    pick(&mut rt, "stop-speaking");
+    assert_eq!(speech.fake.stop_count(), 1);
+    right_click_inside(&mut rt);
+    assert_eq!(last_item(&rt).0, "speak");
+}
+
+/// A reading belongs to its selection (decision 4): a tap or click on the page clears the
+/// selection (ADR-0005 rule 4 (a)), and the reading stops with it, with no turn. A finger after
+/// the iPhone's edit menu, a mouse after the Mac's right-click.
+#[test]
+fn clearing_the_selection_stops_speaking() {
+    let (mut rt, speech) = phone();
+    let (word, at) = edge_word(&rt, false);
+    long_press(&mut rt, at);
+    pick(&mut rt, "speak");
+    assert_eq!(spoken(&speech).iter().map(|s| s.trim_end()).collect::<Vec<_>>(), [word.as_str()]);
+    let (_, edge) = edge_word(&rt, true);
+    tap(&mut rt, edge);
+    frames(&mut rt, 60);
+    assert_eq!((speech.fake.stop_count(), current(&rt)), (1, 0), "iPhone: stopped, no turn");
+
+    let (mut rt, speech) = mac();
+    speak_a_line(&mut rt);
+    let (_, edge) = edge_word(&rt, true);
+    click(&mut rt, edge);
+    frames(&mut rt, 60);
+    assert_eq!((speech.fake.stop_count(), current(&rt)), (1, 0), "Mac: stopped, no turn");
+}
+
+/// Closing the book stops its reading (decision 5).
+#[test]
+fn closing_the_book_stops_speaking() {
+    let (mut rt, speech) = mac();
+    speak_a_line(&mut rt);
+    let ([x, y, w, h], _) = rt.presented("chrome-close").expect("Close");
+    click(&mut rt, (x + w * 0.5, y + h * 0.5));
+    assert!(rt.state.book().is_none(), "Close left the book open");
+    assert_eq!(speech.fake.stop_count(), 1);
+}
+
+/// The synthesizer is made at the first Speak, never before (decision 9: the system's lists every
+/// installed voice on the main thread as it's made): not by launch into the library, opening a
+/// book, or launch with a loose book. It's kept: a second Speak makes none.
+#[test]
+fn launch_makes_no_synthesizer() {
+    let library = TestLibrary::new();
+    let id = library.seed_fixture("holmes");
+    let (services, speech) = testing::with_speech(library.services());
+    let mut rt = testing::headless(services, (800.0, 600.0), 2.0);
+    settle(&mut rt);
+    let ([x, y, w, h], _) = rt.presented(&format!("cover-{id}")).expect("the cover");
+    click(&mut rt, (x + w * 0.5, y + h * 0.5));
+    settle(&mut rt);
+    assert!(rt.state.book().is_some(), "the book opened");
+    assert_eq!(speech.made(), 0, "launch or opening a book made a synthesizer");
+
+    let (mut rt, speech) = mac();
+    assert_eq!(speech.made(), 0, "launch with a loose book made a synthesizer");
+    speak_a_line(&mut rt);
+    speak_a_line(&mut rt);
+    assert_eq!((speech.made(), spoken(&speech).len()), (1, 2));
+}
+
+/// Reading a passage draws nothing (decision 10): no waker, so the synthesizer's word boundaries
+/// ask for no frame, set no wake and run no view, however many come.
+#[test]
+fn speaking_draws_no_frames() {
+    let (mut rt, speech) = mac();
+    speak_a_line(&mut rt);
+    rt.check_live_only(false);
+    frames(&mut rt, 120);
+    let commits = rt.stats.commits;
+    for word in 0..6 {
+        assert!(speech.fake.step_word().is_some(), "word {word}");
+        frames(&mut rt, 30);
+        assert!(
+            !rt.animating && rt.wake_deadline().is_none(),
+            "a word asked for a frame (deadline {:?})",
+            rt.wake_deadline()
+        );
+    }
+    assert_eq!(rt.stats.commits, commits, "a word ran the view");
+}

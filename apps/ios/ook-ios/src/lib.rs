@@ -20,6 +20,8 @@ fn build(data: Option<ook_core::Config>) -> App<State> {
     let services = Services {
         // The data-protection keychain, in the group the app's entitlement names (ADR-0007).
         secrets: ook_ui::keychain::store(),
+        // The system's voice for Speak (slice 16), made at the first Speak, never at launch.
+        speech: ook_ui::system_speech(),
         ..Services::library(data)
     };
     ook_ui::app(services).gpu_backend(GpuBackend::Metal)

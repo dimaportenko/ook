@@ -55,6 +55,10 @@ rune = { git = "https://github.com/anomalyco/rune", rev = "47afa678d439ccdc3161f
     "icc",
     # The Edit and Window menus (⌘C, ⌘W, ⌘M) on macOS.
     "macos-standard-menus",
+    # Speak in the selection menu (slice 16, #385): `rune::Speech`, AVSpeechSynthesizer on both
+    # platforms, and its `FakeSpeech` for the headless tests. Needed now that the menu reads the
+    # selection aloud (#307: off until a ticket needs it).
+    "speech",
 ] }
 # Rune's components, from the same rev as `rune` (#58): the book chrome's icon buttons, and the
 # chat's `Markdown` (#267). No syntax highlighter: a reply's code is plain monospace (decision 5 on
