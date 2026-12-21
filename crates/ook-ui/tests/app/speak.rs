@@ -24,15 +24,10 @@ fn mac() -> (Rt, TestSpeech) {
     (rt, speech)
 }
 
-/// The Red-Headed League on an iPhone-sized runtime at 3×, settled, reading to a fake. `ios`
-/// is the host's flag (`Services::ios`): what `on_window_focus` reads to tell the phone from
-/// the Mac.
+/// The Red-Headed League on an iPhone-sized runtime at 3×, settled, reading to a fake. It's
+/// iOS's (`Services::ios`), which `on_visibility` reads.
 fn phone() -> (Rt, TestSpeech) {
-    phone_on(true)
-}
-
-fn phone_on(ios: bool) -> (Rt, TestSpeech) {
-    let (services, speech) = testing::with_speech(Services { ios, ..league() });
+    let (services, speech) = testing::with_speech(Services { ios: true, ..league() });
     let mut rt = testing::headless(services, PHONE, 3.0);
     rt.set_safe_area(PORTRAIT_INSETS);
     rt.set_titlebar_inset(0.0);
@@ -455,33 +450,30 @@ fn ask_ai_stops_speaking() {
 /// there is no selection under it.
 #[test]
 fn opening_a_surface_stops_speaking() {
-    for surface in ["chrome-toc", "chrome-settings", "folio"] {
-        let (mut rt, speech) = mac();
-        speak_a_line(&mut rt);
-        let at = crate::settings::centre_of(&rt, surface);
-        click(&mut rt, at);
-        frames(&mut rt, 60);
-        assert_eq!(
-            (speech.fake.stop_count(), copy(&mut rt)),
-            (1, None),
-            "Mac, opening {surface}"
-        );
-
-        let (mut rt, speech) = phone();
-        speak_a_word(&mut rt);
-        let at = crate::settings::centre_of(&rt, surface);
-        tap(&mut rt, at);
-        frames(&mut rt, 60);
-        assert_eq!(
-            (speech.fake.stop_count(), copy(&mut rt)),
-            (1, None),
-            "iPhone, opening {surface}"
-        );
-    }
+    let on = |(mut rt, speech): (Rt, TestSpeech), speak: fn(&mut Rt), press: fn(&mut Rt, (f32, f32))| {
+        for (n, surface) in ["chrome-toc", "chrome-settings", "folio"].into_iter().enumerate() {
+            speak(&mut rt);
+            assert_eq!(speech.fake.stop_count(), n, "{surface}: reading");
+            let at = crate::settings::centre_of(&rt, surface);
+            press(&mut rt, at);
+            settle(&mut rt);
+            assert_eq!(
+                (speech.fake.stop_count(), copy(&mut rt)),
+                (n + 1, None),
+                "opening {surface}"
+            );
+            // The same press again closes it, for the next one's selection.
+            press(&mut rt, at);
+            settle(&mut rt);
+        }
+    };
+    on(mac(), speak_a_line, click);
+    on(phone(), speak_a_word, tap);
 }
 
-/// Copy, Look Up, Search Web and a window move keep the selection (ADR-0005: menu items, and a
-/// moved press is cancelled), so the reading goes on.
+/// What keeps the selection keeps the reading: ⌘C, Copy, Look Up and Search Web (menu items) and
+/// a window move (ADR-0005: a moved press is cancelled). So does the Mac's window losing focus or
+/// going off screen (decision 6).
 #[test]
 fn copy_look_up_search_web_and_a_window_move_keep_speaking() {
     let (mut rt, speech) = mac();
@@ -493,38 +485,39 @@ fn copy_look_up_search_web_and_a_window_move_keep_speaking() {
     }
     rt.set_window_origin((120.0, 80.0));
     frames(&mut rt, 30);
-    assert_eq!(speech.fake.stop_count(), 0, "the reading went on");
+    assert_eq!(speech.fake.stop_count(), 0, "the menu's items, a window move");
+    rt.window_focus(false);
+    frames(&mut rt, 10);
+    assert_eq!(speech.fake.stop_count(), 0, "focus lost");
+    rt.set_live_visible(false);
+    assert_eq!(speech.fake.stop_count(), 0, "minimised");
+    rt.set_live_visible(true);
+    rt.window_focus(true);
+    frames(&mut rt, 10);
     right_click_inside(&mut rt);
-    assert_eq!(last_item(&rt).0, "stop-speaking", "and is still active");
+    assert_eq!(last_item(&rt).0, "stop-speaking", "still being read");
 }
 
-/// Leaving the app stops a reading on iOS (decision 6, answer 4): resign-active reaches the stage
-/// as `window_focus(false)` (`platform/ios/driver.rs`, `set_active`). Control Center does it too:
-/// accepted. Coming back doesn't read again.
+/// Leaving the app stops a reading on iOS (decision 6), at once: no frame runs once the app is in
+/// the background, so none runs here before the stop is read. Control Center or a banner over Ook
+/// only takes the focus, and the reading goes on. Coming back doesn't read again.
 #[test]
 fn leaving_the_app_stops_speaking_on_ios() {
-    let (mut rt, speech) = phone_on(true);
+    let (mut rt, speech) = phone();
     speak_a_word(&mut rt);
     rt.window_focus(false);
     frames(&mut rt, 10);
-    assert_eq!(speech.fake.stop_count(), 1);
+    assert_eq!(speech.fake.stop_count(), 0, "Control Center");
     rt.window_focus(true);
     frames(&mut rt, 10);
-    assert_eq!((speech.fake.stop_count(), speech.fake.spoken().len()), (1, 1));
-}
 
-/// On the Mac the reading goes on with the window out of focus (decision 6), and when it's back.
-#[test]
-fn losing_focus_keeps_speaking_on_the_mac() {
-    let (mut rt, speech) = mac();
-    speak_a_line(&mut rt);
     rt.window_focus(false);
-    frames(&mut rt, 10);
+    rt.set_live_visible(false);
+    assert_eq!(speech.fake.stop_count(), 1, "Home, before any frame");
+    rt.set_live_visible(true);
     rt.window_focus(true);
     frames(&mut rt, 10);
-    assert_eq!(speech.fake.stop_count(), 0);
-    right_click_inside(&mut rt);
-    assert_eq!(last_item(&rt).0, "stop-speaking");
+    assert_eq!((speech.fake.stop_count(), spoken(&speech).len()), (1, 1), "back");
 }
 
 /// A relayout doesn't stop a reading (decision 4: "if Rune drops the selection then"): at
@@ -576,7 +569,7 @@ mod logged {
     pub fn start() {
         static ONCE: Once = Once::new();
         ONCE.call_once(|| {
-            let _ = log::set_logger(&Logger);
+            log::set_logger(&Logger).expect("no other logger in the test binary");
             log::set_max_level(log::LevelFilter::Warn);
         });
         WARNS.with(|w| w.borrow_mut().clear());

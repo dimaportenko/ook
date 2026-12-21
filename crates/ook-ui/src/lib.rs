@@ -738,11 +738,30 @@ pub fn app(services: Services) -> App<State> {
     };
     App::new(spec)
         .on_memory_warning(on_memory_warning)
+        .on_visibility(on_visibility)
         .init(move || State::new(services))
         // `--snap --settle` waits for the layout worker and the covers' decodes before capturing.
         .settle_ready(std::time::Duration::from_secs(10), |s: &State| {
             !s.book().is_some_and(Book::busy) && !s.shelf.decoding() && !s.keys.busy()
         })
+}
+
+/// The window went off screen or came back. On iOS that's leaving the app (Home, another app, the
+/// lock), which stops a reading (slice 16, decision 6); the Mac's goes on with its window
+/// minimised or covered.
+///
+/// Rune calls this inside `DidEnterBackground`, before the app is suspended. Not
+/// `on_window_focus` or `App::on_focus`: those hear resign-active, which Control Center and a
+/// banner send too (the reading goes on under them), and `El::on_window_focus` waits for the next
+/// frame, which comes only on return.
+///
+/// Headless tests call it through `Runtime::set_live_visible`; that iOS sends it on the phone is
+/// by hand (#391, iPhone step 6).
+fn on_visibility(s: &mut State, visible: bool, tx: &mut Tx) {
+    if !visible && s.services.ios {
+        speak::stop(s);
+    }
+    tx.live_only();
 }
 
 /// Keeps the waker for the books opened later, and opens the loose book, if there's one, with
@@ -1154,13 +1173,6 @@ fn on_strip_drag(s: &mut State, d: &mut rune::Drag, tx: &mut Tx) {
     step(s, input, tx);
 }
 
-/// The window lost or gained focus: on iOS the app resigned or became active (slice 16).
-fn on_window_focus(s: &mut State, focused: bool, _tx: &mut Tx) {
-    if !focused && s.services.ios {
-        speak::stop(s);
-    }
-}
-
 /// The selection on the page changed (Rune hears it once a frame, after that frame's presses): what
 /// a mouse's `Down` reads, as its press has cleared Rune's own by then (see [`step`]).
 fn on_selection_change(s: &mut State, change: &rune::SelectionChange, tx: &mut Tx) {
@@ -1562,13 +1574,6 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         // pages: a page's key changes across chapters, and a page that unmounts holding the
         // selection would never report it gone (#189's review).
         .on_selection_change(on_selection_change)
-        // Leaving the app stops a reading on iOS only (slice 16, decision 6, answer 4); the Mac's
-        // goes on with the window in the background. An embedded `RuneView`'s resign-active
-        // reaches here as `window_focus(false)` (`platform/ios/driver.rs`, `set_active`), so
-        // Control Center and a notification stop it too: accepted. Rune gives the app nothing for
-        // `DidEnterBackground`; the issue asking for it is drafted in #388, waiting for the
-        // user's OK. Replace this with it once it lands.
-        .on_window_focus(on_window_focus)
         .on_pointer_move_local(on_pointer_move);
     // What overlays the view (the ToC popover and its outside-press scrim), over everything.
     let mut layer = Vec::new();
