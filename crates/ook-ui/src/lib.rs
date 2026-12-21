@@ -601,8 +601,6 @@ fn open(s: &mut State, opening: Result<Opening, String>, tx: &mut Tx) {
     scrubber::hide(s);
     panel::close(s, tx);
     chat::end(s, tx);
-    // The old book's passage stops with its selection (decision 5).
-    speak::stop(s);
     // The old book's page took its selection with it.
     s.selection_heard = false;
     // A press held across Close and the reopen would otherwise end on the new book's page as
@@ -1770,7 +1768,8 @@ pub(crate) fn close_book(s: &mut State, tx: &mut Tx) {
     s.folio_rect = [0.0; 4];
     panel::close(s, tx);
     chat::end(s, tx);
-    // A passage being read stops with its book (decision 5).
+    // A passage being read stops with its book (decision 5). The page's selection going stops it
+    // too (`on_selection_change`); this doesn't wait on Rune telling the stage as it unmounts.
     speak::stop(s);
     library::show(s);
     tx.instant();

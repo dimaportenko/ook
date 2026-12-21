@@ -10,7 +10,8 @@
 //!   its events whenever the app polls anyway.
 //! - **A reading belongs to its selection** (decision 4): it stops when the selection it was read
 //!   from goes or changes, as the page's `on_selection_change` hears it, and when the book closes
-//!   or another opens ([`stop`]).
+//!   ([`stop`]). A book opens only from the library, after Close, so another book opening stops
+//!   it too.
 //!
 //!   Any change heard while a passage is read is one: at `47afa67` nothing reports the selection
 //!   unchanged after Speak (the pick itself, ⌘C, a right-click or a second long press on the same
@@ -56,8 +57,8 @@ pub(crate) fn speak(s: &mut State, ctx: &SelectionMenuContext) {
     speech.speak(ctx.text(), &SpeechOptions::new());
 }
 
-/// Stops the passage being read, if one is: Stop Speaking, the selection going or changing, a
-/// close, another book opening. With none, Rune's `stop` reaches no synthesizer.
+/// Stops the passage being read, if one is: Stop Speaking, the selection going or changing, Close.
+/// With none, Rune's `stop` reaches no synthesizer.
 pub(crate) fn stop(s: &mut State) {
     if let Some(speech) = &s.speaking.speech {
         speech.stop();
