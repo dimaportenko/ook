@@ -58,24 +58,23 @@ pub fn toc_pages(pages: &[u32], entries: &[TocEntry], in_chapter: &[u32]) -> Vec
 }
 
 /// The folio under the page (#359 §2, #398) for `page` (0-based) of a chapter of `count` pages,
-/// with the book-wide page once it's counted, the short form on a page `narrow`er than 360 pt:
+/// with the book-wide page once it's counted. The same words at every width:
 ///
-/// | | ≥ 360 pt | narrow |
-/// |---|---|---|
-/// | counted | `124 of 380 · 9 of 12 in chapter` | `124 of 380 · 9 of 12 in ch.` |
-/// | counted, a one-page chapter | `1 of 380` | `1 of 380` |
-/// | counting | `9 of 12 in chapter` | `9 of 12 in ch.` |
-/// | counting, a one-page chapter | nothing | nothing |
-/// | the chapter not laid out (`count` 0) | nothing | nothing |
+/// | | |
+/// |---|---|
+/// | counted | `124 of 380 · 9 of 12 in chapter` |
+/// | counted, a one-page chapter | `1 of 380` |
+/// | counting | `9 of 12 in chapter` |
+/// | counting, a one-page chapter | nothing |
+/// | the chapter not laid out (`count` 0) | nothing |
 ///
 /// The chapter is the page's content document. No thousands separators (the view sets tabular
 /// figures).
-pub fn folio(page: usize, count: usize, book: Option<BookPage>, narrow: bool) -> String {
+pub fn folio(page: usize, count: usize, book: Option<BookPage>) -> String {
     if count == 0 {
         return String::new();
     }
-    let unit = if narrow { "ch." } else { "chapter" };
-    let chapter = (count > 1).then(|| format!("{} of {count} in {unit}", page + 1));
+    let chapter = (count > 1).then(|| format!("{} of {count} in chapter", page + 1));
     match (book, chapter) {
         (Some(book), Some(chapter)) => format!("{} of {} · {chapter}", book.number, book.total),
         (Some(book), None) => format!("{} of {}", book.number, book.total),
@@ -145,56 +144,27 @@ mod tests {
         Some(BookPage { number, total })
     }
 
-    // Every row of the folio's table (#359 §2, #398), at both widths.
+    // Every row of the folio's table (#359 §2, #398).
     #[test]
     fn the_folio_says_every_row_of_the_table() {
-        let rows: &[(usize, usize, Option<BookPage>, &str, &str)] = &[
+        let rows: &[(usize, usize, Option<BookPage>, &str)] = &[
             // Counted: third from last, second from last, last; a one-page chapter.
-            (
-                9,
-                12,
-                book(125, 380),
-                "125 of 380 · 10 of 12 in chapter",
-                "125 of 380 · 10 of 12 in ch.",
-            ),
-            (
-                10,
-                12,
-                book(126, 380),
-                "126 of 380 · 11 of 12 in chapter",
-                "126 of 380 · 11 of 12 in ch.",
-            ),
-            (
-                11,
-                12,
-                book(127, 380),
-                "127 of 380 · 12 of 12 in chapter",
-                "127 of 380 · 12 of 12 in ch.",
-            ),
-            (0, 1, book(1, 380), "1 of 380", "1 of 380"),
+            (9, 12, book(125, 380), "125 of 380 · 10 of 12 in chapter"),
+            (10, 12, book(126, 380), "126 of 380 · 11 of 12 in chapter"),
+            (11, 12, book(127, 380), "127 of 380 · 12 of 12 in chapter"),
+            (0, 1, book(1, 380), "1 of 380"),
             // Counting (or the count failed).
-            (10, 12, None, "11 of 12 in chapter", "11 of 12 in ch."),
-            (11, 12, None, "12 of 12 in chapter", "12 of 12 in ch."),
-            (0, 1, None, "", ""),
+            (10, 12, None, "11 of 12 in chapter"),
+            (11, 12, None, "12 of 12 in chapter"),
+            (0, 1, None, ""),
             // The chapter isn't laid out yet.
-            (0, 0, None, "", ""),
-            (0, 0, book(1, 380), "", ""),
+            (0, 0, None, ""),
+            (0, 0, book(1, 380), ""),
             // No thousands separators.
-            (
-                6,
-                18,
-                book(7431, 7431),
-                "7431 of 7431 · 7 of 18 in chapter",
-                "7431 of 7431 · 7 of 18 in ch.",
-            ),
+            (6, 18, book(7431, 7431), "7431 of 7431 · 7 of 18 in chapter"),
         ];
-        for &(page, count, book, wide, narrow) in rows {
-            assert_eq!(folio(page, count, book, false), wide, "{page} of {count}, {book:?}");
-            assert_eq!(
-                folio(page, count, book, true),
-                narrow,
-                "{page} of {count}, {book:?}, narrow"
-            );
+        for &(page, count, book, words) in rows {
+            assert_eq!(folio(page, count, book), words, "{page} of {count}, {book:?}");
         }
     }
 
@@ -208,7 +178,7 @@ mod tests {
         assert_eq!(BookPage::of(&counts, 2, 8), book(13, 22));
         assert_eq!(BookPage::of(&counts, 4, 4), book(22, 22));
         assert_eq!(
-            folio(8, 12, BookPage::of(&counts, 2, 8), false),
+            folio(8, 12, BookPage::of(&counts, 2, 8)),
             "13 of 22 · 9 of 12 in chapter"
         );
         // A page the counts don't hold, or a spine item past them: no number.

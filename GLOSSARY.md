@@ -35,7 +35,7 @@ How many **pages** the whole **publication** has: real screens, every spine item
 _Avoid_: Page total, book length, pagination
 
 **Folio**:
-The quiet line centred under the **page**: the book-wide page and the page in the chapter (`124 of 380 · 9 of 12 in chapter`; `· 9 of 12 in ch.` on a page under 360 pt wide), or only the chapter part until the **page count** is in; a one-page chapter has no chapter part. "Chapter" here is the **content document**, so in a book whose ToC splits one file into several chapters it counts the file's pages. It becomes the **scrubber**'s button (slice 14).
+The quiet line centred under the **page**: the book-wide page and the page in the chapter (`124 of 380 · 9 of 12 in chapter`, at every width), or only the chapter part until the **page count** is in; a one-page chapter has no chapter part. "Chapter" here is the **content document**, so in a book whose ToC splits one file into several chapters it counts the file's pages. It becomes the **scrubber**'s button (slice 14).
 _Avoid_: Page label, page number, footer
 
 **Scrubber**:

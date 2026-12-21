@@ -648,7 +648,7 @@ Parity is reached when the sign-off passes.
 
 **Scope.** Spec: [#359](https://github.com/dimaportenko/ook/issues/359), with the user's decisions and answers of 2026-12-19 (no question open). It takes "book-wide progress and book-wide page counts" off the cut list.
 - **The page count is real screens** (ADR-0008): a second engine on a thread of its own, at utility QoS, lays out every spine item under the window's layout key in the background, a second after the page is drawn, and sends the whole count at once. Kept in memory only, per key; a book is counted again each time it opens.
-- **The folio** says `124 of 380 · 9 of 12 in chapter` (`· 9 of 12 in ch.` under 360 pt; #398), the chapter part alone until the count is in. The page's label and the turn announcement go book-wide with it.
+- **The folio** says `124 of 380 · 9 of 12 in chapter` (at every width; #398), the chapter part alone until the count is in. The page's label and the turn announcement go book-wide with it.
 - **The scrubber** floats over the bottom of the page on glass, shown only from the folio (a tap, a click, ⌥⌘G, Return on the focused folio), with no relayout. A tap on its track jumps, on touch too. A press on the page while it's shown only hides it.
 - **Rune stays at `47afa67`.** VoiceOver by ear stays paused: the headless a11y goldens and the simulator's iOS tree are the checks.
 

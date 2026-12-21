@@ -933,9 +933,6 @@ fn follow_strip(s: &mut State, tx: &mut Tx) -> bool {
 /// page gutter.
 pub(crate) const LABEL_RISE: f32 = 20.0;
 
-/// Narrower than this the page's folio takes its short form (#398: `124 of 380 · 9 of 12 in ch.`).
-const FOLIO_NARROW: f32 = 360.0;
-
 /// Page turns from the keyboard: →, Space and PageDown forward; ←, Shift+Space and PageUp back.
 /// The window gets them when nothing has focus, and the page previews them before its caret
 /// (`caret_browsing`) can take them once Tab or VoiceOver has focused it (a press never does,
@@ -1674,12 +1671,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
             // The folio, the scrubber's button, over the page's bottom gutter and reaching into
             // the safe area below it: after the page, so it's over the scrim, and before the
             // overlays, so their scrims are over it.
-            let words = folio(
-                current.page,
-                book.pages().len(),
-                book.book_page(),
-                page.width < FOLIO_NARROW,
-            );
+            let words = folio(current.page, book.pages().len(), book.book_page());
             let label = folio_label(current.page, book.pages().len(), book.book_page(), s.scrubber.shown);
             let page_at = [left, top + band + bar, page.width, page.height];
             return stage

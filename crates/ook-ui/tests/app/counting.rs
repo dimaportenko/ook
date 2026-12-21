@@ -14,9 +14,9 @@ use rune::{Key, KeyEvent, Mods, Runtime};
 
 type Rt = Runtime<ook_ui::State>;
 
-/// A Mac window at 2×: its page is 800 pt wide, so the folio has its long form.
+/// A Mac window at 2×: its page is 800 pt wide.
 const MAC: (f32, f32) = (800.0, 600.0);
-/// An iPhone SE's 320 pt: the page is narrower than 360 pt, so the folio has its short form.
+/// 320 pt, the narrowest page Ook supports.
 const NARROW: (f32, f32) = (320.0, 568.0);
 
 /// `links.epub`'s first chapter (spine 1), counted as in the apps.
@@ -37,7 +37,7 @@ fn open(services: Services, size: (f32, f32)) -> Rt {
 /// and not the chapter's ("N of M in chapter").
 pub(crate) fn has_total(folio: &str) -> bool {
     let first = folio.split(" · ").next().unwrap_or_default();
-    first.contains(" of ") && !first.contains(" in ch")
+    first.contains(" of ") && !first.contains(" in chapter")
 }
 
 /// The folio, as drawn.
@@ -109,15 +109,15 @@ fn assert_still_for(rt: &mut Rt, seconds: f64, state: &str) {
 
 /// Until the count lands the folio shows the chapter part only, and the page's label says it's
 /// the chapter's ("Page 1 of 3 in this chapter"); then the book part appears, in the one frame that
-/// takes the count in, and the label and a turn's announcement are book-wide. On a page under 360
-/// pt the short form, both ways (#359 §2).
+/// takes the count in, and the label and a turn's announcement are book-wide. The words are the
+/// same at both widths, on one line inside the page (#398).
 #[test]
 fn the_folio_shows_the_chapter_part_until_counted() {
-    for (size, unit) in [(MAC, "chapter"), (NARROW, "ch.")] {
+    for size in [MAC, NARROW] {
         let mut rt = open(counting(1), size);
         let (page, count, counted) = where_(&rt);
         assert!(count >= 3 && counted.is_none(), "{size:?}: {count} pages, {counted:?}");
-        let chapter_part = format!("{} of {count} in {unit}", page + 1);
+        let chapter_part = format!("{} of {count} in chapter", page + 1);
         assert_eq!(folio(&rt), chapter_part, "{size:?}: before the count");
         assert_eq!(page_label(&rt), format!("Page {} of {count} in this chapter", page + 1));
 
@@ -132,6 +132,12 @@ fn the_folio_shows_the_chapter_part_until_counted() {
             unreachable!()
         };
         assert_eq!(folio(&rt), format!("{number} of {total} · {chapter_part}"), "{size:?}");
+        let ([x, _, width, height], _) = rt.presented("page-label").expect("the folio");
+        assert!(height < 20.0, "{size:?}: one line, not {height} pt");
+        assert!(
+            x >= 0.0 && x + width <= size.0,
+            "{size:?}: inside the page, {x} + {width}"
+        );
         assert_eq!(page_label(&rt), format!("Page {number} of {total}"));
 
         right(&mut rt);
