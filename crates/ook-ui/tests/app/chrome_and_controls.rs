@@ -495,8 +495,8 @@ fn presses_in_the_chrome_s_gaps_turn_and_open_nothing() {
         }
     }
 
-    // The folio (#318 §5) is 13 pt, in tabular figures: "38 left" is as wide as "39 left" (the
-    // short form below 360 pt, #359 §2; the book isn't counted here).
+    // The folio (#318 §5) is 13 pt, in tabular figures: its width holds from one page to the next
+    // of as many digits (the book isn't counted here).
     let first = info(&rt, "page-label");
     assert_eq!(first.text_style.expect("styled").size, 13.0, "the folio's size");
     key(&mut rt, Key::Right);

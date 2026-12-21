@@ -648,7 +648,7 @@ Parity is reached when the sign-off passes.
 
 **Scope.** Spec: [#359](https://github.com/dimaportenko/ook/issues/359), with the user's decisions and answers of 2026-12-19 (no question open). It takes "book-wide progress and book-wide page counts" off the cut list.
 - **The page count is real screens** (ADR-0008): a second engine on a thread of its own, at utility QoS, lays out every spine item under the window's layout key in the background, a second after the page is drawn, and sends the whole count at once. Kept in memory only, per key; a book is counted again each time it opens.
-- **The folio** says `124 of 380 · 3 left in chapter` (the short form under 360 pt), the chapter part alone until the count is in. The page's label and the turn announcement go book-wide with it.
+- **The folio** says `124 of 380 · 9 of 12 in chapter` (at every width; #398), the chapter part alone until the count is in. The page's label and the turn announcement go book-wide with it.
 - **The scrubber** floats over the bottom of the page on glass, shown only from the folio (a tap, a click, ⌥⌘G, Return on the focused folio), with no relayout. A tap on its track jumps, on touch too. A press on the page while it's shown only hides it.
 - **Rune stays at `47afa67`.** VoiceOver by ear stays paused: the headless a11y goldens and the simulator's iOS tree are the checks.
 
@@ -707,7 +707,7 @@ Consolidated from the map's Out of scope section and this ticket. Each is a cand
 - Saved page counts: a book is counted again each time it opens (slice 14, the user's answer 4 on #359).
 - Other ways to show the scrubber: a chrome button, a hover reveal, auto-hide (it shows only from the folio, #359).
 - Chapter ticks on the scrubber's track, page thumbnails while scrubbing, and a percent or time-left readout.
-- Folio wording by ToC entry instead of content document ("left in chapter" counts to the file's end).
+- Folio wording by ToC entry instead of content document ("9 of 12 in chapter" counts the file's pages).
 - Book-wide progress in the library (#318).
 - VoiceOver reading the ToC's page numbers, an estimate in the ToC before the count lands, the current ToC entry by page rather than by content document, and page ranges or chapter lengths in the ToC (slice 15, #374).
 - Reading aloud beyond slice 16's Speak (#385): highlighting each word as it's read; reading on past the selection (the page, the chapter, across turns); pause and resume, a stop button or indicator on screen, or a key to speak or stop; voice, rate and pitch settings, and honouring iOS's Spoken Content settings; reading in the background or on the lock screen, with Now Playing controls; detecting a passage's language from its text.

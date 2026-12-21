@@ -209,7 +209,7 @@ fn shown(rt: &Rt, i: usize) -> (bool, bool) {
     };
     (
         !text(&format!("toc-{i}-page")).is_empty(),
-        text("page-label").contains(" of "),
+        crate::counting::has_total(&text("page-label")),
     )
 }
 

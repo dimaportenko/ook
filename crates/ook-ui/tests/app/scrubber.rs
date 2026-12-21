@@ -1480,7 +1480,7 @@ fn the_folio_button_is_labelled_and_activating_it_focuses_the_slider() {
     assert_eq!(native_focus(&rt).as_deref(), Some("folio"));
 }
 
-/// While counting the folio button's label is the chapter's part (the pages after this one); on a
+/// While counting the folio button's label is the chapter's part (the page in the chapter); on a
 /// one-page chapter just the action.
 #[test]
 fn the_folio_button_names_the_chapter_while_counting() {
@@ -1490,7 +1490,7 @@ fn the_folio_button_names_the_chapter_while_counting() {
     let tree = rt.accessibility_tree();
     assert_eq!(
         tree_node(&tree, "folio").label(),
-        Some(format!("{} pages left in chapter. Show page scrubber", pages - 1).as_str())
+        Some(format!("Page 1 of {pages} in chapter. Show page scrubber").as_str())
     );
     let rt = mac(0);
     let pages = rt.state.book().unwrap().pages().len();
