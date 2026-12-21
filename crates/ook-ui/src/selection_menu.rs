@@ -54,8 +54,8 @@ pub(crate) fn pick(s: &mut State, id: &str, ctx: &SelectionMenuContext, tx: &mut
         }
         // What the chrome's Ask AI does (decision 1 on #264), with the menu's text.
         "ask-ai" => crate::chat::ask_about(s, Some(ctx.text()), tx),
-        // Read aloud, what Copy copies (slice 16, decision 2), in the default voice for now.
-        "speak" => crate::speak::speak(s, ctx),
+        // Read aloud, what Copy copies (slice 16, decision 2), in the passage's language's voice (#387).
+        "speak" => crate::speak::speak(s, ctx, tx),
         "stop-speaking" => crate::speak::stop(s),
         _ => {}
     }

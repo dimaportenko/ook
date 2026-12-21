@@ -1777,7 +1777,7 @@ pub(crate) fn close_book(s: &mut State, tx: &mut Tx) {
     chat::end(s, tx);
     // A passage being read stops with its book (decision 5). The page's selection going stops it
     // too (`on_selection_change`); this doesn't wait on Rune telling the stage as it unmounts.
-    speak::stop(s);
+    speak::closed(s);
     library::show(s);
     tx.instant();
 }

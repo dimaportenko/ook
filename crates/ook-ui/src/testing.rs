@@ -1039,7 +1039,7 @@ pub fn with_replies(services: Services, scripts: impl IntoIterator<Item = Script
     }
 }
 
-pub use rune::{FakeSpeech, SpeechError};
+pub use rune::{FakeSpeech, SpeechError, SpeechVoice};
 
 /// A test's synthesizer for Speak (slice 16): the `FakeSpeech` every `Speech` the app makes reads
 /// to, and how many it made (decision 9: one, at the first Speak).

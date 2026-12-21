@@ -122,6 +122,9 @@ pub struct CoverImage {
 pub struct BookMeta {
     pub title: String,
     pub author: Option<String>,
+    /// The OPF's first `dc:language`, as written, or `None` when it has none or it's blank
+    /// (slice 16: the last language Speak's voice falls back to).
+    pub language: Option<String>,
     pub cover: Option<CoverImage>,
 }
 
@@ -201,6 +204,11 @@ impl Publication {
 
     pub fn metadata(&self) -> BookMeta {
         read_metadata(&self.epub)
+    }
+
+    /// The book's language: the first `dc:language`, as [`BookMeta::language`] has it.
+    pub fn language(&self) -> Option<String> {
+        read_language(&self.epub)
     }
 
     /// The title and the first author, as [`Publication::metadata`] reads them, without the cover:
@@ -424,7 +432,18 @@ pub fn read_metadata(epub: &Epub) -> BookMeta {
         })
     });
 
-    BookMeta { title, author, cover }
+    BookMeta {
+        title,
+        author,
+        language: read_language(epub),
+        cover,
+    }
+}
+
+/// The first `dc:language`, trimmed; blank is none.
+pub(crate) fn read_language(epub: &Epub) -> Option<String> {
+    let first = epub.metadata().languages().next()?;
+    Some(first.value().trim().to_owned()).filter(|l| !l.is_empty())
 }
 
 /// The title ("Untitled" without one) and the first creator.
@@ -519,6 +538,27 @@ mod test {
             "expected Conan Doyle as the author, got {:#?}",
             meta.author,
         );
+    }
+
+    /// The first `dc:language` is the book's (slice 16): kept as written, a second one ignored,
+    /// and a missing or blank one is none.
+    #[test]
+    fn book_language_comes_from_dc_language() {
+        let language = |dc: &[&str]| {
+            let bytes = ook_testkit::language_book(dc, "", "<p>x</p>");
+            let dir = tempfile::tempdir().expect("a temp dir");
+            let path = dir.path().join("b.epub");
+            std::fs::write(&path, bytes).expect("written");
+            let book = Publication::open(&path).expect("opens");
+            assert_eq!(book.metadata().language, book.language());
+            book.language()
+        };
+        assert_eq!(language(&["fr-CA", "en"]).as_deref(), Some("fr-CA"));
+        assert_eq!(language(&["  de "]).as_deref(), Some("de"));
+        assert_eq!(language(&[]), None);
+        assert_eq!(language(&[" "]), None);
+        let epub = Epub::open(book()).expect("open fixture book");
+        assert_eq!(read_metadata(&epub).language.as_deref(), Some("en"));
     }
 
     #[test]

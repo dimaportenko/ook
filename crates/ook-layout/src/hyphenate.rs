@@ -38,8 +38,14 @@ impl std::fmt::Display for Dictionary {
 /// `Some(None)` when it names one hypher has no dictionary for. `xml:lang` wins over `lang` on
 /// the same element, as XHTML has it.
 pub(crate) fn element_language(element: roxmltree::Node<'_, '_>) -> Option<Option<Dictionary>> {
-    let tag = element.attribute((XML, "lang")).or_else(|| element.attribute("lang"))?;
-    Some(language(tag))
+    Some(language(declared_tag(element)?))
+}
+
+/// The language tag `element` declares as written: `xml:lang`, else `lang`. `None` when it
+/// declares none. Read by [`element_language`] (the hyphenation dictionary) and by a chapter's
+/// language spans (Speak's voice, slice 16).
+pub(crate) fn declared_tag<'a>(element: roxmltree::Node<'a, '_>) -> Option<&'a str> {
+    element.attribute((XML, "lang")).or_else(|| element.attribute("lang"))
 }
 
 /// The dictionary for a BCP 47 language tag (`en-GB`, `uk`, `de_DE`): its primary subtag's, if

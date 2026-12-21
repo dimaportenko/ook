@@ -1,0 +1,192 @@
+//! The voice for a passage's language (slice 16, #387): [`voice_for`] picks one of the installed
+//! voices for the first of a passage's language tags (innermost first) that has any. Pure: the
+//! caller lists the voices (`Speech::voices()` in `ook-ui`) and passes the answer on as the
+//! utterance's voice id.
+
+/// A voice's quality tier, worst first: `Premium` outranks `Enhanced` outranks `Standard`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Quality {
+    #[default]
+    Standard,
+    Enhanced,
+    Premium,
+}
+
+/// An installed voice, as far as the pick needs it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Voice<'a> {
+    /// The platform's identifier for it, what [`voice_for`] returns.
+    pub id: &'a str,
+    /// Its BCP 47 tag (`fr-CA`; `en_US` is read as `en-US`).
+    pub language: &'a str,
+    pub quality: Quality,
+    /// Whether it is the system's default voice.
+    pub is_default: bool,
+}
+
+/// A well-formed language tag, lowercased: its primary subtag and its region (two letters or three
+/// digits), if it has one.
+struct Tag {
+    primary: String,
+    region: Option<String>,
+    whole: String,
+}
+
+/// `tag` as a language: `None` for a private-use tag (`x-local`, `i-…`) or a malformed one (blank,
+/// a primary subtag that isn't two or three letters, a subtag that isn't 1–8 letters or digits).
+fn parse(tag: &str) -> Option<Tag> {
+    let whole = tag.trim().replace('_', "-").to_ascii_lowercase();
+    let mut subtags = whole.split('-');
+    let primary = subtags.next()?;
+    if !(2..=3).contains(&primary.len()) || !primary.chars().all(|c| c.is_ascii_lowercase()) {
+        return None;
+    }
+    let mut region = None;
+    for (i, sub) in subtags.enumerate() {
+        if !(1..=8).contains(&sub.len()) || !sub.chars().all(|c| c.is_ascii_alphanumeric()) {
+            return None;
+        }
+        let is_region = (sub.len() == 2 && sub.chars().all(|c| c.is_ascii_alphabetic()))
+            || (sub.len() == 3 && sub.chars().all(|c| c.is_ascii_digit()));
+        // After the language and an optional script, before any variant or extension.
+        if is_region && region.is_none() && i <= 1 {
+            region = Some(sub.to_owned());
+        }
+    }
+    Some(Tag {
+        primary: primary.to_owned(),
+        region,
+        whole,
+    })
+}
+
+/// The id of the voice to read a passage in, given its language `tags`, innermost first. For each
+/// well-formed tag in turn: a voice whose language is exactly the tag, else one with the same
+/// primary subtag (`fr` for `fr-CA`), preferring the system default voice's region and then the
+/// better quality; among equals the earlier one listed. The first tag that has any voice wins.
+/// Private-use and malformed tags are skipped, as are languages with no voice, so a passage goes
+/// outward. `None` when no tag has one: set no voice, and the system's default reads it.
+pub fn voice_for<'a>(tags: &[&str], voices: &[Voice<'a>]) -> Option<&'a str> {
+    let default_region = voices
+        .iter()
+        .find(|v| v.is_default)
+        .and_then(|v| parse(v.language))
+        .and_then(|t| t.region);
+    let parsed: Vec<(&Voice, Tag)> = voices.iter().filter_map(|v| Some((v, parse(v.language)?))).collect();
+    // The best of `candidates`: the default's region first, then quality; the first listed wins a tie.
+    let best = |candidates: Vec<&(&Voice<'a>, Tag)>| {
+        let mut best: Option<(&Voice<'a>, (bool, Quality))> = None;
+        for (voice, tag) in candidates {
+            let key = (default_region.is_some() && tag.region == default_region, voice.quality);
+            if best.is_none_or(|(_, k)| key > k) {
+                best = Some((voice, key));
+            }
+        }
+        best.map(|(v, _)| v.id)
+    };
+    tags.iter().filter_map(|t| parse(t)).find_map(|tag| {
+        let exact: Vec<_> = parsed.iter().filter(|(_, v)| v.whole == tag.whole).collect();
+        if exact.is_empty() {
+            best(parsed.iter().filter(|(_, v)| v.primary == tag.primary).collect())
+        } else {
+            best(exact)
+        }
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn v<'a>(id: &'a str, language: &'a str) -> Voice<'a> {
+        Voice {
+            id,
+            language,
+            quality: Quality::Standard,
+            is_default: false,
+        }
+    }
+
+    fn pick(tags: &[&str], voices: &[Voice]) -> Option<String> {
+        voice_for(tags, voices).map(str::to_owned)
+    }
+
+    #[test]
+    fn an_exact_tag_beats_the_same_language_in_another_region() {
+        let voices = [v("fr-fr", "fr-FR"), v("fr-ca", "fr-CA")];
+        assert_eq!(pick(&["fr-CA"], &voices).as_deref(), Some("fr-ca"));
+        // Case and `_` don't matter.
+        assert_eq!(pick(&["FR_ca"], &voices).as_deref(), Some("fr-ca"));
+    }
+
+    #[test]
+    fn the_primary_subtag_matches_when_no_voice_is_exact() {
+        let voices = [v("en", "en-US"), v("fr-fr", "fr-FR")];
+        assert_eq!(pick(&["fr-CA"], &voices).as_deref(), Some("fr-fr"));
+        assert_eq!(pick(&["fr"], &voices).as_deref(), Some("fr-fr"));
+        assert_eq!(pick(&["fr-Latn-CH"], &voices).as_deref(), Some("fr-fr"));
+    }
+
+    #[test]
+    fn the_default_voices_region_is_preferred_over_quality() {
+        let mut default = v("en-gb", "en-GB");
+        default.is_default = true;
+        let mut better = v("en-us", "en-US");
+        better.quality = Quality::Premium;
+        let voices = [better, default, v("de", "de-DE")];
+        assert_eq!(pick(&["en"], &voices).as_deref(), Some("en-gb"));
+        // With no voice in the default's region, quality decides.
+        let mut default = v("fr", "fr-FR");
+        default.is_default = true;
+        let mut enhanced = v("en-au", "en-AU");
+        enhanced.quality = Quality::Enhanced;
+        let voices = [v("en-us", "en-US"), enhanced, default];
+        assert_eq!(pick(&["en"], &voices).as_deref(), Some("en-au"));
+    }
+
+    #[test]
+    fn quality_runs_premium_enhanced_standard_and_the_first_listed_breaks_a_tie() {
+        let q = |id, quality| Voice {
+            quality,
+            ..v(id, "de-DE")
+        };
+        let voices = [
+            q("a", Quality::Standard),
+            q("b", Quality::Enhanced),
+            q("c", Quality::Premium),
+            q("d", Quality::Premium),
+        ];
+        assert_eq!(pick(&["de"], &voices).as_deref(), Some("c"));
+        assert_eq!(pick(&["de"], &voices[..2]).as_deref(), Some("b"));
+        assert_eq!(pick(&["de"], &voices[..1]).as_deref(), Some("a"));
+    }
+
+    #[test]
+    fn private_use_malformed_and_voiceless_tags_are_skipped_outward() {
+        let voices = [v("en", "en-US"), v("fr", "fr-FR")];
+        for skipped in [
+            "x-local",
+            "i-klingon",
+            "",
+            "  ",
+            "english",
+            "f",
+            "fr-",
+            "fr--CA",
+            "fr-toolongsub",
+        ] {
+            assert_eq!(pick(&[skipped, "en"], &voices).as_deref(), Some("en"), "{skipped:?}");
+        }
+        // Latin has no voice: the next tag out reads it.
+        assert_eq!(pick(&["la", "en-GB"], &voices).as_deref(), Some("en"));
+        // The innermost tag with a voice wins.
+        assert_eq!(pick(&["fr", "en"], &voices).as_deref(), Some("fr"));
+    }
+
+    #[test]
+    fn no_voice_for_any_tag_is_none() {
+        assert_eq!(voice_for(&["la", "x-local", "tlh"], &[v("en", "en-US")]), None);
+        assert_eq!(voice_for(&[], &[v("en", "en-US")]), None);
+        assert_eq!(voice_for(&["en"], &[]), None);
+    }
+}

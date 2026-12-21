@@ -4,7 +4,7 @@
 //! what the system's voice would get. The menu is driven as the platform drives it: the Mac's
 //! right-click, the iPhone's long press, then the menu's pick (`rt.resolve_popup`).
 
-use ook_ui::testing::{self, SpeechError, TestLibrary, TestSpeech, settle};
+use ook_ui::testing::{self, SpeechError, SpeechVoice, TestLibrary, TestSpeech, settle};
 use rune::{PopupEntry, Runtime};
 
 use crate::selection::{
@@ -214,4 +214,74 @@ fn speaking_draws_no_frames() {
     }
     assert_eq!(testing::app_wakes(&rt), wakes, "a word woke the app");
     assert_eq!(rt.stats.commits, commits, "a word ran the view");
+}
+
+/// A Mac-sized runtime on a one-chapter book (`ook_testkit::language_book`) with an English
+/// paragraph holding a French phrase and a Latin one, whose OPF names `dc_languages` and whose
+/// `<html>` has no language; an English and a French voice are installed (no Latin one).
+fn languages(dc_languages: &[&str]) -> (Rt, TestSpeech) {
+    let body = r#"<p>The old waiter said <i xml:lang="fr">à la mode</i> twice, and then <i xml:lang="la">e pluribus unum</i> once more, as the evening wore on.</p>"#;
+    let bytes: &'static [u8] = Box::leak(ook_testkit::language_book(dc_languages, "", body).into_boxed_slice());
+    let (services, speech) = testing::with_speech(ook_ui::Services::compiled_in(bytes));
+    speech.fake.set_voices(vec![
+        SpeechVoice::new("voice.en", "Eve", "en-US"),
+        SpeechVoice::new("voice.fr", "Félix", "fr-FR"),
+    ]);
+    let mut rt = testing::headless(services, (800.0, 600.0), 2.0);
+    settle(&mut rt);
+    (rt, speech)
+}
+
+/// Speak over the words `from`..`to` of the page, and the voice the fake was asked for.
+fn voice_of(rt: &mut Rt, speech: &TestSpeech, from: &str, to: &str) -> Option<String> {
+    drag_words(rt, from, to);
+    let inside = char_centre(rt, page_text(rt).find(from).unwrap());
+    right_click(rt, inside);
+    pick(rt, "speak");
+    speech
+        .fake
+        .spoken()
+        .last()
+        .expect("it was read")
+        .options
+        .voice_id()
+        .map(str::to_owned)
+}
+
+/// A phrase in `xml:lang="fr"` is read by the French voice (decision 7), not the book's English.
+#[test]
+fn a_phrase_is_read_in_its_own_language() {
+    let (mut rt, speech) = languages(&["en"]);
+    assert_eq!(voice_of(&mut rt, &speech, "à la", "mode").as_deref(), Some("voice.fr"));
+}
+
+/// The English sentence around the phrase is the paragraph's: the book's `dc:language`, since the
+/// `<html>` names none. A selection that only starts in the phrase is not the phrase's.
+#[test]
+fn a_sentence_around_a_phrase_is_read_in_the_paragraph_s() {
+    let (mut rt, speech) = languages(&["en"]);
+    assert_eq!(
+        voice_of(&mut rt, &speech, "old waiter", "twice").as_deref(),
+        Some("voice.en")
+    );
+    assert_eq!(voice_of(&mut rt, &speech, "mode", "twice").as_deref(), Some("voice.en"));
+}
+
+/// Latin has no voice installed, so the phrase goes outward and is read in English.
+#[test]
+fn a_language_with_no_voice_falls_back_outward() {
+    let (mut rt, speech) = languages(&["en"]);
+    assert_eq!(
+        voice_of(&mut rt, &speech, "e pluribus", "unum").as_deref(),
+        Some("voice.en")
+    );
+}
+
+/// A book that declares no language reads what is in no declared language in the system's voice
+/// (no voice set), though a declared phrase in it still has its own.
+#[test]
+fn a_book_with_no_language_speaks_in_the_system_voice() {
+    let (mut rt, speech) = languages(&[]);
+    assert_eq!(voice_of(&mut rt, &speech, "old waiter", "twice"), None);
+    assert_eq!(voice_of(&mut rt, &speech, "à la", "mode").as_deref(), Some("voice.fr"));
 }

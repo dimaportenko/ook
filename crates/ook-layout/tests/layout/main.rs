@@ -18,6 +18,7 @@ mod golden;
 mod hyphenation;
 mod images;
 mod inline;
+mod languages;
 mod links;
 mod missing;
 mod pages;

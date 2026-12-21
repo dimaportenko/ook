@@ -15,7 +15,14 @@ use std::sync::Arc;
 
 use ook_core::TextAnchor;
 
+use crate::hyphenate::declared_tag;
 use crate::page::Page;
+
+/// The tag `element` declares, if it isn't blank (a blank `xml:lang=""` is "unknown": it names
+/// nothing to read in).
+fn declared_language<'a>(element: roxmltree::Node<'a, '_>) -> Option<&'a str> {
+    declared_tag(element).map(str::trim).filter(|t| !t.is_empty())
+}
 
 /// A laid-out content document: its pages in reading order, and what it takes to find the page
 /// a text anchor is on.
@@ -65,6 +72,27 @@ impl Chapter {
             images,
             headings,
         }
+    }
+
+    /// The chapter's language spans (slice 16, #387), outer before inner: the body's own language
+    /// first, then each element whose declared language differs from its parent's.
+    pub fn language_spans(&self) -> &[LanguageSpan] {
+        &self.index.languages
+    }
+
+    /// The tags of the spans that hold the whole of `from..to` (a selection's two anchors, `to`
+    /// exclusive), innermost first: the passage's language, then outward. A path the content
+    /// document doesn't have gives none.
+    pub fn languages_of(&self, from: &TextAnchor, to: &TextAnchor) -> Vec<&str> {
+        let elements = &self.index.elements;
+        let at = |a: &TextAnchor| elements.get(a.path.as_slice()).map(|e| e.start + a.offset.min(e.len()));
+        let (Some(start), Some(end)) = (at(from), at(to)) else {
+            return Vec::new();
+        };
+        (self.index.languages.iter().rev())
+            .filter(|s| s.range.start <= start && end <= s.range.end)
+            .map(|s| s.tag.as_str())
+            .collect()
     }
 
     /// The heading level of text block `block` ([`Segment::block`](crate::Segment)), from the
@@ -197,8 +225,21 @@ impl Chapter {
     }
 }
 
-/// What one walk of `<body>` gathers: every element's range in the body's text, and the path of
-/// every `id`.
+/// A stretch of a chapter's text in one declared language (slice 16, #387): the source range of an
+/// element whose `xml:lang` (else `lang`) differs from its parent's, and the tag it declares. The
+/// chapter's own language (the `<html>`'s or `<body>`'s, inherited by the body) is a span of the
+/// whole body. Kept in memory with the chapter; nothing is stored.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LanguageSpan {
+    /// Where the element's text is in `<body>`'s source text, in chars (the coordinate of
+    /// [`TextAnchor`]s: an element's start plus the offset in it).
+    pub range: Range<usize>,
+    /// The tag as written (`fr`, `la`, `x-local`): never checked, so it may be malformed.
+    pub tag: String,
+}
+
+/// What one walk of `<body>` gathers: every element's range in the body's text, the path of
+/// every `id`, and its language spans.
 #[derive(Debug, Default)]
 pub(crate) struct Index {
     /// Every element in `<body>` (and `<body>` itself, the empty path): its range in the body's
@@ -207,6 +248,8 @@ pub(crate) struct Index {
     /// The path of every element in `<body>` with an `id` attribute, by that id. A duplicated
     /// id names its first element in document order.
     ids: HashMap<String, Vec<u32>>,
+    /// The language spans, outer before inner (the order a walk meets them).
+    languages: Vec<LanguageSpan>,
 }
 
 impl Index {
@@ -216,15 +259,32 @@ impl Index {
         if let Some(id) = body.attribute("id") {
             index.ids.insert(id.to_owned(), Vec::new());
         }
-        let end = index.walk(body, &mut Vec::new(), 0);
+        // The language the body inherits: the innermost declared by it or the elements above it.
+        let root = body
+            .ancestors()
+            .filter(|n| n.is_element())
+            .find_map(declared_language)
+            .map(str::to_owned);
+        let end = index.walk(body, &mut Vec::new(), 0, root.as_deref());
         index.elements.insert(Vec::new(), 0..end);
+        if let Some(tag) = root {
+            index.languages.insert(0, LanguageSpan { range: 0..end, tag });
+        }
         index
     }
 
     /// Records every element under `node` (at `path`), whose text starts at `at` in the body's
     /// text, and returns where `node`'s text ends. Counts text nodes only, as the block builder
     /// does.
-    fn walk(&mut self, node: roxmltree::Node<'_, '_>, path: &mut Vec<u32>, mut at: usize) -> usize {
+    /// `language` is the tag `node` is in (its own, or inherited): a child that declares another
+    /// starts a [`LanguageSpan`].
+    fn walk(
+        &mut self,
+        node: roxmltree::Node<'_, '_>,
+        path: &mut Vec<u32>,
+        mut at: usize,
+        language: Option<&str>,
+    ) -> usize {
         let mut element = 0;
         for child in node.children() {
             if child.is_text() {
@@ -234,7 +294,18 @@ impl Index {
                 if let Some(id) = child.attribute("id") {
                     self.ids.entry(id.to_owned()).or_insert_with(|| path.clone());
                 }
-                let end = self.walk(child, path, at);
+                let own = declared_language(child).filter(|tag| Some(*tag) != language);
+                let span = own.map(|tag| {
+                    self.languages.push(LanguageSpan {
+                        range: at..at,
+                        tag: tag.to_owned(),
+                    });
+                    self.languages.len() - 1
+                });
+                let end = self.walk(child, path, at, own.or(language));
+                if let Some(span) = span {
+                    self.languages[span].range.end = end;
+                }
                 self.elements.insert(path.clone(), at..end);
                 path.pop();
                 at = end;
