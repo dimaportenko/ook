@@ -105,12 +105,15 @@ fn the_menu_offers_stop_while_speaking() {
     assert!(speech.fake.finish_active());
     right_click_inside(&mut rt);
     assert_eq!(last_item(&rt), ("speak".into(), "Speak".into()), "after it finished");
+    assert_eq!(speech.session(), (1, 1), "the poll after Finished let the session go");
     pick(&mut rt, "speak");
     assert_eq!(spoken(&speech).len(), 2, "read again");
+    assert_eq!(speech.session(), (2, 1), "activated again before the next Speak");
 
     assert!(speech.fake.fail_active(SpeechError::Backend("no audio".into())));
     right_click_inside(&mut rt);
     assert_eq!(last_item(&rt), ("speak".into(), "Speak".into()), "after it failed");
+    assert_eq!(speech.session(), (2, 2), "the poll after Failed let the session go");
     assert_eq!(speech.fake.stop_count(), 0);
 }
 
@@ -120,8 +123,10 @@ fn stop_speaking_stops() {
     let (mut rt, speech) = mac();
     speak_a_line(&mut rt);
     right_click_inside(&mut rt);
-    pick(&mut rt, "stop-speaking");
-    assert_eq!(speech.fake.stop_count(), 1);
+    rt.resolve_popup(Some("stop-speaking")).expect("Stop Speaking picked");
+    // Before any frame: a stop as the app is left may get no poll after it.
+    assert_eq!((speech.fake.stop_count(), speech.session()), (1, (1, 1)));
+    settle(&mut rt);
     right_click_inside(&mut rt);
     assert_eq!(last_item(&rt).0, "speak");
 }
@@ -144,9 +149,9 @@ fn clearing_the_selection_stops_speaking() {
     tap(&mut rt, edge);
     frames(&mut rt, 60);
     assert_eq!(
-        (speech.fake.stop_count(), current(&rt)),
-        (1, 0),
-        "iPhone: stopped, no turn"
+        (speech.fake.stop_count(), current(&rt), speech.session()),
+        (1, 0, (1, 1)),
+        "iPhone: stopped, no turn, the session let go"
     );
 
     let (mut rt, speech) = mac();
@@ -155,9 +160,9 @@ fn clearing_the_selection_stops_speaking() {
     click(&mut rt, edge);
     frames(&mut rt, 60);
     assert_eq!(
-        (speech.fake.stop_count(), current(&rt)),
-        (1, 0),
-        "Mac: stopped, no turn"
+        (speech.fake.stop_count(), current(&rt), speech.session()),
+        (1, 0, (1, 1)),
+        "Mac: stopped, no turn, the session let go"
     );
 }
 
@@ -169,12 +174,14 @@ fn closing_the_book_stops_speaking() {
     let ([x, y, w, h], _) = rt.presented("chrome-close").expect("Close");
     click(&mut rt, (x + w * 0.5, y + h * 0.5));
     assert!(rt.state.book().is_none(), "Close left the book open");
-    assert_eq!(speech.fake.stop_count(), 1);
+    assert_eq!((speech.fake.stop_count(), speech.session()), (1, (1, 1)));
 }
 
 /// The synthesizer is made at the first Speak, never before (decision 9: the system's lists every
 /// installed voice on the main thread as it's made): not by launch into the library, opening a
-/// book, or launch with a loose book. It's kept: a second Speak makes none.
+/// book, or launch with a loose book. It's kept: a second Speak makes none. The audio session
+/// (decision 11) is likewise first activated just before the first Speak, and again before a
+/// later one only once it was let go (here by the second selection, which stopped the first).
 #[test]
 fn launch_makes_no_synthesizer() {
     let library = TestLibrary::new();
@@ -187,18 +194,37 @@ fn launch_makes_no_synthesizer() {
     settle(&mut rt);
     assert!(rt.state.book().is_some(), "the book opened");
     assert_eq!(speech.made(), 0, "launch or opening a book made a synthesizer");
+    assert_eq!(speech.session(), (0, 0), "launch or opening a book touched the session");
 
     let (mut rt, speech) = mac();
     assert_eq!(speech.made(), 0, "launch with a loose book made a synthesizer");
+    assert_eq!(speech.session(), (0, 0), "launch with a loose book touched the session");
     speak_a_line(&mut rt);
+    assert_eq!(speech.session(), (1, 0), "activated for the first Speak");
     speak_a_line(&mut rt);
-    assert_eq!((speech.made(), spoken(&speech).len()), (1, 2));
+    assert_eq!((speech.made(), spoken(&speech).len(), speech.session()), (1, 2, (2, 1)));
+    assert_eq!(speech.spoken_at_activation(), [0, 1], "each activated before its Speak");
 }
 
-/// Reading a passage draws nothing (decision 10): no waker, so the synthesizer's word boundaries
-/// wake nothing, ask for no frame, set no wake and run no view, however many come. The wakes are
+/// If iOS cancels a reading (no Stop from Ook, no `Finished`), that lets the audio session go too,
+/// so the next Speak activates it again.
+#[test]
+fn a_cancelled_reading_lets_the_session_go() {
+    let (mut rt, speech) = mac();
+    speak_a_line(&mut rt);
+    assert!(speech.cancel_active());
+    frames(&mut rt, 1);
+    assert_eq!(speech.session(), (1, 1));
+    right_click_inside(&mut rt);
+    pick(&mut rt, "speak");
+    assert_eq!(speech.session(), (2, 1), "activated for the next Speak");
+}
+
+/// Reading a passage draws nothing (decision 10): the synthesizer's word boundaries wake nothing,
+/// ask for no frame, set no wake and run no view, however many come. Its end wakes the app once,
+/// with no input, and that poll lets the audio session go, still running no view. The wakes are
 /// counted on the app's waker (`testing::app_wakes`): the headless runtime polls every frame, so
-/// a waker on `Speech` would otherwise draw nothing more here.
+/// a wake would otherwise show nothing here.
 #[test]
 fn speaking_draws_no_frames() {
     let (mut rt, speech) = mac();
@@ -216,7 +242,12 @@ fn speaking_draws_no_frames() {
         );
     }
     assert_eq!(testing::app_wakes(&rt), wakes, "a word woke the app");
-    assert_eq!(rt.stats.commits, commits, "a word ran the view");
+    assert_eq!(speech.session(), (1, 0), "still being read");
+    assert!(speech.fake.finish_active());
+    assert_eq!(testing::app_wakes(&rt), wakes + 1, "the end woke the app once");
+    frames(&mut rt, 1);
+    assert_eq!(speech.session(), (1, 1), "the woken poll let the session go");
+    assert_eq!(rt.stats.commits, commits, "a word or the end ran the view");
 }
 
 /// A Mac-sized runtime on a one-chapter book (`ook_testkit::language_book`) with an English
@@ -433,14 +464,23 @@ fn ask_ai_stops_speaking() {
     click(&mut rt, ask);
     frames(&mut rt, 60);
     assert!(testing::chat_open(&rt), "Ask AI opened the chat");
-    assert_eq!(speech.fake.stop_count(), 1, "the chrome's Ask AI");
+    assert_eq!(
+        (speech.fake.stop_count(), speech.session()),
+        (1, (1, 1)),
+        "the chrome's Ask AI"
+    );
 
     let (mut rt, speech) = mac();
     speak_a_line(&mut rt);
     right_click_inside(&mut rt);
-    pick(&mut rt, "ask-ai");
+    rt.resolve_popup(Some("ask-ai")).expect("Ask AI picked");
+    assert_eq!(
+        (speech.fake.stop_count(), speech.session()),
+        (1, (1, 1)),
+        "the menu's Ask AI, before any frame"
+    );
+    settle(&mut rt);
     assert!(testing::chat_open(&rt), "the menu's Ask AI opened the chat");
-    assert_eq!(speech.fake.stop_count(), 1, "the menu's Ask AI");
 }
 
 /// The surfaces' row of decision 14, recorded per platform: opening the ToC, Aa (the reading
@@ -499,21 +539,30 @@ fn copy_look_up_search_web_and_a_window_move_keep_speaking() {
 }
 
 /// Leaving the app stops a reading on iOS (decision 6), at once: no frame runs once the app is in
-/// the background, so none runs here before the stop is read. Control Center or a banner over Ook
-/// only takes the focus, and the reading goes on. Coming back doesn't read again.
+/// the background, so none runs here before the stop is read, nor before the audio session is let
+/// go. Control Center or a banner over Ook only takes the focus, and the reading goes on. Coming
+/// back doesn't read again.
 #[test]
 fn leaving_the_app_stops_speaking_on_ios() {
     let (mut rt, speech) = phone();
     speak_a_word(&mut rt);
     rt.window_focus(false);
     frames(&mut rt, 10);
-    assert_eq!(speech.fake.stop_count(), 0, "Control Center");
+    assert_eq!(
+        (speech.fake.stop_count(), speech.session()),
+        (0, (1, 0)),
+        "Control Center"
+    );
     rt.window_focus(true);
     frames(&mut rt, 10);
 
     rt.window_focus(false);
     rt.set_live_visible(false);
-    assert_eq!(speech.fake.stop_count(), 1, "Home, before any frame");
+    assert_eq!(
+        (speech.fake.stop_count(), speech.session()),
+        (1, (1, 1)),
+        "Home, before any frame"
+    );
     rt.set_live_visible(true);
     rt.window_focus(true);
     frames(&mut rt, 10);

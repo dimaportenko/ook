@@ -1056,13 +1056,19 @@ pub fn with_replies(services: Services, scripts: impl IntoIterator<Item = Script
 pub use rune::{FakeSpeech, SpeechError, SpeechVoice};
 
 /// A test's synthesizer for Speak (slice 16): the `FakeSpeech` every `Speech` the app makes reads
-/// to, and how many it made (decision 9: one, at the first Speak).
-#[derive(Clone, Default)]
+/// to, how many it made (decision 9: one, at the first Speak), and a counting audio session in
+/// place of the iPhone's (decision 11).
+#[derive(Clone)]
 pub struct TestSpeech {
     /// What the app's `Speech` was asked to say and stop (`spoken()`, `stop_count()`), and the
     /// driver of its events (`step_word()`, `finish_active()`, `fail_active(..)`).
     pub fake: FakeSpeech,
     made: Arc<AtomicUsize>,
+    session: Arc<CountingSession>,
+    /// The `Speech` the app made: `FakeSpeech` can't cancel, so [`cancel_active`] does it here.
+    ///
+    /// [`cancel_active`]: TestSpeech::cancel_active
+    speech: Arc<std::sync::Mutex<Option<rune::Speech>>>,
 }
 
 impl TestSpeech {
@@ -1070,17 +1076,77 @@ impl TestSpeech {
     pub fn made(&self) -> usize {
         self.made.load(Ordering::Relaxed)
     }
+
+    /// How many times the app activated and deactivated its audio session, in that order.
+    pub fn session(&self) -> (usize, usize) {
+        (
+            self.session.activated.load(Ordering::Relaxed),
+            self.session.deactivated.load(Ordering::Relaxed),
+        )
+    }
+
+    /// How many passages the synthesizer had been given at each activation of the audio session.
+    pub fn spoken_at_activation(&self) -> Vec<usize> {
+        self.session.spoken.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    /// Cancels the passage being read without Ook asking, for what happens if iOS cancels it:
+    /// Rune sends `Cancelled`. Whether one was being read.
+    pub fn cancel_active(&self) -> bool {
+        let speech = self.speech.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        speech.is_some_and(|speech| speech.active_utterance().is_some_and(|id| speech.cancel(id)))
+    }
 }
 
-/// `services` whose Speak reads to a [`TestSpeech`] this hands back.
+/// [`TestSpeech`]'s audio session: counts the calls. Panics on a call out of turn (two
+/// activations, or a deactivation with none), which the app never makes.
+#[derive(Default)]
+struct CountingSession {
+    fake: FakeSpeech,
+    spoken: std::sync::Mutex<Vec<usize>>,
+    activated: AtomicUsize,
+    deactivated: AtomicUsize,
+}
+
+impl crate::SpeechSession for CountingSession {
+    fn activate(&self) {
+        let before = self.activated.fetch_add(1, Ordering::Relaxed);
+        assert_eq!(before, self.deactivated.load(Ordering::Relaxed), "activated twice");
+        let spoken = self.fake.spoken().len();
+        self.spoken.lock().unwrap_or_else(|e| e.into_inner()).push(spoken);
+    }
+
+    fn deactivate(&self) {
+        let after = self.deactivated.fetch_add(1, Ordering::Relaxed) + 1;
+        assert_eq!(
+            after,
+            self.activated.load(Ordering::Relaxed),
+            "deactivated with none active"
+        );
+    }
+}
+
+/// `services` whose Speak reads to a [`TestSpeech`] this hands back, in its counting audio session.
 pub fn with_speech(services: Services) -> (Services, TestSpeech) {
-    let speech = TestSpeech::default();
-    let (fake, made) = (speech.fake.clone(), speech.made.clone());
+    let fake = FakeSpeech::new();
+    let speech = TestSpeech {
+        fake: fake.clone(),
+        made: Arc::default(),
+        session: Arc::new(CountingSession {
+            fake: fake.clone(),
+            ..CountingSession::default()
+        }),
+        speech: Arc::default(),
+    };
+    let (made, handle) = (speech.made.clone(), speech.speech.clone());
     let services = Services {
         speech: Arc::new(move || {
             made.fetch_add(1, Ordering::Relaxed);
-            rune::Speech::fake(&fake)
+            let speech = rune::Speech::fake(&fake);
+            *handle.lock().unwrap_or_else(|e| e.into_inner()) = Some(speech.clone());
+            speech
         }),
+        speech_session: Some(speech.session.clone()),
         ..services
     };
     (services, speech)

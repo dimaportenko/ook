@@ -78,7 +78,7 @@ pub use chat::{Providers, providers};
 pub use gate::Gate;
 use gesture::{Arbiter, Element, Input, LinkAt, Phase, Pointer, Verdict};
 pub use settings_screen::NOTICES;
-pub use speak::{SpeechFactory, system as system_speech};
+pub use speak::{SpeechFactory, SpeechSession, system as system_speech};
 
 /// Unix seconds now: the wall clock in the apps (`ook_core::clock::now_secs`), a settable one in
 /// tests (`testing::TestLibrary`), so no test reads the wall clock.
@@ -163,6 +163,10 @@ pub struct Services {
     /// tests (`testing::with_speech`; a silent fake by default in test builds, so no test reaches
     /// the system's voice).
     pub speech: SpeechFactory,
+    /// The audio session Speak plays in (decision 11, #389): activated just before a Speak and
+    /// deactivated when the reading stops or ends. `Some` only in `ook-ios` (`AVAudioSession`);
+    /// `None` on the Mac and in tests, unless a test counts it (`testing::with_speech`).
+    pub speech_session: Option<Arc<dyn SpeechSession>>,
 }
 
 impl Services {
@@ -197,6 +201,7 @@ impl Services {
             speech: Arc::new(|| rune::Speech::fake(&rune::FakeSpeech::new())),
             #[cfg(not(feature = "testing"))]
             speech: speak::system(),
+            speech_session: None,
         }
     }
 
@@ -917,7 +922,7 @@ fn poll(s: &mut State, clock: f64, tx: &mut rune::Tx) -> bool {
     let others = prompt_template::poll(s, clock, tx) || others;
     // A streaming chat reply's pieces, at most every 1/30 s (#266).
     let others = chat::poll(s, clock, tx) || others;
-    // Speak's events, drained when the app polls anyway (no waker): never a view change.
+    // Speak's events, and its audio session let go once a reading ends: never a view change.
     speak::poll(s);
     // Last: it asks for motion only when nothing above changed the view.
     let changed = follow_toc_numbers(s, others, tx) || others || changed;

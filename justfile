@@ -18,8 +18,10 @@ check:
     python3 -I scripts/ios-stack-frames.py
 
 # The iOS app for a generic simulator, signing off (#45). Local only: needs Xcode 27 and XcodeGen.
-# `config` is Debug or Release. Derived data goes to target/xcode.
+# `config` is Debug or Release. Derived data goes to target/xcode. Clippy first: `just check`'s runs
+# on the Mac, so it never sees `ook-ios`'s iOS-only code (#389).
 check-ios config="Debug":
+    cargo clippy -p ook-ios --target aarch64-apple-ios-sim -- -D warnings
     xcodegen generate --quiet --spec apps/ios/project.yml
     xcodebuild build -quiet -project apps/ios/Ook.xcodeproj -scheme Ook -configuration {{config}} -destination 'generic/platform=iOS Simulator' -derivedDataPath target/xcode CODE_SIGNING_ALLOWED=NO
 
