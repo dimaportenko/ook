@@ -1072,6 +1072,13 @@ pub fn with_speech(services: Services) -> (Services, TestSpeech) {
     (services, speech)
 }
 
+/// How many times anything woke the app through the waker Rune gave it at setup (the layout
+/// worker's, the keychain's, the chat's, and any other handed `State`'s). A headless runtime polls
+/// every frame anyway, so only this count shows a wake that would draw a frame on a device.
+pub fn app_wakes(rt: &Runtime<State>) -> u64 {
+    rt.state.wakes.count()
+}
+
 /// Whether the chat's tokio runtime has been built.
 pub fn chat_runtime_started(rt: &Runtime<State>) -> bool {
     rt.state.chat.runtime_started()

@@ -136,6 +136,7 @@ fn clearing_the_selection_stops_speaking() {
         spoken(&speech).iter().map(|s| s.trim_end()).collect::<Vec<_>>(),
         [word.as_str()]
     );
+    assert_eq!(speech.fake.stop_count(), 0, "iPhone: the pick kept the reading");
     let (_, edge) = edge_word(&rt, true);
     tap(&mut rt, edge);
     frames(&mut rt, 60);
@@ -192,14 +193,16 @@ fn launch_makes_no_synthesizer() {
 }
 
 /// Reading a passage draws nothing (decision 10): no waker, so the synthesizer's word boundaries
-/// ask for no frame, set no wake and run no view, however many come.
+/// wake nothing, ask for no frame, set no wake and run no view, however many come. The wakes are
+/// counted on the app's waker (`testing::app_wakes`): the headless runtime polls every frame, so
+/// a waker on `Speech` would otherwise draw nothing more here.
 #[test]
 fn speaking_draws_no_frames() {
     let (mut rt, speech) = mac();
     speak_a_line(&mut rt);
     rt.check_live_only(false);
     frames(&mut rt, 120);
-    let commits = rt.stats.commits;
+    let (commits, wakes) = (rt.stats.commits, testing::app_wakes(&rt));
     for word in 0..6 {
         assert!(speech.fake.step_word().is_some(), "word {word}");
         frames(&mut rt, 30);
@@ -209,5 +212,6 @@ fn speaking_draws_no_frames() {
             rt.wake_deadline()
         );
     }
+    assert_eq!(testing::app_wakes(&rt), wakes, "a word woke the app");
     assert_eq!(rt.stats.commits, commits, "a word ran the view");
 }

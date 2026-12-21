@@ -364,8 +364,11 @@ pub struct State {
     /// Whether text on the page is selected, as the page last heard (#181): a mouse press clears
     /// Rune's selection before the page hears the press (see `step`).
     selection_heard: bool,
-    /// Speak's synthesizer, once made, and the selection its passage came from (slice 16).
+    /// Speak's synthesizer, once made (slice 16).
     speaking: speak::Speaking,
+    /// Tests only: counts the wakes of the app's own waker (`setup`'s), for `testing::app_wakes`.
+    #[cfg(feature = "testing")]
+    wakes: testing::WakeProbe,
     /// Whether the held tap's wake ([`HELD_TAP`]) is set (#217).
     held_wake: bool,
     /// The turns since the page on screen was last announced (#220): announced once they land.
@@ -433,6 +436,8 @@ impl State {
             scrubber: scrubber::Scrubber::default(),
             selection_heard: false,
             speaking: speak::Speaking::default(),
+            #[cfg(feature = "testing")]
+            wakes: testing::WakeProbe::default(),
             held_wake: false,
             turned: None,
             read_on: None,
@@ -743,6 +748,8 @@ pub fn app(services: Services) -> App<State> {
 /// Keeps the waker for the books opened later, and opens the loose book, if there's one, with
 /// its layout worker, which wakes the app whenever it has pages.
 fn setup(s: &mut State, wake: Waker) {
+    #[cfg(feature = "testing")]
+    let wake = s.wakes.wrap(wake);
     if let Some(opening) = s.launch.take() {
         s.book = Some(Book::open_held(
             opening,
