@@ -16,7 +16,7 @@ type Rt = Runtime<ook_ui::State>;
 
 /// A Mac window at 2×: its page is 800 pt wide.
 const MAC: (f32, f32) = (800.0, 600.0);
-/// 320 pt, the narrowest page Ook supports.
+/// 320 pt, the narrowest iPhone's page.
 const NARROW: (f32, f32) = (320.0, 568.0);
 
 /// `links.epub`'s first chapter (spine 1), counted as in the apps.

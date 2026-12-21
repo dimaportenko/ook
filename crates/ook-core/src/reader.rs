@@ -217,8 +217,8 @@ mod tests {
         assert_eq!(page_words(2, 12, book(124, 380)), "124 of 380");
     }
 
-    // The folio button's label in every state (#359 §6): counted, counting by the page in the chapter, a
-    // one-page chapter, each with the scrubber hidden and shown.
+    // The folio button's label in every state (#359 §6): counted, counting by the page in the
+    // chapter, a one-page chapter, each with the scrubber hidden and shown.
     #[test]
     fn the_folio_button_says_where_you_are_and_what_it_does() {
         let rows: &[(usize, usize, Option<BookPage>, &str)] = &[

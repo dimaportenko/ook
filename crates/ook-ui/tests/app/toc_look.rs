@@ -94,8 +94,9 @@ fn assert_folio_lands(rt: &Rt, what: &str) {
         "{what}: the folio has no total: {:?}",
         folio.text
     );
-    // To a hundredth of a point: the centred text's presented and laid-out x can differ by float
-    // rounding, while a spring is whole points away.
+    // To a hundredth of a point: Rune puts presented edges on a 1/64 device-pixel grid
+    // (`pixel_snap/edges.rs`), so at rest they can be 1/128 pt off the layout at 1×, 1/256 pt at
+    // 2×, while a spring is whole points away.
     let at_target = folio.rect.iter().zip(folio.target).all(|(a, b)| (a - b).abs() < 0.01);
     assert!(
         at_target,
