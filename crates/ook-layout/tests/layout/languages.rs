@@ -12,11 +12,12 @@ const VIEWPORT: Viewport = Viewport {
 };
 
 /// The document's body text, by chars: "She said à la mode, then e pluribus unum, and left." The
-/// root's language is `lang` without `xml:`; the French phrase has both `xml:lang` and a `lang`
-/// that disagrees (`xml:lang` wins); the Latin one has `lang` alone; an inline that repeats its
-/// parent's language starts no span; a blank one starts none either.
+/// root's language is `lang` without `xml:`, and `<body>` declares another (`en-GB`); the French phrase has both `xml:lang` and a `lang`
+/// that disagrees (`xml:lang` wins); the Latin one has `lang` alone; a span that names its
+/// parent's language again would start none, but the `en` here is under `en-GB`, so it does; a
+/// blank one starts none.
 fn chapter() -> Chapter {
-    let doc = r#"<?xml version="1.0" encoding="utf-8"?><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><title>t</title></head><body><p>She said <i xml:lang="fr" lang="de">à la <b>mode</b></i>, then <i lang="la">e pluribus unum</i>, <span xml:lang="en">and</span> <em lang=" ">left</em>.</p></body></html>"#;
+    let doc = r#"<?xml version="1.0" encoding="utf-8"?><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><title>t</title></head><body lang="en-GB"><p>She said <i xml:lang="fr" lang="de">à la <b>mode</b></i>, then <i lang="la">e pluribus unum</i>, <span xml:lang="en">and</span> <em lang=" ">left</em>.</p></body></html>"#;
     support::chapter(doc.as_bytes(), VIEWPORT)
 }
 
@@ -45,24 +46,27 @@ fn language_spans_follow_xml_lang() {
     assert_eq!(
         chapter.language_spans(),
         [
-            // The root's `lang`, inherited by the whole body.
+            // `<html lang>`, then `<body lang>`, both of the whole body.
             span(0..text.chars().count(), "en"),
+            span(0..text.chars().count(), "en-GB"),
             span(chars("à la mode"), "fr"),
             span(chars("e pluribus unum"), "la"),
+            // `en` again, but the parent here is `en-GB`: a difference. `<em lang=" ">` is none.
+            span(chars("and"), "en"),
         ]
     );
 
     // The phrase alone: French, then the root's English.
     let (i, p) = (&[0u32, 0][..], &[0u32][..]);
-    assert_eq!(chapter.languages_of(&at(i, 0), &at(i, 5)), ["fr", "en"]);
+    assert_eq!(chapter.languages_of(&at(i, 0), &at(i, 5)), ["fr", "en-GB", "en"]);
     // Inside the `<b>` inside it: still French.
     assert_eq!(
         chapter.languages_of(&at(&[0, 0, 0], 0), &at(&[0, 0, 0], 4)),
-        ["fr", "en"]
+        ["fr", "en-GB", "en"]
     );
     // The sentence around it, or a selection that only starts in it: English only.
-    assert_eq!(chapter.languages_of(&at(p, 0), &at(p, 7)), ["en"]);
-    assert_eq!(chapter.languages_of(&at(i, 3), &at(&[0], 20)), ["en"]);
+    assert_eq!(chapter.languages_of(&at(p, 0), &at(p, 7)), ["en-GB", "en"]);
+    assert_eq!(chapter.languages_of(&at(i, 3), &at(&[0], 20)), ["en-GB", "en"]);
     // A path the document doesn't have names no language.
     assert!(chapter.languages_of(&at(&[9], 0), &at(&[9], 1)).is_empty());
 }

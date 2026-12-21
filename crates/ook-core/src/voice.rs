@@ -62,8 +62,8 @@ fn parse(tag: &str) -> Option<Tag> {
 
 /// The id of the voice to read a passage in, given its language `tags`, innermost first. For each
 /// well-formed tag in turn: a voice whose language is exactly the tag, else one with the same
-/// primary subtag (`fr` for `fr-CA`), preferring the system default voice's region and then the
-/// better quality; among equals the earlier one listed. The first tag that has any voice wins.
+/// primary subtag (`fr` for `fr-CA`), preferring the tag's own region, then the system default
+/// voice's region, then the better quality; among equals the earlier one listed. The first tag that has any voice wins.
 /// Private-use and malformed tags are skipped, as are languages with no voice, so a passage goes
 /// outward. `None` when no tag has one: set no voice, and the system's default reads it.
 pub fn voice_for<'a>(tags: &[&str], voices: &[Voice<'a>]) -> Option<&'a str> {
@@ -73,11 +73,15 @@ pub fn voice_for<'a>(tags: &[&str], voices: &[Voice<'a>]) -> Option<&'a str> {
         .and_then(|v| parse(v.language))
         .and_then(|t| t.region);
     let parsed: Vec<(&Voice, Tag)> = voices.iter().filter_map(|v| Some((v, parse(v.language)?))).collect();
-    // The best of `candidates`: the default's region first, then quality; the first listed wins a tie.
-    let best = |candidates: Vec<&(&Voice<'a>, Tag)>| {
-        let mut best: Option<(&Voice<'a>, (bool, Quality))> = None;
+    // The best of `candidates`: the tag's own region (`own`), then the default's, then quality; the first listed wins a tie.
+    let best = |candidates: Vec<&(&Voice<'a>, Tag)>, own: Option<&str>| {
+        let mut best: Option<(&Voice<'a>, (bool, bool, Quality))> = None;
         for (voice, tag) in candidates {
-            let key = (default_region.is_some() && tag.region == default_region, voice.quality);
+            let key = (
+                own.is_some() && tag.region.as_deref() == own,
+                default_region.is_some() && tag.region == default_region,
+                voice.quality,
+            );
             if best.is_none_or(|(_, k)| key > k) {
                 best = Some((voice, key));
             }
@@ -87,9 +91,12 @@ pub fn voice_for<'a>(tags: &[&str], voices: &[Voice<'a>]) -> Option<&'a str> {
     tags.iter().filter_map(|t| parse(t)).find_map(|tag| {
         let exact: Vec<_> = parsed.iter().filter(|(_, v)| v.whole == tag.whole).collect();
         if exact.is_empty() {
-            best(parsed.iter().filter(|(_, v)| v.primary == tag.primary).collect())
+            best(
+                parsed.iter().filter(|(_, v)| v.primary == tag.primary).collect(),
+                tag.region.as_deref(),
+            )
         } else {
-            best(exact)
+            best(exact, None)
         }
     })
 }
@@ -142,6 +149,19 @@ mod tests {
         enhanced.quality = Quality::Enhanced;
         let voices = [v("en-us", "en-US"), enhanced, default];
         assert_eq!(pick(&["en"], &voices).as_deref(), Some("en-au"));
+    }
+
+    #[test]
+    fn the_tags_own_region_is_preferred_to_the_defaults() {
+        let mut default = v("en-us", "en-US");
+        default.is_default = true;
+        let voices = [default, v("en-gb", "en-GB")];
+        assert_eq!(pick(&["en-GB-oxendict"], &voices).as_deref(), Some("en-gb"));
+        assert_eq!(
+            pick(&["en-AU"], &voices).as_deref(),
+            Some("en-us"),
+            "no own region: the default's"
+        );
     }
 
     #[test]

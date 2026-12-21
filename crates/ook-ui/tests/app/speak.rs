@@ -285,3 +285,82 @@ fn a_book_with_no_language_speaks_in_the_system_voice() {
     assert_eq!(voice_of(&mut rt, &speech, "old waiter", "twice"), None);
     assert_eq!(voice_of(&mut rt, &speech, "à la", "mode").as_deref(), Some("voice.fr"));
 }
+
+/// What `f` logs on this thread, one line per record. The test binary's one logger keeps records
+/// only for a thread inside `capture_logs`, so tests running in parallel never see each other's.
+fn capture_logs(f: impl FnOnce()) -> Vec<String> {
+    use std::cell::RefCell;
+    thread_local! {
+        static CAPTURED: RefCell<Option<Vec<String>>> = const { RefCell::new(None) };
+    }
+    struct Capture;
+    impl log::Log for Capture {
+        fn enabled(&self, _: &log::Metadata<'_>) -> bool {
+            true
+        }
+        fn log(&self, record: &log::Record<'_>) {
+            CAPTURED.with_borrow_mut(|logs| {
+                if let Some(logs) = logs {
+                    logs.push(format!("{} {}", record.level(), record.args()));
+                }
+            });
+        }
+        fn flush(&self) {}
+    }
+    static INSTALL: std::sync::Once = std::sync::Once::new();
+    INSTALL.call_once(|| {
+        log::set_logger(&Capture).expect("no other logger in the test binary");
+        log::set_max_level(log::LevelFilter::Info);
+    });
+    CAPTURED.set(Some(Vec::new()));
+    f();
+    CAPTURED.take().unwrap_or_default()
+}
+
+/// A passage with no voice installed for its language is logged once a book, with the tags and
+/// never the text: two Speaks in one book log one line; closing the book and opening it again
+/// logs again, on its first.
+#[test]
+fn a_language_with_no_voice_is_logged_once_a_book() {
+    let library = TestLibrary::new();
+    let book = ook_testkit::language_book(&["la"], "", "<p>The old waiter said nothing at all.</p>");
+    let id = library.seed("latin", &book);
+    let (services, speech) = testing::with_speech(library.services());
+    speech
+        .fake
+        .set_voices(vec![SpeechVoice::new("voice.en", "Eve", "en-US")]);
+    let mut rt = testing::headless(services, (800.0, 600.0), 2.0);
+    settle(&mut rt);
+
+    let open = |rt: &mut Rt| {
+        let ([x, y, w, h], _) = rt.presented(&format!("cover-{id}")).expect("the cover");
+        click(rt, (x + w * 0.5, y + h * 0.5));
+        settle(rt);
+    };
+    let speak_twice = |rt: &mut Rt| {
+        capture_logs(|| {
+            for _ in 0..2 {
+                drag_words(rt, "old waiter", "nothing");
+                let inside = char_centre(rt, page_text(rt).find("waiter").unwrap());
+                right_click(rt, inside);
+                pick(rt, "speak");
+            }
+        })
+        .into_iter()
+        .filter(|l| l.contains("Speak:"))
+        .collect::<Vec<_>>()
+    };
+    open(&mut rt);
+    let first = speak_twice(&mut rt);
+    assert_eq!(first.len(), 1, "{first:?}");
+    assert!(first[0].contains("\"la\""), "the tags: {first:?}");
+    assert!(!first[0].contains("waiter"), "never the text: {first:?}");
+    assert_eq!(speech.fake.spoken().len(), 2);
+    assert!(speech.fake.spoken().iter().all(|u| u.options.voice_id().is_none()));
+
+    let ([x, y, w, h], _) = rt.presented("chrome-close").expect("Close");
+    click(&mut rt, (x + w * 0.5, y + h * 0.5));
+    assert!(rt.state.book().is_none());
+    open(&mut rt);
+    assert_eq!(speak_twice(&mut rt).len(), 1, "the reopened book logs once more");
+}

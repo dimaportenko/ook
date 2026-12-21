@@ -25,7 +25,7 @@
 use std::sync::Arc;
 
 use ook_core::voice::{self, Quality, Voice};
-use rune::{SelectionMenuContext, Speech, SpeechEvent, SpeechOptions, SpeechVoiceQuality, Tx};
+use rune::{SelectionMenuContext, Speech, SpeechEvent, SpeechOptions, SpeechVoiceQuality};
 
 use crate::State;
 
@@ -59,15 +59,16 @@ impl Speaking {
 /// installed voices (read at each Speak). The voice is passed as an id, never `language(tag)`,
 /// which Rune would fall back from silently. With none found no voice is set, and the system's
 /// default reads it; that is logged once per book, with the tags and never the text.
-pub(crate) fn speak(s: &mut State, ctx: &SelectionMenuContext, tx: &Tx) {
-    let mut tags: Vec<String> = match (tx.text_selection(), &s.book) {
+pub(crate) fn speak(s: &mut State, ctx: &SelectionMenuContext) {
+    // The selection the menu was built for, the one `ctx.text()` reads (never `tx`'s, which a
+    // right-click on another word may already have changed). It carries the book's `dc:language`.
+    let tags: Vec<String> = match (ctx.selection(), &s.book) {
         (Some(selection), Some(book)) => book.selection_languages(selection),
         _ => Vec::new(),
     };
-    if tags.is_empty() {
-        tags.extend(s.book.as_ref().and_then(|b| b.language().map(str::to_owned)));
-    }
     let speech = s.speaking.speech.get_or_insert_with(|| (s.services.speech)());
+    // Rune lists the voices when it makes the handle and caches them (no `refresh_voices`), so a
+    // voice installed mid-session isn't used until the app is relaunched.
     let installed = speech.voices();
     let voices: Vec<Voice> = installed
         .iter()

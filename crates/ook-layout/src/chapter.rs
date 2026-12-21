@@ -259,16 +259,29 @@ impl Index {
         if let Some(id) = body.attribute("id") {
             index.ids.insert(id.to_owned(), Vec::new());
         }
-        // The language the body inherits: the innermost declared by it or the elements above it.
-        let root = body
+        // The languages the body is in, outermost first: each one `<html>` and `<body>` declare,
+        // a repeat of the one outside it dropped. Each is a span of the whole body, so a passage
+        // goes outward through `<html>`'s when `<body>`'s differs.
+        let mut roots: Vec<&str> = Vec::new();
+        let declared = body
             .ancestors()
             .filter(|n| n.is_element())
-            .find_map(declared_language)
-            .map(str::to_owned);
-        let end = index.walk(body, &mut Vec::new(), 0, root.as_deref());
+            .filter_map(declared_language);
+        for tag in declared.collect::<Vec<_>>().into_iter().rev() {
+            if roots.last() != Some(&tag) {
+                roots.push(tag);
+            }
+        }
+        let end = index.walk(body, &mut Vec::new(), 0, roots.last().copied());
         index.elements.insert(Vec::new(), 0..end);
-        if let Some(tag) = root {
-            index.languages.insert(0, LanguageSpan { range: 0..end, tag });
+        for (i, tag) in roots.into_iter().enumerate() {
+            index.languages.insert(
+                i,
+                LanguageSpan {
+                    range: 0..end,
+                    tag: tag.to_owned(),
+                },
+            );
         }
         index
     }

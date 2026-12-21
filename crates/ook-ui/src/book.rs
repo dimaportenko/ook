@@ -1041,11 +1041,6 @@ impl Book {
         ook_core::toc::label_for_spine(&self.toc, self.spine_index()?)
     }
 
-    /// The publication's first `dc:language`, once it's open.
-    pub(crate) fn language(&self) -> Option<&str> {
-        self.language.as_deref()
-    }
-
     /// The publication's title and first author, once it's open (empty before).
     pub(crate) fn byline(&self) -> (&str, Option<&str>) {
         (&self.byline.0, self.byline.1.as_deref())
