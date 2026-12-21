@@ -4,8 +4,9 @@
 //! what the system's voice would get. The menu is driven as the platform drives it: the Mac's
 //! right-click, the iPhone's long press, then the menu's pick (`rt.resolve_popup`).
 
+use ook_ui::Services;
 use ook_ui::testing::{self, SpeechError, SpeechVoice, TestLibrary, TestSpeech, settle};
-use rune::{PopupEntry, Runtime};
+use rune::{Key, KeyEvent, Mods, PopupEntry, Runtime, TouchPhase};
 
 use crate::logs::capture_logs;
 use crate::selection::{
@@ -23,9 +24,15 @@ fn mac() -> (Rt, TestSpeech) {
     (rt, speech)
 }
 
-/// The Red-Headed League on an iPhone-sized runtime at 3×, settled, reading to a fake.
+/// The Red-Headed League on an iPhone-sized runtime at 3×, settled, reading to a fake. `ios`
+/// is the host's flag (`Services::ios`): what `on_window_focus` reads to tell the phone from
+/// the Mac.
 fn phone() -> (Rt, TestSpeech) {
-    let (services, speech) = testing::with_speech(league());
+    phone_on(true)
+}
+
+fn phone_on(ios: bool) -> (Rt, TestSpeech) {
+    let (services, speech) = testing::with_speech(Services { ios, ..league() });
     let mut rt = testing::headless(services, PHONE, 3.0);
     rt.set_safe_area(PORTRAIT_INSETS);
     rt.set_titlebar_inset(0.0);
@@ -333,4 +340,265 @@ fn a_language_with_no_voice_is_logged_once_a_book() {
     assert!(rt.state.book().is_none());
     open(&mut rt);
     assert_eq!(speak_twice(&mut rt).len(), 1, "the reopened book logs once more");
+}
+
+/// A word on the phone's page, long-pressed, and Speak picked: it keeps the selection.
+fn speak_a_word(rt: &mut Rt) {
+    let (_, at) = edge_word(rt, false);
+    long_press(rt, at);
+    pick(rt, "speak");
+}
+
+/// Presses `key` as the platform does, then lets the frames run.
+fn press_key(rt: &mut Rt, key: Key) {
+    rt.key(KeyEvent {
+        key,
+        mods: Mods::default(),
+    });
+    settle(rt);
+}
+
+/// A finger dragging sideways from `(x, y)` by `dx` over 0.3 s, then lifting: a swipe.
+fn swipe(rt: &mut Rt, (x, y): (f32, f32), dx: f32) {
+    rt.touch(1, TouchPhase::Started, x, y, 0.0);
+    rt.frame(1.0 / 120.0);
+    for i in 1..=10 {
+        rt.touch(1, TouchPhase::Moved, x + dx * i as f32 / 10.0, y, 0.03 * i as f64);
+        rt.frame(0.03);
+    }
+    rt.touch(1, TouchPhase::Ended, x + dx, y, 0.3);
+    frames(rt, 60);
+}
+
+/// A turn stops the reading (decision 4; ADR-0005 rules 4 (c), 5, 6): a turn clears the selection
+/// it was read from (#216). A key and the wheel on the Mac. The edge tap's turn can't be reached
+/// while reading: its tap clears the selection first (rule 4 (a)), which
+/// `clearing_the_selection_stops_speaking` pins. **A swipe is the exception**: rule 5 says it does
+/// nothing while a selection exists, so on the phone it turns nothing, clears nothing, and the
+/// reading goes on, until the selection goes.
+#[test]
+fn a_turn_stops_speaking() {
+    let (mut rt, speech) = mac();
+    speak_a_line(&mut rt);
+    press_key(&mut rt, Key::Right);
+    assert_eq!((current(&rt), speech.fake.stop_count()), (1, 1), "a key");
+
+    press_key(&mut rt, Key::Left);
+    speak_a_line(&mut rt);
+    rt.wheel_event(
+        rune::WheelEvent::new(-50.0, 0.0)
+            .at(400.0, 300.0)
+            .phase(rune::GesturePhase::Moved),
+    );
+    settle(&mut rt);
+    assert_eq!((current(&rt), speech.fake.stop_count()), (1, 2), "the wheel");
+
+    let (mut rt, speech) = phone();
+    speak_a_word(&mut rt);
+    swipe(&mut rt, (300.0, 400.0), -150.0);
+    assert_eq!(
+        (current(&rt), speech.fake.stop_count(), copy(&mut rt).is_some()),
+        (0, 0, true),
+        "a swipe with a selection does nothing: the reading goes on"
+    );
+}
+
+/// A new selection stops the reading (ADR-0005 rule 3): a double click on another word and a
+/// right-click on another word on the Mac; a long press on another word on the phone.
+#[test]
+fn a_new_selection_stops_speaking() {
+    let (mut rt, speech) = mac();
+    speak_a_line(&mut rt);
+    let other = char_centre(&rt, page_text(&rt).find("Very much").unwrap() + 1);
+    click(&mut rt, other);
+    click(&mut rt, other);
+    settle(&mut rt);
+    assert!(copy(&mut rt).is_some(), "the double click selected a word");
+    assert_eq!(speech.fake.stop_count(), 1, "a double click");
+
+    speak_a_line(&mut rt);
+    right_click(&mut rt, other);
+    pick(&mut rt, "copy");
+    assert_eq!(speech.fake.stop_count(), 2, "a right-click on another word");
+
+    let (mut rt, speech) = phone();
+    speak_a_word(&mut rt);
+    let (_, other) = edge_word(&rt, true);
+    long_press(&mut rt, other);
+    assert_eq!(speech.fake.stop_count(), 1, "a long press on another word");
+}
+
+/// Ask AI stops the reading (decision 4: it clears the selection, and the panel is modal): from
+/// the chrome, and from the selection menu.
+#[test]
+fn ask_ai_stops_speaking() {
+    let (mut rt, speech) = mac();
+    speak_a_line(&mut rt);
+    let ask = crate::settings::centre_of(&rt, "chrome-ask-ai");
+    click(&mut rt, ask);
+    frames(&mut rt, 60);
+    assert!(testing::chat_open(&rt), "Ask AI opened the chat");
+    assert_eq!(speech.fake.stop_count(), 1, "the chrome's Ask AI");
+
+    let (mut rt, speech) = mac();
+    speak_a_line(&mut rt);
+    right_click_inside(&mut rt);
+    pick(&mut rt, "ask-ai");
+    assert!(testing::chat_open(&rt), "the menu's Ask AI opened the chat");
+    assert_eq!(speech.fake.stop_count(), 1, "the menu's Ask AI");
+}
+
+/// The surfaces' row of decision 14, recorded per platform: opening the ToC, Aa (the reading
+/// settings) or the scrubber (a tap on the folio) clears the selection on **both** platforms (a
+/// click off the selection group on the Mac, #362's addendum; a touch off it on the phone), so
+/// each stops the reading. Aa's own steps can't be reached while reading: the panel is modal, so
+/// there is no selection under it.
+#[test]
+fn opening_a_surface_stops_speaking() {
+    for surface in ["chrome-toc", "chrome-settings", "folio"] {
+        let (mut rt, speech) = mac();
+        speak_a_line(&mut rt);
+        let at = crate::settings::centre_of(&rt, surface);
+        click(&mut rt, at);
+        frames(&mut rt, 60);
+        assert_eq!(
+            (speech.fake.stop_count(), copy(&mut rt)),
+            (1, None),
+            "Mac, opening {surface}"
+        );
+
+        let (mut rt, speech) = phone();
+        speak_a_word(&mut rt);
+        let at = crate::settings::centre_of(&rt, surface);
+        tap(&mut rt, at);
+        frames(&mut rt, 60);
+        assert_eq!(
+            (speech.fake.stop_count(), copy(&mut rt)),
+            (1, None),
+            "iPhone, opening {surface}"
+        );
+    }
+}
+
+/// Copy, Look Up, Search Web and a window move keep the selection (ADR-0005: menu items, and a
+/// moved press is cancelled), so the reading goes on.
+#[test]
+fn copy_look_up_search_web_and_a_window_move_keep_speaking() {
+    let (mut rt, speech) = mac();
+    speak_a_line(&mut rt);
+    assert!(copy(&mut rt).is_some(), "⌘C");
+    for id in ["copy", "look-up", "search-web"] {
+        right_click_inside(&mut rt);
+        pick(&mut rt, id);
+    }
+    rt.set_window_origin((120.0, 80.0));
+    frames(&mut rt, 30);
+    assert_eq!(speech.fake.stop_count(), 0, "the reading went on");
+    right_click_inside(&mut rt);
+    assert_eq!(last_item(&rt).0, "stop-speaking", "and is still active");
+}
+
+/// Leaving the app stops a reading on iOS (decision 6, answer 4): resign-active reaches the stage
+/// as `window_focus(false)` (`platform/ios/driver.rs`, `set_active`). Control Center does it too:
+/// accepted. Coming back doesn't read again.
+#[test]
+fn leaving_the_app_stops_speaking_on_ios() {
+    let (mut rt, speech) = phone_on(true);
+    speak_a_word(&mut rt);
+    rt.window_focus(false);
+    frames(&mut rt, 10);
+    assert_eq!(speech.fake.stop_count(), 1);
+    rt.window_focus(true);
+    frames(&mut rt, 10);
+    assert_eq!((speech.fake.stop_count(), speech.fake.spoken().len()), (1, 1));
+}
+
+/// On the Mac the reading goes on with the window out of focus (decision 6), and when it's back.
+#[test]
+fn losing_focus_keeps_speaking_on_the_mac() {
+    let (mut rt, speech) = mac();
+    speak_a_line(&mut rt);
+    rt.window_focus(false);
+    frames(&mut rt, 10);
+    rt.window_focus(true);
+    frames(&mut rt, 10);
+    assert_eq!(speech.fake.stop_count(), 0);
+    right_click_inside(&mut rt);
+    assert_eq!(last_item(&rt).0, "stop-speaking");
+}
+
+/// A relayout doesn't stop a reading (decision 4: "if Rune drops the selection then"): at
+/// `47afa67` Rune keeps the selection through a resize and through a rotation, so the reading goes
+/// on, and so does the selection. (An Aa step does clear the selection, but only the panel's
+/// opening can reach it: `opening_a_surface_stops_speaking`.)
+#[test]
+fn a_resize_while_speaking() {
+    let (mut rt, speech) = mac();
+    speak_a_line(&mut rt);
+    rt.set_viewport((700.0, 500.0), 2.0);
+    settle(&mut rt);
+    assert_eq!(
+        (speech.fake.stop_count(), copy(&mut rt).as_deref()),
+        (0, Some("Sherlock Holmes, one day in the autumn")),
+        "Mac: a resize"
+    );
+
+    let (mut rt, speech) = phone();
+    speak_a_word(&mut rt);
+    rt.set_viewport((844.0, 390.0), 3.0);
+    rt.set_safe_area([0.0, 59.0, 21.0, 59.0]);
+    settle(&mut rt);
+    assert_eq!(
+        (speech.fake.stop_count(), copy(&mut rt).is_some()),
+        (0, true),
+        "iPhone: a rotation"
+    );
+}
+
+/// This thread's `warn` records, from a logger installed once for the test binary.
+mod logged {
+    use std::cell::RefCell;
+    use std::sync::Once;
+
+    thread_local!(static WARNS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) });
+    struct Logger;
+    impl log::Log for Logger {
+        fn enabled(&self, m: &log::Metadata) -> bool {
+            m.level() <= log::Level::Warn
+        }
+        fn log(&self, r: &log::Record) {
+            WARNS.with(|w| w.borrow_mut().push(r.args().to_string()));
+        }
+        fn flush(&self) {}
+    }
+
+    /// Starts recording; each test runs on its own thread, so the others' don't mix in.
+    pub fn start() {
+        static ONCE: Once = Once::new();
+        ONCE.call_once(|| {
+            let _ = log::set_logger(&Logger);
+            log::set_max_level(log::LevelFilter::Warn);
+        });
+        WARNS.with(|w| w.borrow_mut().clear());
+    }
+
+    pub fn warns() -> Vec<String> {
+        WARNS.with(|w| w.borrow().clone())
+    }
+}
+
+/// A passage that fails is logged once, with the error and never its text (decision 13), however
+/// many frames follow; the menu offers Speak again (`the_menu_offers_stop_while_speaking`).
+#[test]
+fn a_failed_passage_is_logged_once() {
+    logged::start();
+    let (mut rt, speech) = mac();
+    speak_a_line(&mut rt);
+    assert!(speech.fake.fail_active(SpeechError::Backend("no audio".into())));
+    frames(&mut rt, 30);
+    let warns = logged::warns();
+    assert_eq!(warns.len(), 1, "{warns:?}");
+    assert!(warns[0].contains("no audio") && !warns[0].contains("Sherlock"), "{warns:?}");
+    right_click_inside(&mut rt);
+    assert_eq!(last_item(&rt).0, "speak");
 }
