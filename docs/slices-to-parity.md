@@ -33,6 +33,7 @@ The hand-off spec for the native rewrite of `ook-reader`. It orders the work int
 | 13 | Paper & Glass: Ook's UI and design system (post-parity) | macOS, iOS | 11 |
 | 14 | Book-wide pages and the scrubber (post-parity) | macOS, iOS | 13 |
 | 15 | Page numbers in the table of contents (post-parity) | macOS, iOS | 14 |
+| 16 | Read the selection aloud (post-parity) | macOS, iOS | 9 |
 
 Why this order:
 - Slices 1 and 2 build the riskiest part first: our own layout drawn through Rune and kept still at rest, on both platforms, with the device numbers measured before anything is built on top.
@@ -44,6 +45,7 @@ Why this order:
 - Paper & Glass (13) restyles what slices 1–11 built and is the first slice after parity. It needs only slice 11's code, so the user started it before slice 12's walk (#304) was signed (see slice 13).
 - Book-wide pages (14) take "book-wide progress and book-wide page counts" off the cut list, on slice 13's glass.
 - ToC page numbers (15) come from slice 14's count, so they wait for it.
+- Read aloud (16) adds one item to slice 9's selection menu. It needs nothing from slices 13–15.
 
 ---
 
@@ -509,7 +511,7 @@ The order is sequential from #267 on. The user accepted the spec's 12 decisions 
   - With no selection it opens an empty chat.
   - The panel is modal (decision 3). With it open, Ask AI sends the passage as another message when idle, or puts it in the composer as a draft while a reply streams. #268 found that no input reaches that branch at the pin: Rune hides the chrome from VoiceOver past the modal, refuses a selection on the page under it, and drops the page's selection as the modal mounts. The branch is kept for a non-modal panel (the cut list).
   - On the iPhone the chrome's Ask AI takes the word a long press selected, with the edit menu up. The edit menu shows **Copy | Look Up | Search Web | Ask AI** in one row, with no "›" overflow (#268, in the simulator).
-  - **Ask AI is also the selection menu's fourth item** on both platforms (decision 1): Rune's `El::selection_menu`, rune#6830, made it possible (#268).
+  - **Ask AI is also the selection menu's fourth item** on both platforms (decision 1): Rune's `El::selection_menu`, rune#6830, made it possible (#268). Slice 16 adds Speak as the fifth.
 - `render` (`ook_ai::prompt::render`) fills `{title}`, `{author}`, `{chapter}` (the ToC label) and `{selection}` (block-quoted, and appended if the template doesn't use it), from the book's template through the book → global → default fallback.
 - **The chat panel** is our own surface on both platforms (decision 2), since `rune_kit::Sheet` has no side presentation (a Rune gap is drafted on the spec):
   - macOS: a right-edge panel `min(42rem, window)` wide over a dimmed scrim;
@@ -673,6 +675,23 @@ Parity is reached when the sign-off passes.
 
 ---
 
+## Slice 16. Read the selection aloud
+
+**Platforms:** macOS, iOS. **Depends on:** 9 (the selection and its menu). Post-parity.
+
+**Scope.** Spec: [#385](https://github.com/dimaportenko/ook/issues/385), with the user's answers of 2026-12-21 (no question open).
+- **Speak** is the selection menu's last item (Copy · Look Up · Search Web · Ask AI · Speak). It reads the selection aloud through Rune's `speech` feature (`AVSpeechSynthesizer`). While it reads, the item is **Stop Speaking**, the only control. There's no waker and no frames.
+- **A reading belongs to its selection:** a tap, a turn, a new selection, Ask AI or closing the book stops it. On iOS, resigning active stops it too (Control Center included, accepted for now). The Mac keeps reading in the background.
+- **The voice:** Ook picks it from the installed voices. It follows the innermost `xml:lang` around the whole selection, then the document's, then the book's `dc:language`, skipping private-use tags and languages with no voice; else the system's.
+- **iOS audio:** `.playback` with `.spokenAudio`, heard with the Silent switch on, ducking other audio. It's set from Rust in `ook-ios` just before the first Speak. Two Rune issues are drafted, not posted, and wait for the user's OK: `rune-speech` owning the session (#389), and a background signal for an embedded `RuneView` (#388).
+- **Rune stays at `47afa67`**, with `speech` turned on (#307: a Rune feature stays off until a ticket needs it). VoiceOver is out of this slice's scope: its interaction with speech is untested and deferred.
+
+**Tickets, in order:** #386 (the tracer: Speak and Stop Speaking end to end), then #387 (the passage's language and the voice), #388 (what ends a reading, and the overlaps) and #389 (the iOS audio session) in parallel, then #390 (measurements without the phone). The device readings join #366. **Waiting for the user:** #391 (the walk, on the Mac, the iPhone and the iPad Pro 11", eye and ear only).
+
+**Tests.** `Speech::fake` is the service's fake: the tests check what it was asked to say, in which voice, and when it was stopped. No pixels change, and the a11y goldens stay. Every PR reports the `app` binary's time with its `deps` counts, and the Release sizes.
+
+---
+
 ## Cut list (not part of parity)
 
 Consolidated from the map's Out of scope section and this ticket. Each is a candidate after parity unless marked never.
@@ -691,6 +710,7 @@ Consolidated from the map's Out of scope section and this ticket. Each is a cand
 - Folio wording by ToC entry instead of content document ("left in chapter" counts to the file's end).
 - Book-wide progress in the library (#318).
 - VoiceOver reading the ToC's page numbers, an estimate in the ToC before the count lands, the current ToC entry by page rather than by content document, and page ranges or chapter lengths in the ToC (slice 15, #374).
+- Reading aloud beyond slice 16's Speak (#385): highlighting each word as it's read; reading on past the selection (the page, the chapter, across turns); pause and resume, a stop button or indicator on screen, or a key to speak or stop; voice, rate and pitch settings, and honouring iOS's Spoken Content settings; reading in the background or on the lock screen, with Now Playing controls; detecting a passage's language from its text.
 - Real table layout, floats, drop caps (`::first-letter`), `::before`/`::after` content, vertical writing modes, and ruby annotations. Tables linearize, floats become blocks, and ruby shows only its base text.
 - Footnote popovers, and back navigation after a link jump or a scrubber jump. Full-screen or zoomable images.
 - An auto theme that follows the system's light or dark mode.
@@ -703,6 +723,7 @@ Consolidated from the map's Out of scope section and this ticket. Each is a cand
 - A custom OpenAI-compatible endpoint (a base URL and a free-form model id, for OpenRouter or a local server) and fetching a provider's model list. ook-reader's OpenCode Zen provider tried this and was removed (#244, decision 1).
 - A non-modal chat panel on the Mac, to keep selecting and asking while a chat is open (#264, decision 3).
 - Syntax-coloured code in replies (`rune-kit`'s `syntax` lexers; #264, decision 5).
+- Speaking chat replies aloud (slice 16, #385).
 
 **Data**
 - The one-time import of ook-reader's data (books, positions, reading settings, chat model, prompt templates and API keys; [#11](https://github.com/dimaportenko/ook/issues/11), with #13's anchor conversion). Taken out of slice 12 because the user doesn't need it for now. Its design, and three findings any future spec must settle, are in #300's "Deferred: the import":
