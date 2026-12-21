@@ -511,7 +511,7 @@ The order is sequential from #267 on. The user accepted the spec's 12 decisions 
   - With no selection it opens an empty chat.
   - The panel is modal (decision 3). With it open, Ask AI sends the passage as another message when idle, or puts it in the composer as a draft while a reply streams. #268 found that no input reaches that branch at the pin: Rune hides the chrome from VoiceOver past the modal, refuses a selection on the page under it, and drops the page's selection as the modal mounts. The branch is kept for a non-modal panel (the cut list).
   - On the iPhone the chrome's Ask AI takes the word a long press selected, with the edit menu up. The edit menu shows **Copy | Look Up | Search Web | Ask AI** in one row, with no "›" overflow (#268, in the simulator).
-  - **Ask AI is also the selection menu's fourth item** on both platforms (decision 1): Rune's `El::selection_menu`, rune#6830, made it possible (#268).
+  - **Ask AI is also the selection menu's fourth item** on both platforms (decision 1): Rune's `El::selection_menu`, rune#6830, made it possible (#268). Slice 16 adds Speak as the fifth.
 - `render` (`ook_ai::prompt::render`) fills `{title}`, `{author}`, `{chapter}` (the ToC label) and `{selection}` (block-quoted, and appended if the template doesn't use it), from the book's template through the book → global → default fallback.
 - **The chat panel** is our own surface on both platforms (decision 2), since `rune_kit::Sheet` has no side presentation (a Rune gap is drafted on the spec):
   - macOS: a right-edge panel `min(42rem, window)` wide over a dimmed scrim;
@@ -683,8 +683,8 @@ Parity is reached when the sign-off passes.
 - **Speak** is the selection menu's last item (Copy · Look Up · Search Web · Ask AI · Speak). It reads the selection aloud through Rune's `speech` feature (`AVSpeechSynthesizer`). While it reads, the item is **Stop Speaking**, the only control. There's no waker and no frames.
 - **A reading belongs to its selection:** a tap, a turn, a new selection, Ask AI or closing the book stops it. On iOS, resigning active stops it too (Control Center included, accepted for now). The Mac keeps reading in the background.
 - **The voice:** Ook picks it from the installed voices. It follows the innermost `xml:lang` around the whole selection, then the document's, then the book's `dc:language`, skipping private-use tags and languages with no voice; else the system's.
-- **iOS audio:** `.playback` with `.spokenAudio`, heard with the Silent switch on, ducking other audio. It's set from Rust in `ook-ios` just before the first Speak. Two Rune issues are drafted and wait for the user's OK: `rune-speech` owning the session (#389), and a background signal for an embedded `RuneView` (#388).
-- **Rune stays at `47afa67`**, with `speech` turned on (rule #307). VoiceOver is out of this slice's scope: its interaction with speech is untested and deferred.
+- **iOS audio:** `.playback` with `.spokenAudio`, heard with the Silent switch on, ducking other audio. It's set from Rust in `ook-ios` just before the first Speak. Two Rune issues are drafted, not posted, and wait for the user's OK: `rune-speech` owning the session (#389), and a background signal for an embedded `RuneView` (#388).
+- **Rune stays at `47afa67`**, with `speech` turned on (#307: a Rune feature stays off until a ticket needs it). VoiceOver is out of this slice's scope: its interaction with speech is untested and deferred.
 
 **Tickets, in order:** #386 (the tracer: Speak and Stop Speaking end to end), then #387 (the passage's language and the voice), #388 (what ends a reading, and the overlaps) and #389 (the iOS audio session) in parallel, then #390 (measurements without the phone). The device readings join #366. **Waiting for the user:** #391 (the walk, on the Mac, the iPhone and the iPad Pro 11", eye and ear only).
 
