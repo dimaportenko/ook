@@ -22,6 +22,8 @@ cp "$CRIME" "$OUT/crime-and-punishment.epub"
 cp fixtures/pg1661.epub "$OUT/sherlock-holmes.epub"
 python3 -I docs/slice16-walk/french-book.py "$OUT/candide.epub"
 cargo build -p ook-core --example import
+# From the paths slice 14's script imports, not the copies: the library knows a book by its source path, so another path
+# would add a second copy.
 target/debug/examples/import --data-dir "$DATA" \
-  "$OUT/crime-and-punishment.epub" "$OUT/dracula.epub" "$OUT/candide.epub" "$OUT/sherlock-holmes.epub"
+  "$CRIME" "$DRACULA" "$OUT/candide.epub" fixtures/pg1661.epub
 echo "seed: the books are also in $PWD/$OUT"

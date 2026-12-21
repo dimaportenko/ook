@@ -2247,9 +2247,9 @@ No session call failed. Screenshots are kept locally (`docs/slice16-walk/sim-*.p
 
 ### The walk's books and voices
 
-- ***Sous le vent* can't be used.** It's a fixed-layout book with each page inside one inline SVG, and **Ook doesn't draw the SVGs' text.** All 13 spine items were captured with `--snap` (1280 × 900) and their pixels below the header counted: 10 are blank, spine 7 and 10 show their illustration, and spine 2 shows only the publisher's logo. So there is nothing to select. It's also CC BY-SA 3.0, not CC0. The corpus's other French book, `idpf-page-blanche`, is page images.
+- ***Sous le vent* can't be used.** It's a fixed-layout book with each page inside one inline SVG, and **Ook doesn't draw the SVGs' text** ([#402](https://github.com/dimaportenko/ook/issues/402)). All 13 spine items were captured with `--snap` (1280 × 900) and their pixels below the header counted: 10 are blank, spine 7 and 10 show their illustration, and spine 2 shows only the publisher's logo. So there is nothing to select. It's also CC BY-SA 3.0, not CC0. The corpus's other French book, `idpf-page-blanche`, is page images.
 - **Its replacement:** [`docs/slice16-walk/french-book.py`](slice16-walk/french-book.py) writes the opening of *Candide* (public domain) as a small EPUB. Its language is only in `dc:language`, the last step of the voice's ladder. It imports, opens and selects in the simulator.
-- [`docs/slice16-walk/seed-library.sh`](slice16-walk/seed-library.sh) adds *Crime and Punishment*, *Dracula*, *Candide* and *Sherlock Holmes* to a walk library, and leaves copies in `target/slice16-walk/` for the iPhone and the iPad. A second run added nothing.
+- [`docs/slice16-walk/seed-library.sh`](slice16-walk/seed-library.sh) adds *Crime and Punishment*, *Dracula*, *Candide* and *Sherlock Holmes* to a walk library, and leaves copies in `target/slice16-walk/` for the iPhone and the iPad. After slice 14's script (12 books) it adds two, *Dracula* and *Candide*, and a second run adds none.
 - **The voices this Mac should use,** from `voice_for` run over its list of installed voices (nothing was spoken):
 
 | Passage | Voice |
