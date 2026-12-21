@@ -227,8 +227,8 @@ impl Chapter {
 
 /// A stretch of a chapter's text in one declared language (slice 16, #387): the source range of an
 /// element whose `xml:lang` (else `lang`) differs from its parent's, and the tag it declares. The
-/// chapter's own language (the `<html>`'s or `<body>`'s, inherited by the body) is a span of the
-/// whole body. Kept in memory with the chapter; nothing is stored.
+/// languages `<html>` and `<body>` declare, which the body inherits, are each a span of the whole
+/// body. Kept in memory with the chapter; nothing is stored.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LanguageSpan {
     /// Where the element's text is in `<body>`'s source text, in chars (the coordinate of
@@ -259,29 +259,23 @@ impl Index {
         if let Some(id) = body.attribute("id") {
             index.ids.insert(id.to_owned(), Vec::new());
         }
-        // The languages the body is in, outermost first: each one `<html>` and `<body>` declare,
-        // a repeat of the one outside it dropped. Each is a span of the whole body, so a passage
-        // goes outward through `<html>`'s when `<body>`'s differs.
-        let mut roots: Vec<&str> = Vec::new();
-        let declared = body
+        // The languages the body inherits: each one `<body>` and `<html>` declare is a span of
+        // the whole body, so a passage goes outward through `<html>`'s when `<body>`'s differs.
+        // Innermost first, as `ancestors` gives them.
+        let roots: Vec<&str> = body
             .ancestors()
             .filter(|n| n.is_element())
-            .filter_map(declared_language);
-        for tag in declared.collect::<Vec<_>>().into_iter().rev() {
-            if roots.last() != Some(&tag) {
-                roots.push(tag);
-            }
-        }
-        let end = index.walk(body, &mut Vec::new(), 0, roots.last().copied());
+            .filter_map(declared_language)
+            .collect();
+        let end = index.walk(body, &mut Vec::new(), 0, roots.first().copied());
         index.elements.insert(Vec::new(), 0..end);
-        for (i, tag) in roots.into_iter().enumerate() {
-            index.languages.insert(
-                i,
-                LanguageSpan {
-                    range: 0..end,
-                    tag: tag.to_owned(),
-                },
-            );
+        // Each goes to the front, so the spans end up outermost first.
+        for tag in roots {
+            let span = LanguageSpan {
+                range: 0..end,
+                tag: tag.to_owned(),
+            };
+            index.languages.insert(0, span);
         }
         index
     }

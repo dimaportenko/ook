@@ -11,13 +11,15 @@ const VIEWPORT: Viewport = Viewport {
     height: 844.0,
 };
 
-/// The document's body text, by chars: "She said à la mode, then e pluribus unum, and left." The
-/// root's language is `lang` without `xml:`, and `<body>` declares another (`en-GB`); the French phrase has both `xml:lang` and a `lang`
-/// that disagrees (`xml:lang` wins); the Latin one has `lang` alone; a span that names its
-/// parent's language again would start none, but the `en` here is under `en-GB`, so it does; a
-/// blank one starts none.
+/// The document's body text, by chars: "She said à la mode, then e pluribus unum, and left."
+///
+/// - `<html>`'s language is `lang` without `xml:`, and `<body>` declares another (`en-GB`).
+/// - The French phrase has both `xml:lang` and a `lang` that disagrees (`xml:lang` wins).
+/// - The `<b>` inside it repeats its parent's French, so it starts no span.
+/// - The Latin phrase has `lang` alone.
+/// - The `en` around "and" is under `en-GB`, so it differs and is a span; a blank one is none.
 fn chapter() -> Chapter {
-    let doc = r#"<?xml version="1.0" encoding="utf-8"?><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><title>t</title></head><body lang="en-GB"><p>She said <i xml:lang="fr" lang="de">à la <b>mode</b></i>, then <i lang="la">e pluribus unum</i>, <span xml:lang="en">and</span> <em lang=" ">left</em>.</p></body></html>"#;
+    let doc = r#"<?xml version="1.0" encoding="utf-8"?><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><title>t</title></head><body lang="en-GB"><p>She said <i xml:lang="fr" lang="de">à la <b xml:lang="fr">mode</b></i>, then <i lang="la">e pluribus unum</i>, <span xml:lang="en">and</span> <em lang=" ">left</em>.</p></body></html>"#;
     support::chapter(doc.as_bytes(), VIEWPORT)
 }
 
@@ -51,7 +53,6 @@ fn language_spans_follow_xml_lang() {
             span(0..text.chars().count(), "en-GB"),
             span(chars("à la mode"), "fr"),
             span(chars("e pluribus unum"), "la"),
-            // `en` again, but the parent here is `en-GB`: a difference. `<em lang=" ">` is none.
             span(chars("and"), "en"),
         ]
     );

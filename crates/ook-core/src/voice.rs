@@ -61,11 +61,16 @@ fn parse(tag: &str) -> Option<Tag> {
 }
 
 /// The id of the voice to read a passage in, given its language `tags`, innermost first. For each
-/// well-formed tag in turn: a voice whose language is exactly the tag, else one with the same
-/// primary subtag (`fr` for `fr-CA`), preferring the tag's own region, then the system default
-/// voice's region, then the better quality; among equals the earlier one listed. The first tag that has any voice wins.
-/// Private-use and malformed tags are skipped, as are languages with no voice, so a passage goes
-/// outward. `None` when no tag has one: set no voice, and the system's default reads it.
+/// well-formed tag in turn:
+///
+/// - a voice whose language is exactly the tag;
+/// - else one with the same primary subtag (`fr` for `fr-CA`), preferring the tag's own region,
+///   then the system default voice's region, then the better quality;
+/// - among equals, the earlier one listed.
+///
+/// The first tag that has any voice wins. Private-use and malformed tags are skipped, as are
+/// languages with no voice, so a passage goes outward. `None` when no tag has one: set no voice,
+/// and the system's default reads it.
 pub fn voice_for<'a>(tags: &[&str], voices: &[Voice<'a>]) -> Option<&'a str> {
     let default_region = voices
         .iter()
@@ -73,7 +78,8 @@ pub fn voice_for<'a>(tags: &[&str], voices: &[Voice<'a>]) -> Option<&'a str> {
         .and_then(|v| parse(v.language))
         .and_then(|t| t.region);
     let parsed: Vec<(&Voice, Tag)> = voices.iter().filter_map(|v| Some((v, parse(v.language)?))).collect();
-    // The best of `candidates`: the tag's own region (`own`), then the default's, then quality; the first listed wins a tie.
+    // The best of `candidates`: the tag's own region (`own`), then the default's, then quality.
+    // The first listed wins a tie.
     let best = |candidates: Vec<&(&Voice<'a>, Tag)>, own: Option<&str>| {
         let mut best: Option<(&Voice<'a>, (bool, bool, Quality))> = None;
         for (voice, tag) in candidates {

@@ -7,6 +7,7 @@
 use ook_ui::testing::{self, SpeechError, SpeechVoice, TestLibrary, TestSpeech, settle};
 use rune::{PopupEntry, Runtime};
 
+use crate::logs::capture_logs;
 use crate::selection::{
     PHONE, PORTRAIT_INSETS, char_centre, click, copy, current, drag_words, edge_word, frames, league, long_press,
     page_text, right_click, tap,
@@ -284,37 +285,6 @@ fn a_book_with_no_language_speaks_in_the_system_voice() {
     let (mut rt, speech) = languages(&[]);
     assert_eq!(voice_of(&mut rt, &speech, "old waiter", "twice"), None);
     assert_eq!(voice_of(&mut rt, &speech, "à la", "mode").as_deref(), Some("voice.fr"));
-}
-
-/// What `f` logs on this thread, one line per record. The test binary's one logger keeps records
-/// only for a thread inside `capture_logs`, so tests running in parallel never see each other's.
-fn capture_logs(f: impl FnOnce()) -> Vec<String> {
-    use std::cell::RefCell;
-    thread_local! {
-        static CAPTURED: RefCell<Option<Vec<String>>> = const { RefCell::new(None) };
-    }
-    struct Capture;
-    impl log::Log for Capture {
-        fn enabled(&self, _: &log::Metadata<'_>) -> bool {
-            true
-        }
-        fn log(&self, record: &log::Record<'_>) {
-            CAPTURED.with_borrow_mut(|logs| {
-                if let Some(logs) = logs {
-                    logs.push(format!("{} {}", record.level(), record.args()));
-                }
-            });
-        }
-        fn flush(&self) {}
-    }
-    static INSTALL: std::sync::Once = std::sync::Once::new();
-    INSTALL.call_once(|| {
-        log::set_logger(&Capture).expect("no other logger in the test binary");
-        log::set_max_level(log::LevelFilter::Info);
-    });
-    CAPTURED.set(Some(Vec::new()));
-    f();
-    CAPTURED.take().unwrap_or_default()
 }
 
 /// A passage with no voice installed for its language is logged once a book, with the tags and
