@@ -680,7 +680,7 @@ Parity is reached when the sign-off passes.
 **Platforms:** macOS, iOS. **Depends on:** 9 (the selection and its menu). Post-parity.
 
 **Scope.** Spec: [#385](https://github.com/dimaportenko/ook/issues/385), with the user's answers of 2026-12-21 (no question open).
-- **Speak** is the selection menu's last item (Copy · Look Up · Search Web · Ask AI · Speak). It reads the selection aloud through Rune's `speech` feature (`AVSpeechSynthesizer`). While it reads, the item is **Stop Speaking**, the only control. There's no waker and no frames.
+- **Speak** is the selection menu's last item (Copy · Look Up · Search Web · Ask AI · Speak). It reads the selection aloud through Rune's `speech` feature (`AVSpeechSynthesizer`). While it reads, the item is **Stop Speaking**, the only control. Reading draws no frames: word boundaries wake nothing, and the app wakes once, when the reading ends.
 - **A reading belongs to its selection:** a tap, a turn, a new selection, Ask AI or closing the book stops it. On iOS, leaving the app (Home, another app, the lock) stops it too; Control Center or a banner over Ook doesn't. The Mac keeps reading in the background.
 - **The voice:** Ook picks it from the installed voices. It follows the innermost `xml:lang` around the whole selection, then the document's, then the book's `dc:language`, skipping private-use tags and languages with no voice; else the system's.
 - **iOS audio:** `.playback` with `.spokenAudio`, heard with the Silent switch on, ducking other audio. It's set from Rust in `ook-ios` just before the first Speak. One Rune issue is drafted, not posted, and waits for the user's OK: `rune-speech` owning the session (#389).

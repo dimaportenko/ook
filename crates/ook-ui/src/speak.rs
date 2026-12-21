@@ -5,9 +5,10 @@
 //! - **The handle is made at the first Speak** (decision 9), from [`Services::speech`]: Rune's
 //!   `Speech::new` makes the synthesizer and lists every installed voice on the main thread, so
 //!   launch, the library and opening a book never make one. It's kept until the app ends.
-//! - **No waker** (decision 10): Rune's `Speech` would wake the app on every word boundary, and
-//!   nothing on screen depends on speech, so reading a passage draws no frames. [`poll`] drains
-//!   its events whenever the app polls anyway.
+//! - **One wake, when the reading ends** (decision 10): Rune's `Speech` calls its waker on every
+//!   word boundary, and nothing on screen depends on speech, so the waker passes a call on only
+//!   once nothing is being read ([`wake_at_the_end`]). Reading a passage draws no frames; its end
+//!   wakes one [`poll`], which lets the audio session go.
 //! - **A reading belongs to its selection** (decision 4): it stops when the selection it was read
 //!   from goes or changes, as the page's `on_selection_change` hears it, and when the book closes
 //!   ([`stop`]). A book opens only from the library, after Close, so another book opening stops
@@ -24,13 +25,18 @@
 //!   nothing (ADR-0005 rule 5), and a resize or rotation keeps the selection: neither stops a
 //!   reading.
 //! - **Nothing of a passage is logged** (decision 13): only errors.
+//! - **The audio session** (decision 11, #389): [`Services::speech_session`] is activated just
+//!   before a Speak when it isn't already, and deactivated when Ook stops the reading itself
+//!   ([`stop`]) and in the first [`poll`] that finds nothing being read: it finished, failed, or
+//!   was cancelled by the system. Only `ook-ios` sets one; `ook-ui` holds no iOS code.
 //!
 //! [`Services::speech`]: crate::Services::speech
+//! [`Services::speech_session`]: crate::Services::speech_session
 
 use std::sync::Arc;
 
 use ook_core::voice::{self, Quality, Voice};
-use rune::{SelectionMenuContext, Speech, SpeechEvent, SpeechOptions, SpeechVoiceQuality};
+use rune::{SelectionMenuContext, Speech, SpeechEvent, SpeechOptions, SpeechVoiceQuality, Waker};
 
 use crate::State;
 
@@ -38,15 +44,30 @@ use crate::State;
 /// over a test's `FakeSpeech` (`testing::with_speech`). Called once, at the first Speak.
 pub type SpeechFactory = Arc<dyn Fn() -> Speech + Send + Sync>;
 
-/// The apps' [`SpeechFactory`]: the system's synthesizer, with no waker (decision 10).
+/// The apps' [`SpeechFactory`]: the system's synthesizer. [`speak`] gives it its waker.
 pub fn system() -> SpeechFactory {
     Arc::new(Speech::new)
+}
+
+/// The platform's audio session around Speak (decision 11): the iOS app's `AVAudioSession`
+/// (`ook-ios`), so a passage is heard with the Silent switch on and other audio ducks. `None` on
+/// the Mac, which has no session, and in tests unless one counts it (`testing::with_speech`).
+pub trait SpeechSession: Send + Sync {
+    /// Sets and activates the session. Called on the UI thread just before a Speak, when the
+    /// session isn't already active.
+    fn activate(&self);
+    /// Deactivates the session, telling other audio it may resume (iOS's
+    /// `NotifyOthersOnDeactivation`). Called once after each [`activate`](Self::activate), when
+    /// the reading has stopped or ended.
+    fn deactivate(&self);
 }
 
 /// The synthesizer, once made (at the first Speak).
 #[derive(Default)]
 pub(crate) struct Speaking {
-    speech: Option<Speech>,
+    speech: Option<Arc<Speech>>,
+    /// Whether [`SpeechSession::activate`] ran with no `deactivate` since.
+    session_active: bool,
     /// Whether this book's "no voice for these languages" line is logged (once per book).
     logged_unvoiced: bool,
 }
@@ -54,7 +75,7 @@ pub(crate) struct Speaking {
 impl Speaking {
     /// Whether a passage is being read (Rune's `is_active`: speaking or paused).
     pub(crate) fn is_active(&self) -> bool {
-        self.speech.as_ref().is_some_and(Speech::is_active)
+        self.speech.as_ref().is_some_and(|speech| speech.is_active())
     }
 }
 
@@ -71,7 +92,13 @@ pub(crate) fn speak(s: &mut State, ctx: &SelectionMenuContext) {
         (Some(selection), Some(book)) => book.selection_languages(selection),
         _ => Vec::new(),
     };
-    let speech = s.speaking.speech.get_or_insert_with(|| (s.services.speech)());
+    let speech = s.speaking.speech.get_or_insert_with(|| {
+        let speech = Arc::new((s.services.speech)());
+        if let Some(wake) = s.wake.clone() {
+            wake_at_the_end(&speech, wake);
+        }
+        speech
+    });
     // Rune lists the voices when it makes the handle and caches them (no `refresh_voices`), so a
     // voice installed mid-session isn't used until the app is relaunched.
     let installed = speech.voices();
@@ -98,7 +125,27 @@ pub(crate) fn speak(s: &mut State, ctx: &SelectionMenuContext) {
         }
         None => {}
     }
+    // Once per reading: a Speak over a passage still being read (none is offered: the menu says
+    // Stop Speaking then) would otherwise activate twice.
+    if !s.speaking.session_active {
+        if let Some(session) = &s.services.speech_session {
+            session.activate();
+        }
+        s.speaking.session_active = true;
+    }
     speech.speak(ctx.text(), &options);
+}
+
+/// Has `speech` wake the app when a reading ends (decision 10): Rune calls the waker on every event,
+/// word boundaries included, outside its lock and after clearing a passage that ended, so a call
+/// with one still active is dropped. `Weak`, since `speech` owns the waker.
+fn wake_at_the_end(speech: &Arc<Speech>, wake: Waker) {
+    let weak = Arc::downgrade(speech);
+    speech.set_waker(Arc::new(move || {
+        if weak.upgrade().is_some_and(|speech| !speech.is_active()) {
+            wake();
+        }
+    }));
 }
 
 /// The book closed: its reading stops, and its once-a-book log line is spent anew for the next.
@@ -108,22 +155,40 @@ pub(crate) fn closed(s: &mut State) {
 }
 
 /// Stops the passage being read, if one is: Stop Speaking, the selection going or changing, Ask AI,
-/// Close, leaving the app on iOS. Every stop goes through here.
-/// With none, Rune's `stop` reaches no synthesizer.
+/// Close, leaving the app on iOS. Every stop goes through here. With none, Rune's `stop` reaches no
+/// synthesizer. Deactivates the audio session if a Speak activated it, here rather than in [`poll`]:
+/// leaving the app may bring no poll after it.
 pub(crate) fn stop(s: &mut State) {
     if let Some(speech) = &s.speaking.speech {
         speech.stop();
     }
+    deactivate(s);
 }
 
-/// Drains the synthesizer's events, when the app polls anyway (no waker, decision 10): a failed
-/// passage is logged once, with its error and never its text (decision 13). Never changes the
-/// view.
+/// Drains the synthesizer's events: a failed passage is logged once, with its error and never its
+/// text (decision 13). With nothing being read, however it ended (Rune's `Finished` or `Failed`,
+/// or `Cancelled` if iOS cancels it), lets the audio session go. Never changes the view.
+///
+/// Workaround: `rune-speech` doesn't manage the iOS session at `47afa67`. The Rune issue asking it
+/// to hold one while an utterance is active (drafted in #389) waits for the user's OK. Drop the
+/// session here and in `ook-ios` once Rune does.
 pub(crate) fn poll(s: &mut State) {
     let Some(speech) = &s.speaking.speech else { return };
     for event in speech.take_events() {
         if let SpeechEvent::Failed { error, .. } = event {
             log::warn!("Speak failed: {error}");
         }
+    }
+    if !speech.is_active() {
+        deactivate(s);
+    }
+}
+
+/// Deactivates the audio session, if a Speak activated it.
+fn deactivate(s: &mut State) {
+    if std::mem::take(&mut s.speaking.session_active)
+        && let Some(session) = &s.services.speech_session
+    {
+        session.deactivate();
     }
 }

@@ -22,10 +22,23 @@ fn build(data: Option<ook_core::Config>) -> App<State> {
         secrets: ook_ui::keychain::store(),
         // The system's voice for Speak (slice 16), made at the first Speak, never at launch.
         speech: ook_ui::system_speech(),
+        // Heard with the Silent switch on, ducking other audio (slice 16, decision 11).
+        speech_session: speech_session(),
         ..Services::library(data)
     };
     ook_ui::app(services).gpu_backend(GpuBackend::Metal)
 }
+
+/// Speak's `AVAudioSession` on iOS; none on the host `cargo test` runs on.
+fn speech_session() -> Option<std::sync::Arc<dyn ook_ui::SpeechSession>> {
+    #[cfg(target_os = "ios")]
+    return Some(std::sync::Arc::new(session::AudioSession));
+    #[cfg(not(target_os = "ios"))]
+    None
+}
+
+#[cfg(target_os = "ios")]
+mod session;
 
 #[cfg(target_os = "ios")]
 mod ffi {
