@@ -20,7 +20,11 @@ const FRAME: f64 = 1.0 / 60.0;
 
 /// `book` counted as in the apps, in a window of `size` at `scale`, on its first page.
 fn open(book: &'static [u8], size: (f32, f32), scale: f32) -> Rt {
-    let services = testing::counting(Services::compiled_in(book));
+    start(testing::counting(Services::compiled_in(book)), size, scale)
+}
+
+/// [`open`], from `services`.
+fn start(services: Services, size: (f32, f32), scale: f32) -> Rt {
     let mut rt = testing::headless(services, size, scale);
     settle(&mut rt);
     assert!(matches!(rt.state.book().unwrap().status(), Status::Ready));
@@ -122,7 +126,9 @@ fn the_toc_numbers_fade_in_together() {
     testing::land_count(&mut rt);
     assert_folio_lands(&rt, "the ToC closed");
 
-    let mut rt = open(ook_testkit::toc_book(), PHONE, 2.0);
+    // Its counter is behind a gate, to be held again through the turn of the phone.
+    let mut rt = start(Services::compiled_in(ook_testkit::toc_book()), PHONE, 2.0);
+    testing::release_count(&mut rt);
     open_toc(&mut rt);
     assert!(
         cells(&rt).iter().all(|(text, _)| text.is_empty()),
@@ -184,7 +190,9 @@ fn the_toc_numbers_fade_in_together() {
         "the first frame: {first:?}"
     );
 
-    // A key change blanks them in the frame the folio loses its total: no fade out.
+    // A key change blanks them in the frame the folio loses its total: no fade out. The new key's
+    // count would start within these 2 s and land whenever its thread finishes, so it's held.
+    testing::hold_count(&mut rt);
     rt.set_viewport((PHONE.1, PHONE.0), 2.0);
     for frame in 0..120 {
         rt.frame(FRAME);
@@ -202,6 +210,7 @@ fn the_toc_numbers_fade_in_together() {
     // page's relaid-out chapter, in one poll, and land at once there: the commit mustn't fade in
     // the page mounted in it (#377's review: asking for motion there faded `text-*` in).
     settle(&mut rt);
+    testing::release_count(&mut rt);
     testing::count_book(&mut rt);
     assert_rests(&mut rt, true, "the open ToC, numbered in landscape");
     let generation = rt.state.book().unwrap().layouts().1;
