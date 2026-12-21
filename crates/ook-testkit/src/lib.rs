@@ -17,7 +17,7 @@ mod books;
 mod golden;
 
 pub use books::{
-    TOC_BOOK_DEEP, TOC_BOOK_FRAGMENTS, TOC_BOOK_LONG_TITLE, toc_book, toc_book_deep, toc_book_entry,
+    TOC_BOOK_DEEP, TOC_BOOK_FRAGMENTS, TOC_BOOK_LONG_TITLE, language_book, toc_book, toc_book_deep, toc_book_entry,
     toc_book_with_a_broken_chapter,
 };
 

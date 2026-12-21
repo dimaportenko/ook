@@ -194,3 +194,38 @@ fn build_toc_book(shape: Shape) -> Vec<u8> {
     }
     zip.finish().expect("the zip finishes").into_inner()
 }
+
+/// A one-chapter EPUB 2 for the language tests (slice 16, #387; CC0: written for the tests): its
+/// OPF names each of `dc_languages` in order (none gives no `dc:language`), and its one content
+/// document has `html_attrs` on `<html>` (`xml:lang="en"`) and `body` inside `<body>`.
+pub fn language_book(dc_languages: &[&str], html_attrs: &str, body: &str) -> Vec<u8> {
+    let languages: String = dc_languages
+        .iter()
+        .map(|l| format!("<dc:language>{l}</dc:language>"))
+        .collect();
+    let opf = format!(
+        r#"<?xml version="1.0" encoding="utf-8"?><package xmlns="http://www.idpf.org/2007/opf" version="2.0" unique-identifier="id"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">language-book</dc:identifier><dc:title>Language book</dc:title>{languages}</metadata><manifest><item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/><item id="c" href="c.xhtml" media-type="application/xhtml+xml"/></manifest><spine toc="ncx"><itemref idref="c"/></spine></package>"#
+    );
+    let ncx = r#"<?xml version="1.0" encoding="utf-8"?><ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1"><head><meta name="dtb:uid" content="language-book"/></head><docTitle><text>Language book</text></docTitle><navMap><navPoint id="n0" playOrder="1"><navLabel><text>One</text></navLabel><content src="c.xhtml"/></navPoint></navMap></ncx>"#;
+    let chapter = format!(
+        r#"<?xml version="1.0" encoding="utf-8"?><html xmlns="http://www.w3.org/1999/xhtml" {html_attrs}><head><title>One</title></head><body>{body}</body></html>"#
+    );
+    let files = [
+        (
+            "META-INF/container.xml",
+            r#"<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"#.to_owned(),
+        ),
+        ("content.opf", opf),
+        ("toc.ncx", ncx.to_owned()),
+        ("c.xhtml", chapter),
+    ];
+    let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    let stored = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    zip.start_file("mimetype", stored).expect("a zip entry");
+    zip.write_all(b"application/epub+zip").expect("written");
+    for (name, body) in files {
+        zip.start_file(name, stored).expect("a zip entry");
+        zip.write_all(body.as_bytes()).expect("written");
+    }
+    zip.finish().expect("the zip finishes").into_inner()
+}

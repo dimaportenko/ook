@@ -24,7 +24,8 @@
 
 use std::sync::Arc;
 
-use rune::{SelectionMenuContext, Speech, SpeechEvent, SpeechOptions};
+use ook_core::voice::{self, Quality, Voice};
+use rune::{SelectionMenuContext, Speech, SpeechEvent, SpeechOptions, SpeechVoiceQuality};
 
 use crate::State;
 
@@ -41,6 +42,8 @@ pub fn system() -> SpeechFactory {
 #[derive(Default)]
 pub(crate) struct Speaking {
     speech: Option<Speech>,
+    /// Whether this book's "no voice for these languages" line is logged (once per book).
+    logged_unvoiced: bool,
 }
 
 impl Speaking {
@@ -51,10 +54,52 @@ impl Speaking {
 }
 
 /// Reads `ctx`'s text aloud, what Copy copies (decision 2), making the synthesizer if this is the
-/// first Speak. In the default voice: the passage's language is #387's.
+/// first Speak, in the voice for the passage's language (decision 7, #387): the selection's
+/// languages innermost out, then the book's `dc:language`, through [`voice::voice_for`] over the
+/// installed voices (read at each Speak). The voice is passed as an id, never `language(tag)`,
+/// which Rune would fall back from silently. With none found no voice is set, and the system's
+/// default reads it; that is logged once per book, with the tags and never the text.
 pub(crate) fn speak(s: &mut State, ctx: &SelectionMenuContext) {
+    // The selection the menu was built for, the one `ctx.text()` reads (never `tx`'s, which a
+    // right-click on another word may already have changed). It carries the book's `dc:language`.
+    let tags: Vec<String> = match (ctx.selection(), &s.book) {
+        (Some(selection), Some(book)) => book.selection_languages(selection),
+        _ => Vec::new(),
+    };
     let speech = s.speaking.speech.get_or_insert_with(|| (s.services.speech)());
-    speech.speak(ctx.text(), &SpeechOptions::new());
+    // Rune lists the voices when it makes the handle and caches them (no `refresh_voices`), so a
+    // voice installed mid-session isn't used until the app is relaunched.
+    let installed = speech.voices();
+    let voices: Vec<Voice> = installed
+        .iter()
+        .map(|v| Voice {
+            id: &v.id,
+            language: &v.language,
+            quality: match v.quality {
+                SpeechVoiceQuality::Premium => Quality::Premium,
+                SpeechVoiceQuality::Enhanced => Quality::Enhanced,
+                _ => Quality::Standard,
+            },
+            is_default: v.is_default,
+        })
+        .collect();
+    let wanted: Vec<&str> = tags.iter().map(String::as_str).collect();
+    let mut options = SpeechOptions::new();
+    match voice::voice_for(&wanted, &voices) {
+        Some(id) => options = options.voice(id),
+        None if !s.speaking.logged_unvoiced => {
+            s.speaking.logged_unvoiced = true;
+            log::info!("Speak: no installed voice for {wanted:?}: the system's default reads it");
+        }
+        None => {}
+    }
+    speech.speak(ctx.text(), &options);
+}
+
+/// The book closed: its reading stops, and its once-a-book log line is spent anew for the next.
+pub(crate) fn closed(s: &mut State) {
+    stop(s);
+    s.speaking.logged_unvoiced = false;
 }
 
 /// Stops the passage being read, if one is: Stop Speaking, the selection going or changing, Close.

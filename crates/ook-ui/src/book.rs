@@ -273,6 +273,9 @@ pub struct Book {
     /// The publication's title and first author (`Publication::byline`): a loose book's
     /// `{title}` and `{author}` for Ask AI (#268). Empty until it's open.
     byline: (String, Option<String>),
+    /// The publication's first `dc:language` (`Publication::language`): the last language Speak's
+    /// voice falls back to (slice 16, #387). `None` until it's open, or when the book has none.
+    language: Option<String>,
     /// Each spine item's share of the scrubber's track before the book is counted (#362): by its
     /// content document's uncompressed size (`ook_core::scrub::shares`). Empty until it's open.
     shares: Vec<f64>,
@@ -502,6 +505,7 @@ enum Update {
         start: Position,
         toc: Vec<TocEntry>,
         byline: (String, Option<String>),
+        language: Option<String>,
         /// Each spine item's uncompressed size, from the zip's central directory (#362).
         sizes: Vec<Option<u64>>,
     },
@@ -623,6 +627,7 @@ impl Book {
             spine: Vec::new(),
             toc: Vec::new(),
             byline: (String::new(), None),
+            language: None,
             shares: Vec::new(),
             focus: 0,
             chapters: HashMap::new(),
@@ -1124,6 +1129,27 @@ impl Book {
             anchor,
         };
         Some((position(start), position(end)))
+    }
+
+    /// The languages the selected passage is in, innermost first (slice 16, #387): the innermost
+    /// declared language (`xml:lang`, else `lang`) of an element that holds the whole selection,
+    /// then each one out from it, the chapter's own, and the book's `dc:language`. Tags as
+    /// written: some may be private-use or malformed, which the voice pick skips. Empty when the
+    /// selection isn't on the page on screen and the book names no language.
+    pub fn selection_languages(&self, selection: &TextSelection) -> Vec<String> {
+        let mut tags: Vec<String> = Vec::new();
+        if let Some((from, to)) = self.selection_range(selection)
+            && let Some(held) = self.chapters.get(&from.spine_index)
+        {
+            tags.extend(
+                held.chapter
+                    .languages_of(&from.anchor, &to.anchor)
+                    .into_iter()
+                    .map(str::to_owned),
+            );
+        }
+        tags.extend(self.language.clone());
+        tags
     }
 
     /// Whether the page on screen is the book's first page, and whether it's its last: a swipe
@@ -1773,12 +1799,14 @@ impl Book {
                 start,
                 toc,
                 byline,
+                language,
                 sizes,
             } => {
                 #[cfg(feature = "testing")]
                 mark(&self.first_open, |t| &mut t.opened_taken);
                 self.toc = toc;
                 self.byline = byline;
+                self.language = language;
                 self.shares = ook_core::scrub::shares(&sizes);
                 // Opening the book awaits its stored position, or the start of its first chapter.
                 let at = start.spine_index;
@@ -2120,6 +2148,7 @@ fn run_worker(start: WorkerOpening, jobs: Receiver<Job>, updates: &Sender<Update
         start,
         toc: book.toc().to_vec(),
         byline: book.byline(),
+        language: book.language(),
         sizes: book.content_sizes(),
     });
     // The book's embedded fonts (#183), before any layout and while the view takes `Opened` in:

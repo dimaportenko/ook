@@ -14,6 +14,7 @@ pub mod scrub;
 pub mod secrets;
 pub mod settings;
 pub mod toc;
+pub mod voice;
 
 pub use anchor::{AnchorParseError, Position, TextAnchor};
 pub use config::Config;

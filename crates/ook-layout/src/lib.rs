@@ -44,7 +44,7 @@ pub use blocks::{
     Block, BlockTree, ContainerBlock, ElementPath, Image, InlineImage, LinkSpan, LinkTarget, ReplacedBlock, TextBlock,
 };
 pub use cache::{ChapterCache, LayoutKey};
-pub use chapter::Chapter;
+pub use chapter::{Chapter, LanguageSpan};
 pub use count::{Count, count_pages};
 #[cfg(feature = "testing")]
 pub use embedded::PANICS_THE_FONT_LOADER;
