@@ -598,7 +598,10 @@ fn a_failed_passage_is_logged_once() {
     frames(&mut rt, 30);
     let warns = logged::warns();
     assert_eq!(warns.len(), 1, "{warns:?}");
-    assert!(warns[0].contains("no audio") && !warns[0].contains("Sherlock"), "{warns:?}");
+    assert!(
+        warns[0].contains("no audio") && !warns[0].contains("Sherlock"),
+        "{warns:?}"
+    );
     right_click_inside(&mut rt);
     assert_eq!(last_item(&rt).0, "speak");
 }
