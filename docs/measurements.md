@@ -2183,3 +2183,85 @@ The slice added 13 `app` tests and **+0.14–0.26 s to the workspace** (1–2.5 
 ### Walk setup
 
 `#379`'s "Before you start" was filled in on the issue: the commit, `just walk <ref> --library` over the seeded walk library (`docs/slice14-walk/seed-library.sh`), and the iPhone Debug build commands. **The two ToC device readings are in #366** (the user's answer 2: slice 15 has merged before #366 runs): (a) 0 frames with the ToC open and numbered, at rest, (b) frames stop within about 800 ms after the numbers fade in. #379's iPhone half points there.
+
+## Slice 16 (without the phone) at `9d368ad` (#390)
+
+Measured by an agent on 2026-12-22, 00:57–01:42. The commit is `main` at **`9d368ad`**: every slice-16 build ticket (#386–#389, PRs #393, #395, #397, #396), plus two PRs outside the slice (#399, the folio's wording; #400, a test fix). The "before" is **`ba416a8`**, the commit before #386. Rune is `47afa67` at both. Spec: #385, "Measurements".
+
+- **Machine:** Apple M1 Pro (10 cores), macOS 26.6.2, two worktrees (`ook-390` on `9d368ad`, `ook-390-base` on `ba416a8`), each with its own `target/`, copied warm.
+- **Load:** the 1-minute load average was **20–74** at the start and end of the Release builds, and **14–52** at the start of each test-loop run. One heavy build at a time, under `nice -n 10`; timed runs did not. **Timings are upper bounds: compare base with head.**
+- **No real Mac window, no device, no key, no keychain, no user book, and no audio:** no synthesizer was made (below).
+
+### Binary sizes (flag over 256 KiB per platform, ask at 1 MiB)
+
+Release, #306's commands (`cargo build --release -p ook-macos`; `xcodebuild -configuration Release -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO`, `Ook.app/Ook`). Both commits built on this machine.
+
+| Binary | `ba416a8` | `9d368ad` | Growth | vs 256 KiB |
+|---|---|---|---|---|
+| macOS `ook-macos` | 68,216,432 B | **68,374,144 B** | **+157,712 B (+154.0 KiB)** | under |
+| iOS `Ook.app/Ook` | 63,506,976 B | **63,645,872 B** | **+138,896 B (+135.6 KiB)** | under |
+
+**No flag.** The growth includes #399's. #386 alone, which turned `speech` on, read +112.9 and +113.8 KiB.
+
+### The test loop
+
+`cargo test -p ook-ui --test app` and `cargo test --workspace` (the sum of the binaries' `finished in`), in place, base and head alternating, 3 runs each (`app` after one warm-up round). `just prune-deps` before the builds.
+
+| | `ba416a8` (563 tests in `app`) | `9d368ad` (584 tests in `app`) |
+|---|---|---|
+| `app`, warm | 9.54 / 9.28 / 9.29 s | 9.57 / 9.68 / 10.47 s |
+| Workspace total | 11.49 / 10.43 / 10.52 s | 11.60 / 10.67 / 10.74 s |
+| `ls target/debug/deps \| wc -l`, before → after the runs | 14,359 → 15,937 | 14,508 → 16,099 |
+
+The slice added 21 `app` tests, and 30 in the workspace. By the medians that's **+0.39 s to `app` and +0.22 s to the workspace: 10.74 s against "about 10 s", 7 % over**, with the base itself at 10.52 s. #378 read 15.84–16.07 s and 10.75–11.05 s at `1a93a28`, under a heavier load. The loop is still over its limit, and still not read on a quiet machine.
+
+### Headless frames while a passage is read
+
+This rests on one test, `speak::speaking_draws_no_frames`, which passes at `9d368ad` with the other 20 `speak::` tests. It reads a line to `FakeSpeech` and steps 6 words, 30 frames apart:
+
+| Reading | Result | Budget |
+|---|---|---|
+| Still animating 30 frames after each word | **no**, all 6 times | no |
+| Wakes across the words | **0**, and no wake deadline | 0 |
+| Wakes when the reading ends | **1** | exactly 1 |
+| View runs, across the words and the end | **0** | 0 |
+
+No `--snap` scene reads aloud, so there is no `at-rest frames` line for a passage being read. **The test doesn't count frames:** it shows that nothing asks for one (no wake, no deadline, no view run, not animating). The count of frames drawn over 10 s of reading is #366's.
+
+### The simulator (interim evidence; the simulator doesn't count for iOS)
+
+A throwaway iPhone 16 Pro (iOS 27.2, 402 × 874 pt), created and deleted for this. It ran an unsigned Debug build of `9d368ad` with an uncommitted patch: `ook-ios`'s speech factory returned `Speech::fake`, so **Speak could be picked with no sound**, and `[DEBUG]` lines read the audio session back. Touches came from `idb`. The page was *Candide* (below).
+
+- **The five items don't fit in one row.** After a long press, the tree has `Copy | Look Up | Search Web | ›` (`idb` calls the "›" `Next Page`). Tapping "›" opens a column of all five: Copy, Look Up, Search Web, Ask AI, Speak. The spec allows the overflow. With four items they fitted at this width (#271), so **Ask AI has moved behind "›" at 402 pt**. The 390 pt phone already showed `Copy | Look Up | ›` then.
+- **The software keyboard comes up with that column.** Each of the four times "›" was tapped, the keyboard (or, the first time, iOS's introduction to it) rose over the lower part of the page. It went away with the menu, on a pick and on a tap outside. The first row alone doesn't raise it. **The cause wasn't found**, and neither the commit before the slice nor a phone was tried. #391's iPhone step 1 will show whether a phone does it.
+- **Stop Speaking** takes Speak's place in the column during a reading, over the same selection, and picking it stops the reading.
+- **The session check from #389 holds, now through real menu picks** (#396 called the hook directly):
+
+| When | Category | Mode | Options |
+|---|---|---|---|
+| Launch | `SoloAmbient` | `Default` | `0x0` |
+| Speak picked | `Playback` | `SpokenAudio` | `0x13` |
+| Stop Speaking picked (deactivated) | `Playback` | `SpokenAudio` | `0x13` |
+
+No session call failed. Screenshots are kept locally (`docs/slice16-walk/sim-*.png`, ignored).
+
+### The walk's books and voices
+
+- ***Sous le vent* can't be used.** It's a fixed-layout book with each page inside one inline SVG, and **Ook doesn't draw the SVGs' text** ([#402](https://github.com/dimaportenko/ook/issues/402)). All 13 spine items were captured with `--snap` (1280 × 900) and their pixels below the header counted: 10 are blank, spine 7 and 10 show their illustration, and spine 2 shows only the publisher's logo. So there is nothing to select. It's also CC BY-SA 3.0, not CC0. The corpus's other French book, `idpf-page-blanche`, is page images.
+- **Its replacement:** [`docs/slice16-walk/french-book.py`](slice16-walk/french-book.py) writes an abridged first chapter of *Candide* (public domain) as a small EPUB. Its language is only in `dc:language`, the last step of the voice's ladder. It imports, opens and selects in the simulator.
+- [`docs/slice16-walk/seed-library.sh`](slice16-walk/seed-library.sh) adds *Crime and Punishment*, *Dracula*, *Candide* and *Sherlock Holmes* to a walk library, and leaves copies in `target/slice16-walk/` for the iPhone and the iPad. After slice 14's script (12 books) it adds two, *Dracula* and *Candide*, and a second run adds none.
+- **The voices this Mac should use,** from `voice_for` run over its list of installed voices (nothing was spoken):
+
+| Passage | Voice |
+|---|---|
+| *Sherlock Holmes* (`en`) | Samantha, en-US |
+| *Crime and Punishment*, *Dracula* (`en-GB`), and their Latin and `x-local` phrases | Daniel, en-GB |
+| French phrases, and *Candide* (`fr`) | **Amélie, fr-CA** |
+| German phrases | Anna, de-DE |
+
+Plain `fr` gets a **Canadian** voice, though Thomas (fr-FR) is installed: neither matches the default voice's region (US), their quality is equal, and Amélie is listed first. That's decision 7 as written.
+
+### Not measured: left for the devices
+
+- **#366 (its "Speak readings"):** cold launch with `speech` linked, the first Speak's main-thread cost, Speak → first sound, frames while reading, frames stopping, and energy. Its rows match the spec's table, and none were added. One thing its probe needs: the tap probe's touches go straight into `RuneView`, and the edit menu is UIKit's, so the round needs its own way to pick Speak.
+- **#391 (by ear and hand):** the sound, the voices heard, the Silent switch, ducking, leaving the app, and the Mac's latency.
