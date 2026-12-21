@@ -9,15 +9,21 @@
 //!   nothing on screen depends on speech, so reading a passage draws no frames. [`poll`] drains
 //!   its events whenever the app polls anyway.
 //! - **A reading belongs to its selection** (decision 4): it stops when the selection it was read
-//!   from goes or changes, as the page's `on_selection_change` hears it ([`selection_changed`]),
-//!   and when the book closes or another opens ([`stop`]).
+//!   from goes or changes, as the page's `on_selection_change` hears it, and when the book closes
+//!   or another opens ([`stop`]).
+//!
+//!   Any change heard while a passage is read is one: at `47afa67` nothing reports the selection
+//!   unchanged after Speak (the pick itself, ⌘C, a right-click or a second long press on the same
+//!   words, a resize, a focus change: each was tried, #386). Rune's one same-selection report, at a
+//!   drag's release, comes after a drag that already changed it. So nothing of the selection at
+//!   Speak is kept.
 //! - **Nothing of a passage is logged** (decision 13): only errors.
 //!
 //! [`Services::speech`]: crate::Services::speech
 
 use std::sync::Arc;
 
-use rune::{SelectionMenuContext, Speech, SpeechEvent, SpeechOptions, TextSelection};
+use rune::{SelectionMenuContext, Speech, SpeechEvent, SpeechOptions};
 
 use crate::State;
 
@@ -30,13 +36,10 @@ pub fn system() -> SpeechFactory {
     Arc::new(Speech::new)
 }
 
-/// The synthesizer once made, and the selection the passage being read came from.
+/// The synthesizer, once made (at the first Speak).
 #[derive(Default)]
 pub(crate) struct Speaking {
     speech: Option<Speech>,
-    /// The selection at the last Speak, as the page's `on_selection_change` reports it: a change
-    /// to anything else stops the reading.
-    from: Option<TextSelection>,
 }
 
 impl Speaking {
@@ -49,28 +52,15 @@ impl Speaking {
 /// Reads `ctx`'s text aloud, what Copy copies (decision 2), making the synthesizer if this is the
 /// first Speak. In the default voice: the passage's language is #387's.
 pub(crate) fn speak(s: &mut State, ctx: &SelectionMenuContext) {
-    let speaking = &mut s.speaking;
-    let speech = speaking.speech.get_or_insert_with(|| (s.services.speech)());
+    let speech = s.speaking.speech.get_or_insert_with(|| (s.services.speech)());
     speech.speak(ctx.text(), &SpeechOptions::new());
-    speaking.from = ctx.selection().cloned();
 }
 
-/// Stops the passage being read, if one is (Stop Speaking, a close, another book opening).
+/// Stops the passage being read, if one is: Stop Speaking, the selection going or changing, a
+/// close, another book opening. With none, Rune's `stop` reaches no synthesizer.
 pub(crate) fn stop(s: &mut State) {
-    let speaking = &mut s.speaking;
-    speaking.from = None;
-    if let Some(speech) = &speaking.speech
-        && speech.is_active()
-    {
+    if let Some(speech) = &s.speaking.speech {
         speech.stop();
-    }
-}
-
-/// The page's selection is now `selection` (`None`: gone): a reading from another selection
-/// stops (decision 4). Picking Speak keeps the selection, so its own reading goes on.
-pub(crate) fn selection_changed(s: &mut State, selection: Option<&TextSelection>) {
-    if s.speaking.is_active() && s.speaking.from.as_ref() != selection {
-        stop(s);
     }
 }
 

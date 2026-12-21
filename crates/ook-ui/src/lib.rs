@@ -1157,7 +1157,8 @@ fn on_strip_drag(s: &mut State, d: &mut rune::Drag, tx: &mut Tx) {
 fn on_selection_change(s: &mut State, change: &rune::SelectionChange, tx: &mut Tx) {
     s.selection_heard = change.selection().is_some();
     // A passage being read stops when its selection goes or changes (slice 16, decision 4).
-    speak::selection_changed(s, change.selection());
+    // Picking Speak keeps the selection, so its own reading goes on.
+    speak::stop(s);
     tx.live_only();
 }
 
