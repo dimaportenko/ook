@@ -548,52 +548,21 @@ fn a_resize_while_speaking() {
     );
 }
 
-/// This thread's `warn` records, from a logger installed once for the test binary.
-mod logged {
-    use std::cell::RefCell;
-    use std::sync::Once;
-
-    thread_local!(static WARNS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) });
-    struct Logger;
-    impl log::Log for Logger {
-        fn enabled(&self, m: &log::Metadata) -> bool {
-            m.level() <= log::Level::Warn
-        }
-        fn log(&self, r: &log::Record) {
-            WARNS.with(|w| w.borrow_mut().push(r.args().to_string()));
-        }
-        fn flush(&self) {}
-    }
-
-    /// Starts recording; each test runs on its own thread, so the others' don't mix in.
-    pub fn start() {
-        static ONCE: Once = Once::new();
-        ONCE.call_once(|| {
-            log::set_logger(&Logger).expect("no other logger in the test binary");
-            log::set_max_level(log::LevelFilter::Warn);
-        });
-        WARNS.with(|w| w.borrow_mut().clear());
-    }
-
-    pub fn warns() -> Vec<String> {
-        WARNS.with(|w| w.borrow().clone())
-    }
-}
-
 /// A passage that fails is logged once, with the error and never its text (decision 13), however
 /// many frames follow; the menu offers Speak again (`the_menu_offers_stop_while_speaking`).
 #[test]
 fn a_failed_passage_is_logged_once() {
-    logged::start();
     let (mut rt, speech) = mac();
     speak_a_line(&mut rt);
-    assert!(speech.fake.fail_active(SpeechError::Backend("no audio".into())));
-    frames(&mut rt, 30);
-    let warns = logged::warns();
-    assert_eq!(warns.len(), 1, "{warns:?}");
+    let mut logs = capture_logs(|| {
+        assert!(speech.fake.fail_active(SpeechError::Backend("no audio".into())));
+        frames(&mut rt, 30);
+    });
+    logs.retain(|l| l.contains("Speak failed"));
+    assert_eq!(logs.len(), 1, "{logs:?}");
     assert!(
-        warns[0].contains("no audio") && !warns[0].contains("Sherlock"),
-        "{warns:?}"
+        logs[0].contains("no audio") && !logs[0].contains("Sherlock"),
+        "{logs:?}"
     );
     right_click_inside(&mut rt);
     assert_eq!(last_item(&rt).0, "speak");
