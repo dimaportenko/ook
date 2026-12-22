@@ -1088,6 +1088,8 @@ impl TestSpeech {
         }
         let out_of_turn = self.session.out_of_turn.load(Ordering::Relaxed);
         assert!(!out_of_turn, "activated twice, or deactivated with none active");
+        let voice_left_on = self.session.voice_left_on.load(Ordering::Relaxed);
+        assert!(!voice_left_on, "deactivated with a passage being read");
         (
             self.session.activated.load(Ordering::Relaxed),
             self.session.deactivated.load(Ordering::Relaxed),
@@ -1148,6 +1150,9 @@ struct CountingSession {
     activated: AtomicUsize,
     deactivated: AtomicUsize,
     out_of_turn: std::sync::atomic::AtomicBool,
+    /// The app's `Speech`, to see that nothing is being read as the session is let go.
+    speech: Arc<std::sync::Mutex<Option<rune::Speech>>>,
+    voice_left_on: std::sync::atomic::AtomicBool,
     kept: AtomicUsize,
     let_go: Arc<AtomicUsize>,
     gate: DeactivationGate,
@@ -1176,6 +1181,13 @@ impl CountingSession {
     fn note_out_of_turn(&self, out_of_turn: bool) {
         self.out_of_turn.fetch_or(out_of_turn, Ordering::Relaxed);
     }
+
+    /// Notes a synthesizer still reading: deactivating would cut it off.
+    fn note_voice(&self) {
+        let speech = self.speech.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let on = speech.is_some_and(|speech| speech.is_active());
+        self.voice_left_on.fetch_or(on, Ordering::Relaxed);
+    }
 }
 
 impl crate::SpeechSession for CountingSession {
@@ -1187,6 +1199,7 @@ impl crate::SpeechSession for CountingSession {
     }
 
     fn deactivate(&self) {
+        self.note_voice();
         let mut state = self.gate.lock();
         state.deactivating = true;
         self.gate.changed.notify_all();
@@ -1200,6 +1213,8 @@ impl crate::SpeechSession for CountingSession {
         self.note_out_of_turn(waited.timed_out());
         state.deactivating = false;
         drop(state);
+        // Nor may a passage have been given while it ran.
+        self.note_voice();
         let after = self.deactivated.fetch_add(1, Ordering::Relaxed) + 1;
         self.note_out_of_turn(after != self.activated.load(Ordering::Relaxed));
     }
@@ -1226,8 +1241,10 @@ fn in_step(session: Arc<CountingSession>) -> crate::SerialSession {
 /// `services` whose Speak reads to a [`TestSpeech`] this hands back, in its counting audio session.
 pub fn with_speech(services: Services) -> (Services, TestSpeech) {
     let fake = FakeSpeech::new();
+    let handle: Arc<std::sync::Mutex<Option<rune::Speech>>> = Arc::default();
     let session = Arc::new(CountingSession {
         fake: fake.clone(),
+        speech: handle.clone(),
         ..CountingSession::default()
     });
     let speech = TestSpeech {
@@ -1235,7 +1252,7 @@ pub fn with_speech(services: Services) -> (Services, TestSpeech) {
         made: Arc::default(),
         serial: in_step(session.clone()),
         session,
-        speech: Arc::default(),
+        speech: handle,
     };
     let (made, handle) = (speech.made.clone(), speech.speech.clone());
     let services = Services {

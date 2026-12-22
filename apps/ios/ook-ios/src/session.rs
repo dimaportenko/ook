@@ -131,7 +131,10 @@ impl ook_ui::SpeechSession for AudioSession {
         with_session(|session| {
             // SAFETY: `session` is `AVAudioSession.sharedInstance`, the category and mode are
             // AVFoundation's immutable `NSString` constants, and the selectors match AVFAudio's
-            // `setCategory:mode:options:error:` and `setActive:error:`.
+            // `setCategory:mode:options:error:` and `setActive:error:`. Off the main thread:
+            // `AVAudioSession` isn't main-thread-only, its header asks that the blocking
+            // `setActive:` not run where a long block matters, and one worker makes every call,
+            // so no two are ever under way.
             unsafe {
                 let set: Result<(), Retained<NSError>> = msg_send![
                     session,
@@ -153,7 +156,7 @@ impl ook_ui::SpeechSession for AudioSession {
 
     fn deactivate(&self) {
         with_session(|session| {
-            // SAFETY: as above, `setActive:withOptions:error:`.
+            // SAFETY: as above, `setActive:withOptions:error:`, on the same one worker.
             let res: Result<(), Retained<NSError>> = unsafe {
                 msg_send![
                     session,

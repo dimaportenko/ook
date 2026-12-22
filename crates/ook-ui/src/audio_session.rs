@@ -211,6 +211,9 @@ impl SerialSession {
     /// Wishes the session active. True when it is, on return: it was already, or nothing was in
     /// the way and this waited for the worker to activate it. False with a call running: `ready`
     /// is called once it's active and still wished so.
+    ///
+    /// Also true if the worker thread can't start, though no call is made then and the session
+    /// stays inactive: the passage is read in the platform's default session.
     pub(crate) fn activate(&self, ready: Option<Ready>) -> bool {
         let shared = self.shared();
         let mut inner = shared.lock();
@@ -249,6 +252,8 @@ impl SerialSession {
         // Before the worker can start on it, and outside the lock: it's the platform's call.
         let keep = shared.session.keep_alive();
         let mut inner = shared.lock();
+        // Nobody waits for the session now: a later `activate` brings its own.
+        inner.ready = None;
         if inner.order.want_inactive() {
             inner.keep = keep;
             shared.changed.notify_all();
@@ -300,6 +305,82 @@ fn user_initiated_qos() {}
 #[cfg(test)]
 mod tests {
     use super::{Activation, Order};
+
+    /// A release drops the waker `activate` left: a later activation the caller waits for wakes
+    /// nobody.
+    #[test]
+    fn a_released_wait_wakes_nobody_later() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::mpsc::{Receiver, Sender, channel};
+        use std::sync::{Arc, Mutex};
+
+        /// Says when its deactivation starts, then waits to be told to end it; says when it's
+        /// dropped, which is after the worker has ended.
+        struct Held(Sender<&'static str>, Mutex<Receiver<()>>);
+        impl super::SpeechSession for Held {
+            fn activate(&self) {}
+            fn deactivate(&self) {
+                let _ = self.0.send("deactivating");
+                let _ = self.1.lock().unwrap().recv_timeout(super::STUCK);
+            }
+        }
+        impl Drop for Held {
+            fn drop(&mut self) {
+                let _ = self.0.send("dropped");
+            }
+        }
+
+        let (says, said) = channel();
+        let (go, held) = channel();
+        let session = super::SerialSession::new(Arc::new(Held(says, Mutex::new(held))));
+        let wakes = Arc::new(AtomicUsize::new(0));
+        let count = wakes.clone();
+        let ready: super::Ready = Arc::new(move || {
+            count.fetch_add(1, Ordering::Relaxed);
+        });
+        assert!(session.activate(None));
+        session.release();
+        assert_eq!(said.recv_timeout(super::STUCK), Ok("deactivating"));
+        assert!(!session.activate(Some(ready.clone())), "a deactivation is running");
+        session.release();
+        go.send(()).unwrap();
+        session.settle();
+        assert!(session.activate(Some(ready)), "waited for");
+        drop(session);
+        assert_eq!(said.recv_timeout(super::STUCK), Ok("dropped"));
+        assert_eq!(wakes.load(Ordering::Relaxed), 0);
+    }
+
+    /// The platform's guard is taken on the calling thread before the worker is told to
+    /// deactivate: iOS may suspend an app whose background task begins too late.
+    #[test]
+    fn the_guard_is_taken_before_the_worker_is_told() {
+        use std::sync::{Arc, Mutex, OnceLock, Weak};
+        use std::thread::{ThreadId, current};
+
+        #[derive(Default)]
+        struct Guards {
+            shared: OnceLock<Weak<super::Shared>>,
+            seen: Mutex<Vec<(bool, ThreadId)>>,
+        }
+        impl super::SpeechSession for Guards {
+            fn activate(&self) {}
+            fn deactivate(&self) {}
+            fn keep_alive(&self) -> Option<super::KeepAlive> {
+                let shared = self.shared.get().and_then(Weak::upgrade).unwrap();
+                // The worker deactivates only once nothing wishes the session active.
+                let untold = shared.lock().order.wanted;
+                self.seen.lock().unwrap().push((untold, current().id()));
+                None
+            }
+        }
+        let guards = Arc::new(Guards::default());
+        let session = super::SerialSession::new(guards.clone());
+        guards.shared.set(Arc::downgrade(session.shared())).unwrap();
+        assert!(session.activate(None));
+        session.release();
+        assert_eq!(*guards.seen.lock().unwrap(), [(true, current().id())]);
+    }
 
     /// The worker ends with its last handle, after making the call still due.
     #[test]
