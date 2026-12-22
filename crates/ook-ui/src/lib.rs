@@ -60,6 +60,7 @@ mod selection_menu;
 mod settings_screen;
 mod slide;
 mod speak;
+mod speak_popup;
 mod stepper;
 mod strip;
 #[cfg(feature = "testing")]
@@ -922,8 +923,15 @@ fn poll(s: &mut State, clock: f64, tx: &mut rune::Tx) -> bool {
     let others = prompt_template::poll(s, clock, tx) || others;
     // A streaming chat reply's pieces, at most every 1/30 s (#266).
     let others = chat::poll(s, clock, tx) || others;
-    // Speak's events, and its audio session let go once a reading ends: never a view change.
-    speak::poll(s);
+    // Speak's events, and its audio session let go once a reading ends: the popup's Stop turns to
+    // Play then (#407).
+    let others = speak::poll(s) || others;
+    // A click or a tap that opens a surface clears the selection, and the popup goes with it. Ask
+    // AI's button, the keys and VoiceOver leave the selection, so the popup goes here (#407);
+    // the view runs for the surface anyway.
+    if surface_open(s) || s.scrubber.shown {
+        speak::dismiss(s);
+    }
     // Last: it asks for motion only when nothing above changed the view.
     let changed = follow_toc_numbers(s, others, tx) || others || changed;
     chat::refocus_after_press(s, tx);
@@ -1182,9 +1190,11 @@ fn on_strip_drag(s: &mut State, d: &mut rune::Drag, tx: &mut Tx) {
 /// a mouse's `Down` reads, as its press has cleared Rune's own by then (see [`step`]).
 fn on_selection_change(s: &mut State, change: &rune::SelectionChange, tx: &mut Tx) {
     s.selection_heard = change.selection().is_some();
-    // A passage being read stops when its selection goes or changes (slice 16, decision 4).
-    // Picking Speak keeps the selection, so its own reading goes on.
-    speak::stop(s);
+    // A passage being read stops when its selection goes or changes (slice 16, decision 4), and the
+    // popup goes (#407). Picking Speak keeps the selection, so its own reading goes on.
+    // The popup's view reads the selection's boxes, so Rune runs it again as they change: nothing to
+    // ask for here.
+    speak::dismiss(s);
     tx.live_only();
 }
 
@@ -1702,6 +1712,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
                 .child(safe)
                 .child(scrubber::folio_el(s, words, label, page_at, bottom, theme))
                 .child(scrubber::in_page(over, page_at))
+                .children(speak_popup::popup(s, cx, page_at, reduced))
                 .children(layer);
         }
     };

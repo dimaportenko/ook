@@ -223,5 +223,5 @@ _Avoid_: Turn (a **page turn** is navigation), bubble, post
 ## Hearing the selection
 
 **Speak**:
-The selection menu's item that reads the **selection** aloud in the system's voice for its language. While it reads, the item is Stop Speaking. Reading stops when its selection goes or changes.
+The selection menu's item that reads the **selection** aloud in the system's voice for its language. While it reads, the item is Stop Speaking. Reading stops when its selection goes or changes. A popup beside the selection, with one button, stops the reading (Stop) and reads the same text again (Play), until the selection goes.
 _Avoid_: Read aloud, TTS, narration

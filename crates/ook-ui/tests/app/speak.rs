@@ -6,6 +6,7 @@
 
 use ook_ui::Services;
 use ook_ui::testing::{self, SpeechError, SpeechVoice, TestLibrary, TestSpeech, settle};
+use rune::a11y::{Action, Role};
 use rune::{Key, KeyEvent, Mods, PopupEntry, Runtime, TouchPhase};
 
 use crate::logs::capture_logs;
@@ -153,6 +154,7 @@ fn clearing_the_selection_stops_speaking() {
         (1, 0, (1, 1)),
         "iPhone: stopped, no turn, the session let go"
     );
+    popup_gone(&mut rt, "a tap");
 
     let (mut rt, speech) = mac();
     speak_a_line(&mut rt);
@@ -164,6 +166,7 @@ fn clearing_the_selection_stops_speaking() {
         (1, 0, (1, 1)),
         "Mac: stopped, no turn, the session let go"
     );
+    popup_gone(&mut rt, "a click");
 }
 
 /// Closing the book stops its reading (decision 5).
@@ -175,6 +178,7 @@ fn closing_the_book_stops_speaking() {
     click(&mut rt, (x + w * 0.5, y + h * 0.5));
     assert!(rt.state.book().is_none(), "Close left the book open");
     assert_eq!((speech.fake.stop_count(), speech.session()), (1, (1, 1)));
+    popup_gone(&mut rt, "Close");
 }
 
 /// The synthesizer is made at the first Speak, never before (decision 9: the system's lists every
@@ -222,9 +226,10 @@ fn a_cancelled_reading_lets_the_session_go() {
 
 /// Reading a passage draws nothing (decision 10): the synthesizer's word boundaries wake nothing,
 /// ask for no frame, set no wake and run no view, however many come. Its end wakes the app once,
-/// with no input, and that poll lets the audio session go, still running no view. The wakes are
-/// counted on the app's waker (`testing::app_wakes`): the headless runtime polls every frame, so
-/// a wake would otherwise show nothing here.
+/// with no input, and that poll lets the audio session go and runs the view once, for the popup's
+/// Play (#407), which then waits at rest. The wakes are counted on the app's waker
+/// (`testing::app_wakes`): the headless runtime polls every frame, so a wake would otherwise show
+/// nothing here.
 #[test]
 fn speaking_draws_no_frames() {
     let (mut rt, speech) = mac();
@@ -235,6 +240,7 @@ fn speaking_draws_no_frames() {
     for word in 0..6 {
         assert!(speech.fake.step_word().is_some(), "word {word}");
         frames(&mut rt, 30);
+        assert_eq!(rt.stats.commits, commits, "word {word} ran the view");
         assert!(
             !rt.animating && rt.wake_deadline().is_none(),
             "a word asked for a frame (deadline {:?})",
@@ -247,7 +253,16 @@ fn speaking_draws_no_frames() {
     assert_eq!(testing::app_wakes(&rt), wakes + 1, "the end woke the app once");
     frames(&mut rt, 1);
     assert_eq!(speech.session(), (1, 1), "the woken poll let the session go");
-    assert_eq!(rt.stats.commits, commits, "a word or the end ran the view");
+    assert_eq!(rt.stats.commits, commits + 1, "the end runs the view once, for Play");
+    // The popup waits on Play for as long as the reader likes.
+    frames(&mut rt, 60);
+    let (commits, wakes) = (rt.stats.commits, testing::app_wakes(&rt));
+    frames(&mut rt, 240);
+    assert!(
+        !rt.animating && rt.wake_deadline().is_none(),
+        "the waiting popup asked for a frame"
+    );
+    assert_eq!((rt.stats.commits, testing::app_wakes(&rt)), (commits, wakes));
 }
 
 /// A Mac-sized runtime on a one-chapter book (`ook_testkit::language_book`) with an English
@@ -408,6 +423,7 @@ fn a_turn_stops_speaking() {
     speak_a_line(&mut rt);
     press_key(&mut rt, Key::Right);
     assert_eq!((current(&rt), speech.fake.stop_count()), (1, 1), "a key");
+    popup_gone(&mut rt, "a turn key");
 
     press_key(&mut rt, Key::Left);
     speak_a_line(&mut rt);
@@ -418,6 +434,7 @@ fn a_turn_stops_speaking() {
     );
     settle(&mut rt);
     assert_eq!((current(&rt), speech.fake.stop_count()), (1, 2), "the wheel");
+    popup_gone(&mut rt, "the wheel");
 
     let (mut rt, speech) = phone();
     speak_a_word(&mut rt);
@@ -441,6 +458,7 @@ fn a_new_selection_stops_speaking() {
     settle(&mut rt);
     assert!(copy(&mut rt).is_some(), "the double click selected a word");
     assert_eq!(speech.fake.stop_count(), 1, "a double click");
+    popup_gone(&mut rt, "a double click");
 
     speak_a_line(&mut rt);
     right_click(&mut rt, other);
@@ -452,6 +470,7 @@ fn a_new_selection_stops_speaking() {
     let (_, other) = edge_word(&rt, true);
     long_press(&mut rt, other);
     assert_eq!(speech.fake.stop_count(), 1, "a long press on another word");
+    popup_gone(&mut rt, "a long press on another word");
 }
 
 /// Ask AI stops the reading (decision 4: it clears the selection, and the panel is modal): from
@@ -469,6 +488,7 @@ fn ask_ai_stops_speaking() {
         (1, (1, 1)),
         "the chrome's Ask AI"
     );
+    popup_gone(&mut rt, "the chrome's Ask AI");
 
     let (mut rt, speech) = mac();
     speak_a_line(&mut rt);
@@ -481,6 +501,7 @@ fn ask_ai_stops_speaking() {
     );
     settle(&mut rt);
     assert!(testing::chat_open(&rt), "the menu's Ask AI opened the chat");
+    popup_gone(&mut rt, "the menu's Ask AI");
 }
 
 /// The surfaces' row of decision 14, recorded per platform: opening the ToC, Aa (the reading
@@ -502,6 +523,7 @@ fn opening_a_surface_stops_speaking() {
                 (n + 1, None),
                 "opening {surface}"
             );
+            popup_gone(&mut rt, surface);
             // The same press again closes it, for the next one's selection.
             press(&mut rt, at);
             settle(&mut rt);
@@ -615,4 +637,383 @@ fn a_failed_passage_is_logged_once() {
     );
     right_click_inside(&mut rt);
     assert_eq!(last_item(&rt).0, "speak");
+}
+
+/// The popup (#407): its button's name to assistive technology and its rect, or `None` when it
+/// isn't on screen.
+fn popup(rt: &Rt) -> Option<(String, [f32; 4])> {
+    let (rect, _) = rt.presented("speak-popup")?;
+    let tree = rt.accessibility_tree();
+    let (_, button) = (tree.nodes.iter())
+        .find(|(_, n)| n.author_id() == Some("speak-popup"))
+        .expect("the popup in the accessibility tree");
+    assert_eq!(button.role(), Role::Button);
+    Some((button.label().expect("named").to_owned(), rect))
+}
+
+/// The popup is gone, once its short fade out is over.
+fn popup_gone(rt: &mut Rt, why: &str) {
+    frames(rt, 60);
+    assert!(rt.presented("speak-popup").is_none(), "the popup stayed: {why}");
+}
+
+/// The popup's button's name.
+fn button(rt: &Rt) -> Option<String> {
+    popup(rt).map(|(name, _)| name)
+}
+
+/// Presses the popup's button, by a finger or the mouse, then settles.
+fn press_button(rt: &mut Rt, press: fn(&mut Rt, (f32, f32))) {
+    let at = crate::settings::centre_of(rt, "speak-popup");
+    press(rt, at);
+    settle(rt);
+}
+
+/// A selection read aloud on each device, how it's spoken again, and how its pointer presses.
+type Device = ((Rt, TestSpeech), fn(&mut Rt), fn(&mut Rt, (f32, f32)));
+fn devices() -> [Device; 2] {
+    [(mac(), speak_a_line, click), (phone(), speak_a_word, tap)]
+}
+
+/// #407's behaviour 1–3: the popup comes with Speak and never before it. Its button stops the
+/// reading and turns to Play; Play reads the same text again, in the same voice, as often as it's
+/// pressed, and each reading's end turns it back to Play. The button never moves, the selection
+/// stays, and the audio session is taken before each reading and let go after it. Mouse and finger.
+#[test]
+fn the_popup_reads_the_passage_again() {
+    for ((mut rt, speech), speak, press) in devices() {
+        speech
+            .fake
+            .set_voices(vec![SpeechVoice::new("voice.en", "Eve", "en-US")]);
+        assert!(popup(&rt).is_none(), "a popup with nothing read");
+        speak(&mut rt);
+        let selected = copy(&mut rt).expect("Speak kept the selection");
+        let (name, place) = popup(&rt).expect("Speak shows the popup");
+        assert_eq!(name, "Stop");
+        press_button(&mut rt, press);
+        assert_eq!((speech.fake.stop_count(), speech.session()), (1, (1, 1)), "Stop");
+        assert_eq!(popup(&rt), Some(("Play".into(), place)), "stopped");
+        for n in 2..=4 {
+            press_button(&mut rt, press);
+            assert_eq!((spoken(&speech).len(), speech.session()), (n, (n, n - 1)), "Play");
+            assert_eq!(popup(&rt), Some(("Stop".into(), place)), "reading {n}");
+            assert!(speech.fake.finish_active());
+            frames(&mut rt, 1);
+            assert_eq!(popup(&rt), Some(("Play".into(), place)), "ended {n}");
+            assert_eq!(speech.session(), (n, n));
+            assert_eq!(copy(&mut rt).as_ref(), Some(&selected), "still selected");
+        }
+        // Three presses in one frame: Play, Stop, Play.
+        for _ in 0..3 {
+            assert!(rt.accessibility_action("speak-popup", Action::Click, None));
+        }
+        settle(&mut rt);
+        assert_eq!(
+            (spoken(&speech).len(), speech.fake.stop_count()),
+            (6, 2),
+            "in one frame"
+        );
+        assert_eq!(popup(&rt), Some(("Stop".into(), place)));
+        for again in speech.fake.spoken() {
+            assert_eq!((&again.text, again.options.voice_id()), (&selected, Some("voice.en")));
+        }
+    }
+}
+
+/// #407's behaviours 2 and 5: the button turns to Play however the reading stops short of its end
+/// with its selection standing: it fails, the system cancels it, Stop Speaking, or, on iOS, leaving
+/// the app (seen on coming back, with nothing pressed). Play reads it again after each.
+#[test]
+fn the_popup_waits_on_play_however_the_reading_stops() {
+    let (mut rt, speech) = mac();
+    speak_a_line(&mut rt);
+    type Stop = fn(&mut Rt, &TestSpeech);
+    let stops: [(&str, Stop); 3] = [
+        ("failed", |_, speech| {
+            assert!(speech.fake.fail_active(SpeechError::Backend("no audio".into())));
+        }),
+        ("cancelled", |_, speech| assert!(speech.cancel_active())),
+        ("Stop Speaking", |rt, _| {
+            right_click_inside(rt);
+            pick(rt, "stop-speaking");
+        }),
+    ];
+    for (n, (how, stop)) in stops.into_iter().enumerate() {
+        assert_eq!(button(&rt).as_deref(), Some("Stop"), "before: {how}");
+        stop(&mut rt, &speech);
+        frames(&mut rt, 1);
+        assert_eq!(button(&rt).as_deref(), Some("Play"), "{how}");
+        press_button(&mut rt, click);
+        assert_eq!(spoken(&speech).len(), n + 2, "read again after: {how}");
+    }
+
+    let (mut rt, speech) = phone();
+    speak_a_word(&mut rt);
+    rt.set_live_visible(false);
+    rt.set_live_visible(true);
+    frames(&mut rt, 1);
+    assert_eq!(
+        (button(&rt).as_deref(), spoken(&speech).len()),
+        (Some("Play"), 1),
+        "back"
+    );
+}
+
+/// #407's behaviour 4, where the lifecycle tests above don't reach: the popup goes while it waits on
+/// Play too, and a press where it was, as it fades, is no longer its own; on the wheel over the
+/// button itself, which turns; on Close by a finger; and on what the keys or VoiceOver open or
+/// close, which leaves the selection.
+#[test]
+fn the_popup_goes_with_its_selection() {
+    let (mut rt, speech) = mac();
+    speak_a_line(&mut rt);
+    let button_at = crate::settings::centre_of(&rt, "speak-popup");
+    assert!(speech.fake.finish_active());
+    frames(&mut rt, 1);
+    let (_, other) = edge_word(&rt, true);
+    click(&mut rt, other);
+    click(&mut rt, button_at);
+    popup_gone(&mut rt, "waiting on Play");
+    assert_eq!(spoken(&speech).len(), 1, "a press on the popup as it went");
+
+    speak_a_line(&mut rt);
+    let go_to_page = Mods {
+        cmd: true,
+        alt: true,
+        logo: true,
+        ..Mods::default()
+    };
+    rt.key(KeyEvent {
+        key: Key::Command('g'),
+        mods: go_to_page,
+    });
+    settle(&mut rt);
+    assert!(testing::scrubber_shown(&rt));
+    popup_gone(&mut rt, "⌥⌘G");
+    assert_eq!((speech.fake.stop_count(), speech.session()), (1, (2, 2)), "⌥⌘G");
+    press_key(&mut rt, Key::Escape);
+
+    speak_a_line(&mut rt);
+    let (x, y) = crate::settings::centre_of(&rt, "speak-popup");
+    rt.wheel_event(
+        rune::WheelEvent::new(-50.0, 0.0)
+            .at(x, y)
+            .phase(rune::GesturePhase::Moved),
+    );
+    settle(&mut rt);
+    popup_gone(&mut rt, "the wheel over it");
+    assert_eq!((current(&rt), speech.fake.stop_count()), (1, 2), "the wheel over it");
+
+    // VoiceOver's presses have no pointer, so they leave the selection.
+    let (mut rt, speech) = phone();
+    for (n, key) in (1..).zip(["chrome-toc", "chrome-settings", "chrome-close"]) {
+        speak_a_word(&mut rt);
+        assert!(rt.accessibility_action(key, Action::Click, None), "{key}");
+        rt.frame(0.0);
+        assert_eq!((speech.fake.stop_count(), speech.session()), (n, (n, n)), "{key}");
+        popup_gone(&mut rt, key);
+        press_key(&mut rt, Key::Escape);
+    }
+
+    let (mut rt, speech) = phone();
+    speak_a_word(&mut rt);
+    let close = crate::settings::centre_of(&rt, "chrome-close");
+    tap(&mut rt, close);
+    popup_gone(&mut rt, "Close, by a finger");
+    assert_eq!((speech.fake.stop_count(), speech.session()), (1, (1, 1)));
+}
+
+/// #407's behaviour 1, after Close: the book opened again, and text selected in it, shows no popup
+/// for the passage read before.
+#[test]
+fn a_reopened_book_has_no_popup() {
+    let library = TestLibrary::new();
+    let id = library.seed(
+        "small",
+        &ook_testkit::language_book(&["en"], "", "<p>The old waiter said nothing at all.</p>"),
+    );
+    let (services, _speech) = testing::with_speech(library.services());
+    let mut rt = testing::headless(services, (800.0, 600.0), 2.0);
+    settle(&mut rt);
+    let cover = format!("cover-{id}");
+    let open = |rt: &mut Rt| {
+        let at = crate::settings::centre_of(rt, &cover);
+        click(rt, at);
+        settle(rt);
+    };
+    open(&mut rt);
+    drag_words(&mut rt, "waiter", "said");
+    let inside = char_centre(&rt, page_text(&rt).find("waiter").unwrap());
+    right_click(&mut rt, inside);
+    pick(&mut rt, "speak");
+    assert!(popup(&rt).is_some());
+    let close = crate::settings::centre_of(&rt, "chrome-close");
+    click(&mut rt, close);
+    settle(&mut rt);
+    assert!(rt.presented("speak-popup").is_none(), "over the library");
+    open(&mut rt);
+    let word = char_centre(&rt, page_text(&rt).find("nothing").unwrap() + 2);
+    for _ in 0..2 {
+        rt.pointer_move(word.0, word.1);
+        rt.pointer_down(word.0, word.1);
+        rt.frame(0.01);
+        assert!(rt.presented("speak-popup").is_none(), "as the word is selected");
+        rt.pointer_up(word.0, word.1);
+        rt.frame(0.01);
+        assert!(rt.presented("speak-popup").is_none(), "as the word is selected");
+    }
+    assert_eq!(copy(&mut rt).as_deref().map(str::trim_end), Some("nothing"));
+}
+
+/// #407's behaviour 6: a swipe over a selection does nothing (ADR-0005 rule 5), so the popup stays
+/// where it was and the reading goes on, whether the finger starts on the page or on the button.
+#[test]
+fn a_swipe_leaves_the_popup() {
+    let (mut rt, speech) = phone();
+    speak_a_word(&mut rt);
+    let before = popup(&rt);
+    let on_button = crate::settings::centre_of(&rt, "speak-popup");
+    for from in [(300.0, 500.0), on_button] {
+        swipe(&mut rt, from, 150.0_f32.copysign(200.0 - from.0));
+        assert_eq!(
+            (popup(&rt), current(&rt), speech.fake.stop_count()),
+            (before.clone(), 0, 0)
+        );
+    }
+}
+
+/// A press on the button is the button's alone (ADR-0005 rule 1), and leaves the selection: a
+/// finger held on it, a mouse drag off it, and a right-click on it each select nothing, open no
+/// menu and start or stop no reading; two quick presses are two presses, never a word picked; and
+/// it takes no focus, so Space still turns the page.
+#[test]
+fn a_press_on_the_popup_never_reaches_the_page() {
+    let (mut rt, speech) = phone();
+    speak_a_word(&mut rt);
+    let selected = copy(&mut rt);
+    let at = crate::settings::centre_of(&rt, "speak-popup");
+    long_press(&mut rt, at);
+    settle(&mut rt);
+    assert!(rt.popup_menu().is_none(), "a held finger opened a menu");
+    assert_eq!(copy(&mut rt), selected, "a held finger");
+    let before = spoken(&speech).len();
+    for _ in 0..2 {
+        tap(&mut rt, at);
+    }
+    settle(&mut rt);
+    assert_eq!((copy(&mut rt), current(&rt)), (selected, 0), "two quick taps");
+    assert_eq!(spoken(&speech).len(), before + 1, "two quick taps: one of them Play");
+
+    let (mut rt, speech) = mac();
+    speak_a_line(&mut rt);
+    let selected = copy(&mut rt);
+    let (x, y) = crate::settings::centre_of(&rt, "speak-popup");
+    rt.pointer_move(x, y);
+    rt.pointer_down(x, y);
+    rt.frame(0.01);
+    for k in 1..=10 {
+        rt.pointer_move(x + 10.0 * k as f32, y + 10.0 * k as f32);
+        rt.frame(0.01);
+    }
+    rt.pointer_up(x + 100.0, y + 100.0);
+    settle(&mut rt);
+    right_click(&mut rt, (x, y));
+    settle(&mut rt);
+    assert!(rt.popup_menu().is_none(), "a right-click opened a menu");
+    assert_eq!((copy(&mut rt), button(&rt).as_deref()), (selected, Some("Stop")));
+    press_button(&mut rt, click);
+    assert_eq!((button(&rt).as_deref(), speech.fake.stop_count()), (Some("Play"), 1));
+    press_key(&mut rt, Key::Text(" ".into()));
+    assert_eq!((current(&rt), spoken(&speech).len()), (1, 1), "Space turns");
+}
+
+/// #407's behaviour 7 on a real page (the rule itself is `speak_popup`'s unit test): centred above
+/// the word that was read, clear of iOS's handles, and still so after a rotation, with the reading
+/// going on; under a word on the page's top line; on the Mac, nearer, and following a resize.
+#[test]
+fn the_popup_follows_the_selection() {
+    // Whether the popup is right over (else under) the word whose first char is at `at`.
+    fn beside(rt: &Rt, word: &str, at: usize, over: bool, room: std::ops::Range<f32>) {
+        let book = rt.state.book().unwrap();
+        let page = &book.pages()[book.current()];
+        let k = page.text[..at].chars().count();
+        let rects = &page.rects[k..k + word.chars().count()];
+        let [ox, oy] = testing::page_origin(rt);
+        let (left, right) = (rects[0][0], rects[rects.len() - 1][0] + rects[rects.len() - 1][2]);
+        let (_, [x, y, w, h]) = popup(rt).expect("the popup");
+        assert!(w >= 44.0 && h >= 44.0, "a finger's size");
+        assert!(
+            (x + w / 2.0 - (ox + (left + right) / 2.0)).abs() < 3.0,
+            "centred on {word:?}: {x}"
+        );
+        let (top, bottom) = (oy + rects[0][1], oy + rects[0][1] + rects[0][3]);
+        let gap = if over { top - (y + h) } else { y - bottom };
+        assert!(room.contains(&gap), "{gap} pt from {word:?}");
+    }
+    let find = |rt: &Rt, word: &str| {
+        page_text(rt)
+            .find(word)
+            .unwrap_or_else(|| panic!("{word:?} on the page"))
+    };
+
+    let (mut rt, speech) = phone();
+    let at = char_centre(&rt, find(&rt, "autumn") + 2);
+    long_press(&mut rt, at);
+    pick(&mut rt, "speak");
+    let before = popup(&rt);
+    beside(&rt, "autumn", find(&rt, "autumn"), true, 15.0..32.0);
+    rt.set_viewport((844.0, 390.0), 3.0);
+    rt.set_safe_area([0.0, 59.0, 21.0, 59.0]);
+    settle(&mut rt);
+    assert_ne!(popup(&rt), before);
+    // In the lower half now, where iOS's edit menu opens over the word: past it.
+    beside(&rt, "autumn", find(&rt, "autumn"), true, 58.0..66.0);
+    assert_eq!((button(&rt).as_deref(), speech.fake.stop_count()), (Some("Stop"), 0));
+
+    let (mut rt, _speech) = mac();
+    speak_a_line(&mut rt);
+    rt.set_viewport((1000.0, 500.0), 2.0);
+    settle(&mut rt);
+    let line = "Sherlock Holmes, one day in the autumn";
+    beside(&rt, line, find(&rt, line), true, 5.0..12.0);
+
+    press_key(&mut rt, Key::Right);
+    let word = page_text(&rt)
+        .split_whitespace()
+        .find(|w| w.len() > 4 && w.chars().all(char::is_alphabetic));
+    let word = word.expect("a word").to_owned();
+    let at = char_centre(&rt, find(&rt, &word) + 1);
+    right_click(&mut rt, at);
+    pick(&mut rt, "speak");
+    beside(&rt, &word, find(&rt, &word), false, 5.0..12.0);
+}
+
+/// #407's behaviour 8: in every theme the glyph is drawn in the theme's ink on the popover's glass,
+/// at a control's 3:1 at least, and Stop and Play are told apart: Stop's square fills its top right
+/// corner, Play's triangle doesn't.
+#[test]
+fn the_popup_shows_in_every_theme() {
+    use crate::paper_and_glass::contrast;
+    use crate::theme::{capture, pixel};
+    let (mut rt, speech) = mac();
+    speak_a_line(&mut rt);
+    rt.pointer_move(2.0, 590.0);
+    for theme in ook_core::Theme::ALL {
+        testing::choose_theme(&mut rt, theme);
+        if button(&rt).as_deref() == Some("Play") {
+            assert!(rt.accessibility_action("speak-popup", Action::Click, None));
+        }
+        frames(&mut rt, 60);
+        let (x, y) = crate::settings::centre_of(&rt, "speak-popup");
+        let stop = capture(&mut rt, "book");
+        assert!(speech.fake.finish_active());
+        frames(&mut rt, 60);
+        let play = capture(&mut rt, "book");
+        for (name, shot, corner_inked) in [("Stop", &stop, true), ("Play", &play, false)] {
+            let at = |dx: f32, dy: f32| pixel(shot, 2.0, (x + dx, y + dy));
+            let (ink, glass) = (at(0.0, 0.0), at(0.0, 15.0));
+            assert!(contrast(ink, glass) >= 3.0, "{theme:?} {name}: {ink:?} on {glass:?}");
+            assert_eq!(contrast(at(4.0, -4.0), glass) >= 3.0, corner_inked, "{theme:?} {name}");
+        }
+    }
 }

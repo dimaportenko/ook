@@ -21,8 +21,8 @@ const QUERY_CAP: usize = 200;
 /// With nothing selected they're disabled, as Rune's Copy is: Shift+F10 or the Menu key on the
 /// focused page opens the menu with no selection (Rune's caret browsing), and Search Web would
 /// search for nothing. While a passage is being read, Speak is Stop Speaking, enabled with or
-/// without a selection (slice 16, decision 3): the menu reads that as it's built, so nothing
-/// redraws when the reading ends.
+/// without a selection (slice 16, decision 3): the menu reads that as it's built, so one
+/// that's open when the reading ends stays as it was.
 pub(crate) fn build(s: &State, ctx: &SelectionMenuContext, menu: PopupMenu) -> PopupMenu {
     let selected = !ctx.text().trim().is_empty();
     let speak = if s.speaking.is_active() {

@@ -232,3 +232,21 @@ Which Rune callbacks feed `Down`, `Move` and `Up` is the first task of the ticke
   - *Escape*: with the scrubber opened by the keys it hides it and focuses the folio (ringed unless a pointer press came between, #351), even after a press on the thumb took the focus off the slider; with the scrubber shown by a click it only hides it; mid-drag it's the drag's (Rune cancels it). VoiceOver's escape gesture is Escape.
   - *Shift+Tab from nothing* now lands on the folio first and then on the page; focusing the folio takes a mouse drag's selection, which Shift+Tab straight onto the page used to keep.
 - **Left to right only:** the thumb and the fill are placed from the group's left, and a press is read from its left. Nothing in Ook lays out right to left, so the slider is left to right only.
+
+## Addendum: Speak's popup (#407)
+
+> **Approval delegated.** Written with #407 (slice 16) after the user tried the prototype on the iPad and chose it.
+
+- **No new arbiter row.** The popup is a **surface** (rule 1), one 44 pt button floating over the page beside the selection that Speak read. Its presses are the button's, and Rune's `keeps_text_selection` leaves the selection as it is. What takes it away is the selection going or changing, which the page already hears (`on_selection_change`). It isn't modal: it has no scrim, holds no keys and takes no focus, so the page round it behaves as it does with any selection.
+- **`Down` still reaches the arbiter** (the stage's observer is window-wide), and with no `Up` for it, it means nothing. Unlike the folio's, its place isn't cut out of `Scene::page`: a popup needs a selection, so no edge tap's turn can be waiting under it.
+- **Overlaps named, and the rule that decides each:**
+  - *A tap or a click on it,* over an edge zone or a link too: rule 1. It stops or reads again; no turn, no link, and the selection stays (`the_popup_reads_the_passage_again`). Two quick ones are two presses, never a double tap that picks a word.
+  - *A finger held on it, a mouse drag from it, a right-click on it:* rule 1. They select nothing and open no menu (`a_press_on_the_popup_never_reaches_the_page`).
+  - *A tap or a click anywhere else:* rule 4 (a). It clears the selection and does nothing else; the popup goes and the reading stops.
+  - *A finger's swipe,* from the page or from the button: rule 5. A selection exists, so it does nothing: the popup stays and the reading goes on (`a_swipe_leaves_the_popup`).
+  - *The wheel, a trackpad swipe and the turn keys:* rule 6. They turn, over the button too (it hands its wheel to the page), and a turn clears the selection.
+  - *A long press, a double tap, a drag selection or a right-click on another word:* rule 3. A new selection, so the popup goes. On the word that was read, the selection doesn't change: the menu opens and the popup stays.
+  - *iOS's selection handles:* Rune's view gives a touch within 22 pt of a handle to the handle, before any button. So the popup sits clear of that reach (`speak_popup::place`). A second long press on a short word is within it all over: it moves a handle, which changes the selection, so the popup goes.
+  - *iOS's edit menu,* opened again by a long press on the middle of a longer word: it's native, over everything Rune draws, and opens on the side of the selection toward the middle of the safe area. The popup sits past it on that side, or on the other side, so both can be used; a tap on the button closes the menu. Only a selection with no room for that over or under it (most of an iPhone's page on its side) can have the menu over the button.
+  - *The ToC, Aa, the scrubber and the chat:* surfaces are exclusive. A press on their buttons clears the selection, and Ask AI takes it. The keys and VoiceOver open one and leave the selection, so the popup goes in that frame's `poll` (`the_popup_goes_with_its_selection`).
+  - *The window's move band* (macOS): no overlap. The popup never leaves the page's viewport, below the band and the chrome.
