@@ -247,7 +247,10 @@ fn speaking_draws_no_frames() {
     assert_eq!(testing::app_wakes(&rt), wakes + 1, "the end woke the app once");
     frames(&mut rt, 1);
     assert_eq!(speech.session(), (1, 1), "the woken poll let the session go");
-    assert_eq!(rt.stats.commits, commits, "a word or the end ran the view");
+    // PROTOTYPE: the end runs the view once, for the popup's Stop to turn to Play.
+    assert_eq!(rt.stats.commits, commits + 1, "a word ran the view, or the end more than once");
+    frames(&mut rt, 120);
+    assert!(!rt.animating && rt.wake_deadline().is_none(), "at rest after the end");
 }
 
 /// A Mac-sized runtime on a one-chapter book (`ook_testkit::language_book`) with an English
@@ -615,4 +618,186 @@ fn a_failed_passage_is_logged_once() {
     );
     right_click_inside(&mut rt);
     assert_eq!(last_item(&rt).0, "speak");
+}
+
+/// PROTOTYPE: the popup's button, as assistive technology names it, and its rect.
+fn popup(rt: &Rt) -> Option<(&'static str, [f32; 4])> {
+    let (rect, _) = rt.presented("speak-popup")?;
+    let tree = rt.accessibility_tree();
+    let label = ["Stop", "Play"]
+        .into_iter()
+        .find(|l| tree.nodes.iter().any(|(_, n)| n.label() == Some(*l)))?;
+    Some((label, rect))
+}
+
+fn centre([x, y, w, h]: [f32; 4]) -> (f32, f32) {
+    (x + w * 0.5, y + h * 0.5)
+}
+
+/// PROTOTYPE: none before a Speak; Stop while it reads, a press stops and leaves Play; Play reads
+/// the same text in the same voice, as often as it's pressed; the reading's end turns it to Play.
+/// The selection stays throughout, each reading takes and lets go the audio session, a held press
+/// changes nothing but its own button, and a tap elsewhere removes it all. Finger and mouse.
+#[test]
+fn the_popup_replays_the_selection() {
+    for ((mut rt, speech), phone) in [(phone(), true), (mac(), false)] {
+        let press: fn(&mut Rt, (f32, f32)) = if phone { tap } else { click };
+        if phone {
+            let word = edge_word(&rt, false).1;
+            long_press(&mut rt, word);
+        } else {
+            drag_words(&mut rt, "Sherlock", "autumn");
+            right_click_inside(&mut rt);
+        }
+        assert!(popup(&rt).is_none(), "no popup before Speak");
+        pick(&mut rt, "speak");
+        let selected = copy(&mut rt).expect("selected");
+        let (label, rect) = popup(&rt).expect("Speak shows it");
+        assert_eq!(label, "Stop");
+        assert!(rect[2] >= 44.0 && rect[3] >= 44.0, "{rect:?}");
+
+        press(&mut rt, centre(rect));
+        settle(&mut rt);
+        assert_eq!((popup(&rt), speech.fake.stop_count()), (Some(("Play", rect)), 1), "stopped");
+        for n in 2..=4 {
+            press(&mut rt, centre(rect));
+            settle(&mut rt);
+            assert_eq!((popup(&rt), spoken(&speech).len()), (Some(("Stop", rect)), n));
+            assert_eq!(speech.session(), (n, n - 1), "activated again");
+            assert!(speech.fake.finish_active());
+            settle(&mut rt);
+            assert_eq!(popup(&rt), Some(("Play", rect)), "ended");
+            assert_eq!(speech.session(), (n, n), "let go again");
+            assert_eq!(copy(&mut rt).as_ref(), Some(&selected), "still selected");
+        }
+        if phone {
+            // A finger that rests on the button is a slow press, not a word pick under it.
+            long_press(&mut rt, centre(rect));
+            settle(&mut rt);
+            assert!(rt.popup_menu().is_none(), "no menu over the popup");
+            assert_eq!(copy(&mut rt).as_ref(), Some(&selected), "a held press kept the selection");
+        }
+        let all = speech.fake.spoken();
+        assert!(all.iter().all(|u| u.text == all[0].text && u.options.voice_id() == all[0].options.voice_id()));
+
+        let other = edge_word(&rt, true).1;
+        press(&mut rt, other);
+        frames(&mut rt, 60);
+        assert_eq!((popup(&rt), copy(&mut rt), current(&rt)), (None, None, 0), "a tap elsewhere");
+    }
+}
+
+/// PROTOTYPE: a turn, another selection, a surface, Ask AI and Close each take the popup away; a
+/// rotation carries it along.
+#[test]
+fn the_popup_goes_with_its_selection() {
+    let (mut rt, _speech) = mac();
+    speak_a_line(&mut rt);
+    press_key(&mut rt, Key::Right);
+    assert!(popup(&rt).is_none(), "a turn");
+    press_key(&mut rt, Key::Left);
+    speak_a_line(&mut rt);
+    drag_words(&mut rt, "Holmes pulled", "Very much");
+    assert!(popup(&rt).is_none(), "another selection");
+    for surface in ["chrome-toc", "folio", "chrome-ask-ai"] {
+        let (mut rt, speech) = mac();
+        speak_a_line(&mut rt);
+        assert!(popup(&rt).is_some());
+        let at = crate::settings::centre_of(&rt, surface);
+        click(&mut rt, at);
+        settle(&mut rt);
+        assert_eq!((popup(&rt), speech.fake.stop_count()), (None, 1), "{surface}");
+    }
+
+    let (mut rt, speech) = phone();
+    speak_a_word(&mut rt);
+    let before = popup(&rt).unwrap().1;
+    rt.set_viewport((844.0, 390.0), 3.0);
+    rt.set_safe_area([0.0, 59.0, 21.0, 59.0]);
+    settle(&mut rt);
+    let (label, after) = popup(&rt).expect("kept through a rotation");
+    assert_ne!(before, after);
+    assert_eq!((label, speech.fake.stop_count()), ("Stop", 0));
+    assert!(after[0] >= 59.0 && after[0] + 44.0 <= 844.0 - 59.0 && after[1] + 44.0 <= 390.0, "{after:?}");
+}
+
+/// PROTOTYPE: screenshots. `OOK_SPEAK_SNAPS=DIR cargo test -p ook-ui --test app -- --ignored speak::snap_popup`
+#[test]
+#[ignore = "writes PNGs, by hand"]
+fn snap_popup() {
+    let dir = std::path::PathBuf::from(std::env::var("OOK_SPEAK_SNAPS").expect("OOK_SPEAK_SNAPS"));
+    let sizes = [
+        ("ipad", (834.0, 1194.0), 2.0, [24.0, 0.0, 20.0, 0.0]),
+        ("iphone", PHONE, 3.0, PORTRAIT_INSETS),
+    ];
+    for (device, size, scale, insets) in sizes {
+        for (n, theme) in ook_core::Theme::ALL.into_iter().enumerate() {
+            for place in ["mid", "top", "edge", "tall"] {
+                if n > 0 && place != "mid" {
+                    continue;
+                }
+                let (services, speech) = testing::with_speech(Services { ios: true, ..league() });
+                let mut rt = testing::headless(services, size, scale);
+                rt.set_safe_area(insets);
+                rt.set_titlebar_inset(0.0);
+                testing::choose_theme(&mut rt, theme);
+                settle(&mut rt);
+                press_key(&mut rt, Key::Right);
+                if place == "tall" {
+                    let text = page_text(&rt);
+                    let (first, last) = (text.split_whitespace().next().unwrap(), text.split_whitespace().last().unwrap());
+                    let (first, last) = (text.find(first).unwrap(), text.rfind(last).unwrap());
+                    let ((x0, y0), (x1, y1)) = (char_centre(&rt, first), char_centre(&rt, last));
+                    rt.pointer_move(x0 - 3.0, y0);
+                    rt.pointer_down(x0 - 3.0, y0);
+                    rt.frame(0.01);
+                    rt.pointer_move(x1, y1);
+                    rt.frame(0.01);
+                    rt.pointer_up(x1, y1);
+                    settle(&mut rt);
+                    right_click(&mut rt, (x0, y0));
+                } else {
+                    // A word of five letters or more, nearest the wanted point of the page.
+                    let page = &rt.state.book().unwrap().pages()[1];
+                    let want = match place {
+                        "mid" => (page.width * 0.5, page.height * 0.5),
+                        "top" => (page.width * 0.5, 0.0),
+                        _ => (page.width, page.height * 0.6),
+                    };
+                    let words = page.text.char_indices().enumerate().filter(|(_, (at, c))| {
+                        c.is_alphabetic()
+                            && !page.text[..*at].ends_with(char::is_alphabetic)
+                            && page.text[*at..].chars().take(5).all(char::is_alphabetic)
+                    });
+                    let far = |k: usize| {
+                        let r = page.rects[k];
+                        // Lines first, then along the line.
+                        ((r[1] - want.1).abs() * if place == "edge" { 0.05 } else { 20.0 }, (r[0] - want.0).abs())
+                    };
+                    let (_, (at, _)) = words
+                        .min_by(|a, b| {
+                            let (a, b) = (far(a.0), far(b.0));
+                            (a.0 + a.1).total_cmp(&(b.0 + b.1))
+                        })
+                        .unwrap();
+                    let at = char_centre(&rt, at);
+                    long_press(&mut rt, at);
+                }
+                pick(&mut rt, "speak");
+                for state in ["reading", "ended"] {
+                    if state == "ended" {
+                        assert!(speech.fake.finish_active());
+                        settle(&mut rt);
+                    }
+                    frames(&mut rt, 60);
+                    println!("{device} {theme:?} {place} {state}: {:?}", popup(&rt));
+                    let (w, rgba) = crate::theme::capture(&mut rt, "book");
+                    let h = rgba.len() / 4 / w;
+                    ook_testkit::Image::new(w as u32, h as u32, rgba)
+                        .write_png(&dir.join(format!("{device}-{theme:?}-{place}-{state}.png").to_lowercase()))
+                        .expect("written");
+                }
+            }
+        }
+    }
 }

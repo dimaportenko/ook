@@ -60,6 +60,7 @@ mod selection_menu;
 mod settings_screen;
 mod slide;
 mod speak;
+mod speak_popup;
 mod stepper;
 mod strip;
 #[cfg(feature = "testing")]
@@ -766,7 +767,10 @@ fn on_visibility(s: &mut State, visible: bool, tx: &mut Tx) {
     if !visible && s.services.ios {
         speak::stop(s);
     }
-    tx.live_only();
+    // Back with the popup shown: its button is Play now.
+    if !visible || s.speaking.popup().is_none() {
+        tx.live_only();
+    }
 }
 
 /// Keeps the waker for the books opened later, and opens the loose book, if there's one, with
@@ -922,8 +926,12 @@ fn poll(s: &mut State, clock: f64, tx: &mut rune::Tx) -> bool {
     let others = prompt_template::poll(s, clock, tx) || others;
     // A streaming chat reply's pieces, at most every 1/30 s (#266).
     let others = chat::poll(s, clock, tx) || others;
-    // Speak's events, and its audio session let go once a reading ends: never a view change.
-    speak::poll(s);
+    // Speak's events, and its audio session let go once a reading ends: the popup's Stop is Play
+    // then.
+    let others = speak::poll(s) || others;
+    // A surface opened over the page with its selection still there (the keys, VoiceOver): the
+    // popup goes, and its reading with it.
+    let others = ((surface_open(s) || s.scrubber.shown) && speak::dismiss(s)) || others;
     // Last: it asks for motion only when nothing above changed the view.
     let changed = follow_toc_numbers(s, others, tx) || others || changed;
     chat::refocus_after_press(s, tx);
@@ -1184,8 +1192,9 @@ fn on_selection_change(s: &mut State, change: &rune::SelectionChange, tx: &mut T
     s.selection_heard = change.selection().is_some();
     // A passage being read stops when its selection goes or changes (slice 16, decision 4).
     // Picking Speak keeps the selection, so its own reading goes on.
-    speak::stop(s);
-    tx.live_only();
+    if !speak::dismiss(s) {
+        tx.live_only();
+    }
 }
 
 /// Rune counted a click or tap on link region `id` of the page at `spot` (#181): the sequence's
@@ -1702,6 +1711,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
                 .child(safe)
                 .child(scrubber::folio_el(s, words, label, page_at, bottom, theme))
                 .child(scrubber::in_page(over, page_at))
+                .children(speak_popup::popup(s, cx, page_at, reduced))
                 .children(layer);
         }
     };

@@ -36,7 +36,7 @@
 use std::sync::Arc;
 
 use ook_core::voice::{self, Quality, Voice};
-use rune::{SelectionMenuContext, Speech, SpeechEvent, SpeechOptions, SpeechVoiceQuality, Waker};
+use rune::{SelectionMenuContext, Speech, SpeechEvent, SpeechOptions, SpeechVoiceQuality, Tx, Waker};
 
 use crate::State;
 
@@ -70,12 +70,29 @@ pub(crate) struct Speaking {
     session_active: bool,
     /// Whether this book's "no voice for these languages" line is logged (once per book).
     logged_unvoiced: bool,
+    /// PROTOTYPE: the passage last read, while the selection it was read from stands: the popup
+    /// beside it shows, and its Play reads it again.
+    passage: Option<Passage>,
+    /// PROTOTYPE: whether the popup's button is Stop. Set by a Speak, unset by a stop and by the
+    /// [`poll`] that hears the reading end.
+    reading: bool,
+}
+
+/// A passage as it was read: its text, and the voice picked for it.
+struct Passage {
+    text: String,
+    options: SpeechOptions,
 }
 
 impl Speaking {
     /// Whether a passage is being read (Rune's `is_active`: speaking or paused).
     pub(crate) fn is_active(&self) -> bool {
         self.speech.as_ref().is_some_and(|speech| speech.is_active())
+    }
+
+    /// What the popup shows: `None` with no passage, else whether it's being read.
+    pub(crate) fn popup(&self) -> Option<bool> {
+        self.passage.as_ref().map(|_| self.reading)
     }
 }
 
@@ -125,6 +142,18 @@ pub(crate) fn speak(s: &mut State, ctx: &SelectionMenuContext) {
         }
         None => {}
     }
+    s.speaking.passage = Some(Passage {
+        text: ctx.text().to_owned(),
+        options,
+    });
+    read(s);
+}
+
+/// Reads the popup's passage, from its start: a Speak, or the popup's Play.
+fn read(s: &mut State) {
+    let (Some(speech), Some(passage)) = (&s.speaking.speech, &s.speaking.passage) else {
+        return;
+    };
     // Once per reading: a Speak over a passage still being read (none is offered: the menu says
     // Stop Speaking then) would otherwise activate twice.
     if !s.speaking.session_active {
@@ -133,7 +162,25 @@ pub(crate) fn speak(s: &mut State, ctx: &SelectionMenuContext) {
         }
         s.speaking.session_active = true;
     }
-    speech.speak(ctx.text(), &options);
+    speech.speak(&passage.text, &passage.options);
+    s.speaking.reading = true;
+}
+
+/// The popup's button: Stop while its passage is being read, else Play, as the button showed it (a
+/// reading that ended just before the tap isn't started again by it).
+pub(crate) fn toggle(s: &mut State, _tx: &mut Tx) {
+    if s.speaking.reading {
+        stop(s);
+    } else {
+        read(s);
+    }
+}
+
+/// The reading stops and the popup goes: its selection went or changed, Ask AI, a surface opened,
+/// Close. Whether a popup was there.
+pub(crate) fn dismiss(s: &mut State) -> bool {
+    stop(s);
+    s.speaking.passage.take().is_some()
 }
 
 /// Has `speech` wake the app when a reading ends (decision 10): Rune calls the waker on every event,
@@ -150,7 +197,7 @@ fn wake_at_the_end(speech: &Arc<Speech>, wake: Waker) {
 
 /// The book closed: its reading stops, and its once-a-book log line is spent anew for the next.
 pub(crate) fn closed(s: &mut State) {
-    stop(s);
+    dismiss(s);
     s.speaking.logged_unvoiced = false;
 }
 
@@ -162,26 +209,30 @@ pub(crate) fn stop(s: &mut State) {
     if let Some(speech) = &s.speaking.speech {
         speech.stop();
     }
+    s.speaking.reading = false;
     deactivate(s);
 }
 
 /// Drains the synthesizer's events: a failed passage is logged once, with its error and never its
 /// text (decision 13). With nothing being read, however it ended (Rune's `Finished` or `Failed`,
-/// or `Cancelled` if iOS cancels it), lets the audio session go. Never changes the view.
+/// or `Cancelled` if iOS cancels it), lets the audio session go. True when that turns the popup's
+/// Stop into Play: the view runs once.
 ///
 /// Workaround: `rune-speech` doesn't manage the iOS session at `47afa67`. anomalyco/rune#11546 asks
 /// it to hold one while an utterance is active. Drop the session here and in `ook-ios` once Rune
 /// does.
-pub(crate) fn poll(s: &mut State) {
-    let Some(speech) = &s.speaking.speech else { return };
+pub(crate) fn poll(s: &mut State) -> bool {
+    let Some(speech) = &s.speaking.speech else { return false };
     for event in speech.take_events() {
         if let SpeechEvent::Failed { error, .. } = event {
             log::warn!("Speak failed: {error}");
         }
     }
-    if !speech.is_active() {
-        deactivate(s);
+    if speech.is_active() {
+        return false;
     }
+    deactivate(s);
+    std::mem::take(&mut s.speaking.reading) && s.speaking.passage.is_some()
 }
 
 /// Deactivates the audio session, if a Speak activated it.
