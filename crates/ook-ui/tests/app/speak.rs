@@ -716,7 +716,8 @@ fn the_popup_reads_the_passage_again() {
 fn the_popup_waits_on_play_however_the_reading_stops() {
     let (mut rt, speech) = mac();
     speak_a_line(&mut rt);
-    let stops: [(&str, fn(&mut Rt, &TestSpeech)); 3] = [
+    type Stop = fn(&mut Rt, &TestSpeech);
+    let stops: [(&str, Stop); 3] = [
         ("failed", |_, speech| {
             assert!(speech.fake.fail_active(SpeechError::Backend("no audio".into())));
         }),
