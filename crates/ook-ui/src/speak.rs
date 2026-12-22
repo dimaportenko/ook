@@ -87,8 +87,8 @@ struct Passage {
     text: String,
     /// The voice picked for it.
     options: SpeechOptions,
-    /// Whether the popup's button is Stop: from a reading's start until the [`poll`] that finds it
-    /// over, however it ended.
+    /// Whether the popup's button is Stop: from a reading's start until its Stop is pressed, or the
+    /// [`poll`] that finds it over, however it ended.
     reading: bool,
 }
 
@@ -180,6 +180,10 @@ fn read(s: &mut State) {
 pub(crate) fn toggle(s: &mut State) {
     if s.speaking.popup() == Some(true) {
         stop(s);
+        // Not left to the next `poll`: a second press in this frame is Play's.
+        if let Some(passage) = &mut s.speaking.passage {
+            passage.reading = false;
+        }
     } else {
         read(s);
     }

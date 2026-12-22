@@ -703,6 +703,17 @@ fn the_popup_reads_the_passage_again() {
             assert_eq!(speech.session(), (n, n));
             assert_eq!(copy(&mut rt).as_ref(), Some(&selected), "still selected");
         }
+        // Three presses in one frame: Play, Stop, Play.
+        for _ in 0..3 {
+            assert!(rt.accessibility_action("speak-popup", Action::Click, None));
+        }
+        settle(&mut rt);
+        assert_eq!(
+            (spoken(&speech).len(), speech.fake.stop_count()),
+            (6, 2),
+            "in one frame"
+        );
+        assert_eq!(popup(&rt), Some(("Stop".into(), place)));
         for again in speech.fake.spoken() {
             assert_eq!((&again.text, again.options.voice_id()), (&selected, Some("voice.en")));
         }
@@ -793,22 +804,23 @@ fn the_popup_goes_with_its_selection() {
     popup_gone(&mut rt, "the wheel over it");
     assert_eq!((current(&rt), speech.fake.stop_count()), (1, 2), "the wheel over it");
 
+    // VoiceOver's presses have no pointer, so they leave the selection.
+    let (mut rt, speech) = phone();
+    for (n, key) in (1..).zip(["chrome-toc", "chrome-settings", "chrome-close"]) {
+        speak_a_word(&mut rt);
+        assert!(rt.accessibility_action(key, Action::Click, None), "{key}");
+        rt.frame(0.0);
+        assert_eq!((speech.fake.stop_count(), speech.session()), (n, (n, n)), "{key}");
+        popup_gone(&mut rt, key);
+        press_key(&mut rt, Key::Escape);
+    }
+
     let (mut rt, speech) = phone();
     speak_a_word(&mut rt);
     let close = crate::settings::centre_of(&rt, "chrome-close");
     tap(&mut rt, close);
     popup_gone(&mut rt, "Close, by a finger");
     assert_eq!((speech.fake.stop_count(), speech.session()), (1, (1, 1)));
-
-    // VoiceOver's presses have no pointer, so they leave the selection.
-    for key in ["chrome-toc", "chrome-settings", "chrome-close"] {
-        let (mut rt, speech) = phone();
-        speak_a_word(&mut rt);
-        assert!(rt.accessibility_action(key, Action::Click, None), "{key}");
-        rt.frame(0.0);
-        assert_eq!((speech.fake.stop_count(), speech.session()), (1, (1, 1)), "{key}");
-        popup_gone(&mut rt, key);
-    }
 }
 
 /// #407's behaviour 1, after Close: the book opened again, and text selected in it, shows no popup
@@ -983,12 +995,14 @@ fn the_popup_follows_the_selection() {
 fn the_popup_shows_in_every_theme() {
     use crate::paper_and_glass::contrast;
     use crate::theme::{capture, pixel};
+    let (mut rt, speech) = mac();
+    speak_a_line(&mut rt);
+    rt.pointer_move(2.0, 590.0);
     for theme in ook_core::Theme::ALL {
-        let (mut rt, speech) = mac();
         testing::choose_theme(&mut rt, theme);
-        settle(&mut rt);
-        speak_a_line(&mut rt);
-        rt.pointer_move(2.0, 590.0);
+        if button(&rt).as_deref() == Some("Play") {
+            assert!(rt.accessibility_action("speak-popup", Action::Click, None));
+        }
         frames(&mut rt, 60);
         let (x, y) = crate::settings::centre_of(&rt, "speak-popup");
         let stop = capture(&mut rt, "book");
