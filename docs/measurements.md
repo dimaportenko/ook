@@ -2484,6 +2484,8 @@ This is Ook's process only. Any speech or audio work iOS does in its own process
 | **The session let go, on the main thread** | none set | 577–587 ms, every time | **flag** ([#410](https://github.com/dimaportenko/ook/issues/410)) |
 | Speak energy | record | 76–112 ms of CPU a second | recorded |
 
+**Main-thread passes while reading.** #385 budgets 0 main-thread *Rune* passes, and those read 0 (0 view runs). It also names slice 2's definition, which counts main-thread run-loop passes. Only by that one are the ~88 wakeups a second over.
+
 ### After the round
 
 - `OOK_PROBE_CLEAN` removed the probe's folder (`Ok(())`), and nothing named `probe` is left in the container.
