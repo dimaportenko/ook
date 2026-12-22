@@ -21,7 +21,7 @@
 #![allow(unsafe_code)]
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicUsize, Ordering};
 
 use block2::RcBlock;
 use objc2::msg_send;
@@ -54,6 +54,10 @@ const NO_TASK: usize = 0;
 /// Written by the expiration handler, which has ended the task.
 const EXPIRED: usize = usize::MAX;
 
+/// `UIApplication.sharedApplication`, as [`BackgroundTask::begin`] read it on the UI thread:
+/// ending a task is safe on any thread, asking for the application isn't.
+static APPLICATION: AtomicPtr<AnyObject> = AtomicPtr::new(std::ptr::null_mut());
+
 /// A `UIApplication` background task, ended when dropped or when iOS says time is up.
 struct BackgroundTask(Arc<AtomicUsize>);
 
@@ -62,17 +66,24 @@ struct BackgroundTask(Arc<AtomicUsize>);
     reason = "`msg_send!` expands to `concat!`, not to hide a path (#96)"
 )]
 impl BackgroundTask {
-    /// Begins one. On the UI thread, as the app may be leaving.
+    /// Begins one. On the UI thread only, and before the app is suspended.
     fn begin() -> Option<BackgroundTask> {
         autoreleasepool(|_| {
-            let app = application()?;
+            let class = AnyClass::get(c"UIApplication")?;
+            // SAFETY: on the UI thread, `sharedApplication` returns the process-lifetime
+            // singleton, or nil.
+            let app: *mut AnyObject = unsafe { msg_send![class, sharedApplication] };
+            APPLICATION.store(app, Ordering::Release);
+            // SAFETY: `app` is that singleton, or null.
+            let app = unsafe { app.as_ref() }?;
             let task = Arc::new(AtomicUsize::new(NO_TASK));
             let expiring = task.clone();
             let expired = RcBlock::new(move || end_task(expiring.swap(EXPIRED, Ordering::AcqRel)));
             let name = NSString::from_str("ook.speak-session");
-            // SAFETY: `app` is `UIApplication.sharedApplication`; UIKit copies the handler.
+            // SAFETY: the selector matches UIKit's; UIKit copies the handler.
             let id: usize =
-                unsafe { msg_send![&*app, beginBackgroundTaskWithName: &*name, expirationHandler: &*expired] };
+                unsafe { msg_send![app, beginBackgroundTaskWithName: &*name, expirationHandler: &*expired] };
+            // The handler may have run already: then there's nothing to keep.
             if task
                 .compare_exchange(NO_TASK, id, Ordering::AcqRel, Ordering::Acquire)
                 .is_err()
@@ -90,16 +101,6 @@ impl Drop for BackgroundTask {
     }
 }
 
-#[allow(
-    clippy::disallowed_macros,
-    reason = "`msg_send!` expands to `concat!`, not to hide a path (#96)"
-)]
-fn application() -> Option<Retained<AnyObject>> {
-    let class = AnyClass::get(c"UIApplication")?;
-    // SAFETY: `sharedApplication` returns the process-lifetime singleton, or nil.
-    unsafe { msg_send![class, sharedApplication] }
-}
-
 /// Ends the background task `id`, if it is one.
 #[allow(
     clippy::disallowed_macros,
@@ -109,12 +110,13 @@ fn end_task(id: usize) {
     if id == NO_TASK || id == EXPIRED {
         return;
     }
-    autoreleasepool(|_| {
-        if let Some(app) = application() {
-            // SAFETY: `endBackgroundTask:` takes the identifier begun above, once, from any thread.
-            let _: () = unsafe { msg_send![&*app, endBackgroundTask: id] };
-        }
-    });
+    // SAFETY: the pointer is null or the process-lifetime singleton.
+    if let Some(app) = unsafe { APPLICATION.load(Ordering::Acquire).as_ref() } {
+        // SAFETY: `endBackgroundTask:` takes the identifier begun above, once, from any thread.
+        autoreleasepool(|_| unsafe {
+            let _: () = msg_send![app, endBackgroundTask: id];
+        });
+    }
 }
 
 /// The app's `AVAudioSession`, for [`ook_ui::Services::speech_session`].
