@@ -64,17 +64,20 @@ fn parse(tag: &str) -> Option<Tag> {
 /// in the language's home region, then its quality.
 type Rank = (bool, bool, bool, Quality);
 
-/// The region a language is read in when neither the tag nor the reader says which (#405), for the
-/// languages Apple ships voices for in more than one region; any other goes straight to quality.
-/// English comes to this only when the default voice has no English region to lend: `en-US`, as
-/// Apple does. Chinese is `zh-CN`, whatever the script.
-fn home_region(primary: &str) -> Option<&'static str> {
-    Some(match primary {
+/// The region `wanted` is read in when neither the tag nor the reader has a voice to say which
+/// (#405): the tag has no region, or no voice is in its own (`fr-BE`). Only for the languages Apple
+/// ships voices for in more than one region; any other goes straight to quality. English comes to
+/// this only when the default voice has no English region to lend: `en-US`, as Apple does. Chinese
+/// is `zh-TW` for Traditional (the script `Hant`, or no script and `HK` or `MO`), else `zh-CN`.
+fn home_region(wanted: &Tag) -> Option<&'static str> {
+    Some(match wanted.primary.as_str() {
         "en" => "us",
         "es" => "es",
         "fr" => "fr",
         "nl" => "nl",
         "pt" => "pt",
+        // The second subtag is the script, or the region when there is none.
+        "zh" if matches!(wanted.whole.split('-').nth(1), Some("hant" | "hk" | "mo")) => "tw",
         "zh" => "cn",
         _ => return None,
     })
@@ -101,13 +104,13 @@ pub fn voice_for<'a>(tags: &[&str], voices: &[Voice<'a>]) -> Option<&'a str> {
     let parsed: Vec<(&Voice, Tag)> = voices.iter().filter_map(|v| Some((v, parse(v.language)?))).collect();
     // The best of `candidates`: the tag's own region (`own`), then the default's, then the
     // language's home, then quality. The first listed wins a tie.
-    let best = |candidates: Vec<&(&Voice<'a>, Tag)>, own: Option<&str>| {
+    let best = |candidates: Vec<&(&Voice<'a>, Tag)>, own: Option<&str>, home: Option<&str>| {
         let mut best: Option<(&Voice<'a>, Rank)> = None;
         for (voice, tag) in candidates {
             let key = (
                 own.is_some() && tag.region.as_deref() == own,
                 default_region.is_some() && tag.region == default_region,
-                home_region(&tag.primary).is_some_and(|home| tag.region.as_deref() == Some(home)),
+                home.is_some() && tag.region.as_deref() == home,
                 voice.quality,
             );
             if best.is_none_or(|(_, k)| key > k) {
@@ -122,9 +125,10 @@ pub fn voice_for<'a>(tags: &[&str], voices: &[Voice<'a>]) -> Option<&'a str> {
             best(
                 parsed.iter().filter(|(_, v)| v.primary == tag.primary).collect(),
                 tag.region.as_deref(),
+                home_region(&tag),
             )
         } else {
-            best(exact, None)
+            best(exact, None, None)
         }
     })
 }
@@ -163,14 +167,14 @@ mod tests {
     }
 
     #[test]
-    fn the_default_voices_region_is_preferred_over_quality() {
+    fn the_default_voices_region_is_preferred_to_the_home_region_and_quality() {
         let mut default = v("en-gb", "en-GB");
         default.is_default = true;
         let mut better = v("en-us", "en-US");
         better.quality = Quality::Premium;
         let voices = [better, default, v("de", "de-DE")];
         assert_eq!(pick(&["en"], &voices).as_deref(), Some("en-gb"));
-        // With no voice in the default's region, quality decides.
+        // With no voice in the default's region or the home region, quality decides.
         let mut default = v("fr", "fr-FR");
         default.is_default = true;
         let mut enhanced = v("en-au", "en-AU");
@@ -180,14 +184,15 @@ mod tests {
     }
 
     #[test]
-    fn the_tags_own_region_is_preferred_to_the_defaults() {
-        let mut default = v("en-us", "en-US");
+    fn the_tags_own_region_is_preferred_to_the_defaults_and_the_home() {
+        let mut default = v("fr-ch", "fr-CH");
         default.is_default = true;
-        let voices = [default, v("en-gb", "en-GB")];
-        assert_eq!(pick(&["en-GB-oxendict"], &voices).as_deref(), Some("en-gb"));
+        let voices = [v("fr-fr", "fr-FR"), default, v("fr-ca", "fr-CA")];
+        // The script keeps this from being an exact match.
+        assert_eq!(pick(&["fr-Latn-CA"], &voices).as_deref(), Some("fr-ca"));
         assert_eq!(
-            pick(&["en-AU"], &voices).as_deref(),
-            Some("en-us"),
+            pick(&["fr-BE"], &voices).as_deref(),
+            Some("fr-ch"),
             "no own region: the default's"
         );
     }
@@ -200,8 +205,6 @@ mod tests {
             ("fr", "fr-CA", "fr-FR"),
             ("nl", "nl-BE", "nl-NL"),
             ("pt", "pt-BR", "pt-PT"),
-            ("zh", "zh-TW", "zh-CN"),
-            ("zh-Hant", "zh-TW", "zh-CN"),
         ] {
             let voices = [v(away, away), v(home, home)];
             assert_eq!(pick(&[tag], &voices).as_deref(), Some(home), "{tag}");
@@ -217,20 +220,20 @@ mod tests {
     }
 
     #[test]
-    fn the_default_voices_region_is_preferred_to_the_home_region() {
-        let mut default = v("fr-ca", "fr-CA");
-        default.is_default = true;
-        let voices = [v("fr-fr", "fr-FR"), default];
-        assert_eq!(pick(&["fr"], &voices).as_deref(), Some("fr-ca"));
-    }
-
-    #[test]
-    fn the_tags_own_region_is_preferred_to_the_defaults_and_the_home() {
-        let mut default = v("fr-ch", "fr-CH");
-        default.is_default = true;
-        let voices = [v("fr-fr", "fr-FR"), default, v("fr-ca", "fr-CA")];
-        // The script keeps this from being an exact match.
-        assert_eq!(pick(&["fr-Latn-CA"], &voices).as_deref(), Some("fr-ca"));
+    fn traditional_chinese_is_at_home_in_taiwan_and_the_rest_in_china() {
+        // The wrong one is listed first.
+        for (tag, away, home) in [
+            ("zh-Hant", "zh-CN", "zh-TW"),
+            ("zh-HK", "zh-CN", "zh-TW"),
+            ("ZH_hant_HK", "zh-CN", "zh-TW"),
+            ("zh-MO", "zh-CN", "zh-TW"),
+            ("zh", "zh-TW", "zh-CN"),
+            ("zh-Hans", "zh-TW", "zh-CN"),
+            ("zh-Hans-HK", "zh-TW", "zh-CN"),
+        ] {
+            let voices = [v(away, away), v(home, home)];
+            assert_eq!(pick(&[tag], &voices).as_deref(), Some(home), "{tag}");
+        }
     }
 
     #[test]

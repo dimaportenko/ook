@@ -21,8 +21,8 @@ final class ReaderViewController: UIViewController {
     /// asks for `inputView` up the responder chain, so this answers for the RuneView. Rune's text
     /// input is a subview of it, so it isn't answered for and keeps its keyboard.
     ///
-    /// Reported as anomalyco/rune#11547. It can go once RuneView returns an empty `inputView` while it is first responder itself, or
-    /// UIKit stops reloading the keyboard for that list.
+    /// Reported as anomalyco/rune#11547. It can go once RuneView returns an empty `inputView` while
+    /// it is first responder itself, or UIKit stops reloading the keyboard for that list.
     override var inputView: UIView? {
         runeView?.isFirstResponder == true ? noKeyboard : super.inputView
     }
