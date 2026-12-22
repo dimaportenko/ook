@@ -2,6 +2,23 @@
 
 For a coordinator that hands tickets to implementer subagents.
 
+## Which model
+
+Set the subagent's `model` every time; never rely on the inherited default. **Start on Sonnet.** Move to Opus only when it gets stuck or a result can't be explained. A ticket's suggested model wins unless the brief says why not: #366 suggested Sonnet for the device round, and it ran on Opus for no stated reason.
+
+| Task | Model |
+|---|---|
+| Building from a detailed ticket; fixing a reviewer's findings that say what to change | Sonnet |
+| Tests, measurements and device rounds that follow a written procedure (`measuring-on-device.md`) | Sonnet |
+| Simulator checks and screenshots; merging, building and installing; specs' and walks' text edits; docs | Sonnet |
+| Reviewing a small or docs-only PR | Sonnet |
+| A prototype whose design is already clear; a bug with a known way to reproduce it | Sonnet first |
+| Reviewing a larger or riskier PR: layout, gestures, audio, threads, saved data | Opus |
+| Specs and design decisions; a bug nobody can explain; a number over budget with no known cause | Opus |
+| Anything that could delete the user's books or touch real keys | Opus |
+
+Sonnet needs the thinking done first: the ticket names the design, the rules and the acceptance criteria, and the brief says to stop and report rather than guess.
+
 ## Review runs at the coordinator
 
 The `code-review` skill spawns two parallel reviewer subagents, and implementer subagents have no subagent tool. In slices 1 and 2 every implementer ran both axes itself, inside the context that wrote the code: the reviewer with the most context pressure and the most bias. So:
