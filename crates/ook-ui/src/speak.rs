@@ -1,26 +1,33 @@
 //! Speak (slice 16, #385): the selection menu's item that reads the selection aloud, through
 //! Rune's `speech` (`AVSpeechSynthesizer` on both platforms). While a passage is being read, the
-//! item is Stop Speaking, the only control (decision 3).
+//! item is Stop Speaking, and a popup beside the selection (`speak_popup`, #407) has a button that
+//! stops it, then reads the same passage again (decision 3, as #407 changed it).
 //!
+//! - **The passage is kept while its selection stands** (#407): its text and the voice picked for
+//!   it, so Play reads the same again. There's a popup exactly while there's a passage: every way a
+//!   selection goes ends in [`dismiss`]. Stop, Stop Speaking, leaving the app and the reading's own
+//!   end only stop the reading, and leave Play.
 //! - **The handle is made at the first Speak** (decision 9), from [`Services::speech`]: Rune's
 //!   `Speech::new` makes the synthesizer and lists every installed voice on the main thread, so
 //!   launch, the library and opening a book never make one. It's kept until the app ends.
 //! - **One wake, when the reading ends** (decision 10): Rune's `Speech` calls its waker on every
-//!   word boundary, and nothing on screen depends on speech, so the waker passes a call on only
+//!   word boundary, and nothing on screen depends on the words, so the waker passes a call on only
 //!   once nothing is being read ([`wake_at_the_end`]). Reading a passage draws no frames; its end
-//!   wakes one [`poll`], which lets the audio session go.
+//!   wakes one [`poll`], which lets the audio session go and has the view run once, for the popup's
+//!   Stop to turn to Play.
 //! - **A reading belongs to its selection** (decision 4): it stops when the selection it was read
 //!   from goes or changes, as the page's `on_selection_change` hears it, and when the book closes
-//!   ([`stop`]). A book opens only from the library, after Close, so another book opening stops
+//!   ([`closed`]). A book opens only from the library, after Close, so another book opening stops
 //!   it too.
 //!
 //!   Any change heard while a passage is read is one: at `47afa67` nothing reports the selection
 //!   unchanged after Speak (the pick itself, ⌘C, a right-click or a second long press on the same
-//!   words, a resize, a focus change: each was tried, #386). Rune's one same-selection report, at a
+//!   words, a resize, a focus change: each was tried, #386; the popup's button: #407). Rune's one same-selection report, at a
 //!   drag's release, comes after a drag that already changed it. So nothing of the selection at
 //!   Speak is kept.
 //! - **Also stopped** (#388): by Ask AI itself (`chat::ask_about`: the stage hears nothing while
-//!   the panel is open), and on iOS by leaving the app (`on_visibility`; Control Center or a
+//!   the panel is open), by a surface the keys open over a selection that stands (`poll` in
+//!   `lib.rs`, #407), and on iOS by leaving the app (`on_visibility`; Control Center or a
 //!   banner over Ook doesn't, and the Mac's reading goes on). A swipe with a selection does
 //!   nothing (ADR-0005 rule 5), and a resize or rotation keeps the selection: neither stops a
 //!   reading.
@@ -36,7 +43,7 @@
 use std::sync::Arc;
 
 use ook_core::voice::{self, Quality, Voice};
-use rune::{SelectionMenuContext, Speech, SpeechEvent, SpeechOptions, SpeechVoiceQuality, Tx, Waker};
+use rune::{SelectionMenuContext, Speech, SpeechEvent, SpeechOptions, SpeechVoiceQuality, Waker};
 
 use crate::State;
 
@@ -70,18 +77,18 @@ pub(crate) struct Speaking {
     session_active: bool,
     /// Whether this book's "no voice for these languages" line is logged (once per book).
     logged_unvoiced: bool,
-    /// PROTOTYPE: the passage last read, while the selection it was read from stands: the popup
-    /// beside it shows, and its Play reads it again.
+    /// The passage last read, while the selection it was read from stands (#407).
     passage: Option<Passage>,
-    /// PROTOTYPE: whether the popup's button is Stop. Set by a Speak, unset by a stop and by the
-    /// [`poll`] that hears the reading end.
-    reading: bool,
 }
 
-/// A passage as it was read: its text, and the voice picked for it.
+/// A passage as Speak read it, for the popup's Play to read again.
 struct Passage {
     text: String,
+    /// The voice picked for it.
     options: SpeechOptions,
+    /// Whether the popup's button is Stop: from a reading's start until a [`stop`], or the [`poll`]
+    /// that finds it ended.
+    reading: bool,
 }
 
 impl Speaking {
@@ -90,9 +97,9 @@ impl Speaking {
         self.speech.as_ref().is_some_and(|speech| speech.is_active())
     }
 
-    /// What the popup shows: `None` with no passage, else whether it's being read.
+    /// The popup: `None` with none, else whether its button is Stop.
     pub(crate) fn popup(&self) -> Option<bool> {
-        self.passage.as_ref().map(|_| self.reading)
+        self.passage.as_ref().map(|passage| passage.reading)
     }
 }
 
@@ -145,13 +152,14 @@ pub(crate) fn speak(s: &mut State, ctx: &SelectionMenuContext) {
     s.speaking.passage = Some(Passage {
         text: ctx.text().to_owned(),
         options,
+        reading: false,
     });
     read(s);
 }
 
-/// Reads the popup's passage, from its start: a Speak, or the popup's Play.
+/// Reads the passage from its start: Speak, and the popup's Play.
 fn read(s: &mut State) {
-    let (Some(speech), Some(passage)) = (&s.speaking.speech, &s.speaking.passage) else {
+    let (Some(speech), Some(passage)) = (&s.speaking.speech, &mut s.speaking.passage) else {
         return;
     };
     // Once per reading: a Speak over a passage still being read (none is offered: the menu says
@@ -163,24 +171,28 @@ fn read(s: &mut State) {
         s.speaking.session_active = true;
     }
     speech.speak(&passage.text, &passage.options);
-    s.speaking.reading = true;
+    passage.reading = true;
 }
 
-/// The popup's button: Stop while its passage is being read, else Play, as the button showed it (a
-/// reading that ended just before the tap isn't started again by it).
-pub(crate) fn toggle(s: &mut State, _tx: &mut Tx) {
-    if s.speaking.reading {
+/// The popup's button, pressed: Stop or Play, whichever it showed. (A reading that ended in the
+/// frame of the press isn't started again: the button still said Stop.)
+pub(crate) fn toggle(s: &mut State) {
+    if s.speaking.popup() == Some(true) {
         stop(s);
     } else {
         read(s);
     }
 }
 
-/// The reading stops and the popup goes: its selection went or changed, Ask AI, a surface opened,
-/// Close. Whether a popup was there.
+/// The passage's selection went or changed, or something opened over it: the reading stops and the
+/// popup goes. True when there was one: the view has to run.
 pub(crate) fn dismiss(s: &mut State) -> bool {
+    if s.speaking.passage.is_none() {
+        return false;
+    }
     stop(s);
-    s.speaking.passage.take().is_some()
+    s.speaking.passage = None;
+    true
 }
 
 /// Has `speech` wake the app when a reading ends (decision 10): Rune calls the waker on every event,
@@ -201,15 +213,17 @@ pub(crate) fn closed(s: &mut State) {
     s.speaking.logged_unvoiced = false;
 }
 
-/// Stops the passage being read, if one is: Stop Speaking, the selection going or changing, Ask AI,
-/// Close, leaving the app on iOS. Every stop goes through here. With none, Rune's `stop` reaches no
+/// Stops the passage being read, if one is: Stop Speaking, the popup's Stop, leaving the app on iOS,
+/// and [`dismiss`]. The popup stays, on Play. Every stop goes through here. With none, Rune's `stop` reaches no
 /// synthesizer. Deactivates the audio session if a Speak activated it, here rather than in [`poll`]:
 /// leaving the app may bring no poll after it.
 pub(crate) fn stop(s: &mut State) {
     if let Some(speech) = &s.speaking.speech {
         speech.stop();
     }
-    s.speaking.reading = false;
+    if let Some(passage) = &mut s.speaking.passage {
+        passage.reading = false;
+    }
     deactivate(s);
 }
 
@@ -232,7 +246,8 @@ pub(crate) fn poll(s: &mut State) -> bool {
         return false;
     }
     deactivate(s);
-    std::mem::take(&mut s.speaking.reading) && s.speaking.passage.is_some()
+    let passage = s.speaking.passage.as_mut();
+    passage.is_some_and(|passage| std::mem::take(&mut passage.reading))
 }
 
 /// Deactivates the audio session, if a Speak activated it.

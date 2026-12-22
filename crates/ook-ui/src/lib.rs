@@ -767,7 +767,8 @@ fn on_visibility(s: &mut State, visible: bool, tx: &mut Tx) {
     if !visible && s.services.ios {
         speak::stop(s);
     }
-    // Back with the popup shown: its button is Play now.
+    // Back in the app with Speak's popup up: its button turned to Play as the reading stopped, and no
+    // frame has drawn it since (#407).
     if !visible || s.speaking.popup().is_none() {
         tx.live_only();
     }
@@ -926,11 +927,11 @@ fn poll(s: &mut State, clock: f64, tx: &mut rune::Tx) -> bool {
     let others = prompt_template::poll(s, clock, tx) || others;
     // A streaming chat reply's pieces, at most every 1/30 s (#266).
     let others = chat::poll(s, clock, tx) || others;
-    // Speak's events, and its audio session let go once a reading ends: the popup's Stop is Play
-    // then.
+    // Speak's events, and its audio session let go once a reading ends: the popup's Stop turns to
+    // Play then (#407).
     let others = speak::poll(s) || others;
-    // A surface opened over the page with its selection still there (the keys, VoiceOver): the
-    // popup goes, and its reading with it.
+    // A click or a tap that opens a surface clears the selection, and the popup goes with it. The
+    // keys and VoiceOver open one and leave the selection, so the popup goes here (#407).
     let others = ((surface_open(s) || s.scrubber.shown) && speak::dismiss(s)) || others;
     // Last: it asks for motion only when nothing above changed the view.
     let changed = follow_toc_numbers(s, others, tx) || others || changed;
@@ -1190,8 +1191,8 @@ fn on_strip_drag(s: &mut State, d: &mut rune::Drag, tx: &mut Tx) {
 /// a mouse's `Down` reads, as its press has cleared Rune's own by then (see [`step`]).
 fn on_selection_change(s: &mut State, change: &rune::SelectionChange, tx: &mut Tx) {
     s.selection_heard = change.selection().is_some();
-    // A passage being read stops when its selection goes or changes (slice 16, decision 4).
-    // Picking Speak keeps the selection, so its own reading goes on.
+    // A passage being read stops when its selection goes or changes (slice 16, decision 4), and the
+    // popup goes (#407). Picking Speak keeps the selection, so its own reading goes on.
     if !speak::dismiss(s) {
         tx.live_only();
     }
