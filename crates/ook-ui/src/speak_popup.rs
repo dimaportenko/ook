@@ -123,11 +123,16 @@ fn place(boxes: &[[f32; 4]], [px, py, pw, ph]: [f32; 4], ios: Option<f32>) -> Op
         let y = (bottom + gap).max(last[1] + last[3] + HANDLE_DOT + clear(x, end));
         (y + SIDE <= py + ph - ook_layout::PAGE_GUTTER).then_some([x, y])
     };
-    // At a side: as near halfway down as the handles let it, between the two.
+    // At a side: halfway down the selection, or as near as a handle at that side lets it, between them.
     let beside = |x: f32| {
         let halfway = (top.max(py) + bottom.min(py + ph) - SIDE) / 2.0;
-        let highest = first[1] + first[3] + clear(x, start);
-        let lowest = last[1] - clear(x, end) - SIDE;
+        let (by_start, by_end) = (clear(x, start), clear(x, end));
+        let highest = if by_start > 0.0 {
+            first[1] + first[3] + by_start
+        } else {
+            py
+        };
+        let lowest = if by_end > 0.0 { last[1] - by_end - SIDE } else { py + ph };
         (highest <= lowest).then(|| [x, halfway.clamp(highest, lowest)])
     };
 
@@ -147,7 +152,6 @@ fn place(boxes: &[[f32; 4]], [px, py, pw, ph]: [f32; 4], ios: Option<f32>) -> Op
         .or_else(near)
         .or_else(|| beside(right))
         .or_else(|| beside(left))
-        .or(Some([right, py + (ph - SIDE) / 2.0]))
 }
 
 #[cfg(test)]
@@ -191,7 +195,7 @@ mod tests {
         let two = [[24.0, 24.0, 150.0, 22.0], [24.0, 49.0, 150.0, 22.0]];
         assert_eq!(
             place(&two, [0.0, 0.0, 200.0, 140.0], None),
-            Some([148.0, 48.0]),
+            Some([148.0, 25.5]),
             "a tiny page"
         );
         assert_eq!(place(&[], PAGE, IOS), None);
@@ -205,21 +209,24 @@ mod tests {
     }
 
     /// Selections of every height, from every line, starting and ending at the page's sides or near its
-    /// middle, on an iPhone's and an iPad's pages, upright and on their sides: the button is on the
-    /// page and out of both handles' reach. It covers none of the text unless there's no room over or
-    /// under it, and is clear of the edit menu wherever there's room for both.
+    /// middle, on iPhones' and an iPad's pages, upright and on their sides, in small type and large: the
+    /// button is on the page and out of both handles' reach. It covers none of the text unless there's
+    /// no room over or under it. It's clear of the edit menu wherever there's room for both, and near
+    /// the text on the side the menu isn't on.
     #[test]
     fn placed_clear_of_everything_on_every_page() {
-        for (page, middle) in [
+        let pages = [
             LANDSCAPE,
+            ([50.0, 56.0, 712.0, 298.0], 177.0),
             ([0.0, 118.0, 402.0, 722.0], 451.0),
             ([0.0, 88.0, 834.0, 1102.0], 607.0),
             ([0.0, 88.0, 1210.0, 726.0], 419.0),
-        ] {
+        ];
+        for ((page, middle), pitch) in pages.iter().flat_map(|p| [24.8, 37.0, 41.0].map(|t| (*p, t))) {
             let [px, py, pw, ph] = page;
             let (l, r, limit) = (px + 24.0, px + pw - 24.0, py + ph - 24.0);
-            let line = |n: usize| py + 24.0 + 24.8 * n as f32;
-            let lines = ((ph - 48.0) / 24.8) as usize;
+            let line = |n: usize| py + 24.0 + pitch * n as f32;
+            let (tall, lines) = (pitch - 2.8, ((ph - 48.0) / pitch) as usize);
             let columns = [l, l + 40.0, (l + r) / 2.0, r - 40.0, r];
             for (i, j) in (0..lines).flat_map(|i| (i..lines).map(move |j| (i, j))) {
                 for (from, to) in columns.iter().flat_map(|a| columns.map(|b| (*a, b))) {
@@ -229,17 +236,17 @@ mod tests {
                     let boxes: Vec<_> = (i..=j)
                         .map(|n| {
                             let (a, b) = (if n == i { from } else { l }, if n == j { to } else { r });
-                            [a, line(n), b - a, 22.0]
+                            [a, line(n), b - a, tall]
                         })
                         .collect();
-                    let at = place(&boxes, page, Some(middle)).unwrap();
+                    let at = place(&boxes, page, Some(middle)).expect("a place");
                     let [x, y] = at;
-                    let why = format!("{page:?}, lines {i}–{j}, {from}–{to}: the button at {x}, {y}");
+                    let why = format!("{page:?}, {pitch} apart, lines {i}–{j}, {from}–{to}: the button at {x}, {y}");
                     assert!(x >= px && x + SIDE <= px + pw && y >= py && y + SIDE <= limit, "{why}");
                     assert!(off_the_handles(&boxes, at) > 22.0, "{why}, by a handle");
 
                     // 28 pt off the text clears a handle and its dot; 62 the menu.
-                    let (top, bottom) = (line(i), line(j) + 22.0);
+                    let (top, bottom) = (line(i), line(j) + tall);
                     let fits = |over: f32, under: f32| top - over - SIDE >= py || bottom + under + SIDE <= limit;
                     let covers =
                         |b: &[f32; 4]| x < b[0] + b[2] && b[0] < x + SIDE && y < b[1] + b[3] && b[1] < y + SIDE;
@@ -252,13 +259,18 @@ mod tests {
                     if off > 0.0 && fits(62.0, 28.0) {
                         assert!(clear(top - 58.0), "{why}, the menu over");
                     }
+                    if (off < -12.0 && y < top) || (off > 12.0 && y >= bottom) {
+                        let gap = (top - y - SIDE).max(y - bottom);
+                        assert!(gap <= 28.5, "{why}, far from the text");
+                    }
                 }
             }
         }
     }
 
     /// Two selections of the review of #408, on an iPhone's side: no room past the menu over them, so
-    /// the button is under, off the text and the handle. And one line up, where the menu is under.
+    /// the button is under, off the text and the handle. One line up, where the menu is under, past it.
+    /// And with no room past the menu under it, close over it.
     #[test]
     fn placed_under_a_few_lines_in_landscape() {
         let (page, middle) = LANDSCAPE;
@@ -267,6 +279,7 @@ mod tests {
             (lines(&[155.0, 180.0, 205.0, 231.0]), 261.0..285.0),
             (lines(&[129.0, 155.0, 180.0, 205.0, 231.0]), 261.0..285.0),
             (lines(&[129.0, 155.0, 180.0, 205.0]), 227.0 + 58.0..301.0),
+            (lines(&[110.0, 138.0, 166.0, 194.0, 223.0]), 56.0..58.5),
         ] {
             let at = place(&boxes, page, Some(middle)).unwrap();
             assert!(y.contains(&at[1]), "{at:?}");
