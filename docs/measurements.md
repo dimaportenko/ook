@@ -2265,3 +2265,222 @@ Plain `fr` got a **Canadian** voice (Amélie, listed first) when this was measur
 
 - **#366 (its "Speak readings"):** cold launch with `speech` linked, the first Speak's main-thread cost, Speak → first sound, frames while reading, frames stopping, and energy. Its rows match the spec's table, and none were added. One thing its probe needs: the tap probe's touches go straight into `RuneView`, and the edit menu is UIKit's, so the round needs its own way to pick Speak.
 - **#391 (by ear and hand):** the sound, the voices heard, the Silent switch, ducking, leaving the app, and the Mac's latency.
+
+## Slice 14. The device round at `6e01252` (#366)
+
+Measured by an agent on 2026-12-22, about 19:30–20:35, on the lent iPhone, under `docs/agents/measuring-on-device.md`'s storage rule. The same round took the ToC's readings (#374) and Speak's (#385, with #407's popup), in the two sections below. **The verdicts for all three are in one table, at the end.** Baselines are #302's. No key, no keychain call (0 `REFUSED` lines in the runs checked), no network, no user book on screen.
+
+- **Device:** iPhone 13 Pro (iPhone14,2), iOS build 24B156 (27.2.1), 390 × 844 pt, 120 Hz, charging, so power is impact scores and CPU time only. `devicectl` gave its transport as `localNetwork`.
+- **Build:** `main` @ `6e01252` plus the probe stack ([`probe-stack-366.patch`](agents/probe-stack-366.patch)). Release, `OOK_PROBE`, `OOK_DEV_BUILD=1`. Stamp `ook: 9213da3`, a local commit never pushed. **Rune:** `47afa67`.
+- **Libraries:** one probe library a run, with fixture and corpus books only.
+- **"A count in flight":** a real count ends in 0.6–8 s, too soon for 20 turns. For the turns, the typography change and one rest row, `OOK_PROBE_COUNT_LOOP=1` made the counter count again and again until cancelled.
+- **"Last frame" and "last wakeup":** the last frame is Rune's last poll in the window. The last wakeup is the main thread's, and can come later with no frame behind it. Both are ms after the input unless stated.
+- **Taps are synthetic** (straight into `RuneView`, held 80 ms). A finger is the walk's.
+
+### Free space (the storage rule)
+
+`S@` in GB, *important* / **available**. No stop fired.
+
+| When | Before | After | Cost | Estimate | Cap |
+|---|---|---|---|---|---|
+| First launch after the install | 33.56 / **28.92** | | | | |
+| `wh`: 20 turns (Hitches, 30 s) | 33.19 / 28.55 | 31.89 / 27.24 | **1.31** | 1.80 | 2.70 |
+| `wz1`: scrub, glass (Hitches, 32 s) | 31.00 / 26.79 | 28.70 / 24.49 | **2.30** | 1.92 | 2.88 |
+| `lt1`–`lt3`: App Launch, 15 s each | 29.56 / 24.90 | 29.56 / 24.90 | 0.00 each | 0.24 | 1.00 |
+| Six Power traces, **discarded** (below) | 29.56 / 24.90 | 29.56 / 24.90 | 0.00 | 1.20 each | 1.00 |
+| `wx1`–`wx3`: count energy (Power, 75 s each) | 29.56 / 24.90 | 29.52 / 24.86 | 0.00 / 0.04 / 0.00 | 1.20 each | 1.00 |
+| `sx2`–`sx4`: Speak energy (Power, 75 s each) | 29.52 / 24.86 | 29.43 / 24.78 | 0.04 / 0.00 / 0.04 | 1.20 each | 1.00 |
+| `wz2`: scrub, opaque (Hitches, 26 s) | 29.56 / 24.90 | 28.04 / 23.39 | **1.51** | 1.56 | 2.34 |
+| `wx4`: the ToC (Hitches, 20 s) | 28.05 / 23.39 | 27.35 / 22.69 | **0.70** | 1.20 | 1.80 |
+| `sx5`: Speak (Hitches, 34 s) | 27.35 / 22.69 | 25.34 / 20.68 | **2.01** | 2.04 | 3.06 |
+| End of the round | 25.34 / **20.68** | | | | |
+
+- **Five Hitches traces of the six allowed,** 142 s and 7.83 GB in all (0.055 GB/s). Each trace was deleted from the Mac after its export.
+- **Discarded:** two batches of three Power traces were started at the same time by mistake, and each ended the other's app. Nothing was read from them; all six were taken again, one at a time.
+
+### Launch, first open, typography
+
+| Row | Three runs | Budget |
+|---|---|---|
+| First open, pg1661 | 92.8 / 92.5 / 94.6 ms | < 300 |
+| … opened just after closing a book mid-count | 90.8 / 99.2 / 90.5 ms | < 300 |
+| First open, an illustrated book (`pgimg-1342`) | 121.8 / 113.0 / 111.9 ms | < 300 |
+| First open, a book with embedded fonts (`idpf-wasteland-otf-obf`) | 72.3 / 75.7 / 79.9 ms | < 300 |
+| Typography change on Eliot, a count in flight (9 steps over 3 runs) | 53.2–59.8 ms | < 250 |
+
+The cold launch is in Speak's section. The counter starts only after a page is drawn and 1 s of quiet, so a first open never runs beside its own book's count. The "just after closing" row is the nearest case.
+
+### The count
+
+From the counter's start to its landed message, at utility QoS:
+
+| Book | Pages | Three runs | Flag |
+|---|---|---|---|
+| pg1661 | 547 | 600 / 600 / 771 ms | a median-sized book over 1 s |
+| SE Moby-Dick | 1,119 | 1.55 / 1.52 / 1.84 s | recorded (not median-sized) |
+| *War and Peace* | 3,145 | 3.28 / 3.13 / 3.66 s | recorded |
+| pg-100 (Shakespeare) | 7,317 | 7.48 / 7.54 / 8.08 s | over 15 s |
+
+- **Every chapter started on cores 0–3, the efficiency cores.** Times are inside #365's estimate (×2 to ×3.5 of the Mac), except pg1661's third run (0.77 against 0.75 s) and pg-100's third (8.1 against 7.9 s).
+- **Memory, pg-100:** before 149.8 / 149.8 / 148.2 MB; the process's peak 159.8 / 161.5 / 157.5 (**+9.3 to +11.7 MB**; the flag is +30); 2 s after 152.8 / 145.2 / 145.6 (**+3.0 / −4.6 / −2.6**; the flag is +5).
+- **Energy** (*War and Peace*, counted once inside a 60 s window): Ook's CPU **3.12 / 3.66 / 3.67 s**, nearly all of it the count. CPU impact mean 0.13–0.17, max 3.0; GPU 0.0. Once it lands the page reads 0–1 ms of CPU a second. #302's still page read 1–3 ms over its 60 s.
+
+### Frames at rest, and frames stopping
+
+| Row | Three runs | Then | Budget |
+|---|---|---|---|
+| During a count (12 s) | 0 frames, 0 wakeups | | 0 / 0 |
+| After it lands | last wakeup 94 / 94 / 86 ms after the landing | 0 for ~22 s | 0 / 0 |
+| The scrubber shown | last frame 725 / 724 / 724, last wakeup 800 / 809 / 810 | 0 to 16 s | ~800; 0 / 0 |
+| The scrubber hidden | last frame 707 / 707 / 710, last wakeup 792 / 791 / 794 | | ~800 |
+| A jump by a tap on the track | last frame 79 / 91 / 81, last wakeup 152 / 177 / 177 after the release | 0 to 14 s | ~800; 0 / 0 |
+| A drag's release | last frame 82 / 82 / 83, last wakeup 178 / 177 / 166 | | ~800 |
+| A VoiceOver step (the accessibility host on, VoiceOver off) | last frame 39 / 34 / 33, last wakeup 116 / 111 / 110 | | ~800 |
+
+The traces agree: a folio tap's last present comes 717–734 ms after the release, and a drag's 81–87 ms after it. **A hardware key's step wasn't read:** the phone had no keyboard.
+
+### Edge-tap turns with a count in flight
+
+- **`wh`, 20 turns 1 s apart: 0 hitches during the turns** (one of 12.5 ms at launch), and 0 presents in any wait.
+- **Release → the first slide present: 503.0–508.2 ms, 20 of 20 within 516.7 ms** (#302: 16 of 20; #329: 14 of 20).
+- The console's release → slide start: 507.3, 507.9 / 500.6, 500.4 / 504.4, 504.8 ms.
+
+### The folio tap's first present
+
+Eight taps that show the scrubber, over four traces. The press's view run comes 0.3 ms after the press (console), so the scrubber is drawn by the next frame. The table reads the first present after the release (the tap's signpost + 80 ms). In `wx4` a present 5 ms after the release may belong to the frame before, so the next one is taken, the later reading.
+
+| | `wz1` | `wz2` | `wx4` | `sx5` |
+|---|---|---|---|---|
+| The launch's first show | **28.1 ms** | 13.4 | 16.4 | **22.2** |
+| Later shows | 13.5, 14.7 | 10.6 | **17.9** | — |
+
+**5 of 8 are within 2 frames (16.7 ms).** The three over are over by 1.2, 5.5 and 11.4 ms, and none was counted as a hitch. Two of them are the first show after a launch.
+
+### A 10 s scrub drag, glass against opaque
+
+Five sweeps along the track, one trace each (not three runs: the trace budget).
+
+| | Glass (`wz1`) | Opaque (`wz2`, Reduce Transparency) |
+|---|---|---|
+| Hitches in the drag | **0** | **0** |
+| Presents over the 10 s | 1,190 | 1,193 |
+| Gap between presents: p50 / p95 / max | 8.34 / 8.58 / 24.8 ms | 8.33 / 8.67 / 21.3 ms |
+| Gaps over 17 ms | 4 | 3 |
+
+The moving blur costs nothing these traces show.
+
+## Slice 15. The ToC's device readings at `6e01252` (#374, taken in #366)
+
+*War and Peace* from the corpus. The device, build and free space are in the section above.
+
+| Row | Three runs | Budget |
+|---|---|---|
+| The ToC open and numbered, at rest | last frame 449 / 433 / 442 ms, last wakeup 535 / 518 / 526 ms after the tap, then 0 / 0 to 16 s | 0 / 0 over 10 s |
+| The numbers land with the ToC open | last frame 208 / 192 / 192 ms, last wakeup 294 / 277 / 277 ms after the landing, then 0 | ~800 ms |
+
+One trace (`wx4`) agrees: the ToC's opening ends 413 ms after the release, nothing is presented for 2.7 s, then the numbers' fade presents for 198 ms. It has 0 hitches.
+
+## Slice 16. The device readings at `6e01252` (#385 and #407, taken in #366)
+
+pg1661. The device, build and free space are in slice 14's device section.
+
+**How Speak was picked.** The probe's touches don't reach UIKit's edit menu. So the probe asked Rune's own delegate for the menu, ran the Speak (or Stop Speaking) item's action, and dismissed the menu. The menu was really shown and dismissed, but no finger tapped the item, so UIKit's own delay between a tap and the action isn't in these numbers. **The popup's button was pressed by a synthetic tap.** "Started" is the synthesizer's own event, not sound at the speaker.
+
+### Cold launch with `speech` linked
+
+| | Three runs | #302 |
+|---|---|---|
+| Process start → the first view run | **89.6 / 97.5 / 93.5 ms** | 87.3–89.7 ms |
+| App Launch traces: process start → Foreground - Active | **104.8 / 98.3 / 113.3 ms** | 106.9 ms |
+
+The first launch after an install read 554.5 ms, and 111.7 ms after a second install. No launch is 20 ms over #302's.
+
+### Speak, timed
+
+| Row | Readings | Flag |
+|---|---|---|
+| **The first Speak's time on the main thread** (6 launches) | **251.0 / 175.4 / 173.9 / 172.1 / 184.0 / 177.6 ms** | over 16.7 ms: **flagged** |
+| … of it, the passage's languages and making the synthesizer (193 voices listed) | 182.2 / 153.1 / 151.3 / 148.4 / 155.6 / 153.9 ms | |
+| … of it, the audio session and `speak()` | 68.7 / 22.3 / 22.6 / 23.7 / 28.4 / 23.6 ms | |
+| A later Speak's time on the main thread | 20.7 / 21.6 / 22.5 ms | recorded |
+| Pick → `Started`, the first Speak | 265.5 / 185.5 / 184.6 / 182.2 / 195.4 / 188.8 ms | over 500 ms |
+| Pick → `Started`, a later Speak | 28.5 / 27.3 / 30.0 ms | over 250 ms |
+| The popup's Play, press → `Started` (9 presses) | 20.1–26.7 ms | over 250 ms |
+| **Letting the audio session go** (`setActive(false)`), on the main thread, at every stop and every reading's end | **577–587 ms, 18 of 18** | no budget: **flagged** |
+
+### `setActive(false)` holds the main thread for 0.58 s
+
+It is the round's worst finding. `ook-ios`'s `SpeechSession::deactivate` calls `setActive(false)` on the UI thread, from `speak::stop` and from the `poll` that finds a reading over. For about 580 ms after each stop and each end **Ook draws nothing and answers no touch**, and the popup turns from Stop to Play only afterwards:
+
+- The popup's Stop pressed → Play drawn: 578.0 / 580.5 / 581.6 ms. In `sx5` it's **one 583 ms hitch**.
+- The menu's Stop Speaking → Play drawn: 592 / 590 / 602 ms.
+- A reading's end → Play drawn: 582–592 ms.
+- The same call runs when a selection is dropped or the book closes mid-reading (from the code; those weren't timed).
+
+### Frames while reading, and frames stopping
+
+| Row | Three runs | Budget |
+|---|---|---|
+| Reading a passage longer than the window (10.5 s) | **0 frames, 0 view runs; 930 / 924 / 927 main-thread wakeups** | 0 frames: pass. 0 passes: **flagged** |
+| The popup waiting on Play (13.4–13.8 s) | 0 frames, 0 wakeups | 0 / 0 |
+| After a pick of Speak, until the reading's end: last frame | 262 / 181 / 179 (first Speak); 29 / 40 (later) | ~800 |
+| After the popup's Play: last frame | 415 / 415 / 431 | ~800 |
+| After a reading's end: last wakeup | 681 / 676 / 668 | ~800 |
+| After the menu's Stop Speaking: last frame | 592 / 604 / 603 (last wakeup 1,107 / 1,107 / 1,101) | ~800 |
+| **After the popup's Stop: last frame** | **986 / 984 / 990** (last wakeup 1,069 / 1,075 / 1,067) | ~800: **flagged** |
+| After a menu is shown and dismissed with no pick | last frame 1–5, last wakeup 518 / 528 / 518 | ~800 |
+
+- **The wakeups while reading aren't Ook's frames.** They come about 88 times a second, where words come about 3 times a second, so they aren't Rune's word callbacks either. The likely source is `AVSpeechSynthesizer`'s own work on the main queue. It wasn't traced.
+- **The popup's Stop runs over because of `setActive(false)`:** 0.58 s of nothing, then the button's usual 0.4 s fade.
+- **A later Speak has two runs:** the third launch was cut off before its window printed.
+- **One stray:** in one of three runs, 23 wakeups with 2 frames came 8.1–9.2 s after the menu was dismissed. It's [#341](https://github.com/dimaportenko/ook/issues/341)'s kind (closed), and wasn't traced.
+- **Two small hitches around the popup's Play** in `sx5`: 8.3 and 25.0 ms.
+
+### Energy while reading
+
+Power Profiler, read over 42 s inside the reading (the passage was shorter than the 60 s asked for):
+
+| | `sx2` / `sx3` / `sx4` | #302's still page |
+|---|---|---|
+| Ook's CPU | **112 / 76 / 88 ms a second** (8–11 % of a core) | 1–3 ms in 60 s |
+| CPU impact, mean | 0.27 / 0.10 / 0.14 | |
+| GPU impact, mean | 0.12 / 0.00 / 0.05 | |
+
+This is Ook's process only. Any speech or audio work iOS does in its own processes isn't in it.
+
+### Verdicts: slices 14, 15 and 16
+
+| Reading | Budget | Result | |
+|---|---|---|---|
+| Cold launch | < 1 s; ≤ +20 ms on #302 | 90–98 ms; +8 ms at most | pass |
+| First open | < 300 ms | 72–122 ms | pass |
+| Typography change, a count in flight | < 250 ms | 53–60 ms | pass |
+| 20 edge-tap turns, a count in flight | as #302 | 0 hitches; 20 of 20 within 516.7 ms | pass |
+| **Folio tap → first present** | ≤ 2 frames (16.7 ms) | 10.6–28.1 ms; 3 of 8 over | **flag** |
+| At rest: counting, landed, scrubber shown, after a jump | 0 / 0 | 0 / 0 | pass |
+| Frames stop: scrubber, scrub release, VoiceOver step | ~800 ms | last frame ≤ 725 ms | pass |
+| A key's step | ~800 ms | | not read (no keyboard) |
+| 10 s scrub drag | flag any hitch | 0, glass and opaque (one run each) | pass |
+| Count time | median book ≤ 1 s; pg-100 ≤ 15 s | 0.60–0.77 s; 7.5–8.1 s | pass |
+| Count memory | +30 MB; back within 5 MB | +12 MB at most; +3 MB at most | pass |
+| Count energy | record | 3.1–3.7 s of CPU, once a book | recorded |
+| ToC open and numbered, at rest | 0 / 0 | 0 / 0 | pass |
+| ToC numbers' fade | ~800 ms | ≤ 208 ms | pass |
+| **First Speak on the main thread** | 16.7 ms | 172–251 ms | **flag** |
+| Speak → `Started` | 500 ms first, 250 later | 182–266; 27–30 ms | pass |
+| Popup's Play → `Started` | 250 ms | 20–27 ms | pass |
+| Frames while reading | 0 | 0 | pass |
+| **Main-thread passes while reading** | 0 | ~88 a second | **flag** |
+| Popup waiting on Play | 0 / 0 | 0 / 0 | pass |
+| Frames stop: Speak, Play, a reading's end, Stop Speaking | ~800 ms | ≤ 681 ms | pass |
+| **Frames stop: the popup's Stop** | ~800 ms | 984–990 ms | **flag** |
+| **The session let go, on the main thread** | none set | 577–587 ms, every time | **flag** |
+| Speak energy | record | 76–112 ms of CPU a second | recorded |
+
+### After the round
+
+- `OOK_PROBE_CLEAN` removed the probe's folder (`Ok(())`), and nothing named `probe` is left in the container.
+- The phone has a **clean Debug build of `6e01252`** (stamp `ook: 6e01252`), installed over the probe build. Ook isn't running.
+- The dev library had 15 books and has 18: *Crime and Punishment*, *Dracula* and *Candide* were added for #391's walk. *Sherlock Holmes* was there already.
+- `com.dimaportenko.ook/` wasn't touched.
+- The phone needs **a restart**, to free Instruments' data.
