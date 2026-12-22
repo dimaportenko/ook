@@ -22,9 +22,10 @@
 //!
 //!   Any change heard while a passage is read is one: at `47afa67` nothing reports the selection
 //!   unchanged after Speak (the pick itself, ⌘C, a right-click or a second long press on the same
-//!   words, a resize, a focus change: each was tried, #386; the popup's button: #407). Rune's one same-selection report, at a
-//!   drag's release, comes after a drag that already changed it. So nothing of the selection at
-//!   Speak is kept.
+//!   words, a resize, a focus change: each was tried, #386; the popup's button: #407). Rune's one
+//!   same-selection report, at a drag's release, comes after a drag that already changed it. So
+//!   nothing of the selection at Speak is kept. On iOS a second long press within a handle's reach
+//!   (on a short word, all of it) moves the handle, so it's a change.
 //! - **Also stopped** (#388): by Ask AI itself (`chat::ask_about`: the stage hears nothing while
 //!   the panel is open), by a surface the keys open over a selection that stands (`poll` in
 //!   `lib.rs`, #407), and on iOS by leaving the app (`on_visibility`; Control Center or a
@@ -205,7 +206,8 @@ fn wake_at_the_end(speech: &Arc<Speech>, wake: Waker) {
     }));
 }
 
-/// The book closed: its reading stops, its passage isn't kept, and its once-a-book log line is spent anew for the next.
+/// The book closed: its reading stops, its passage isn't kept, and the next book may log its own
+/// once-a-book line.
 pub(crate) fn closed(s: &mut State) {
     dismiss(s);
     s.speaking.logged_unvoiced = false;
@@ -214,9 +216,8 @@ pub(crate) fn closed(s: &mut State) {
 /// Stops the passage being read, if one is: Stop Speaking, the popup's Stop, leaving the app on iOS,
 /// and [`dismiss`]. The popup stays, and the next [`poll`] turns it to Play, as it does when a
 /// reading ends (for one stopped as the app was left, that's on coming back). Every stop goes through
-/// here. With none, Rune's `stop` reaches no
-/// synthesizer. Deactivates the audio session if a Speak activated it, here rather than in [`poll`]:
-/// leaving the app may bring no poll after it.
+/// here. With none, Rune's `stop` reaches no synthesizer. Deactivates the audio session if a Speak
+/// activated it, here rather than in [`poll`]: leaving the app may bring no poll after it.
 pub(crate) fn stop(s: &mut State) {
     if let Some(speech) = &s.speaking.speech {
         speech.stop();

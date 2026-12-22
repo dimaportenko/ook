@@ -953,7 +953,8 @@ fn the_popup_follows_the_selection() {
     rt.set_safe_area([0.0, 59.0, 21.0, 59.0]);
     settle(&mut rt);
     assert_ne!(popup(&rt), before);
-    beside(&rt, "autumn", find(&rt, "autumn"), true, 15.0..32.0);
+    // In the lower half now, where iOS's edit menu opens over the word: past it.
+    beside(&rt, "autumn", find(&rt, "autumn"), true, 58.0..66.0);
     assert_eq!((button(&rt).as_deref(), speech.fake.stop_count()), (Some("Stop"), 0));
 
     let (mut rt, _speech) = mac();
