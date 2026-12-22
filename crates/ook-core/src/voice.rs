@@ -60,6 +60,10 @@ fn parse(tag: &str) -> Option<Tag> {
     })
 }
 
+/// How good a candidate voice is, greater first: in the tag's own region, in the default voice's,
+/// in the language's home region, then its quality.
+type Rank = (bool, bool, bool, Quality);
+
 /// The region a language is read in when neither the tag nor the reader says which (#405), for the
 /// languages Apple ships voices for in more than one region; any other goes straight to quality.
 /// English comes to this only when the default voice has no English region to lend: `en-US`, as
@@ -98,7 +102,7 @@ pub fn voice_for<'a>(tags: &[&str], voices: &[Voice<'a>]) -> Option<&'a str> {
     // The best of `candidates`: the tag's own region (`own`), then the default's, then the
     // language's home, then quality. The first listed wins a tie.
     let best = |candidates: Vec<&(&Voice<'a>, Tag)>, own: Option<&str>| {
-        let mut best: Option<(&Voice<'a>, (bool, bool, bool, Quality))> = None;
+        let mut best: Option<(&Voice<'a>, Rank)> = None;
         for (voice, tag) in candidates {
             let key = (
                 own.is_some() && tag.region.as_deref() == own,
