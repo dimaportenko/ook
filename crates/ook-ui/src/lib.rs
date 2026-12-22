@@ -767,11 +767,7 @@ fn on_visibility(s: &mut State, visible: bool, tx: &mut Tx) {
     if !visible && s.services.ios {
         speak::stop(s);
     }
-    // Back in the app with Speak's popup up: its button turned to Play as the reading stopped, and no
-    // frame has drawn it since (#407).
-    if !visible || s.speaking.popup().is_none() {
-        tx.live_only();
-    }
+    tx.live_only();
 }
 
 /// Keeps the waker for the books opened later, and opens the loose book, if there's one, with
@@ -930,9 +926,12 @@ fn poll(s: &mut State, clock: f64, tx: &mut rune::Tx) -> bool {
     // Speak's events, and its audio session let go once a reading ends: the popup's Stop turns to
     // Play then (#407).
     let others = speak::poll(s) || others;
-    // A click or a tap that opens a surface clears the selection, and the popup goes with it. The
-    // keys and VoiceOver open one and leave the selection, so the popup goes here (#407).
-    let others = ((surface_open(s) || s.scrubber.shown) && speak::dismiss(s)) || others;
+    // A click or a tap that opens a surface clears the selection, and the popup goes with it. Ask
+    // AI's button, the keys and VoiceOver leave the selection, so the popup goes here (#407);
+    // the view runs for the surface anyway.
+    if surface_open(s) || s.scrubber.shown {
+        speak::dismiss(s);
+    }
     // Last: it asks for motion only when nothing above changed the view.
     let changed = follow_toc_numbers(s, others, tx) || others || changed;
     chat::refocus_after_press(s, tx);
@@ -1193,9 +1192,10 @@ fn on_selection_change(s: &mut State, change: &rune::SelectionChange, tx: &mut T
     s.selection_heard = change.selection().is_some();
     // A passage being read stops when its selection goes or changes (slice 16, decision 4), and the
     // popup goes (#407). Picking Speak keeps the selection, so its own reading goes on.
-    if !speak::dismiss(s) {
-        tx.live_only();
-    }
+    // The popup's view reads the selection's boxes, so Rune runs it again as they change: nothing to
+    // ask for here.
+    speak::dismiss(s);
+    tx.live_only();
 }
 
 /// Rune counted a click or tap on link region `id` of the page at `spot` (#181): the sequence's

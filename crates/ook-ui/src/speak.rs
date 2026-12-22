@@ -86,8 +86,8 @@ struct Passage {
     text: String,
     /// The voice picked for it.
     options: SpeechOptions,
-    /// Whether the popup's button is Stop: from a reading's start until a [`stop`], or the [`poll`]
-    /// that finds it ended.
+    /// Whether the popup's button is Stop: from a reading's start until the [`poll`] that finds it
+    /// over, however it ended.
     reading: bool,
 }
 
@@ -185,14 +185,12 @@ pub(crate) fn toggle(s: &mut State) {
 }
 
 /// The passage's selection went or changed, or something opened over it: the reading stops and the
-/// popup goes. True when there was one: the view has to run.
-pub(crate) fn dismiss(s: &mut State) -> bool {
-    if s.speaking.passage.is_none() {
-        return false;
+/// popup goes. Nothing with no popup.
+pub(crate) fn dismiss(s: &mut State) {
+    if s.speaking.passage.is_some() {
+        stop(s);
+        s.speaking.passage = None;
     }
-    stop(s);
-    s.speaking.passage = None;
-    true
 }
 
 /// Has `speech` wake the app when a reading ends (decision 10): Rune calls the waker on every event,
@@ -207,22 +205,21 @@ fn wake_at_the_end(speech: &Arc<Speech>, wake: Waker) {
     }));
 }
 
-/// The book closed: its reading stops, and its once-a-book log line is spent anew for the next.
+/// The book closed: its reading stops, its passage isn't kept, and its once-a-book log line is spent anew for the next.
 pub(crate) fn closed(s: &mut State) {
     dismiss(s);
     s.speaking.logged_unvoiced = false;
 }
 
 /// Stops the passage being read, if one is: Stop Speaking, the popup's Stop, leaving the app on iOS,
-/// and [`dismiss`]. The popup stays, on Play. Every stop goes through here. With none, Rune's `stop` reaches no
+/// and [`dismiss`]. The popup stays, and the next [`poll`] turns it to Play, as it does when a
+/// reading ends (for one stopped as the app was left, that's on coming back). Every stop goes through
+/// here. With none, Rune's `stop` reaches no
 /// synthesizer. Deactivates the audio session if a Speak activated it, here rather than in [`poll`]:
 /// leaving the app may bring no poll after it.
 pub(crate) fn stop(s: &mut State) {
     if let Some(speech) = &s.speaking.speech {
         speech.stop();
-    }
-    if let Some(passage) = &mut s.speaking.passage {
-        passage.reading = false;
     }
     deactivate(s);
 }

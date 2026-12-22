@@ -680,15 +680,16 @@ Parity is reached when the sign-off passes.
 **Platforms:** macOS, iOS. **Depends on:** 9 (the selection and its menu). Post-parity.
 
 **Scope.** Spec: [#385](https://github.com/dimaportenko/ook/issues/385), with the user's answers of 2026-12-21 (no question open).
-- **Speak** is the selection menu's last item (Copy · Look Up · Search Web · Ask AI · Speak). It reads the selection aloud through Rune's `speech` feature (`AVSpeechSynthesizer`). While it reads, the item is **Stop Speaking**, the only control. Reading draws no frames: word boundaries wake nothing, and the app wakes once, when the reading ends.
+- **Speak** is the selection menu's last item (Copy · Look Up · Search Web · Ask AI · Speak). It reads the selection aloud through Rune's `speech` feature (`AVSpeechSynthesizer`). While it reads, the item is **Stop Speaking**. Reading draws no frames: word boundaries wake nothing, and the app wakes once, when the reading ends.
+- **A popup beside the selection** (#407, the user's choice of 2026-12-22, replacing "Stop Speaking is the only control"): one play/stop button that comes with Speak. It stops the reading, then reads the same passage again, any number of times, with the selection kept. It goes with its selection. The end of a reading redraws the view once, for its icon.
 - **A reading belongs to its selection:** a tap, a turn, a new selection, Ask AI or closing the book stops it. On iOS, leaving the app (Home, another app, the lock) stops it too; Control Center or a banner over Ook doesn't. The Mac keeps reading in the background.
 - **The voice:** Ook picks it from the installed voices. It follows the innermost `xml:lang` around the whole selection, then the document's, then the book's `dc:language`, skipping private-use tags and languages with no voice; else the system's. Among a language's voices: the tag's region, then the default voice's, then the language's home region (`fr` → `fr-FR`, #405), then quality.
 - **iOS audio:** `.playback` with `.spokenAudio`, heard with the Silent switch on, ducking other audio. It's set from Rust in `ook-ios` just before the first Speak. Rune is asked to own the session in `rune-speech` (anomalyco/rune#11546).
 - **Rune stays at `47afa67`**, with `speech` turned on (#307: a Rune feature stays off until a ticket needs it). VoiceOver is out of this slice's scope: its interaction with speech is untested and deferred.
 
-**Tickets, in order:** #386 (the tracer: Speak and Stop Speaking end to end), then #387 (the passage's language and the voice), #388 (what ends a reading, and the overlaps) and #389 (the iOS audio session) in parallel, then #390 (measurements without the phone). The device readings join #366. **Waiting for the user:** #391 (the walk, on the Mac, the iPhone and the iPad Pro 11", eye and ear only).
+**Tickets, in order:** #386 (the tracer: Speak and Stop Speaking end to end), then #387 (the passage's language and the voice), #388 (what ends a reading, and the overlaps) and #389 (the iOS audio session) in parallel, then #390 (measurements without the phone). The device readings join #366. Added after the user tried a prototype: #407 (the popup). **Waiting for the user:** #391 (the walk, on the Mac, the iPhone and the iPad Pro 11", eye and ear only).
 
-**Tests.** `Speech::fake` is the service's fake: the tests check what it was asked to say, in which voice, and when it was stopped. No pixels change, and the a11y goldens stay. Every PR reports the `app` binary's time with its `deps` counts, and the Release sizes.
+**Tests.** `Speech::fake` is the service's fake: the tests check what it was asked to say, in which voice, and when it was stopped. No pixels change but the popup's (#407), and the a11y goldens stay. Every PR reports the `app` binary's time with its `deps` counts, and the Release sizes.
 
 ---
 
@@ -710,7 +711,7 @@ Consolidated from the map's Out of scope section and this ticket. Each is a cand
 - Folio wording by ToC entry instead of content document ("9 of 12 in chapter" counts the file's pages).
 - Book-wide progress in the library (#318).
 - VoiceOver reading the ToC's page numbers, an estimate in the ToC before the count lands, the current ToC entry by page rather than by content document, and page ranges or chapter lengths in the ToC (slice 15, #374).
-- Reading aloud beyond slice 16's Speak (#385): highlighting each word as it's read; reading on past the selection (the page, the chapter, across turns); pause and resume, a stop button or indicator on screen, or a key to speak or stop; voice, rate and pitch settings, and honouring iOS's Spoken Content settings; reading in the background or on the lock screen, with Now Playing controls; detecting a passage's language from its text.
+- Reading aloud beyond slice 16's Speak (#385): highlighting each word as it's read; reading on past the selection (the page, the chapter, across turns); pause and resume, a slower replay, the popup before a Speak, or a key to speak or stop; voice, rate and pitch settings, and honouring iOS's Spoken Content settings; reading in the background or on the lock screen, with Now Playing controls; detecting a passage's language from its text.
 - Real table layout, floats, drop caps (`::first-letter`), `::before`/`::after` content, vertical writing modes, and ruby annotations. Tables linearize, floats become blocks, and ruby shows only its base text.
 - Footnote popovers, and back navigation after a link jump or a scrubber jump. Full-screen or zoomable images.
 - An auto theme that follows the system's light or dark mode.

@@ -6,7 +6,7 @@
 
 use ook_ui::Services;
 use ook_ui::testing::{self, SpeechError, SpeechVoice, TestLibrary, TestSpeech, settle};
-use rune::a11y::Role;
+use rune::a11y::{Action, Role};
 use rune::{Key, KeyEvent, Mods, PopupEntry, Runtime, TouchPhase};
 
 use crate::logs::capture_logs;
@@ -749,8 +749,8 @@ fn the_popup_waits_on_play_however_the_reading_stops() {
 
 /// #407's behaviour 4, where the lifecycle tests above don't reach: the popup goes while it waits on
 /// Play too, and a press where it was, as it fades, is no longer its own; on the wheel over the
-/// button itself, which turns; on Close by a finger; and on a surface the keys open, which leaves
-/// the selection.
+/// button itself, which turns; on Close by a finger; and on what the keys or VoiceOver open or
+/// close, which leaves the selection.
 #[test]
 fn the_popup_goes_with_its_selection() {
     let (mut rt, speech) = mac();
@@ -798,6 +798,16 @@ fn the_popup_goes_with_its_selection() {
     tap(&mut rt, close);
     popup_gone(&mut rt, "Close, by a finger");
     assert_eq!((speech.fake.stop_count(), speech.session()), (1, (1, 1)));
+
+    // VoiceOver's presses have no pointer, so they leave the selection.
+    for key in ["chrome-toc", "chrome-settings", "chrome-close"] {
+        let (mut rt, speech) = phone();
+        speak_a_word(&mut rt);
+        assert!(rt.accessibility_action(key, Action::Click, None), "{key}");
+        rt.frame(0.0);
+        assert_eq!((speech.fake.stop_count(), speech.session()), (1, (1, 1)), "{key}");
+        popup_gone(&mut rt, key);
+    }
 }
 
 /// #407's behaviour 1, after Close: the book opened again, and text selected in it, shows no popup

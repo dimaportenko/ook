@@ -436,7 +436,7 @@ pub(crate) fn ask_about(s: &mut State, selected: Option<&str>, tx: &mut Tx) {
         // `on_selection_change`: the stage hears nothing while the panel is open, and the
         // selection only goes when the modal drops it, so the reading would go on under the chat
         // (#388, `ask_ai_stops_speaking`).
-        crate::speak::dismiss(s);
+        crate::speak::stop(s);
     }
     if !s.chat.open {
         s.chat.open = true;
