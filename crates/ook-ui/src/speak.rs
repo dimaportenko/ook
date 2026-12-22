@@ -169,9 +169,9 @@ pub(crate) fn stop(s: &mut State) {
 /// text (decision 13). With nothing being read, however it ended (Rune's `Finished` or `Failed`,
 /// or `Cancelled` if iOS cancels it), lets the audio session go. Never changes the view.
 ///
-/// Workaround: `rune-speech` doesn't manage the iOS session at `47afa67`. The Rune issue asking it
-/// to hold one while an utterance is active (drafted in #389) waits for the user's OK. Drop the
-/// session here and in `ook-ios` once Rune does.
+/// Workaround: `rune-speech` doesn't manage the iOS session at `47afa67`. anomalyco/rune#11546 asks
+/// it to hold one while an utterance is active. Drop the session here and in `ook-ios` once Rune
+/// does.
 pub(crate) fn poll(s: &mut State) {
     let Some(speech) = &s.speaking.speech else { return };
     for event in speech.take_events() {
