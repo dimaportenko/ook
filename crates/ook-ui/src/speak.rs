@@ -33,10 +33,14 @@
 //!   nothing (ADR-0005 rule 5), and a resize or rotation keeps the selection: neither stops a
 //!   reading.
 //! - **Nothing of a passage is logged** (decision 13): only errors.
-//! - **The audio session** (decision 11, #389): [`Services::speech_session`] is activated just
-//!   before a Speak when it isn't already, and deactivated when Ook stops the reading itself
-//!   ([`stop`]) and in the first [`poll`] that finds nothing being read: it finished, failed, or
-//!   was cancelled by the system. Only `ook-ios` sets one; `ook-ui` holds no iOS code.
+//! - **The audio session** (decision 11, #389): [`Services::speech_session`] is wished active just
+//!   before a Speak, and inactive when Ook stops the reading itself ([`stop`]) and in the first
+//!   [`poll`] that finds nothing being read: it finished, failed, or was cancelled by the system.
+//!   Only `ook-ios` sets one; `ook-ui` holds no iOS code.
+//! - **The UI thread doesn't wait for a deactivation** (#410): a worker makes the calls
+//!   (`audio_session`). A Speak or Play while one runs shows Stop and Stop Speaking at once, and
+//!   the passage goes to the synthesizer in the [`poll`] the worker wakes once the session is
+//!   active again. A stop before then reads nothing.
 //!
 //! [`Services::speech`]: crate::Services::speech
 //! [`Services::speech_session`]: crate::Services::speech_session
@@ -57,25 +61,12 @@ pub fn system() -> SpeechFactory {
     Arc::new(Speech::new)
 }
 
-/// The platform's audio session around Speak (decision 11): the iOS app's `AVAudioSession`
-/// (`ook-ios`), so a passage is heard with the Silent switch on and other audio ducks. `None` on
-/// the Mac, which has no session, and in tests unless one counts it (`testing::with_speech`).
-pub trait SpeechSession: Send + Sync {
-    /// Sets and activates the session. Called on the UI thread just before a Speak, when the
-    /// session isn't already active.
-    fn activate(&self);
-    /// Deactivates the session, telling other audio it may resume (iOS's
-    /// `NotifyOthersOnDeactivation`). Called once after each [`activate`](Self::activate), when
-    /// the reading has stopped or ended.
-    fn deactivate(&self);
-}
-
 /// The synthesizer, once made (at the first Speak).
 #[derive(Default)]
 pub(crate) struct Speaking {
     speech: Option<Arc<Speech>>,
-    /// Whether [`SpeechSession::activate`] ran with no `deactivate` since.
-    session_active: bool,
+    /// Whether the passage is to be read once the audio session is active again (#410).
+    waiting: bool,
     /// Whether this book's "no voice for these languages" line is logged (once per book).
     logged_unvoiced: bool,
     /// The passage last read, while the selection it was read from stands (#407).
@@ -93,9 +84,10 @@ struct Passage {
 }
 
 impl Speaking {
-    /// Whether a passage is being read (Rune's `is_active`: speaking or paused).
+    /// Whether a passage is being read (Rune's `is_active`: speaking or paused), or is about to be,
+    /// once the audio session is active.
     pub(crate) fn is_active(&self) -> bool {
-        self.speech.as_ref().is_some_and(|speech| speech.is_active())
+        self.waiting || self.speech.as_ref().is_some_and(|speech| speech.is_active())
     }
 
     /// The popup: `None` with none, else whether its button is Stop.
@@ -158,21 +150,25 @@ pub(crate) fn speak(s: &mut State, ctx: &SelectionMenuContext) {
     read(s);
 }
 
-/// Reads the passage from its start: Speak, and the popup's Play.
+/// Reads the passage from its start: Speak, and the popup's Play. With the audio session still
+/// being let go, the passage waits for [`poll`] (#410).
 fn read(s: &mut State) {
-    let (Some(speech), Some(passage)) = (&s.speaking.speech, &mut s.speaking.passage) else {
+    let Some(passage) = &mut s.speaking.passage else {
         return;
     };
-    // Once per reading: a Speak over a passage still being read (none is offered: the menu says
-    // Stop Speaking then) would otherwise activate twice.
-    if !s.speaking.session_active {
-        if let Some(session) = &s.services.speech_session {
-            session.activate();
-        }
-        s.speaking.session_active = true;
-    }
-    speech.speak(&passage.text, &passage.options);
     passage.reading = true;
+    let session = s.services.speech_session.as_ref();
+    s.speaking.waiting = !session.is_none_or(|session| session.activate(s.wake.clone()));
+    if !s.speaking.waiting {
+        say(&s.speaking);
+    }
+}
+
+/// Gives the synthesizer the passage.
+fn say(speaking: &Speaking) {
+    if let (Some(speech), Some(passage)) = (&speaking.speech, &speaking.passage) {
+        speech.speak(&passage.text, &passage.options);
+    }
 }
 
 /// The popup's button, pressed: Stop or Play, whichever it showed. (A reading that ended in the
@@ -217,26 +213,28 @@ pub(crate) fn closed(s: &mut State) {
     s.speaking.logged_unvoiced = false;
 }
 
-/// Stops the passage being read, if one is: Stop Speaking, the popup's Stop, leaving the app on iOS,
-/// and [`dismiss`]. The popup stays, and the next [`poll`] turns it to Play, as it does when a
-/// reading ends (for one stopped as the app was left, that's on coming back). Every stop goes through
-/// here. With none, Rune's `stop` reaches no synthesizer. Deactivates the audio session if a Speak
-/// activated it, here rather than in [`poll`]: leaving the app may bring no poll after it.
+/// Stops the passage being read, if one is, or waiting to be: Stop Speaking, the popup's Stop,
+/// leaving the app on iOS, and [`dismiss`]. The popup stays, and the next [`poll`] turns it to
+/// Play, as it does when a reading ends (for one stopped as the app was left, that's on coming
+/// back). Every stop goes through here. With none, Rune's `stop` reaches no synthesizer. Lets the
+/// audio session go here rather than in [`poll`]: leaving the app may bring no poll after it.
 pub(crate) fn stop(s: &mut State) {
+    s.speaking.waiting = false;
     if let Some(speech) = &s.speaking.speech {
         speech.stop();
     }
-    deactivate(s);
+    release(s);
 }
 
 /// Drains the synthesizer's events: a failed passage is logged once, with its error and never its
-/// text (decision 13). With nothing being read, however it ended (Rune's `Finished` or `Failed`,
-/// or `Cancelled` if iOS cancels it), lets the audio session go. True when that turns the popup's
-/// Stop into Play: the view runs once.
+/// text (decision 13). A passage waiting for the audio session is read once it's active. With
+/// nothing being read, however it ended (Rune's `Finished` or `Failed`, or `Cancelled` if iOS
+/// cancels it), lets the audio session go. True when that turns the popup's Stop into Play: the
+/// view runs once.
 ///
 /// Workaround: `rune-speech` doesn't manage the iOS session at `47afa67`. anomalyco/rune#11546 asks
-/// it to hold one while an utterance is active. Drop the session here and in `ook-ios` once Rune
-/// does.
+/// it to hold one while an utterance is active. Drop the session here, `audio_session` and
+/// `ook-ios`'s once Rune does.
 pub(crate) fn poll(s: &mut State) -> bool {
     let Some(speech) = &s.speaking.speech else { return false };
     for event in speech.take_events() {
@@ -244,19 +242,28 @@ pub(crate) fn poll(s: &mut State) -> bool {
             log::warn!("Speak failed: {error}");
         }
     }
+    if s.speaking.waiting {
+        if s.services
+            .speech_session
+            .as_ref()
+            .is_some_and(|session| session.is_ready())
+        {
+            s.speaking.waiting = false;
+            say(&s.speaking);
+        }
+        return false;
+    }
     if speech.is_active() {
         return false;
     }
-    deactivate(s);
+    release(s);
     let passage = s.speaking.passage.as_mut();
     passage.is_some_and(|passage| std::mem::take(&mut passage.reading))
 }
 
-/// Deactivates the audio session, if a Speak activated it.
-fn deactivate(s: &mut State) {
-    if std::mem::take(&mut s.speaking.session_active)
-        && let Some(session) = &s.services.speech_session
-    {
-        session.deactivate();
+/// Wishes the audio session inactive: nothing unless a Speak activated it.
+fn release(s: &State) {
+    if let Some(session) = &s.services.speech_session {
+        session.release();
     }
 }

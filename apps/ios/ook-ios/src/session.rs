@@ -2,21 +2,28 @@
 //! set to `.playback` / `.spokenAudio`, ducking other audio, just before a Speak, and let go with
 //! `.notifyOthersOnDeactivation` when the reading stops or ends, so ducked music comes back up.
 //!
+//! `setActive` blocks (~0.58 s to deactivate, #410), so `ook_ui::SerialSession` calls
+//! [`activate`](ook_ui::SpeechSession::activate) and `deactivate` from its worker thread, one at a
+//! time. A deactivation runs under a background task ([`BackgroundTask`]), so leaving the app
+//! doesn't suspend it half done.
+//!
 //! `rune-speech` never touches the session at `47afa67`, so without this a passage plays in the
 //! default `.soloAmbient` session: the Silent switch mutes it, and it stops other audio.
 //! anomalyco/rune#11546 asks `rune-speech` to hold this lease itself while an utterance is
 //! active, as `rune-media`'s `audio/ios.rs` does for playback. Drop this module, and
-//! `Services::speech_session`, once it does.
+//! `Services::speech_session` and `ook-ui`'s `audio_session`, once it does.
 //!
 //! **No headless test reaches it** (`CODING_STANDARDS.md`, hosts): `ook-ui`'s tests count the
-//! calls through `testing::with_speech`, and the sound is #391's walk, iPhone steps 2 (heard with
-//! the Silent switch on), 3 (music ducked, and back up after) and 6 (silence after the Home
-//! Screen).
+//! calls and order them through `testing::with_speech`, and the sound is #391's walk, iPhone steps
+//! 2 (heard with the Silent switch on), 3 (music ducked, and back up after) and 6 (silence after
+//! the Home Screen).
 
 #![allow(unsafe_code)]
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
+use block2::RcBlock;
 use objc2::msg_send;
 use objc2::rc::{Retained, autoreleasepool};
 use objc2::runtime::{AnyClass, AnyObject, Bool};
@@ -41,6 +48,74 @@ unsafe extern "C" {
 
 /// Whether a session call has failed: the first failure is logged, the rest aren't.
 static FAILED: AtomicBool = AtomicBool::new(false);
+
+/// `UIBackgroundTaskInvalid`.
+const NO_TASK: usize = 0;
+/// Written by the expiration handler, which has ended the task.
+const EXPIRED: usize = usize::MAX;
+
+/// A `UIApplication` background task, ended when dropped or when iOS says time is up.
+struct BackgroundTask(Arc<AtomicUsize>);
+
+#[allow(
+    clippy::disallowed_macros,
+    reason = "`msg_send!` expands to `concat!`, not to hide a path (#96)"
+)]
+impl BackgroundTask {
+    /// Begins one. On the UI thread, as the app may be leaving.
+    fn begin() -> Option<BackgroundTask> {
+        autoreleasepool(|_| {
+            let app = application()?;
+            let task = Arc::new(AtomicUsize::new(NO_TASK));
+            let expiring = task.clone();
+            let expired = RcBlock::new(move || end_task(expiring.swap(EXPIRED, Ordering::AcqRel)));
+            let name = NSString::from_str("ook.speak-session");
+            // SAFETY: `app` is `UIApplication.sharedApplication`; UIKit copies the handler.
+            let id: usize =
+                unsafe { msg_send![&*app, beginBackgroundTaskWithName: &*name, expirationHandler: &*expired] };
+            if task
+                .compare_exchange(NO_TASK, id, Ordering::AcqRel, Ordering::Acquire)
+                .is_err()
+            {
+                end_task(id);
+            }
+            Some(BackgroundTask(task))
+        })
+    }
+}
+
+impl Drop for BackgroundTask {
+    fn drop(&mut self) {
+        end_task(self.0.swap(NO_TASK, Ordering::AcqRel));
+    }
+}
+
+#[allow(
+    clippy::disallowed_macros,
+    reason = "`msg_send!` expands to `concat!`, not to hide a path (#96)"
+)]
+fn application() -> Option<Retained<AnyObject>> {
+    let class = AnyClass::get(c"UIApplication")?;
+    // SAFETY: `sharedApplication` returns the process-lifetime singleton, or nil.
+    unsafe { msg_send![class, sharedApplication] }
+}
+
+/// Ends the background task `id`, if it is one.
+#[allow(
+    clippy::disallowed_macros,
+    reason = "`msg_send!` expands to `concat!`, not to hide a path (#96)"
+)]
+fn end_task(id: usize) {
+    if id == NO_TASK || id == EXPIRED {
+        return;
+    }
+    autoreleasepool(|_| {
+        if let Some(app) = application() {
+            // SAFETY: `endBackgroundTask:` takes the identifier begun above, once, from any thread.
+            let _: () = unsafe { msg_send![&*app, endBackgroundTask: id] };
+        }
+    });
+}
 
 /// The app's `AVAudioSession`, for [`ook_ui::Services::speech_session`].
 pub struct AudioSession;
@@ -68,6 +143,10 @@ impl ook_ui::SpeechSession for AudioSession {
                 active.map_err(|e| ("setActive", e))
             }
         });
+    }
+
+    fn keep_alive(&self) -> Option<ook_ui::KeepAlive> {
+        BackgroundTask::begin().map(|task| Box::new(task) as ook_ui::KeepAlive)
     }
 
     fn deactivate(&self) {

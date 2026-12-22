@@ -29,10 +29,11 @@ fn build(data: Option<ook_core::Config>) -> App<State> {
     ook_ui::app(services).gpu_backend(GpuBackend::Metal)
 }
 
-/// Speak's `AVAudioSession` on iOS; none on the host `cargo test` runs on.
-fn speech_session() -> Option<std::sync::Arc<dyn ook_ui::SpeechSession>> {
+/// Speak's `AVAudioSession` on iOS, called from its own worker (#410); none on the host
+/// `cargo test` runs on.
+fn speech_session() -> Option<ook_ui::SerialSession> {
     #[cfg(target_os = "ios")]
-    return Some(std::sync::Arc::new(session::AudioSession));
+    return Some(ook_ui::SerialSession::new(std::sync::Arc::new(session::AudioSession)));
     #[cfg(not(target_os = "ios"))]
     None
 }
