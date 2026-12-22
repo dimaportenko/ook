@@ -2256,10 +2256,10 @@ No session call failed. Screenshots are kept locally (`docs/slice16-walk/sim-*.p
 |---|---|
 | *Sherlock Holmes* (`en`) | Samantha, en-US |
 | *Crime and Punishment*, *Dracula* (`en-GB`), and their Latin and `x-local` phrases | Daniel, en-GB |
-| French phrases, and *Candide* (`fr`) | **Amélie, fr-CA** |
+| French phrases, and *Candide* (`fr`) | Thomas, fr-FR |
 | German phrases | Anna, de-DE |
 
-Plain `fr` gets a **Canadian** voice, though Thomas (fr-FR) is installed: neither matches the default voice's region (US), their quality is equal, and Amélie is listed first. That's decision 7 as written.
+Plain `fr` got a **Canadian** voice (Amélie, listed first) when this was measured. #405 changed that: with no region in the tag and none matching the default voice's (US), the language's home region wins, so Thomas reads it.
 
 ### Not measured: left for the devices
 
