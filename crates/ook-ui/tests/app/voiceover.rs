@@ -660,15 +660,12 @@ fn a11y_book_page_and_after_turn() {
     settle(&mut rt);
     testing::count_book(&mut rt);
     assert!(testing::page_counts(&rt).is_some(), "counted");
-    ook_testkit::assert_json_golden(
-        "crates/ook-ui/tests/golden/a11y/book_page.json",
-        &rt.accessibility_json(),
-    );
+    ook_testkit::assert_json_golden("crates/ook-ui/tests/golden/a11y/book_page.json", &crate::a11y_json(&rt));
     assert!(act(&mut rt, "page-0", "Next page"));
     settle(&mut rt);
     ook_testkit::assert_json_golden(
         "crates/ook-ui/tests/golden/a11y/book_page_after_turn.json",
-        &rt.accessibility_json(),
+        &crate::a11y_json(&rt),
     );
 }
 

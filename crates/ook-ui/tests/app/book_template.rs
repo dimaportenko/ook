@@ -104,7 +104,7 @@ fn node(rt: &Rt, key: &str) -> Option<serde_json::Value> {
         }
         v.get("children")?.as_array()?.iter().find_map(|c| find(c, key))
     }
-    find(&rt.accessibility_json(), key)
+    find(&crate::a11y_json(rt), key)
 }
 
 fn status(rt: &Rt) -> String {

@@ -22,7 +22,7 @@ const GAP: f32 = 8.0;
 /// The least room between the button and the page's sides.
 const EDGE: f32 = 8.0;
 /// On iOS, RuneView gives a touch within 22 pt of a selection handle to the handle, before any button
-/// hears it (`hit_test_handle` in Rune's `platform/ios/field_touch.rs`, crate-private, at `47afa67`):
+/// hears it (`hit_test_handle` in Rune's `platform/ios/field_touch.rs`, crate-private, at `6069225`):
 /// that, and a point to spare. Re-read it at a Rune bump.
 const HANDLE_REACH: f32 = 23.0;
 /// How far a handle's dot carries that reach past its line: up from the selection's start, down from

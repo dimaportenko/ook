@@ -746,6 +746,10 @@ pub fn app(services: Services) -> App<State> {
         ..AppSpec::new("Ook", (900.0, 1100.0), || State::new(Services::library(None)), view)
     };
     App::new(spec)
+        // A press inside selected text drags a copy of it out by default (since Rune's
+        // `2026-12-19-selectable-text-copy-drag`), so a drag there no longer selects anew. Rune has
+        // only this app-wide switch, so text in the fields doesn't drag either.
+        .text_drag_and_drop(false)
         .on_memory_warning(on_memory_warning)
         .on_visibility(on_visibility)
         .init(move || State::new(services))
@@ -832,14 +836,14 @@ const COUNT_DUE: WakeKey = WakeKey::new(5);
 /// poll: `others` is whether anything before it changed the view besides the count.
 ///
 /// A poll's commit has no input, and Rune lands every change of such an "unprompted" commit at
-/// once, an element's `opacity_motion` included (Rune `47afa67`: `runtime/frame/step.rs` sets
+/// once, an element's `opacity_motion` included (Rune `6069225`: `runtime/frame/step.rs` sets
 /// `Tx::unprompted` unless the commit asked for motion, and `runtime/commit/apply.rs` makes it
 /// snap). So the commit asks for motion (`animated`) and gives its layout no curve
 /// (`motion_curve(INSTANT)`): the cells' opacity runs on their own curve, and no layout springs
 /// (`animated` alone sprang the folio). Asking for motion also stops the commit landing its mounts
 /// and unmounts at once (`commit/apply.rs`: `cut = instant || tx.unprompted`), so a page mounted in
 /// the same commit would fade in: hence only when nothing else came. Drop all of this once Rune
-/// runs `opacity_motion` in an unprompted commit (the Rune issue drafted in #377's PR; not posted).
+/// runs `opacity_motion` in an unprompted commit (anomalyco/rune#10810).
 fn follow_toc_numbers(s: &mut State, others: bool, tx: &mut rune::Tx) -> bool {
     let shown = s.book.as_ref().is_some_and(Book::toc_numbers_shown);
     // With the ToC closed nothing of it is drawn, and its commit stays as the rest of the poll

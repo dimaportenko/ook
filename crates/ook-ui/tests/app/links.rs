@@ -251,6 +251,10 @@ fn tap_on_link_with_selection_clears_selection() {
     rt.touch(1, TouchPhase::Ended, word.0, word.1, 72.0 * FRAME);
     settle(&mut rt);
     assert!(rt.selected_text().is_some(), "the long press selected nothing");
+    // The menu it opened goes first, as UIKit closes it: Rune drops a touch while a menu is up.
+    rt.resolve_popup(None).expect("the edit menu dismissed");
+    settle(&mut rt);
+    assert!(rt.selected_text().is_some(), "the menu took the selection with it");
     let at = link(&rt, "chapter-2.xhtml");
     tap(&mut rt, at);
     assert_eq!(rt.selected_text(), None, "the tap left the selection");
@@ -848,6 +852,10 @@ fn tap_on_image_link_with_selection_clears_selection() {
     rt.touch(1, TouchPhase::Ended, word.0, word.1, 72.0 * FRAME);
     settle(&mut rt);
     assert!(rt.selected_text().is_some(), "the long press selected nothing");
+    // The menu it opened goes first, as UIKit closes it: Rune drops a touch while a menu is up.
+    rt.resolve_popup(None).expect("the edit menu dismissed");
+    settle(&mut rt);
+    assert!(rt.selected_text().is_some(), "the menu took the selection with it");
     tap(&mut rt, image);
     assert_eq!(rt.selected_text(), None, "the tap left the selection");
     assert_eq!(opened(&mut rt), Vec::<String>::new(), "the tap followed the link");

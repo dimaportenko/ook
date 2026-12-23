@@ -793,7 +793,7 @@ fn a11y_reading_settings_panel() {
     run_out(&mut rt);
     ook_testkit::assert_json_golden(
         "crates/ook-ui/tests/golden/a11y/reading_settings_panel.json",
-        &rt.accessibility_json(),
+        &crate::a11y_json(&rt),
     );
 }
 
@@ -806,7 +806,7 @@ fn a11y_reading_settings_panel_over_a_loose_book() {
     run_out(&mut rt);
     ook_testkit::assert_json_golden(
         "crates/ook-ui/tests/golden/a11y/reading_settings_panel_loose_book.json",
-        &rt.accessibility_json(),
+        &crate::a11y_json(&rt),
     );
 }
 

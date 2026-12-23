@@ -589,8 +589,5 @@ fn a11y_settings() {
     let mut rt = mac(&library);
     let gear = centre_of(&rt, "library-settings");
     click(&mut rt, gear);
-    ook_testkit::assert_json_golden(
-        "crates/ook-ui/tests/golden/a11y/settings.json",
-        &rt.accessibility_json(),
-    );
+    ook_testkit::assert_json_golden("crates/ook-ui/tests/golden/a11y/settings.json", &crate::a11y_json(&rt));
 }

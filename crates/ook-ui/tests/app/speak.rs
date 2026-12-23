@@ -683,7 +683,7 @@ fn a_stop_while_waiting_for_the_session_reads_nothing() {
 }
 
 /// A relayout doesn't stop a reading (decision 4: "if Rune drops the selection then"): at
-/// `47afa67` Rune keeps the selection through a resize and through a rotation, so the reading goes
+/// `6069225` Rune keeps the selection through a resize and through a rotation, so the reading goes
 /// on, and so does the selection. (An Aa step does clear the selection, but only the panel's
 /// opening can reach it: `opening_a_surface_stops_speaking`.)
 #[test]

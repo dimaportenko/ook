@@ -20,7 +20,7 @@
 //!   ([`closed`]). A book opens only from the library, after Close, so another book opening stops
 //!   it too.
 //!
-//!   Any change heard while a passage is read is one: at `47afa67` nothing reports the selection
+//!   Any change heard while a passage is read is one: at `6069225` nothing reports the selection
 //!   unchanged after Speak (the pick itself, ⌘C, a right-click or a second long press on the same
 //!   words, a resize, a focus change: each was tried, #386; the popup's button: #407). Rune's one
 //!   same-selection report, at a drag's release, comes after a drag that already changed it. So
@@ -232,7 +232,7 @@ pub(crate) fn stop(s: &mut State) {
 /// cancels it), lets the audio session go. True when that turns the popup's Stop into Play: the
 /// view runs once.
 ///
-/// Workaround: `rune-speech` doesn't manage the iOS session at `47afa67`. anomalyco/rune#11546 asks
+/// Workaround: `rune-speech` doesn't manage the iOS session at `6069225`. anomalyco/rune#11546 asks
 /// it to hold one while an utterance is active. Drop the session here, `audio_session` and
 /// `ook-ios`'s once Rune does.
 pub(crate) fn poll(s: &mut State) -> bool {

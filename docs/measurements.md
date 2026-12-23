@@ -2542,3 +2542,33 @@ a3 tap drops it (35.5,266.46,67.81)
 - A first short trial, to check the scripts, which were then fixed. A first trace attempt that didn't record ("waiting for device to boot").
 - `sum.py` first counted the launch's `entering-foreground` as the return and reported "read after return: 2". The raw lines show nothing read; fixed and re-run on the same logs.
 - The phone has a clean Debug build of `ac0549b`; the probe folder is gone, the dev library still has 18 books, and Ook isn't running.
+
+## The Rune bump to `6069225` (#417)
+
+Measured by an agent on 2026-12-23 and 24. "Before" is `main` at **`e20be7b`** (Rune `47afa67`), "after" the bump on top of it (Rune `6069225`). Two worktrees on the same Mac, one heavy build at a time, timed runs with no other build. No device, no real Mac window, no user book, no real key.
+
+### Binary sizes (flag over 256 KiB per platform, ask at 1 MiB)
+
+Release, #306's commands.
+
+| Binary | Before | After | Growth | vs 1 MiB |
+|---|---|---|---|---|
+| macOS `ook-macos` | 68,374,976 B | 73,695,344 B | **+5,320,368 B (+5.07 MiB)** | **over: the user's call** |
+| iOS `Ook.app/Ook` | 63,651,248 B | 66,483,056 B | **+2,831,808 B (+2.70 MiB)** | **over: the user's call** |
+| macOS, stripped | 57,500,408 B | 59,980,568 B | +2,480,160 B | |
+| iOS, stripped | 52,238,136 B | 53,399,000 B | +1,160,864 B | |
+
+Rune's own crates grew by more than dropping wgpu and naga saved. **Without `metal-wgsl-compiler`** (it compiles an app's own WGSL shaders; Ook has none) it builds at 72,481,648 B on macOS and 65,287,640 B on iOS, 1.2 MB less each. Only the size was read: nothing was run without it.
+
+**resvg's `text` feature (#402), measured and not built in:** 75,621,360 B on macOS (+1,926,016 B) and 68,382,400 B on iOS (+1,899,344 B), over #418's `svg_options()`. At the old pin it was +1,939,392 and +1,915,008 B. It still brings a second `harfrust`, `skrifa` and `read-fonts`, now beside parley 0.12's.
+
+### Timings
+
+- **`just perf`:** layout, first open, theme and typography changes are level. The accessibility tree of a `pg1661` page takes about 125 µs, from 108. The chat's frame on a long reply, 3 alternating runs: median 0.49–0.50 ms from 0.57–0.61, p95 1.09–1.27 from 1.29–1.97, max 16–27 from 15–24. It still draws 31 frames a second on the modelled 120 and 60 Hz links.
+- **`just corpus`:** the same page counts and missing glyphs on both sides. The book's parley and swash didn't change, so saved positions hold.
+- **`cargo test -p ook-ui --test app`,** 3 runs: 11.89 / 11.44 / 11.37 s before (15,308 files in `deps`), 11.74 / 11.94 / 11.51 s after (20,309).
+- **iOS stack guard** (Debug, limit 512 KB): `new_view` 48 KB; the app's part of the attach path 36 KB. Rune's `attach_layer` itself is no longer built in Ook's objects, so the guard follows `start_runtime` (#417).
+
+### The simulator
+
+A throwaway iPhone 17 (iOS 27.2), deleted afterwards. The library, the book, Aa, the Theme list and Night, the ToC, the scrubber, swipes, the selection menu, the Speak popup (not played), the chat and Settings all work. The app's CPU time over 10 s at rest rose by 0.00 s on the page, the ToC and after a scrub, 0.01 s under the selection menu, and 0.05 s with the popup, the chat or Settings open.

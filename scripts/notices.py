@@ -116,7 +116,7 @@ def rune_root():
 # bundles; notices/rune-assets.txt carries the ones Ook's builds have. RE-READ IT AT EACH RUNE BUMP
 # and update rune-assets.txt (a new bundled font or bitmap set needs its notice).
 def rune_part(rune):
-    inter = read(os.path.join(rune, "crates/rune-text/assets/Inter-LICENSE.txt"))
+    inter = read(os.path.join(rune, "crates/rune-text-fonts/assets/Inter-LICENSE.txt"))
     return read(os.path.join(ROOT, "notices/rune-assets.txt")).replace("{inter}", inter)
 
 

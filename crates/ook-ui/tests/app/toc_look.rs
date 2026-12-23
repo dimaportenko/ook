@@ -264,6 +264,9 @@ fn reduce_motion_shows_the_toc_numbers_at_once() {
         landed.iter().all(|(text, o)| !text.is_empty() && *o == 1.0),
         "the landing's frame: {landed:?}"
     );
+    // Rune asks for one frame more after the landing's; nothing in it moves.
+    rt.frame(FRAME);
+    assert_eq!(cells(&rt), landed, "the frame after the landing's");
     assert!(!drawing(&rt, true), "Reduce Motion still animates the landing");
     assert_rests(&mut rt, true, "Reduce Motion, numbered");
 }
