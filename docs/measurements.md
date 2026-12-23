@@ -2493,3 +2493,52 @@ This is Ook's process only. Any speech or audio work iOS does in its own process
 - The dev library had 15 books and has 18: *Crime and Punishment*, *Dracula* and *Candide* were added for #391's walk. *Sherlock Holmes* was there already.
 - `com.dimaportenko.ook/` wasn't touched.
 - The phone needs **a restart**, to free Instruments' data.
+
+## Speak's session off the main thread (#410)
+
+Measured by an agent on 2026-12-23 on #366's iPhone 13 Pro (iPhone14,2), iOS 27.2.1 (24B156), charging. Release probe build of `ac0549b` (PR #415) with #366's probe and #410's lines, stamp `ook: 743af4f`, a local commit never pushed. Rune `47afa67`. A probe library a run, three runs a reading. `REFUSED` 0, no failed step, no user book on screen.
+
+| Reading | Budget | #366 | Now | Verdict |
+|---|---|---|---|---|
+| (a) Longest main-thread pass, reading's end | ≤ 16.7 ms | `setActive(false)` 577–587 ms on the main thread | 14.5 / 14.9 / 14.1 ms | pass |
+| (a) Stop Speaking | ≤ 16.7 ms | same | 11.2 / 16.1 / **19.0** ms | **1 of 3 over** |
+| (a) The popup's Stop | ≤ 16.7 ms | same | **36.8 / 41.5 / 36.4** ms | **fail** |
+| (a) A tap that drops the selection | ≤ 16.7 ms | same | **249.7 / 191.3 / 266.5** ms | **fail** |
+| (b) Frames stop after the popup's Stop | ≤ ~800 ms | 984–990 ms | 405 / 400 / 400 ms | pass |
+| (c) Play 150–450 ms after a Stop, five a run | read once | — | 15 of 15 once | pass |
+| (c) Stop, Play, Stop 150 ms apart | nothing read | — | 3 of 3 nothing | pass |
+| (d) First Speak: main thread; pick → `Started` | against #366 | 172–251; 182–266 ms | 171–176; 181–182 ms | pass |
+| (d) Later Speak: main thread; pick → `Started` | against #366 | 20.7–22.5; 27–30 ms | 17.8–24.2; **27.8–36.6** ms | **4 of 6 slower** |
+| (d) Popup's Play ~170 ms after a deactivation ends → `Started` | against #366 | 20.1–26.7 ms | 24.4 / 10.6 / 13.3 ms | pass |
+| (e) Leaving the app | let go, task ended, nothing read, same pid | — | 9 of 9 | pass |
+
+- **Session calls:** none failed, no background task expired (54 begun, 54 ended). On the worker: `setActive(false)` 575–597 ms, activation 5.0–22.7 ms. Letting go cost the UI thread 0.05–3.1 ms.
+- **(c) press → `Started`** falls as the gap grows, because Play waits out the deactivation: 435–469 ms at a ~150 ms gap, 344–351 at 250, 290–299 at 300, 190–197 at 400, 143–149 at 450.
+- **(d) "main thread"** is the whole pick. Of it, the wait for the worker to activate was 11.5–12.3 ms on a first Speak and 16.7–23.3 ms on later ones.
+- **(e)** "Home" was the probe opening Ook's page in Settings; the host then brought Ook back. Three runs each of: mid-reading; leaving 70 ms after a Stop; a Stop ~590 ms after asking to leave. The first and third had the app enter the background during the deactivation. In the second, backgrounding came ~850 ms after the request, so the deactivation had already ended.
+- **Not read:** a real Home press and anything audible.
+
+### What fails, raw
+
+`(start, wall, CPU)` in ms from the stop, every main-thread pass over 16.7 ms from 100 ms before to 700 ms after:
+
+```
+a1 popup Stop   (-43.0,17.07,1.98) (7.2,18.29,2.25) (38.2,20.25,5.23) (63.2,36.39,6.26) (113.1,36.42,6.63) (163.3,36.22,6.39) (213.2,36.78,6.7) (263.1,36.51,6.88) (313.2,36.4,6.52) (382.2,17.33,2.51)
+a2 popup Stop   (66.1,33.33,6.15) (166.2,33.55,6.67) (215.8,33.75,6.9) (349.6,41.5,8.74)
+a3 popup Stop   (10.8,25.3,4.37) (60.5,25.76,4.23) (99.8,36.27,6.55) (168.8,17.07,2.12) (211.0,25.19,4.5) (260.7,25.4,4.57) (299.8,36.36,6.6) (349.8,36.16,6.62)
+a3 Stop Speaking (-0.6,18.97,17.49)
+a1 tap drops it (51.8,249.72,61.66)
+a2 tap drops it (35.2,74.81,16.02) (110.0,191.26,45.38)
+a3 tap drops it (35.5,266.46,67.81)
+```
+
+- In the popup-Stop and tap passes, wall time is far above CPU time: the main thread is waiting. **What it waits on isn't known.**
+- **The control isn't clean.** A tap that clears a selection with nothing being read, so with no session call, had a longest pass of 14.9 / 116.6 / 32.8 ms.
+- Frame polls over the popup's Stop had gaps of ~22 ms (8 each in a1 and a3, none in a2). Over the dropping tap they had none over 16.7 ms (max 10.8).
+- One Animation Hitches trace (three popup Stops, two Plays between, told apart by the plan's order) had no gap over 17.2 ms between presents after any Stop, and gaps of up to 25.6 ms at the start of both Plays. It counted 8.33 ms hitches in runs after the first Stop and both Plays, and 3 and 1 after the other Stops. It didn't cover the dropping tap.
+
+### Runs not counted, and the phone afterwards
+
+- A first short trial, to check the scripts, which were then fixed. A first trace attempt that didn't record ("waiting for device to boot").
+- `sum.py` first counted the launch's `entering-foreground` as the return and reported "read after return: 2". The raw lines show nothing read; fixed and re-run on the same logs.
+- The phone has a clean Debug build of `ac0549b`; the probe folder is gone, the dev library still has 18 books, and Ook isn't running.
