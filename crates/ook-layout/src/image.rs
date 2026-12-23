@@ -365,8 +365,9 @@ fn decode_whole(bytes: &[u8], format: ImageFormat, target: ImageBox, fit: Fit) -
 }
 
 /// How usvg reads a book's SVG, which is untrusted: an `href` that isn't a `data:` URL names
-/// nothing. usvg's default opens it as a path on the device. `data:` images still load, and an SVG
-/// among them opens nothing either (usvg parses it with a string resolver of its own that doesn't).
+/// nothing. usvg's default opens it as a path on the device. `data:` images still resolve (only
+/// SVG ones are painted: no `raster-images`), and an SVG among them opens nothing either (usvg
+/// parses it with a string resolver of its own that doesn't).
 /// Every parse of a book's SVG takes these.
 fn svg_options() -> usvg::Options<'static> {
     usvg::Options {
@@ -572,7 +573,7 @@ const SVG_UNDRAWN: [&str; 11] = [
 
 /// The `href` of `svg`'s one `<image>`, when that's all it draws (the EPUB cover idiom: an SVG
 /// wrapping one raster image, #182). Resvg as Rune builds it draws no raster image inside an SVG,
-/// so this one is drawn in the SVG's place; any other SVG `image` draws nothing.
+/// so this one is drawn in the SVG's place; any other raster `image` draws nothing.
 pub(crate) fn lone_image<'a>(svg: roxmltree::Node<'a, '_>) -> Option<&'a str> {
     fn drawn<'a, 'i>(node: roxmltree::Node<'a, 'i>, out: &mut Vec<roxmltree::Node<'a, 'i>>) {
         for child in node.children().filter(|c| c.is_element()) {
