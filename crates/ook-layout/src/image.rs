@@ -364,9 +364,22 @@ fn decode_whole(bytes: &[u8], format: ImageFormat, target: ImageBox, fit: Fit) -
     Ok(Plan::new(image.width(), image.height(), target, fit).shrink(image, 1.0, (0.0, 0.0)))
 }
 
+/// How usvg reads a book's SVG, which is untrusted: an `href` that isn't a `data:` URL names
+/// nothing. usvg's default opens it as a path on the device. `data:` images still load, and an SVG
+/// among them opens nothing either (usvg parses it with a string resolver of its own that doesn't).
+/// Every parse of a book's SVG takes these.
+fn svg_options() -> usvg::Options<'static> {
+    usvg::Options {
+        image_href_resolver: usvg::ImageHrefResolver {
+            resolve_string: Box::new(|_, _| None),
+            ..usvg::ImageHrefResolver::default()
+        },
+        ..usvg::Options::default()
+    }
+}
+
 fn decode_svg(bytes: &[u8], target: ImageBox, fit: Fit) -> Result<Raster, ImageError> {
-    let tree =
-        usvg::Tree::from_data(bytes, &usvg::Options::default()).map_err(|e| ImageError::Corrupt(e.to_string()))?;
+    let tree = usvg::Tree::from_data(bytes, &svg_options()).map_err(|e| ImageError::Corrupt(e.to_string()))?;
     let size = tree.size();
     let (width, height, transform) = match fit {
         Fit::Within => {
@@ -521,7 +534,7 @@ fn svg_info(href: &str, bytes: &[u8]) -> Option<ImageInfo> {
 
 /// An SVG's size as usvg reads it.
 pub(crate) fn svg_size(bytes: &[u8]) -> Option<[f32; 2]> {
-    let tree = usvg::Tree::from_data(bytes, &usvg::Options::default()).ok()?;
+    let tree = usvg::Tree::from_data(bytes, &svg_options()).ok()?;
     let size = tree.size();
     Some([size.width(), size.height()])
 }
