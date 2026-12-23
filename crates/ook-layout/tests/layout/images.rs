@@ -4,7 +4,7 @@
 use crate::support;
 
 use ook_core::Publication;
-use ook_layout::{ImageBox, ImageError, decode_image, decode_image_filling};
+use ook_layout::{ImageBox, ImageError, ImageInfo, decode_image, decode_image_filling};
 use support::fixture;
 
 const RED: [u8; 3] = [255, 0, 0];
@@ -515,6 +515,46 @@ fn oversized_images_are_refused_from_the_header() {
     let wide = br#"<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1"/>"#;
     let r = decode_image(wide, None, ImageBox::new(20000, 20000)).unwrap();
     assert_eq!((r.width, r.height), (8192, 8));
+}
+
+/// An SVG with one `<image>` naming `href`, with `size` as its root's attributes.
+fn svg_naming(size: &str, href: &str) -> Vec<u8> {
+    format!(r#"<svg xmlns="http://www.w3.org/2000/svg" {size}><image {size} href="{href}"/></svg>"#).into_bytes()
+}
+
+/// A book's SVG can't open a file on the device. Its `<image>` names an SVG file by absolute
+/// path (the one kind resvg, as built here, would paint): nothing of it is drawn.
+#[test]
+fn svg_draws_nothing_from_a_file_it_names() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("on-device.svg");
+    let red = r##"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10" fill="#f00"/></svg>"##;
+    std::fs::write(&path, red).unwrap();
+    let svg = svg_naming(r#"width="10" height="10""#, path.to_str().unwrap());
+    let r = decode_image(&svg, None, ImageBox::new(10, 10)).unwrap();
+    assert!(r.rgba.iter().all(|&b| b == 0), "drew the file");
+}
+
+/// Nor when layout reads its size: an SVG that states none takes its content's, so a file it
+/// opened would show as that file's size instead of usvg's 100×100.
+#[test]
+fn svg_size_comes_from_no_file_it_names() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("on-device.png");
+    std::fs::write(&path, fixture("images/two-tone.png")).unwrap();
+    let svg = svg_naming("", path.to_str().unwrap());
+    let info = ImageInfo::read("a.svg", &svg).unwrap();
+    assert_eq!(info.size, [100.0, 100.0]);
+}
+
+/// An image embedded as a `data:` URL is the book's own bytes: it still draws.
+#[test]
+fn svg_draws_an_embedded_data_image() {
+    let inner = "data:image/svg+xml,&lt;svg xmlns='http://www.w3.org/2000/svg' width='10' height='10'&gt;\
+                 &lt;rect width='10' height='10' fill='%23f00'/&gt;&lt;/svg&gt;";
+    let svg = svg_naming(r#"width="10" height="10""#, inner);
+    let r = decode_image(&svg, None, ImageBox::new(10, 10)).unwrap();
+    assert_pixel(&r, 5, 5, RED, "the embedded image");
 }
 
 /// The two-tone JPEG fixture with its frame header (SOF0) claiming `width × height`: its pixels
