@@ -568,6 +568,7 @@ fn copy_look_up_search_web_and_a_window_move_keep_speaking() {
 fn leaving_the_app_stops_speaking_on_ios() {
     let (mut rt, speech) = phone();
     speak_a_word(&mut rt);
+    speech.hold_deactivation();
     rt.window_focus(false);
     frames(&mut rt, 10);
     assert_eq!(
@@ -581,14 +582,104 @@ fn leaving_the_app_stops_speaking_on_ios() {
     rt.window_focus(false);
     rt.set_live_visible(false);
     assert_eq!(
-        (speech.fake.stop_count(), speech.session()),
-        (1, (1, 1)),
-        "Home, before any frame"
+        (speech.fake.stop_count(), speech.kept_alive()),
+        (1, (1, 0)),
+        "Home, before any frame: kept running for the deactivation"
+    );
+    speech.wait_deactivating();
+    speech.finish_deactivation();
+    assert_eq!(
+        (speech.session(), speech.kept_alive()),
+        ((1, 1), (1, 1)),
+        "deactivated, then free to be suspended"
     );
     rt.set_live_visible(true);
     rt.window_focus(true);
     frames(&mut rt, 10);
     assert_eq!((speech.fake.stop_count(), spoken(&speech).len()), (1, 1), "back");
+}
+
+/// A reading stopped, its audio session still being let go (iOS takes ~0.58 s, #410), and Play
+/// pressed: the deactivation is running.
+fn play_while_deactivating(rt: &mut Rt, speech: &TestSpeech) {
+    speech.hold_deactivation();
+    speak_a_line(rt);
+    press_button(rt, click);
+    speech.wait_deactivating();
+    press_button(rt, click);
+}
+
+/// #410: the UI thread waits for no deactivation. Stop turns the popup to Play while it runs (the
+/// held session would hang a UI thread that waited). A Play then reads nothing yet, but shows Stop
+/// and offers Stop Speaking; once the deactivation ends, the worker activates the session and wakes
+/// the app, and only then is the synthesizer given the passage.
+#[test]
+fn a_play_during_a_deactivation_waits_for_the_session() {
+    let (mut rt, speech) = mac();
+    play_while_deactivating(&mut rt, &speech);
+    frames(&mut rt, 10);
+    assert_eq!(
+        (spoken(&speech).len(), speech.session()),
+        (1, (1, 0)),
+        "not before the session is active"
+    );
+    assert_eq!(button(&rt).as_deref(), Some("Stop"));
+    right_click_inside(&mut rt);
+    assert_eq!(last_item(&rt).0, "stop-speaking");
+    rt.resolve_popup(None).expect("dismissed");
+    settle(&mut rt);
+
+    let wakes = testing::app_wakes(&rt);
+    speech.finish_deactivation();
+    assert_eq!(speech.session(), (2, 1));
+    assert_eq!(testing::app_wakes(&rt), wakes + 1, "the app is woken to read");
+    frames(&mut rt, 1);
+    assert_eq!(spoken(&speech).len(), 2);
+    assert_eq!(spoken(&speech)[0], spoken(&speech)[1]);
+    assert_eq!(speech.spoken_at_activation(), [0, 1], "activated, then spoken");
+    assert_eq!(button(&rt).as_deref(), Some("Stop"));
+    assert_eq!(speech.kept_alive(), (1, 1));
+}
+
+/// #410: the latest wish wins. Stopped before the session is active again (the popup's Stop, Stop
+/// Speaking, or the selection going), the passage is never read and the session isn't activated
+/// for it; a new Speak after that reads only its own.
+#[test]
+fn a_stop_while_waiting_for_the_session_reads_nothing() {
+    type Stop = fn(&mut Rt);
+    let stops: [(&str, Stop); 3] = [
+        ("the popup's Stop", |rt| press_button(rt, click)),
+        ("Stop Speaking", |rt| {
+            right_click_inside(rt);
+            pick(rt, "stop-speaking");
+        }),
+        ("a turn", |rt| press_key(rt, Key::Right)),
+    ];
+    for (how, stop) in stops {
+        let (mut rt, speech) = mac();
+        play_while_deactivating(&mut rt, &speech);
+        stop(&mut rt);
+        speech.finish_deactivation();
+        assert_eq!(speech.session(), (1, 1), "{how}");
+        frames(&mut rt, 10);
+        assert_eq!(spoken(&speech).len(), 1, "{how}");
+    }
+
+    let (mut rt, speech) = mac();
+    play_while_deactivating(&mut rt, &speech);
+    press_key(&mut rt, Key::Right);
+    let word = page_text(&rt)
+        .split_whitespace()
+        .find(|w| w.len() > 4 && w.chars().all(char::is_alphabetic))
+        .expect("a word")
+        .to_owned();
+    let at = char_centre(&rt, page_text(&rt).find(&word).unwrap() + 1);
+    right_click(&mut rt, at);
+    pick(&mut rt, "speak");
+    speech.finish_deactivation();
+    assert_eq!(speech.session(), (2, 1));
+    frames(&mut rt, 10);
+    assert_eq!(spoken(&speech)[1..], [word], "the new passage, once");
 }
 
 /// A relayout doesn't stop a reading (decision 4: "if Rune drops the selection then"): at

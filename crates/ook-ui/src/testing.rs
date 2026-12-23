@@ -4,6 +4,7 @@
 //! Only with the `testing` feature, which `ook-ui`'s and `ook-ios`'s tests turn on: the apps
 //! carry neither this module nor `ook-testkit`.
 
+use crate::audio_session::STUCK;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
 use std::time::Duration;
@@ -1065,6 +1066,8 @@ pub struct TestSpeech {
     pub fake: FakeSpeech,
     made: Arc<AtomicUsize>,
     session: Arc<CountingSession>,
+    /// The app's worker over [`session`](TestSpeech::session).
+    serial: crate::SerialSession,
     /// The `Speech` the app made: `FakeSpeech` can't cancel, so [`cancel_active`] does it here.
     ///
     /// [`cancel_active`]: TestSpeech::cancel_active
@@ -1077,11 +1080,50 @@ impl TestSpeech {
         self.made.load(Ordering::Relaxed)
     }
 
-    /// How many times the app activated and deactivated its audio session, in that order.
+    /// How many times the app activated and deactivated its audio session, in that order, once its
+    /// worker has made every call due. With a deactivation held, what has ended so far.
     pub fn session(&self) -> (usize, usize) {
+        if !self.session.gate.lock().held {
+            self.serial.settle();
+        }
+        let out_of_turn = self.session.out_of_turn.load(Ordering::Relaxed);
+        assert!(!out_of_turn, "activated twice, or deactivated with none active");
+        let voice_left_on = self.session.voice_left_on.load(Ordering::Relaxed);
+        assert!(!voice_left_on, "deactivated with a passage being read");
         (
             self.session.activated.load(Ordering::Relaxed),
             self.session.deactivated.load(Ordering::Relaxed),
+        )
+    }
+
+    /// Holds every later deactivation in the worker, as iOS's takes its ~0.58 s, until
+    /// [`finish_deactivation`](TestSpeech::finish_deactivation).
+    pub fn hold_deactivation(&self) {
+        self.session.gate.lock().held = true;
+    }
+
+    /// Waits for the worker to be inside a held deactivation.
+    pub fn wait_deactivating(&self) {
+        let gate = &self.session.gate;
+        let (_state, waited) = gate
+            .changed
+            .wait_timeout_while(gate.lock(), STUCK, |state| !state.deactivating)
+            .unwrap_or_else(|e| e.into_inner());
+        assert!(!waited.timed_out(), "no deactivation started");
+    }
+
+    /// Lets the held deactivation end, and every later one run through.
+    pub fn finish_deactivation(&self) {
+        self.session.gate.lock().held = false;
+        self.session.gate.changed.notify_all();
+    }
+
+    /// How many of the guards that keep the app running for a deactivation were taken and
+    /// dropped, in that order (#410).
+    pub fn kept_alive(&self) -> (usize, usize) {
+        (
+            self.session.kept.load(Ordering::Relaxed),
+            self.session.let_go.load(Ordering::Relaxed),
         )
     }
 
@@ -1098,45 +1140,119 @@ impl TestSpeech {
     }
 }
 
-/// [`TestSpeech`]'s audio session: counts the calls. Panics on a call out of turn (two
-/// activations, or a deactivation with none), which the app never makes.
+/// [`TestSpeech`]'s audio session: counts the calls, and notes one out of turn (two activations,
+/// or a deactivation with none), which the app never makes. It runs on the app's worker, so it
+/// notes rather than panics there.
 #[derive(Default)]
 struct CountingSession {
     fake: FakeSpeech,
     spoken: std::sync::Mutex<Vec<usize>>,
     activated: AtomicUsize,
     deactivated: AtomicUsize,
+    out_of_turn: std::sync::atomic::AtomicBool,
+    /// The app's `Speech`, to see that nothing is being read as the session is let go.
+    speech: Arc<std::sync::Mutex<Option<rune::Speech>>>,
+    voice_left_on: std::sync::atomic::AtomicBool,
+    kept: AtomicUsize,
+    let_go: Arc<AtomicUsize>,
+    gate: DeactivationGate,
+}
+
+/// Where a test holds a deactivation.
+#[derive(Default)]
+struct DeactivationGate {
+    state: std::sync::Mutex<GateState>,
+    changed: std::sync::Condvar,
+}
+
+#[derive(Default)]
+struct GateState {
+    held: bool,
+    deactivating: bool,
+}
+
+impl DeactivationGate {
+    fn lock(&self) -> std::sync::MutexGuard<'_, GateState> {
+        self.state.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
+
+impl CountingSession {
+    fn note_out_of_turn(&self, out_of_turn: bool) {
+        self.out_of_turn.fetch_or(out_of_turn, Ordering::Relaxed);
+    }
+
+    /// Notes a synthesizer still reading: deactivating would cut it off.
+    fn note_voice(&self) {
+        let speech = self.speech.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let on = speech.is_some_and(|speech| speech.is_active());
+        self.voice_left_on.fetch_or(on, Ordering::Relaxed);
+    }
 }
 
 impl crate::SpeechSession for CountingSession {
     fn activate(&self) {
         let before = self.activated.fetch_add(1, Ordering::Relaxed);
-        assert_eq!(before, self.deactivated.load(Ordering::Relaxed), "activated twice");
+        self.note_out_of_turn(before != self.deactivated.load(Ordering::Relaxed));
         let spoken = self.fake.spoken().len();
         self.spoken.lock().unwrap_or_else(|e| e.into_inner()).push(spoken);
     }
 
     fn deactivate(&self) {
+        self.note_voice();
+        let mut state = self.gate.lock();
+        state.deactivating = true;
+        self.gate.changed.notify_all();
+        // A UI thread that waited for this would never let it go: the limit turns that into a
+        // failure.
+        let (mut state, waited) = self
+            .gate
+            .changed
+            .wait_timeout_while(state, STUCK, |state| state.held)
+            .unwrap_or_else(|e| e.into_inner());
+        self.note_out_of_turn(waited.timed_out());
+        state.deactivating = false;
+        drop(state);
+        // Nor may a passage have been given while it ran.
+        self.note_voice();
         let after = self.deactivated.fetch_add(1, Ordering::Relaxed) + 1;
-        assert_eq!(
-            after,
-            self.activated.load(Ordering::Relaxed),
-            "deactivated with none active"
-        );
+        self.note_out_of_turn(after != self.activated.load(Ordering::Relaxed));
     }
+
+    fn keep_alive(&self) -> Option<crate::KeepAlive> {
+        struct Kept(Arc<AtomicUsize>);
+        impl Drop for Kept {
+            fn drop(&mut self) {
+                self.0.fetch_add(1, Ordering::Relaxed);
+            }
+        }
+        self.kept.fetch_add(1, Ordering::Relaxed);
+        Some(Box::new(Kept(self.let_go.clone())))
+    }
+}
+
+/// The app's worker over `session`, waited for after each release unless a deactivation is held:
+/// only a held one is still running when the test acts next.
+fn in_step(session: Arc<CountingSession>) -> crate::SerialSession {
+    let gate = session.clone();
+    crate::SerialSession::new(session).in_step(move || !gate.gate.lock().held)
 }
 
 /// `services` whose Speak reads to a [`TestSpeech`] this hands back, in its counting audio session.
 pub fn with_speech(services: Services) -> (Services, TestSpeech) {
     let fake = FakeSpeech::new();
+    let handle: Arc<std::sync::Mutex<Option<rune::Speech>>> = Arc::default();
+    let session = Arc::new(CountingSession {
+        fake: fake.clone(),
+        speech: handle.clone(),
+        ..CountingSession::default()
+    });
     let speech = TestSpeech {
         fake: fake.clone(),
         made: Arc::default(),
-        session: Arc::new(CountingSession {
-            fake: fake.clone(),
-            ..CountingSession::default()
-        }),
-        speech: Arc::default(),
+        serial: in_step(session.clone()),
+        session,
+        speech: handle,
     };
     let (made, handle) = (speech.made.clone(), speech.speech.clone());
     let services = Services {
@@ -1146,7 +1262,7 @@ pub fn with_speech(services: Services) -> (Services, TestSpeech) {
             *handle.lock().unwrap_or_else(|e| e.into_inner()) = Some(speech.clone());
             speech
         }),
-        speech_session: Some(speech.session.clone()),
+        speech_session: Some(speech.serial.clone()),
         ..services
     };
     (services, speech)

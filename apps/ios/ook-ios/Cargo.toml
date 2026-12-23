@@ -16,6 +16,8 @@ rune.workspace = true
 
 # Speak's AVAudioSession (#389), at the versions Rune locks: no new crate in `Cargo.lock`.
 [target.'cfg(target_os = "ios")'.dependencies]
+# The background task's expiration handler (#410).
+block2 = "0.6.2"
 log.workspace = true
 objc2 = "0.6.5"
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSError", "NSString"] }

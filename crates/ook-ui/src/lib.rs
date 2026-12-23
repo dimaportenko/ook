@@ -43,6 +43,7 @@ use rune::{
 use rune_kit::{ControlSize, IconButton, IconButtonVariant, Kit, Placement, Popover, SelectState, popover};
 
 mod ai_settings;
+mod audio_session;
 mod book;
 mod chat;
 mod counter;
@@ -68,6 +69,7 @@ pub mod testing;
 mod theme;
 
 pub use ai_settings::Secrets;
+pub use audio_session::{KeepAlive, SerialSession, SpeechSession};
 #[doc(hidden)]
 pub use book::Holds;
 pub use book::{Book, Followed, Opening, Status};
@@ -79,7 +81,7 @@ pub use chat::{Providers, providers};
 pub use gate::Gate;
 use gesture::{Arbiter, Element, Input, LinkAt, Phase, Pointer, Verdict};
 pub use settings_screen::NOTICES;
-pub use speak::{SpeechFactory, SpeechSession, system as system_speech};
+pub use speak::{SpeechFactory, system as system_speech};
 
 /// Unix seconds now: the wall clock in the apps (`ook_core::clock::now_secs`), a settable one in
 /// tests (`testing::TestLibrary`), so no test reads the wall clock.
@@ -165,9 +167,10 @@ pub struct Services {
     /// the system's voice).
     pub speech: SpeechFactory,
     /// The audio session Speak plays in (decision 11, #389): activated just before a Speak and
-    /// deactivated when the reading stops or ends. `Some` only in `ook-ios` (`AVAudioSession`);
-    /// `None` on the Mac and in tests, unless a test counts it (`testing::with_speech`).
-    pub speech_session: Option<Arc<dyn SpeechSession>>,
+    /// deactivated when the reading stops or ends, both on its worker (#410). `Some` only in
+    /// `ook-ios` (`AVAudioSession`); `None` on the Mac and in tests, unless a test counts it
+    /// (`testing::with_speech`).
+    pub speech_session: Option<SerialSession>,
 }
 
 impl Services {
