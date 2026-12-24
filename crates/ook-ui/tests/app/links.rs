@@ -332,8 +332,8 @@ fn tap_with_edit_menu_up_only_clears_selection() {
 }
 
 /// A double tap with the edit menu up selects the word it's on, as Rune's own does with no menu:
-/// its first tap clears (Rune didn't count it), and its second selects. At the page's edge the
-/// second is a tap of its own, and turns.
+/// its first tap clears (Rune didn't count it), and its second selects. At the page's edge or on a
+/// link the second is a tap of its own, and turns or follows.
 #[test]
 fn double_tap_with_edit_menu_up_selects_word() {
     for (name, dx) in [
@@ -363,6 +363,18 @@ fn double_tap_with_edit_menu_up_selects_word() {
         tap_closing_menu(&mut rt, (790.0, 300.0), 5, t);
     }
     assert!(testing::tap_waiting(&rt), "the second edge tap doesn't turn");
+    // On a link the second tap is one of its own too, and follows.
+    let mut rt = with_edit_menu();
+    let at = link(&rt, "chapter-2.xhtml");
+    for t in [2.0, 2.2] {
+        tap_closing_menu(&mut rt, at, 5, t);
+    }
+    settle(&mut rt);
+    assert_eq!(
+        shown(&rt),
+        spot(CHAPTER_2, 0),
+        "the second tap on a link doesn't follow it"
+    );
     // With the menu gone before the first tap, Rune counts both, and selects.
     let mut rt = with_edit_menu();
     rt.resolve_popup(None).expect("the menu dismissed");

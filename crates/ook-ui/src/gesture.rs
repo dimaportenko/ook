@@ -672,6 +672,8 @@ impl Arbiter {
                     self.finger = None;
                     return Verdict::Nothing;
                 };
+                // A link's tap pairs with no tap Rune didn't count (#417): it follows.
+                self.last = self.last.filter(|last| !last.uncounted);
                 // A link's tap is a tap too: Rune counts it, and the second of a double press
                 // selects there rather than follows; one that doesn't pair fires a held turn first.
                 let paired = match self.counted(&p, p.from, Some(region.element), scene) {
