@@ -136,8 +136,10 @@ opt-level = 2
 # Workaround for a Rune bug at `6069225` (#417): with an accessibility client attached (VoiceOver,
 # `idb`), a popover opened inside a popover (the Theme list in the reading settings) trips
 # `debug_assert!("walk_cached sticky_nodes must stay sorted by element index")` and aborts a Debug
-# app. A Release build has no such assertion. Drop this once Rune sorts that list; the check is by
-# hand, in the simulator: open Theme with `idb ui describe-all` run once before.
+# app. A Release build has no such assertion. It also turns off, in Debug builds and tests, the rest
+# of the crate's checks (seven more assertions, and `warn_nameless`, which prints a control a screen
+# reader can't name). Drop this once `rune_gap_theme_list_opens_with_a_screen_reader` (ook-ui's
+# `theme.rs`, ignored) passes with the assertion back on; its doc has the command.
 [profile.dev.package.rune-runtime-a11y]
 opt-level = 2
 debug-assertions = false

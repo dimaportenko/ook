@@ -24,6 +24,7 @@ const QUERY_CAP: usize = 200;
 /// without a selection (slice 16, decision 3): the menu reads that as it's built, so one
 /// that's open when the reading ends stays as it was.
 pub(crate) fn build(s: &State, ctx: &SelectionMenuContext, menu: PopupMenu) -> PopupMenu {
+    s.edit_menu.set(true);
     let selected = !ctx.text().trim().is_empty();
     let speak = if s.speaking.is_active() {
         PopupItem::new("stop-speaking", "Stop Speaking")

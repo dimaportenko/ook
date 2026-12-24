@@ -810,6 +810,41 @@ fn a11y_reading_settings_panel_over_a_loose_book() {
     );
 }
 
+/// Whether Rune still needs `Cargo.toml`'s `rune-runtime-a11y` workaround (#417): with a screen
+/// reader on, opening the Theme list inside the panel fails Rune's assertion that its sticky nodes
+/// are sorted. That profile override turns the assertion off, and the test then passes whatever Rune
+/// does, so put it back on:
+///
+/// ```sh
+/// cargo test --config 'profile.dev.package.rune-runtime-a11y.debug-assertions=true' \
+///     -p ook-ui --test app -- --ignored rune_gap_theme_list
+/// ```
+///
+/// It panics at `6069225`. Once it passes, drop the override and this test's `ignore`.
+#[test]
+#[ignore = "Rune's bug: run by hand at a Rune bump, with the assertion on"]
+fn rune_gap_theme_list_opens_with_a_screen_reader() {
+    let mut rt = league(testing::services());
+    let mut reader = rune::AccessibilityLink::new();
+    reader.activate();
+    let mut frames = |rt: &mut Rt| {
+        for _ in 0..60 {
+            rt.frame(1.0 / 60.0);
+            reader.service(rt, "Ook");
+        }
+    };
+    frames(&mut rt);
+    open_panel(&mut rt);
+    frames(&mut rt);
+    let trigger = centre_of(&rt, "theme-trigger");
+    tap(&mut rt, trigger);
+    frames(&mut rt);
+    assert!(
+        rt.presented("theme-option-night").is_some(),
+        "the Theme list isn't open"
+    );
+}
+
 /// A theme change's span on the Mac (#203, for #207's device reading): from the Theme option's
 /// release to the first frame that draws the page on screen in the new theme, with each step
 /// from the `testing` hook (`Book::theme_change_timings`). Three runs of Day → Night and Night →

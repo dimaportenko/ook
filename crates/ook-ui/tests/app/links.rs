@@ -251,10 +251,6 @@ fn tap_on_link_with_selection_clears_selection() {
     rt.touch(1, TouchPhase::Ended, word.0, word.1, 72.0 * FRAME);
     settle(&mut rt);
     assert!(rt.selected_text().is_some(), "the long press selected nothing");
-    // The menu it opened goes first, as UIKit closes it: Rune drops a touch while a menu is up.
-    rt.resolve_popup(None).expect("the edit menu dismissed");
-    settle(&mut rt);
-    assert!(rt.selected_text().is_some(), "the menu took the selection with it");
     let at = link(&rt, "chapter-2.xhtml");
     tap(&mut rt, at);
     assert_eq!(rt.selected_text(), None, "the tap left the selection");
@@ -270,6 +266,148 @@ fn tap_on_link_with_selection_clears_selection() {
     tap(&mut rt, at);
     assert_eq!(rt.selected_text(), None, "the tap with no menu left the selection");
     assert_eq!(shown(&rt), spot(CHAPTER_1, 0), "the tap with no menu followed the link");
+}
+
+/// The centre of `word`'s first char, on the page on screen.
+fn char_of(rt: &Rt, word: &str) -> (f32, f32) {
+    let page = &rt.state.book().unwrap().pages()[0];
+    let i = page.text.find(word).unwrap();
+    let [x, y, w, h] = page.rects[page.text[..i].chars().count()];
+    let [ox, oy] = testing::page_origin(rt);
+    (ox + x + w * 0.5, oy + y + h * 0.5)
+}
+
+/// Chapter 1 with "afraid" selected by a long press, the finger lifted and the edit menu up.
+fn with_edit_menu() -> Rt {
+    let mut rt = book_at(CHAPTER_1);
+    let word = char_of(&rt, "afraid");
+    long_press(&mut rt, word);
+    rt.touch(1, TouchPhase::Ended, word.0, word.1, 72.0 * FRAME);
+    settle(&mut rt);
+    assert_eq!(rt.selected_text().as_deref(), Some("afraid"));
+    assert!(rt.popup_menu().is_some(), "no edit menu");
+    rt
+}
+
+/// A tap held for `frames`, from `t`, as UIKit gives one with the edit menu up: the menu goes as
+/// the finger lands, but only after a frame in which Rune, its menu still up, took the finger away.
+fn tap_closing_menu(rt: &mut Rt, (x, y): (f32, f32), frames: usize, t: f64) {
+    rt.touch(1, TouchPhase::Started, x, y, t);
+    rt.frame(FRAME);
+    let _ = rt.resolve_popup(None);
+    for _ in 1..frames {
+        rt.frame(FRAME);
+    }
+    rt.touch(1, TouchPhase::Ended, x, y, t + frames as f64 * FRAME);
+    rt.frame(FRAME);
+}
+
+/// With the edit menu up, one tap closes it and clears the selection, however long it's held and
+/// wherever it lands, and does nothing else (#417): Rune `6069225` tells no element of its lift.
+#[test]
+fn tap_with_edit_menu_up_only_clears_selection() {
+    let probe = book_at(CHAPTER_1);
+    let link = link(&probe, "chapter-2.xhtml");
+    let ([x, y, w, h], _) = probe.presented("chrome-settings").expect("Aa");
+    let (paper, right, aa) = ((400.0, 560.0), (790.0, 300.0), centre([x, y, w, h]));
+    for (name, at, frames) in [
+        ("paper", paper, 2),
+        ("paper", paper, 9),
+        ("link", link, 5),
+        ("right edge", right, 5),
+        ("Aa", aa, 5),
+    ] {
+        let mut rt = with_edit_menu();
+        tap_closing_menu(&mut rt, at, frames, 2.0);
+        settle(&mut rt);
+        assert_eq!(
+            rt.selected_text(),
+            None,
+            "{name}, {frames} frames: the selection stayed"
+        );
+        assert!(!testing::tap_waiting(&rt), "{name}: a turn waits");
+        assert_eq!(shown(&rt), spot(CHAPTER_1, 0), "{name}: the page moved");
+        assert!(rt.presented("reading-settings").is_none(), "{name}: the panel opened");
+    }
+}
+
+/// A double tap with the edit menu up selects the word it's on, as Rune's own does with no menu:
+/// its first tap clears (Rune didn't count it), and its second selects. At the page's edge the
+/// second is a tap of its own, and turns.
+#[test]
+fn double_tap_with_edit_menu_up_selects_word() {
+    for (name, dx) in [
+        ("on the word", 0.0),
+        ("off to its right", 50.0),
+        ("near the line's end", 120.0),
+    ] {
+        let double = |menu: bool| {
+            let mut rt = with_edit_menu();
+            if !menu {
+                rt.resolve_popup(None).expect("the menu dismissed");
+                settle(&mut rt);
+            }
+            let (x, y) = char_of(&rt, "engaged");
+            for t in [2.0, 2.2] {
+                tap_closing_menu(&mut rt, (x + dx, y), 5, t);
+            }
+            settle(&mut rt);
+            rt.selected_text()
+        };
+        let runes = double(false);
+        assert!(runes.is_some(), "{name}: Rune's double tap selected nothing");
+        assert_eq!(double(true), runes, "{name}");
+    }
+    let mut rt = with_edit_menu();
+    for t in [2.0, 2.2] {
+        tap_closing_menu(&mut rt, (790.0, 300.0), 5, t);
+    }
+    assert!(testing::tap_waiting(&rt), "the second edge tap doesn't turn");
+    // With the menu gone before the first tap, Rune counts both, and selects.
+    let mut rt = with_edit_menu();
+    rt.resolve_popup(None).expect("the menu dismissed");
+    settle(&mut rt);
+    for t in [2.0, 2.2] {
+        tap_closing_menu(&mut rt, (790.0, 300.0), 5, t);
+    }
+    assert!(!testing::tap_waiting(&rt), "a double tap Rune counted turns");
+}
+
+/// The lift means nothing when it's no tap: a finger that went past the slop, a long press that
+/// selects another word, and a touch the system cancels with no menu up all keep a selection.
+#[test]
+fn drag_and_long_press_with_edit_menu_up_keep_a_selection() {
+    let mut rt = with_edit_menu();
+    rt.touch(1, TouchPhase::Started, 600.0, 500.0, 2.0);
+    rt.frame(FRAME);
+    let _ = rt.resolve_popup(None);
+    rt.touch(1, TouchPhase::Moved, 300.0, 500.0, 2.1);
+    rt.frame(FRAME);
+    rt.touch(1, TouchPhase::Ended, 300.0, 500.0, 2.2);
+    settle(&mut rt);
+    assert!(rt.selected_text().is_some(), "the swipe cleared it");
+    assert_eq!(shown(&rt), spot(CHAPTER_1, 0), "the swipe turned");
+
+    let mut rt = with_edit_menu();
+    rt.resolve_popup(None).expect("the menu dismissed");
+    let word = char_of(&rt, "engaged");
+    long_press(&mut rt, word);
+    rt.touch(1, TouchPhase::Ended, word.0, word.1, 72.0 * FRAME);
+    settle(&mut rt);
+    assert_eq!(
+        rt.selected_text().as_deref(),
+        Some("engaged"),
+        "the long press's lift cleared it"
+    );
+
+    let mut rt = book_at(CHAPTER_1);
+    rt.update(|_, tx| tx.select_text("text-0-1", 0..10));
+    settle(&mut rt);
+    rt.touch(1, TouchPhase::Started, 400.0, 560.0, 2.0);
+    rt.frame(FRAME);
+    rt.touch(1, TouchPhase::Cancelled, 400.0, 560.0, 2.05);
+    settle(&mut rt);
+    assert!(rt.selected_text().is_some(), "a cancelled touch cleared it");
 }
 
 /// A selection that went with its chapter (turned out of, so its page unmounted) is gone for the
@@ -852,10 +990,6 @@ fn tap_on_image_link_with_selection_clears_selection() {
     rt.touch(1, TouchPhase::Ended, word.0, word.1, 72.0 * FRAME);
     settle(&mut rt);
     assert!(rt.selected_text().is_some(), "the long press selected nothing");
-    // The menu it opened goes first, as UIKit closes it: Rune drops a touch while a menu is up.
-    rt.resolve_popup(None).expect("the edit menu dismissed");
-    settle(&mut rt);
-    assert!(rt.selected_text().is_some(), "the menu took the selection with it");
     tap(&mut rt, image);
     assert_eq!(rt.selected_text(), None, "the tap left the selection");
     assert_eq!(opened(&mut rt), Vec::<String>::new(), "the tap followed the link");
