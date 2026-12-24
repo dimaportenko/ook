@@ -36,8 +36,9 @@ rune = { git = "https://github.com/anomalyco/rune", rev = "60692252b953373ac66b1
     # `metal-wgsl-compiler` is off too (~1.2 MB per platform, #420): it compiles WGSL at run time
     # for custom element shaders, compositors, `rune-fx` and layer filters, none of which Ook has.
     # Rune's own pipelines come precompiled from its `.metallib`s (MSL 3.0: macOS 13, iOS 17), and
-    # even with the feature on, only those four paths register the compiler, so it was never a
-    # fallback for them. Turn it on with the first custom shader.
+    # even with the feature on, only paths like these (and a few devtools: `--desktop`, HDR capture)
+    # register the compiler, so it was never a fallback for them. Turn it on with the first custom
+    # shader.
     "metal-backend",
     # The Inter UI font, which Rune falls back to: Ook registers none for the chrome.
     "embedded-fonts",
