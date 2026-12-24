@@ -4136,8 +4136,6 @@ Used by:
 * rune-unicode 0.1.0
 * rune-vector 0.0.1
 * rune-webp 0.1.0
-* rune-wgsl 0.0.1
-* rune-wgsl-gpu 0.0.1
 * rune-window 0.0.1
 
 MIT License

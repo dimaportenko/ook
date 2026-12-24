@@ -756,7 +756,7 @@ pub fn app(services: Services) -> App<State> {
         // `2026-12-19-selectable-text-copy-drag`), so a drag there no longer selects anew. Rune has
         // only this switch, set once for the window, so on the Mac Ook's fields (the chat's, the
         // settings') lose it both ways: their text doesn't drag out, and text from another app
-        // can't be dropped in.
+        // can't be dropped in. anomalyco/rune#11976 asks to opt one element out: then drop this.
         .text_drag_and_drop(false)
         .on_memory_warning(on_memory_warning)
         .on_visibility(on_visibility)

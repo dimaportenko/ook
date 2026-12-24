@@ -33,8 +33,13 @@ rune = { git = "https://github.com/anomalyco/rune", rev = "60692252b953373ac66b1
     "accessibility",
     # Apple's own Metal backend, the only one since Rune retired wgpu. (`cpu-boot` is off: it is
     # macOS's fallback with no Metal device, so a VM or runner without Metal can't open a window.)
+    # `metal-wgsl-compiler` is off too (~1.2 MB per platform, #420): it compiles WGSL at run time
+    # for custom element shaders, compositors, `rune-fx` and layer filters, none of which Ook has.
+    # Rune's own pipelines come precompiled from its `.metallib`s (MSL 3.0: macOS 13, iOS 17), and
+    # even with the feature on, only paths like these (and a few devtools: `--desktop`, HDR capture)
+    # register the compiler, so it was never a fallback for them. Turn it on with the first custom
+    # shader.
     "metal-backend",
-    "metal-wgsl-compiler",
     # The Inter UI font, which Rune falls back to: Ook registers none for the chrome.
     "embedded-fonts",
     # Book images and covers are decoded by `ook-layout` (`image` + `resvg`) and reach Rune as
@@ -139,7 +144,8 @@ opt-level = 2
 # app. A Release build has no such assertion. It also turns off, in Debug builds and tests, the rest
 # of the crate's checks (seven more assertions, and `warn_nameless`, which prints a control a screen
 # reader can't name). Drop this once `rune_gap_theme_list_opens_with_a_screen_reader` (ook-ui's
-# `theme.rs`, ignored) passes with the assertion back on; its doc has the command.
+# `theme.rs`, ignored) passes with the assertion back on; its doc has the command. The assertion
+# is anomalyco/rune#11975.
 [profile.dev.package.rune-runtime-a11y]
 opt-level = 2
 debug-assertions = false
