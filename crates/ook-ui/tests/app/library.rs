@@ -1781,7 +1781,7 @@ fn a11y_library() {
     for _ in 0..PRESS_FEEDBACK_FRAMES {
         rt.frame(1.0 / 60.0);
     }
-    ook_testkit::assert_json_golden("crates/ook-ui/tests/golden/a11y/library.json", &rt.accessibility_json());
+    ook_testkit::assert_json_golden("crates/ook-ui/tests/golden/a11y/library.json", &crate::a11y_json(&rt));
 }
 
 /// The library in edit mode: Done, and a delete button on each cover labelled for its book.
@@ -1794,7 +1794,7 @@ fn a11y_library_edit() {
     click(&mut rt, edit);
     ook_testkit::assert_json_golden(
         "crates/ook-ui/tests/golden/a11y/library_edit.json",
-        &rt.accessibility_json(),
+        &crate::a11y_json(&rt),
     );
 }
 

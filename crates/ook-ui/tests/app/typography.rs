@@ -32,7 +32,7 @@ fn node(rt: &Rt, key: &str) -> serde_json::Value {
         }
         n.get("children")?.as_array()?.iter().find_map(|c| find(c, key))
     }
-    find(&rt.accessibility_json(), key).unwrap_or_else(|| panic!("no node {key}"))
+    find(&crate::a11y_json(rt), key).unwrap_or_else(|| panic!("no node {key}"))
 }
 
 /// Whether the button keyed `key` is disabled, to a screen reader (dimmed).

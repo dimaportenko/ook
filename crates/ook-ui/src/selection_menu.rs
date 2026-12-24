@@ -6,9 +6,13 @@
 //! A right-click outside the selection selects the word under it first (Rune's macOS behaviour),
 //! so the items act on that word.
 
-use rune::{PopupItem, PopupMenu, SelectionMenuContext, Tx};
+use std::cell::Cell;
+use std::rc::Rc;
+
+use rune::{El, PopupItem, PopupMenu, SelectionMenuContext, Tx, WindowPointerKind};
 
 use crate::State;
+use crate::gesture::TOUCH_SLOP;
 
 /// The engine Search Web opens (#216 decision 4, provisional): Google. DuckDuckGo would be
 /// `https://duckduckgo.com/?q=`.
@@ -24,6 +28,7 @@ const QUERY_CAP: usize = 200;
 /// without a selection (slice 16, decision 3): the menu reads that as it's built, so one
 /// that's open when the reading ends stays as it was.
 pub(crate) fn build(s: &State, ctx: &SelectionMenuContext, menu: PopupMenu) -> PopupMenu {
+    s.menu_tap.menu_opens(s.services.ios);
     let selected = !ctx.text().trim().is_empty();
     let speak = if s.speaking.is_active() {
         PopupItem::new("stop-speaking", "Stop Speaking")
@@ -36,9 +41,20 @@ pub(crate) fn build(s: &State, ctx: &SelectionMenuContext, menu: PopupMenu) -> P
         .item(speak)
 }
 
+/// `text` with Rune's menu as it is, heard by [`MenuTap`]: the selectable text off the page (the
+/// Acknowledgements, the chat).
+pub(crate) fn plain(text: El) -> El {
+    let build = |s: &State, _: &SelectionMenuContext, menu| {
+        s.menu_tap.menu_opens(s.services.ios);
+        menu
+    };
+    text.selection_menu(build, |_: &mut State, _, _, _| {})
+}
+
 /// Our items, picked. Rune runs its own (Copy) itself. `ctx.text()` is what Copy copies: no line
 /// wraps (`uncopied`), a paragraph break as `\n`.
 pub(crate) fn pick(s: &mut State, id: &str, ctx: &SelectionMenuContext, tx: &mut Tx) {
+    s.menu_tap.menu_closed();
     match id {
         // Over the selection's bounding box: Rune trims the term and ignores a blank one. Rune's
         // macOS placement reads a box up to 72 pt tall as one line, so for a selection of two or
@@ -75,6 +91,74 @@ fn search_url(selected: &str) -> String {
         }
     }
     url
+}
+
+/// The `El::trace_name` of a button that leaves the selection as it is (`keeps_text_selection`), for
+/// [`MenuTap`]: Rune's window pointer hook names no other part of an element.
+pub(crate) const KEEPS_SELECTION: &str = "keeps-selection";
+
+/// The tap that closes the edit menu, which also clears the selection (ADR-0005 rule 4 (a)).
+///
+/// A workaround (#417): Rune `6069225` takes a finger away while the menu is up, so no element hears
+/// it lift, and Rune doesn't clear the selection itself. The window's pointer hook still hears both
+/// ends of it. The hook can't tell a lift from a touch the system cancels, so one cancelled while the
+/// menu is up clears the selection too. Drop this, `plain` and `KEEPS_SELECTION` once
+/// `rune_gap_tap_with_edit_menu_up_clears_selection` passes.
+///
+/// Shared by the hook, which gets no state, and `State`, whose `poll` clears.
+#[derive(Clone, Default)]
+pub(crate) struct MenuTap(Rc<Cell<Phase>>);
+
+#[derive(Clone, Copy, Default)]
+enum Phase {
+    #[default]
+    Idle,
+    /// A menu was built, and nothing was pressed since. Rune says when an item of ours is picked, not
+    /// when the menu goes any other way (Copy), so it may be gone: a tap then clears the selection
+    /// anyway, and only a touch the system cancels, the first after it, clears one it shouldn't.
+    MenuUp,
+    /// A finger went down here with the menu up.
+    Down([f32; 2]),
+    /// And lifted there again.
+    Tapped,
+}
+
+impl MenuTap {
+    /// Only on iOS: a finger's menu, which AppKit's isn't, and the hook doesn't say what pressed.
+    fn menu_opens(&self, ios: bool) {
+        if ios {
+            self.0.set(Phase::MenuUp);
+        }
+    }
+
+    fn menu_closed(&self) {
+        self.0.set(Phase::Idle);
+    }
+
+    /// What `App::on_window_pointer` reports, after Rune dealt with it.
+    pub(crate) fn hear(&self, ev: &rune::WindowPointerEvent) {
+        match (ev.kind(), self.0.get()) {
+            (WindowPointerKind::Down, Phase::MenuUp) => self.0.set(Phase::Down(ev.pos())),
+            // A second finger: no tap.
+            (WindowPointerKind::Down, Phase::Down(_)) => self.0.set(Phase::Idle),
+            (WindowPointerKind::Up, Phase::Down([x, y])) => {
+                let [to_x, to_y] = ev.pos();
+                let tap = (to_x - x).hypot(to_y - y) <= TOUCH_SLOP;
+                let closes = tap && ev.trace_name() != Some(KEEPS_SELECTION);
+                self.0.set(if closes { Phase::Tapped } else { Phase::Idle });
+            }
+            _ => {}
+        }
+    }
+
+    /// Whether such a tap ended since the last call.
+    pub(crate) fn take(&self) -> bool {
+        let tapped = matches!(self.0.get(), Phase::Tapped);
+        if tapped {
+            self.0.set(Phase::Idle);
+        }
+        tapped
+    }
 }
 
 #[cfg(test)]

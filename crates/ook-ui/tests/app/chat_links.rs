@@ -237,3 +237,24 @@ fn a_stopped_partial_draws_no_links() {
         assert_eq!(opened(&mut rt), Vec::<String>::new(), "{start}");
     }
 }
+
+/// On the iPhone one tap closes the edit menu and clears the selection in a reply too, and follows no
+/// link, as on the page (#417).
+#[test]
+fn tap_with_edit_menu_up_clears_selection_in_a_reply() {
+    let mut rt = replied(&["Baker Street.\n\n", "[the docs](https://docs.example/a)\n\n"], true);
+    for on_link in [false, true] {
+        let at = words(&rt, "Baker Street.");
+        crate::selection::long_press(&mut rt, at);
+        assert!(rt.selected_text().is_some(), "nothing selected");
+        let to = if on_link {
+            link(&rt, "https://docs.example/a")
+        } else {
+            (at.0, at.1 + 200.0)
+        };
+        crate::speak::tap_closing_menu(&mut rt, to);
+        assert_eq!(rt.selected_text(), None, "on a link: {on_link}");
+        assert_eq!(opened(&mut rt), Vec::<String>::new());
+        assert!(testing::chat_open(&rt), "the chat closed");
+    }
+}

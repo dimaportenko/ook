@@ -22,7 +22,7 @@ const GAP: f32 = 8.0;
 /// The least room between the button and the page's sides.
 const EDGE: f32 = 8.0;
 /// On iOS, RuneView gives a touch within 22 pt of a selection handle to the handle, before any button
-/// hears it (`hit_test_handle` in Rune's `platform/ios/field_touch.rs`, crate-private, at `47afa67`):
+/// hears it (`hit_test_handle` in Rune's `platform/ios/field_touch.rs`, crate-private, at `6069225`):
 /// that, and a point to spare. Re-read it at a Rune bump.
 const HANDLE_REACH: f32 = 23.0;
 /// How far a handle's dot carries that reach past its line: up from the selection's start, down from
@@ -69,6 +69,7 @@ pub(crate) fn popup(s: &State, cx: &Cx<State>, page: [f32; 4], reduced: bool) ->
             .label(label)
             .on_press(|s: &mut State| speak::toggle(s))
             .keeps_text_selection()
+            .trace_name(crate::selection_menu::KEEPS_SELECTION)
             // It floats over the page: a wheel or a trackpad swipe there still turns.
             .on_wheel(on_wheel)
             .child(icon(glyph, pills::TOOL_GLYPH).color(roles(theme).ink).a11y_hidden()),

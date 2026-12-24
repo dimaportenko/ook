@@ -47,6 +47,7 @@ pub(crate) fn phone_with(store: Secrets, scripts: impl IntoIterator<Item = Scrip
     let mut rt = testing::headless(
         Services {
             spine: Some(3),
+            ios: true,
             ..services
         },
         PHONE,
@@ -106,7 +107,7 @@ pub(crate) fn node(rt: &Rt, key: &str) -> Option<serde_json::Value> {
         }
         v.get("children")?.as_array()?.iter().find_map(|c| find(c, key))
     }
-    find(&rt.accessibility_json(), key)
+    find(&crate::a11y_json(rt), key)
 }
 
 /// All the text a screen reader reads inside the element keyed `key`.
@@ -274,7 +275,7 @@ const _: () = assert!(
 );
 
 /// The frames Rune's iOS host draws while `script`'s pieces are released evenly over 1 s of virtual
-/// time, on a `CADisplayLink` at `hz`, as Rune `47afa67` decides it (rune#7951, `dd9ea02`). After
+/// time, on a `CADisplayLink` at `hz`, as Rune `6069225` decides it (rune#7951, `dd9ea02`). After
 /// each frame the link keeps running, a frame at every refresh, while the app animates or its next
 /// wake is at most `1.25 ×` the refresh period from the frame's own clock (`platform/ios/machine.rs`,
 /// `keep_link_wake_threshold_secs`; the span is `embed_frame.rs`'s `wake_from_clock_secs`, the

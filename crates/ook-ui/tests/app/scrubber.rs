@@ -1577,7 +1577,7 @@ fn a11y_book_scrubber() {
     show(&mut rt);
     ook_testkit::assert_json_golden(
         "crates/ook-ui/tests/golden/a11y/book_scrubber.json",
-        &rt.accessibility_json(),
+        &crate::a11y_json(&rt),
     );
 }
 

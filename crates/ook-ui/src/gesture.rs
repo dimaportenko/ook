@@ -57,7 +57,7 @@
 const MOUSE_SLOP: f32 = 4.0;
 /// Rune's touch slop (`TOUCH_SLOP`, 8 pt in any direction at `2e4cf2c`,
 /// `runtime/input/touch_machine.rs`). Change it with Rune's.
-const TOUCH_SLOP: f32 = 8.0;
+pub(crate) const TOUCH_SLOP: f32 = 8.0;
 /// How far apart two finger taps' lifts can be and still be a double tap, by Rune's count
 /// (`TOUCH_MULTI_TAP_SLOP`, 40 pt in any direction at `4007e61`, `runtime/input/pointer/mod.rs`;
 /// `press_run::within_slop`). A mouse's is [`MOUSE_SLOP`] along each axis between the presses.

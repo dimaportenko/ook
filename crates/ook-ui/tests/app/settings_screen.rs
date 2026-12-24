@@ -538,6 +538,30 @@ fn acknowledgements_text_is_selectable() {
     );
 }
 
+/// On the iPhone one tap closes the edit menu and clears the selection in the notices too, as on the
+/// page (#417).
+#[test]
+fn tap_with_edit_menu_up_clears_selection_in_acknowledgements() {
+    let library = TestLibrary::new();
+    let services = ook_ui::Services {
+        ios: true,
+        ..library.services()
+    };
+    let mut rt = testing::headless(services, PHONE, 3.0);
+    rt.set_safe_area(PORTRAIT_INSETS);
+    settle(&mut rt);
+    for key in ["library-settings", "section-acknowledgements"] {
+        let at = centre_of(&rt, key);
+        click(&mut rt, at);
+    }
+    let (x, y) = centre_of(&rt, "notice-0");
+    crate::selection::long_press(&mut rt, (x, y));
+    assert!(rt.selected_text().is_some(), "nothing selected");
+    let (_, below) = centre_of(&rt, "notice-1");
+    crate::speak::tap_closing_menu(&mut rt, (x, below));
+    assert_eq!(rt.selected_text(), None);
+}
+
 /// The Settings screen draws nothing at rest, in each state: the list on a phone, a section
 /// open, the Theme listbox open over it, after a change, and Acknowledgements.
 #[test]
@@ -589,8 +613,5 @@ fn a11y_settings() {
     let mut rt = mac(&library);
     let gear = centre_of(&rt, "library-settings");
     click(&mut rt, gear);
-    ook_testkit::assert_json_golden(
-        "crates/ook-ui/tests/golden/a11y/settings.json",
-        &rt.accessibility_json(),
-    );
+    ook_testkit::assert_json_golden("crates/ook-ui/tests/golden/a11y/settings.json", &crate::a11y_json(&rt));
 }

@@ -257,7 +257,7 @@ fn a11y_image_page() {
     );
     ook_testkit::assert_json_golden(
         "crates/ook-ui/tests/golden/a11y/image_page.json",
-        &rt.accessibility_json(),
+        &crate::a11y_json(&rt),
     );
 }
 

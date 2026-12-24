@@ -1518,7 +1518,7 @@ fn chapter_label_is_centred_when_it_fits_and_gets_the_room_when_it_doesnt() {
             (44.0, 44.0, false),
             "{name}: Ask AI"
         );
-        let a11y = rt.accessibility_json();
+        let a11y = crate::a11y_json(&rt);
         let node = a11y_node(&a11y, "chrome-ask-ai").expect("Ask AI is accessible");
         assert_eq!(node["name"], "Ask AI", "{name}: {node}");
         if name == "Mac window" {
@@ -1662,7 +1662,7 @@ fn headings_follow_author_display_none() {
         spine: Some(1),
         ..Services::compiled_in(book_hiding_blocks())
     });
-    let tree = rt.accessibility_json();
+    let tree = crate::a11y_json(&rt);
     assert!(
         a11y_named(&tree, "A hidden note.").is_none(),
         "the hidden block is on the page"
@@ -2047,7 +2047,7 @@ fn toc_opens_on_current_entry() {
         .find(|e| e.key.as_deref() == Some("toc-glass"))
         .expect("the ToC's glass");
     assert_eq!((glass.backdrop_blur, glass.radius), (20.0, 22.0), "the ToC's glass");
-    let a11y = rt.accessibility_json();
+    let a11y = crate::a11y_json(&rt);
     let node = a11y_node(&a11y, &format!("toc-{current}")).expect("the current entry is accessible");
     assert_eq!(node["current"], "location", "{node}");
 }
@@ -2092,7 +2092,7 @@ fn open_failure_names_the_path_tried_and_why() {
         .join("book.epub");
     let mut rt = testing::headless(Services::new(&path), (800.0, 600.0), 2.0);
     settle(&mut rt);
-    let tree = rt.accessibility_json();
+    let tree = crate::a11y_json(&rt);
     let message = format!("couldn't open {}: no such file", path.display());
     let label = a11y_label_containing(&tree, &message).unwrap_or_else(|| panic!("no label says {message}: {tree}"));
     assert_eq!(
@@ -2112,7 +2112,7 @@ fn open_failure_names_the_path_tried_and_why() {
 fn open_failure_of_the_compiled_in_book_names_the_book() {
     let mut rt = testing::headless(Services::compiled_in(b"not a zip"), (800.0, 600.0), 2.0);
     settle(&mut rt);
-    let tree = rt.accessibility_json();
+    let tree = crate::a11y_json(&rt);
     let message = "couldn't open the compiled-in book: not a zip archive, so not an EPUB";
     assert!(
         a11y_label_containing(&tree, message).is_some(),

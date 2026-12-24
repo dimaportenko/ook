@@ -38,3 +38,9 @@ mod turns;
 mod typography;
 mod voiceover;
 mod wheel;
+
+/// Rune's accessibility tree as `serde_json`'s value, which the golden compare and the tests' finders
+/// read: Rune returns its own JSON type.
+fn a11y_json(rt: &rune::Runtime<ook_ui::State>) -> serde_json::Value {
+    serde_json::from_str(&rt.accessibility_json().to_string()).expect("Rune writes JSON")
+}

@@ -11,7 +11,8 @@ app's `State`) by value, and unoptimised code gives every move of it its own sta
 generic functions are instantiated over `ook_ui::State` in the workspace's own objects, so they're
 built at the workspace's dev opt-level (0 for ook-ios), not the `opt-level = 2` Rune gets. Rune
 boxes the host's internals since anomalyco/rune#6905 (Rune 8aff10c, #245): the attach path is
-273 KB deep at opt-level 0, and the guard stays so the next Rune bump can't regrow it unseen.
+273 KB deep at opt-level 0, and the guard stays so the next Rune bump can't regrow it unseen. At Rune
+6069225 (#417) the app's part of that path is 36 KB.
 
 What it measures: for each root below, the deepest chain of calls between functions in the
 workspace's objects (`ook_*`), summing each function's prologue reservation. Calls into Rune's own
@@ -26,9 +27,9 @@ frames of 89 and 123 KB: without the pattern it reads 61 KB), if any frame whose
 probes by pages (a `sub x9, sp, #n, lsl #12`) reads under a page (4096 bytes: a probing frame is at
 least that big, so a smaller read means the pattern's shift group broke, which alone would pass at
 57 KB), or if the attach root's own frame is
-under `MIN_ROOT_FRAME` (5.8 KB at Rune 8aff10c, only 1.8 KB above the 4 KB floor: a Rune change
-that shrinks it further trips the floor loudly, not silently, and the floor then wants a look;
-under 4 KB also when the plain `sub sp` pattern stops matching: a format change in `llvm-objdump`
+under `MIN_ROOT_FRAME` (3.5 KB at Rune 6069225, 0.5 KB above the 3 KB floor: a Rune change that
+shrinks it further trips the floor loudly, not silently, and the floor then wants a look; under it
+also when the plain `sub sp` pattern stops matching: a format change in `llvm-objdump`
 shows up as a small frame).
 
 Usage: scripts/ios-stack-frames.py [libook_ios.a]
@@ -50,10 +51,12 @@ BUDGET = 512 * KB
 # Each root's symbol must match exactly one function: a Rune bump that renames one fails here
 # rather than passing on nothing.
 # The second field is the least the root's own prologue reserves, or 0 for no floor.
-MIN_ROOT_FRAME = 4 * KB
+MIN_ROOT_FRAME = 3 * KB
 ROOTS = {
-    "attach the app to its layer (RuneView in a window)": (
-        re.compile(r"BoxedApp.*6ook_ui5State.*IosApp12attach_layer"),
+    # Since Rune 6069225 (#417) `attach_layer` itself holds no `State`, so it's built in Rune's own
+    # objects; `start_runtime` is the part of the attach path that is still the app's.
+    "start the runtime (RuneView attaches the app to its layer)": (
+        re.compile(r"TypedIosAppState.*6ook_ui5State.*IosAppState13start_runtime"),
         MIN_ROOT_FRAME,
     ),
     "make the view (the scene delegate's ook_ios_new_view)": (re.compile(r"^_ook_ios_new_view$"), 0),

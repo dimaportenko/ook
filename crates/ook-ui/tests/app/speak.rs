@@ -683,7 +683,7 @@ fn a_stop_while_waiting_for_the_session_reads_nothing() {
 }
 
 /// A relayout doesn't stop a reading (decision 4: "if Rune drops the selection then"): at
-/// `47afa67` Rune keeps the selection through a resize and through a rotation, so the reading goes
+/// `6069225` Rune keeps the selection through a resize and through a rotation, so the reading goes
 /// on, and so does the selection. (An Aa step does clear the selection, but only the panel's
 /// opening can reach it: `opening_a_surface_stops_speaking`.)
 #[test]
@@ -751,6 +751,95 @@ fn popup_gone(rt: &mut Rt, why: &str) {
 /// The popup's button's name.
 fn button(rt: &Rt) -> Option<String> {
     popup(rt).map(|(name, _)| name)
+}
+
+/// A finger down and up at `at`, held 80 ms, with the edit menu up: UIKit closes the menu as it lands,
+/// after the frame in which Rune takes the finger away.
+pub(crate) fn tap_closing_menu(rt: &mut Rt, (x, y): (f32, f32)) {
+    assert!(rt.popup_menu().is_some(), "no edit menu");
+    rt.touch(1, TouchPhase::Started, x, y, 5.0);
+    rt.frame(1.0 / 60.0);
+    rt.resolve_popup(None).expect("the menu dismissed");
+    frames(rt, 4);
+    rt.touch(1, TouchPhase::Ended, x, y, 5.08);
+    settle(rt);
+}
+
+/// A press on the popup's button or Ask AI, which leave the selection (`keeps_text_selection`), only
+/// closes the edit menu when it's up: the popup stays, and its next press stops the reading (#417).
+#[test]
+fn a_press_that_keeps_the_selection_only_closes_the_edit_menu() {
+    for key in ["speak-popup", "chrome-ask-ai"] {
+        let (mut rt, speech) = phone();
+        speak_a_word(&mut rt);
+        let (_, at) = edge_word(&rt, false);
+        long_press(&mut rt, at);
+        let selected = rt.selected_text();
+        assert!(selected.is_some());
+        let stops = speech.fake.stop_count();
+        let press = crate::settings::centre_of(&rt, key);
+        tap_closing_menu(&mut rt, press);
+        assert_eq!(rt.selected_text(), selected, "{key}: the selection went");
+        assert_eq!(speech.fake.stop_count(), stops, "{key}: the reading stopped");
+        assert_eq!(button(&rt).as_deref(), Some("Stop"), "{key}: the popup");
+        assert!(!testing::chat_open(&rt), "{key}: the chat opened");
+        press_button(&mut rt, tap);
+        assert_eq!(speech.fake.stop_count(), stops + 1, "{key}: the next press");
+        assert_eq!(rt.selected_text(), selected, "{key}: the next press cleared it");
+    }
+}
+
+/// The rest of what leaves a selection as it is (#417): a pinch with one finger still once Copy has
+/// closed the iPhone's edit menu, and on the Mac a right-click on the title bar after a menu.
+#[test]
+fn no_tap_closes_a_menu_that_is_gone() {
+    let (mut rt, _) = phone();
+    let (_, at) = edge_word(&rt, false);
+    long_press(&mut rt, at);
+    pick(&mut rt, "copy");
+    rt.touch(1, TouchPhase::Started, 200.0, 640.0, 5.0);
+    rt.touch(2, TouchPhase::Started, 280.0, 640.0, 5.0);
+    rt.frame(1.0 / 60.0);
+    rt.touch(1, TouchPhase::Ended, 200.0, 640.0, 5.1);
+    rt.touch(2, TouchPhase::Ended, 280.0, 640.0, 5.1);
+    settle(&mut rt);
+    assert!(rt.selected_text().is_some(), "the pinch cleared it");
+
+    let (mut rt, _) = mac();
+    drag_words(&mut rt, "Sherlock", "autumn");
+    right_click_inside(&mut rt);
+    rt.resolve_popup(None).expect("dismissed");
+    settle(&mut rt);
+    right_click(&mut rt, (400.0, 12.0));
+    settle(&mut rt);
+    assert!(rt.selected_text().is_some(), "the right-click cleared it");
+}
+
+/// Once Speak is picked the menu is gone, so a touch the system cancels is no tap that closes it: the
+/// reading goes on (#417). So it does after a pinch with one finger still.
+#[test]
+fn a_cancelled_touch_after_speak_keeps_reading() {
+    for pinch in [false, true] {
+        let (mut rt, speech) = phone();
+        speak_a_word(&mut rt);
+        let stops = speech.fake.stop_count();
+        rt.touch(1, TouchPhase::Started, 200.0, 640.0, 5.0);
+        if pinch {
+            rt.touch(2, TouchPhase::Started, 280.0, 640.0, 5.0);
+        }
+        rt.frame(1.0 / 60.0);
+        if pinch {
+            rt.touch(2, TouchPhase::Moved, 340.0, 640.0, 5.1);
+            rt.frame(1.0 / 60.0);
+            rt.touch(2, TouchPhase::Ended, 340.0, 640.0, 5.15);
+            rt.touch(1, TouchPhase::Ended, 200.0, 640.0, 5.2);
+        } else {
+            rt.touch(1, TouchPhase::Cancelled, 203.0, 644.0, 5.1);
+        }
+        settle(&mut rt);
+        assert!(rt.selected_text().is_some(), "pinch {pinch}: the selection went");
+        assert_eq!(speech.fake.stop_count(), stops, "pinch {pinch}: the reading stopped");
+    }
 }
 
 /// Presses the popup's button, by a finger or the mouse, then settles.

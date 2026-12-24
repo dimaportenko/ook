@@ -126,7 +126,7 @@ pub(crate) const CHAT_DRAIN: WakeKey = WakeKey::new(7);
 /// The least time between two drains, on the frame clock: ≤ 30 frames a second while a reply
 /// streams (#20's budget, #264), on the iPhone too (#289).
 ///
-/// On iOS that holds because Rune's host (`47afa67`, since rune#7951 at `dd9ea02`) keeps its
+/// On iOS that holds because Rune's host (`6069225`, since rune#7951 at `dd9ea02`) keeps its
 /// `CADisplayLink` running after a frame only while the next wake is at most `1.25 ×` the refresh
 /// period from the frame's own clock (`platform/ios/machine.rs`, `keep_link_wake_threshold_secs`):
 /// ~10.4 ms at 120 Hz, ~20.8 ms at 60 Hz. A drain's wake, 1/30 s off, is further than that at
@@ -998,6 +998,7 @@ pub(crate) fn ask_ai_button(s: &State) -> El {
         .build(s.kit())
         .radius(crate::CHROME_BUTTON / 2.0)
         .keeps_text_selection()
+        .trace_name(crate::selection_menu::KEEPS_SELECTION)
         .key(ASK_AI)
 }
 
@@ -1128,6 +1129,7 @@ pub(crate) fn panel(s: &State, cx: &mut Cx<State>, layer: &mut Vec<El>) {
         .min_h(0.0)
         .scroll(rune::ScrollSpec::stick_bottom())
         .child(messages);
+    let list = crate::selection_menu::plain(list);
 
     let (composer_pad, rows) = if short {
         (COMPOSER_PAD_SHORT, COMPOSER_ROWS_SHORT)

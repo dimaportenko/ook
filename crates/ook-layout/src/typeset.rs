@@ -1339,7 +1339,7 @@ impl Paginator<'_, '_> {
     /// because parley 0.12 breaks at a soft hyphen but neither draws a hyphen there nor counts
     /// one's width when it fits the line: linebender/parley#704 ("Handle soft hyphens"; our case
     /// in its comment https://github.com/linebender/parley/issues/704#issuecomment-7599793063).
-    /// Remove this drawing and [`Geometry::new`]'s hanging room when a Rune bump brings a parley that counts and
+    /// Remove this drawing and [`Geometry::new`]'s hanging room once Ook moves to a parley that counts and
     /// marks the hyphen at a soft-hyphen break. Like a list marker, the hyphen is drawn only: no
     /// page text, no char rect, no segment.
     fn draw_hyphen(
@@ -1704,7 +1704,7 @@ fn fit<const N: usize>(budget: f32, parts: [f32; N]) -> [f32; N] {
 /// parley 0.12 gives it `usize::MAX..0` (`line_break.rs` unions only text runs), so it's the
 /// empty range where its first image sits. Fixed upstream by linebender/parley#902 (0.13.0:
 /// in-flow inline boxes are U+FFFC chars in the text, so a box-only line has a range). Drop
-/// this when Rune's pin reaches parley ≥ 0.13; that migration also has to insert a U+FFFC per
+/// this when Ook moves to parley ≥ 0.13; that migration also has to insert a U+FFFC per
 /// image under `RangedBuilder`, which moves `InlineImage::index` and the text maps.
 fn line_range(line: &parley::Line<'_, ()>, block: &TextBlock) -> Range<usize> {
     let range = line.text_range();

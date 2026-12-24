@@ -68,6 +68,7 @@
                     44.0,
                     44.0
                   ],
+                  "hasPopup": "dialog",
                   "key": "chrome-settings",
                   "name": "Reading settings",
                   "role": "button",
@@ -99,6 +100,7 @@
                     44.0,
                     44.0
                   ],
+                  "hasPopup": "dialog",
                   "key": "chrome-toc",
                   "name": "Table of contents",
                   "role": "button",

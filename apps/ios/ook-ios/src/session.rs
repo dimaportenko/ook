@@ -7,7 +7,7 @@
 //! time. A deactivation runs under a background task ([`BackgroundTask`]), so leaving the app
 //! doesn't suspend it half done.
 //!
-//! `rune-speech` never touches the session at `47afa67`, so without this a passage plays in the
+//! `rune-speech` never touches the session at `6069225`, so without this a passage plays in the
 //! default `.soloAmbient` session: the Silent switch mutes it, and it stops other audio.
 //! anomalyco/rune#11546 asks `rune-speech` to hold this lease itself while an utterance is
 //! active, as `rune-media`'s `audio/ios.rs` does for playback. Drop this module, and

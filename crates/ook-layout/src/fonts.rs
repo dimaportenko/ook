@@ -227,8 +227,8 @@ impl FontLibrary {
     /// Literata's, Plex Mono's, Charter's, Source Sans 3's and Fira Sans's four faces each, with
     /// system fonts off.
     pub fn new() -> FontLibrary {
-        // Not `FontContext::new()`: Rune turns on parley's system-font feature in this
-        // workspace, and that would scan the system's fonts.
+        // Not `FontContext::new()`: were parley's system-font feature on in this workspace (Rune
+        // turned it on until it dropped parley), that would scan the system's fonts.
         let mut cx = FontContext {
             collection: Collection::new(CollectionOptions {
                 shared: false,

@@ -87,7 +87,7 @@ fn node(rt: &Rt, key: &str) -> serde_json::Value {
         }
         v.get("children")?.as_array()?.iter().find_map(|c| find(c, key))
     }
-    find(&rt.accessibility_json(), key).unwrap_or_else(|| panic!("{key} is in the tree"))
+    find(&crate::a11y_json(rt), key).unwrap_or_else(|| panic!("{key} is in the tree"))
 }
 
 fn disabled(rt: &Rt, key: &str) -> bool {
@@ -406,7 +406,7 @@ fn a11y_settings_ai() {
     open_ai(&mut rt, click);
     ook_testkit::assert_json_golden(
         "crates/ook-ui/tests/golden/a11y/settings_ai.json",
-        &rt.accessibility_json(),
+        &crate::a11y_json(&rt),
     );
 }
 
