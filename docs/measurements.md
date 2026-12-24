@@ -2572,3 +2572,58 @@ Rune's own crates grew by more than dropping wgpu and naga saved. **Without `met
 ### The simulator
 
 A throwaway iPhone 17 (iOS 27.2), deleted afterwards. The library, the book, Aa, the Theme list and Night, the ToC, the scrubber, swipes, the selection menu, the Speak popup (not played), the chat and Settings all work. The app's CPU time over 10 s at rest rose by 0.00 s on the page, the ToC and after a scrub, 0.01 s under the selection menu, and 0.05 s with the popup, the chat or Settings open.
+
+## Rune `6069225` on the iPhone (#417)
+
+Measured by an agent on 2026-12-24, 12:07–12:41, on the iPhone 13 Pro (iPhone14,2), 390 × 844 pt, connected over Wi-Fi (`localNetwork`), under `measuring-on-device.md`'s storage rule (available space 29.49 → 23.63 GB; no stop fired). Release probe build of `main` @ `90c9635` plus [`probe-stack-366.patch`](agents/probe-stack-366.patch), `OOK_DEV_BUILD=1`, stamp `ook: 16573f2`, a local commit never pushed. Fixture and corpus books in probe libraries only, synthetic touches, no key, no keychain call, no chat. Six Animation Hitches traces.
+
+**Old figures come from earlier rounds on Rune `47afa67`, on older app builds** (#302, #329, #366, #410's check), so a difference isn't necessarily Rune's. No old build was measured beside this one.
+
+| Reading (three runs unless said) | Budget | Old | Now | Verdict |
+|---|---|---|---|---|
+| Cold launch, process start → first view run | < 1 s | 89.6 / 97.5 / 93.5 ms (#366) | 83.5 / 87.5 / 87.5; again 90.3 / 90.3 / 92.0 ms | pass |
+| First open, pg1661 | < 300 ms | 92.8 / 92.5 / 94.6 ms | 97.0 / 88.2 / 88.3; again 92.2 / 92.1 / 93.0 ms | pass |
+| First open, `pgimg-1342` | < 300 ms | 121.8 / 113.0 / 111.9 ms | 112.8 / 108.9 / 112.9 ms | pass |
+| Footprint, pg1661 open | record | 163.2 / 152.6 / 163.3 MB (#302) | 165.4 / 148.0 / 165.3; again 160.0 / 160.1 / 165.3 MB | level |
+| … after a memory warning | record | 151.3 / 145.8 / 151.4 MB (#302) | 160.6 / 147.3 / 160.5; again 157.7 / 157.8 / 160.3 MB | **higher** |
+| 20 edge-tap turns, a count in flight (1 trace) | 0 hitches; first slide present ≤ 516.7 ms | 0; 503.0–508.2 ms, 20 of 20 (#366); 508.8–518.1 ms (#329) | 0; 508.0–509.6 ms, 20 of 20; no missed frame in any slide's first 340 ms | pass |
+| 10 s scrub drag (1 trace) | flag any hitch | 0; 1,190 presents, p50 8.34, p95 8.58, max 24.8 ms | 0; 1,195, p50 8.33, p95 8.68, max 25.5 ms | pass |
+| Folio tap → scrubber's first present (#413) | ≤ 16.7 ms | first show 28.1 / 22.2; later 13.5 / 14.7 ms | first show 7.1 (scrub trace), **212.7**, **26.9**; later 14.1 / 3.2 ms | **flag** |
+| ToC flings, present gaps in each fling's first second (2 traces × 4) | flag any hitch | none | 0 hitches; **p50 12.8–13.3 ms**, p95 16.4–19.6, max 23.0 | **flag** |
+| Acknowledgements flings (2 traces × 3) | flag any hitch | none | 0 hitches; p50 8.33–8.34, p95 9.0–10.2 ms | pass |
+| First Speak, main thread (#411) | 16.7 ms | 171–176 ms | 167.0 / 167.3 / 168.0 ms | **flag**, as before |
+| … pick → `Started` | 500 ms | 181–182 ms | 172.4 / 173.6 / 177.5 ms | pass |
+| Later Speak → `Started`; popup Play → `Started` | 250 ms | 27.8–36.6; 10.6–24.4 ms | 29.5–39.0; 9.8–10.5 ms | pass |
+| Longest main-thread pass, reading's end (6 runs) | ≤ 16.7 ms | 14.5 / 14.9 / 14.1 ms | 9.5–12.9 ms | pass |
+| … popup Stop (#416, 6 runs) | ≤ 16.7 ms | 36.8 / 41.5 / 36.4 ms | 42.2 / 25.4 / 36.2; 10.8 / 7.4 / 68.1 ms | **over**, 4 of 6 |
+| … Stop Speaking (6 runs) | ≤ 16.7 ms | 11.2 / 16.1 / 19.0 ms | 19.5 / 24.6 / 17.9; 17.2 / 25.6 / 23.1 ms | **worse**, 6 of 6 over |
+| … tap dropping the selection (#416, 6 runs) | ≤ 16.7 ms | 249.7 / 191.3 / 266.5 ms | 41.8 / 8.7 / 9.8; 8.6 / 8.0 / 8.4 ms | **much better** |
+| … the same tap's control, no session call (6 runs) | | 14.9 / 116.6 / 32.8 ms | 43.8 / 20.4 / 20.0; 35.3 / 19.7 / 19.8 ms | record |
+| Frames stop after popup Stop (6 runs) | ≤ ~800 ms | 400–405 ms | 400–417 ms | pass |
+| While reading, 10.5 s (#412) | 0 frames; wake-ups flagged | 0 frames; 930 / 924 / 927 wake-ups | 0 frames; 931 / 928 / 929 | as before |
+| Scrubber shown: last frame / wake-up | ~800 ms, then 0 | 724–725 / 800–810 ms | 726–730 / 802–813 ms | pass |
+| Scrubber hidden | ~800 ms | 707–710 / 791–794 ms | 707–714 / 784–799 ms | pass |
+| Still page, 10 s from 8 s | 0 / 0 | 0 / 0 | 0 / 0 | pass |
+| Library after Close: last wake-up | 0 / 0 | 176–179 ms (#329, from touch-down) | 85–93 ms from the lift | level |
+| Aa panel opened: last wake-up | 0 / 0 | 596–607 ms (#329, from touch-down) | 502–526 ms from the lift | level |
+| ToC open and numbered: last frame / wake-up | 0 / 0 after | 433–449 / 518–535 ms | 442–448 / 519–526 ms | pass |
+| ToC numbers landing: last frame / wake-up | ~800 ms | 192–208 / 277–294 ms | 191–192 / 269–277 ms | pass |
+
+Times after a tap count from the finger's lift unless the row says otherwise. The traces record only the touch-down, so their release is that + 80 ms.
+
+### What isn't explained
+
+- **The 212.7 ms first show** (`folio0`, the trial trace, pg1661): presents ran every ~8 ms from 9.7 to 79.7 ms after the touch-down, then none until 292.7 ms. A second trace on the same book read 26.9 ms. Three console runs showed the press → scrubber view run in 0.4 ms and polls every ~8 ms after it (no trace was running).
+- **ToC flings** alternate between about 8.9 and 16.1 ms: `8.9 16.1 8.9 16.1 8.9 16.1 20.3 1.9 19.4 17.9`. One console run with `Q@` read main-thread passes of p95 5.55 and 6.29 ms (max 16.2 and 25.3) in two ToC flings. There is no reading of the ToC flings on the old Rune.
+- **Stop Speaking:** the one long pass starts 0.6–0.7 ms before the stop and is nearly all CPU (wall / CPU ms): 19.47 / 18.24, 24.60 / 23.12, 17.93 / 16.63, 17.24 / 16.22, 25.56 / 23.33, 23.13 / 20.88.
+- **The footprint after a warning** fell by 0.7–5.0 MB from the open book's; #302's fell by 6.8–11.9 MB.
+
+### Runs not counted, and not read
+
+- The first Speak and rest blocks were started at the same time by mistake and ended each other's app. All of them were discarded, the libraries reseeded and both blocks run again.
+- A short trial (`s0`, the `folio0` trace, `folcheck1`–`3`) checked the logs and the trace first. `folio0`'s 212.7 ms is kept above.
+- **Not read:** the chat (it needs Ask AI), the first launch after an install, power, anything audible, a real finger or Home press, the keyboard.
+
+### After the round
+
+The probe folder is gone and the plain Release app of `90c9635` is installed (SHA-256 of the copy that was installed begins `e244fec900d65cf9`). The user's library folder is there, the dev library too, and Ook isn't running. The phone needs a restart to free Instruments' data.

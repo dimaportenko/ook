@@ -1,4 +1,5 @@
-#366's whole probe stack in one patch (docs/agents/measuring-on-device.md, step 2), for main @ 6e01252 (Rune 47afa67).
+#366's whole probe stack in one patch (docs/agents/measuring-on-device.md, step 2), for main @ 90c9635 (Rune 6069225). Ported for #417's device round;
+it began at 6e01252 (Rune 47afa67).
 It replaces the pile below it: probe-rust, probe-slice7 to probe-slice12 (each file's header says what its lines mean),
 rebased onto slices 13 to 16 with every conflict resolved, plus slice 14's and 16's lines. Apply it in a measuring
 worktree only, never commit the result to a branch you push:
@@ -25,8 +26,16 @@ New for slice 16:
   menu, so it asks Rune's own delegate for the menu, runs that item's `UIAction` and dismisses the menu. It can pick
   nothing else.
 
+New for #410:
+- `session-call <what>`, `session-release`, `session-ready-wake`, `bgtask-begin|end|EXPIRED`, `leave`,
+  `entered-background`, `entering-foreground`. Tap probe: `o@ms` leaves the app (opens its page in Settings).
+
+New for #417:
+- `OOK_PROBE_SILENT=1`: Speak plays at volume 0 and prints `speak-silent`, for a trial in the simulator. Never set
+  it for a device reading.
+
 diff --git a/apps/ios/Ook/TapProbe.swift b/apps/ios/Ook/TapProbe.swift
-index 77e36ed..60b94fa 100644
+index 77e36ed..dc7c7af 100644
 --- a/apps/ios/Ook/TapProbe.swift
 +++ b/apps/ios/Ook/TapProbe.swift
 @@ -2,6 +2,9 @@
@@ -49,7 +58,7 @@ index 77e36ed..60b94fa 100644
  ///
  /// Each step fires from its own `.strict` dispatch timer (timer slack once merged two taps into a
  /// drag, #88), logs `ook-probe: <ms> <step> footprint <MB>` to stderr, and is marked with a Points
-@@ -33,6 +39,16 @@ import os
+@@ -33,6 +39,23 @@ import os
          guard !started else { return }
          started = true
          guard let plan = ProcessInfo.processInfo.environment["OOK_PROBE"], !plan.isEmpty else { return }
@@ -63,10 +72,17 @@ index 77e36ed..60b94fa 100644
 +            let ago = Date().timeIntervalSince1970 - (Double(tv.tv_sec) + Double(tv.tv_usec) / 1e6)
 +            say(String(format: "process-start abs=%.3f ago_ms=%.1f", CACurrentMediaTime() * 1000 - ago * 1000, ago * 1000))
 +        }
++        // [PROBE] #410: when the app leaves and comes back.
++        for (name, what) in [(UIApplication.didEnterBackgroundNotification, "entered-background"),
++                             (UIApplication.willEnterForegroundNotification, "entering-foreground")] {
++            _ = NotificationCenter.default.addObserver(forName: name, object: nil, queue: nil) { _ in
++                FileHandle.standardError.write(Data(String(format: "ook-probe: %@ abs=%.3f\n", what, CACurrentMediaTime() * 1000).utf8))
++            }
++        }
          let start = DispatchTime.now()
          for step in plan.split(separator: ";") {
              let parts = step.split(separator: "@", maxSplits: 1)
-@@ -43,14 +59,120 @@ import os
+@@ -43,14 +66,126 @@ import os
              let args = Array(numbers.dropFirst())
              schedule(start, at) {
                  switch (op, args.count) {
@@ -138,6 +154,12 @@ index 77e36ed..60b94fa 100644
 +                            _ = input.perform(NSSelectorFromString("insertText:"), with: op == "K" ? "sk-test-0000" : "a")
 +                        }
 +                    }
++                case ("o", 0):
++                    // [PROBE] #410: leaves the app, timed by the plan: opens Ook's page in
++                    // Settings. No host command backgrounds an app within 0.5 s of a press.
++                    mark("leave to Settings", at)
++                    say(String(format: "leave abs=%.3f", CACurrentMediaTime() * 1000))
++                    UIApplication.shared.open(URL(string: UIApplication.openSettingsURLString)!)
 +                case ("x", 0):
 +                    // [PROBE] slice 9: dismiss the edit menu without touching the page (the
 +                    // selection stays), as a reader's tap elsewhere in the system UI would.
@@ -190,7 +212,7 @@ index 77e36ed..60b94fa 100644
                  case ("d", 5):
                      drag(view, from: CGPoint(x: args[0], y: args[1]), to: CGPoint(x: args[2], y: args[3]), ms: args[4])
                      mark("drag \(args[0]),\(args[1]) to \(args[2]),\(args[3]) over \(args[4]) ms", at)
-@@ -59,6 +181,171 @@ import os
+@@ -59,6 +194,171 @@ import os
                      NotificationCenter.default.post(name: UIApplication.didReceiveMemoryWarningNotification, object: UIApplication.shared)
                  case ("m", 0):
                      mark("memory", at)
@@ -362,7 +384,7 @@ index 77e36ed..60b94fa 100644
                  default:
                      say("bad step \(step)")
                  }
-@@ -66,6 +353,24 @@ import os
+@@ -66,6 +366,24 @@ import os
          }
      }
  
@@ -401,7 +423,7 @@ index 75c420f..cb9181a 100755
      ${CARGO_HOME:+CARGO_HOME="$CARGO_HOME"} \
      ${RUSTUP_HOME:+RUSTUP_HOME="$RUSTUP_HOME"} \
 diff --git a/apps/ios/ook-ios/Cargo.toml b/apps/ios/ook-ios/Cargo.toml
-index f658c98..8759c02 100644
+index 2d87304..f26e073 100644
 --- a/apps/ios/ook-ios/Cargo.toml
 +++ b/apps/ios/ook-ios/Cargo.toml
 @@ -11,7 +11,7 @@ crate-type = ["staticlib"]
@@ -415,10 +437,10 @@ index f658c98..8759c02 100644
  # Speak's AVAudioSession (#389), at the versions Rune locks: no new crate in `Cargo.lock`.
 diff --git a/apps/ios/ook-ios/src/heap_probe.rs b/apps/ios/ook-ios/src/heap_probe.rs
 new file mode 100644
-index 0000000..5867c6c
+index 0000000..dfc0c89
 --- /dev/null
 +++ b/apps/ios/ook-ios/src/heap_probe.rs
-@@ -0,0 +1,331 @@
+@@ -0,0 +1,396 @@
 +//! [PROBE] throwaway (#186): counts the Rust heap and records large allocations' call sites.
 +//! `OOK_PROBE_HEAP=ms,ms,…` prints a summary at those times after start.
 +
@@ -464,11 +486,14 @@ index 0000000..5867c6c
 +            f.set(true);
 +            let bt = std::backtrace::Backtrace::force_capture();
 +            let thread = std::thread::current().name().unwrap_or("?").to_owned();
-+            if size >= 1 << 20 && let Ok(mut v) = ALL_BIG.lock() {
++            if size >= 1 << 20
++                && let Ok(mut v) = ALL_BIG.lock()
++            {
 +                v.push((size, thread.clone(), std::backtrace::Backtrace::force_capture()));
 +            }
 +            if let Ok(mut m) = BIGS.lock() {
-+                m.get_or_insert_with(HashMap::new).insert(ptr as usize, Big { size, bt, thread });
++                m.get_or_insert_with(HashMap::new)
++                    .insert(ptr as usize, Big { size, bt, thread });
 +            }
 +            f.set(false);
 +        });
@@ -539,12 +564,25 @@ index 0000000..5867c6c
 +        if !l.chars().next().is_some_and(|c| c.is_ascii_digit()) {
 +            continue;
 +        }
-+        let skip = ["heap_probe", "std::", "core::", "alloc::", "__rust", "rust_begin", "<alloc::", "<core::", "<std::", "hashbrown"];
++        let skip = [
++            "heap_probe",
++            "std::",
++            "core::",
++            "alloc::",
++            "__rust",
++            "rust_begin",
++            "<alloc::",
++            "<core::",
++            "<std::",
++            "hashbrown",
++        ];
 +        if skip.iter().any(|k| name.contains(k)) {
 +            continue;
 +        }
 +        let mut n = name.to_owned();
-+        if let Some(i) = n.rfind("::h") && n.len() - i == 19 {
++        if let Some(i) = n.rfind("::h")
++            && n.len() - i == 19
++        {
 +            n.truncate(i);
 +        }
 +        out.push(n);
@@ -588,7 +626,9 @@ index 0000000..5867c6c
 +    }
 +    eprintln!(
 +        "[PROBE] heap {at} rust_live {live:.1} MB in {count} allocs, peak {peak:.1} MB; >=256K live {:.1} MB; >=1MB allocated {:.1} MB freed {:.1} MB",
-+        big_total as f64 / 1048576.0, RUST_BIG_ALLOCS.load(Ordering::Relaxed) as f64 / 1048576.0, RUST_BIG_FREED.load(Ordering::Relaxed) as f64 / 1048576.0
++        big_total as f64 / 1048576.0,
++        RUST_BIG_ALLOCS.load(Ordering::Relaxed) as f64 / 1048576.0,
++        RUST_BIG_FREED.load(Ordering::Relaxed) as f64 / 1048576.0
 +    );
 +    let mut v: Vec<_> = sites.into_iter().collect();
 +    v.sort_by(|a, b| b.1.1.cmp(&a.1.1));
@@ -598,7 +638,9 @@ index 0000000..5867c6c
 +}
 +
 +pub fn start() {
-+    let Ok(plan) = std::env::var("OOK_PROBE_HEAP") else { return };
++    let Ok(plan) = std::env::var("OOK_PROBE_HEAP") else {
++        return;
++    };
 +    ON.store(1, Ordering::Relaxed);
 +    if std::env::var_os("OOK_PROBE_MLOG").is_some() {
 +        mlog::install();
@@ -640,7 +682,7 @@ index 0000000..5867c6c
 +    }
 +    const MIN: usize = 1 << 20;
 +    const SLOTS: usize = 4096;
-+    use std::sync::atomic::{AtomicUsize, AtomicU64, Ordering};
++    use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 +    static KEYS: [AtomicUsize; SLOTS] = [const { AtomicUsize::new(0) }; SLOTS];
 +    static SIZES: [AtomicUsize; SLOTS] = [const { AtomicUsize::new(0) }; SLOTS];
 +    static FRAMES: [[AtomicUsize; 16]; SLOTS] = [const { [const { AtomicUsize::new(0) }; 16] }; SLOTS];
@@ -651,7 +693,10 @@ index 0000000..5867c6c
 +        let h = (ptr >> 14) % SLOTS;
 +        for k in 0..SLOTS {
 +            let i = (h + k) % SLOTS;
-+            if KEYS[i].compare_exchange(0, usize::MAX, Ordering::AcqRel, Ordering::Relaxed).is_ok() {
++            if KEYS[i]
++                .compare_exchange(0, usize::MAX, Ordering::AcqRel, Ordering::Relaxed)
++                .is_ok()
++            {
 +                let mut buf = [std::ptr::null_mut::<c_void>(); 16];
 +                let n = unsafe { backtrace(buf.as_mut_ptr(), 16) } as usize;
 +                for j in 0..16 {
@@ -674,7 +719,10 @@ index 0000000..5867c6c
 +            let i = (h + k) % SLOTS;
 +            let key = KEYS[i].load(Ordering::Acquire);
 +            if key == ptr {
-+                if KEYS[i].compare_exchange(ptr, 0, Ordering::AcqRel, Ordering::Relaxed).is_ok() {
++                if KEYS[i]
++                    .compare_exchange(ptr, 0, Ordering::AcqRel, Ordering::Relaxed)
++                    .is_ok()
++                {
 +                    FREED.fetch_add(SIZES[i].load(Ordering::Relaxed), Ordering::Relaxed);
 +                    return;
 +                }
@@ -689,10 +737,19 @@ index 0000000..5867c6c
 +        let alloc = kind & 2 != 0;
 +        let free = kind & 4 != 0;
 +        if alloc && free {
-+            if a2 != result { forget(a2); }
-+            if a3 >= MIN { if a2 == result { forget(a2); } record(result, a3); }
++            if a2 != result {
++                forget(a2);
++            }
++            if a3 >= MIN {
++                if a2 == result {
++                    forget(a2);
++                }
++                record(result, a3);
++            }
 +        } else if alloc {
-+            if a2 >= MIN { record(result, a2); }
++            if a2 >= MIN {
++                record(result, a2);
++            }
 +        } else if free {
 +            forget(a2);
 +        }
@@ -701,12 +758,30 @@ index 0000000..5867c6c
 +        unsafe { malloc_logger = Some(logger) };
 +    }
 +    fn name(addr: usize) -> String {
-+        let mut info = DlInfo { fname: std::ptr::null(), fbase: std::ptr::null_mut(), sname: std::ptr::null(), saddr: std::ptr::null_mut() };
++        let mut info = DlInfo {
++            fname: std::ptr::null(),
++            fbase: std::ptr::null_mut(),
++            sname: std::ptr::null(),
++            saddr: std::ptr::null_mut(),
++        };
 +        if unsafe { dladdr(addr as *const c_void, &mut info) } == 0 {
 +            return format!("{addr:#x}");
 +        }
-+        let f = if info.fname.is_null() { "?".into() } else { unsafe { CStr::from_ptr(info.fname) }.to_string_lossy().rsplit('/').next().unwrap_or("?").to_owned() };
-+        let s = if info.sname.is_null() { "?".into() } else { unsafe { CStr::from_ptr(info.sname) }.to_string_lossy().into_owned() };
++        let f = if info.fname.is_null() {
++            "?".into()
++        } else {
++            unsafe { CStr::from_ptr(info.fname) }
++                .to_string_lossy()
++                .rsplit('/')
++                .next()
++                .unwrap_or("?")
++                .to_owned()
++        };
++        let s = if info.sname.is_null() {
++            "?".into()
++        } else {
++            unsafe { CStr::from_ptr(info.sname) }.to_string_lossy().into_owned()
++        };
 +        let mut s = s;
 +        if s.len() > 90 {
 +            s.truncate(90);
@@ -717,12 +792,21 @@ index 0000000..5867c6c
 +        let mut entries: Vec<(usize, [usize; 20])> = Vec::new();
 +        for i in 0..SLOTS {
 +            let key = KEYS[i].load(Ordering::Acquire);
-+            if key == 0 || key == usize::MAX { continue; }
++            if key == 0 || key == usize::MAX {
++                continue;
++            }
 +            let mut f = [0usize; 20];
-+            for j in 0..16 { f[j] = FRAMES[i][j].load(Ordering::Relaxed); }
++            for j in 0..16 {
++                f[j] = FRAMES[i][j].load(Ordering::Relaxed);
++            }
 +            entries.push((SIZES[i].load(Ordering::Relaxed), f));
 +        }
-+        eprintln!("[PROBE] mlog {at} logger calls {} >=1MB allocated {:.1} MB freed {:.1} MB", CALLS.load(Ordering::Relaxed), ALLOCD.load(Ordering::Relaxed) as f64 / 1048576.0, FREED.load(Ordering::Relaxed) as f64 / 1048576.0);
++        eprintln!(
++            "[PROBE] mlog {at} logger calls {} >=1MB allocated {:.1} MB freed {:.1} MB",
++            CALLS.load(Ordering::Relaxed),
++            ALLOCD.load(Ordering::Relaxed) as f64 / 1048576.0,
++            FREED.load(Ordering::Relaxed) as f64 / 1048576.0
++        );
 +        let mut sites: HashMap<String, (usize, usize)> = HashMap::new();
 +        let mut total = 0;
 +        for (size, frames) in entries {
@@ -742,7 +826,10 @@ index 0000000..5867c6c
 +            e.0 += 1;
 +            e.1 += size;
 +        }
-+        eprintln!("[PROBE] mlog {at} live >=1MB mallocs {:.1} MB", total as f64 / 1048576.0);
++        eprintln!(
++            "[PROBE] mlog {at} live >=1MB mallocs {:.1} MB",
++            total as f64 / 1048576.0
++        );
 +        let mut v: Vec<_> = sites.into_iter().collect();
 +        v.sort_by(|a, b| b.1.1.cmp(&a.1.1));
 +        for (k, (n, s)) in v.iter().take(20) {
@@ -751,7 +838,7 @@ index 0000000..5867c6c
 +    }
 +}
 diff --git a/apps/ios/ook-ios/src/lib.rs b/apps/ios/ook-ios/src/lib.rs
-index 291c359..fa88d9c 100644
+index efb14cd..e7c1c58 100644
 --- a/apps/ios/ook-ios/src/lib.rs
 +++ b/apps/ios/ook-ios/src/lib.rs
 @@ -4,6 +4,10 @@
@@ -765,7 +852,7 @@ index 291c359..fa88d9c 100644
  use ook_ui::{Services, State};
  use rune::{App, GpuBackend};
  
-@@ -11,22 +15,49 @@ use rune::{App, GpuBackend};
+@@ -11,22 +15,51 @@ use rune::{App, GpuBackend};
  /// container on iOS, so the folder is its Application Support, ADR-0006). Books come in through
  /// Add and the Files picker (#107); nothing is compiled in.
  pub fn app() -> App<State> {
@@ -775,7 +862,9 @@ index 291c359..fa88d9c 100644
 +    eprintln!("[PROBE] app-entered abs={:.3}", ook_ui::probe_abs());
 +    heap_probe::start();
 +    let home = std::env::home_dir();
-+    let probe = home.as_ref().map(|h| h.join("Library/Application Support/com.dimaportenko.ook.dev/probe"));
++    let probe = home
++        .as_ref()
++        .map(|h| h.join("Library/Application Support/com.dimaportenko.ook.dev/probe"));
 +    if std::env::var_os("OOK_PROBE_CLEAN").is_some() {
 +        let r = std::fs::remove_dir_all(probe.as_ref().unwrap());
 +        eprintln!("[PROBE] cleaned probe dir: {r:?}");
@@ -824,8 +913,8 @@ index 291c359..fa88d9c 100644
 +    app
  }
  
- /// Speak's `AVAudioSession` on iOS; none on the host `cargo test` runs on.
-@@ -44,6 +75,12 @@ mod session;
+ /// Speak's `AVAudioSession` on iOS, called from its own worker (#410); none on the host
+@@ -45,6 +78,12 @@ mod session;
  mod ffi {
      use std::ffi::c_void;
  
@@ -838,7 +927,7 @@ index 291c359..fa88d9c 100644
      /// The `RuneView` (`UIView *`, +1 retained) showing the reader. Call on the main thread.
      #[unsafe(no_mangle)]
      pub extern "C" fn ook_ios_new_view() -> *mut c_void {
-@@ -84,3 +121,27 @@ mod tests {
+@@ -85,3 +124,33 @@ mod tests {
          );
      }
  }
@@ -850,8 +939,14 @@ index 291c359..fa88d9c 100644
 +
 +impl ProbeStore {
 +    fn refused<T>(&self, op: &str, name: &str) -> Result<T, ook_core::secrets::SecretError> {
-+        eprintln!("[PROBE] keychain {op} {name} t={:.1} abs={:.3} REFUSED", ook_ui::probe_ms(), ook_ui::probe_abs());
-+        Err(ook_core::secrets::SecretError::Unavailable("probe: the keychain is off limits".into()))
++        eprintln!(
++            "[PROBE] keychain {op} {name} t={:.1} abs={:.3} REFUSED",
++            ook_ui::probe_ms(),
++            ook_ui::probe_abs()
++        );
++        Err(ook_core::secrets::SecretError::Unavailable(
++            "probe: the keychain is off limits".into(),
++        ))
 +    }
 +}
 +
@@ -866,6 +961,106 @@ index 291c359..fa88d9c 100644
 +        self.refused("forget", name)
 +    }
 +}
+diff --git a/apps/ios/ook-ios/src/session.rs b/apps/ios/ook-ios/src/session.rs
+index f5c02ec..05469e4 100644
+--- a/apps/ios/ook-ios/src/session.rs
++++ b/apps/ios/ook-ios/src/session.rs
+@@ -68,6 +68,7 @@ struct BackgroundTask(Arc<AtomicUsize>);
+ impl BackgroundTask {
+     /// Begins one. On the UI thread only, and before the app is suspended.
+     fn begin() -> Option<BackgroundTask> {
++        let t = ook_ui::probe_abs();
+         autoreleasepool(|_| {
+             let class = AnyClass::get(c"UIApplication")?;
+             // SAFETY: on the UI thread, `sharedApplication` returns the process-lifetime
+@@ -78,11 +79,19 @@ impl BackgroundTask {
+             let app = unsafe { app.as_ref() }?;
+             let task = Arc::new(AtomicUsize::new(NO_TASK));
+             let expiring = task.clone();
+-            let expired = RcBlock::new(move || end_task(expiring.swap(EXPIRED, Ordering::AcqRel)));
++            let expired = RcBlock::new(move || {
++                eprintln!("[PROBE] bgtask-EXPIRED abs={:.3}", ook_ui::probe_abs());
++                end_task(expiring.swap(EXPIRED, Ordering::AcqRel))
++            });
+             let name = NSString::from_str("ook.speak-session");
+             // SAFETY: the selector matches UIKit's; UIKit copies the handler.
+             let id: usize =
+                 unsafe { msg_send![app, beginBackgroundTaskWithName: &*name, expirationHandler: &*expired] };
++            eprintln!(
++                "[PROBE] bgtask-begin abs={t:.3} ms {:.2} id {id} main {}",
++                ook_ui::probe_abs() - t,
++                std::thread::current().name() == Some("main"),
++            );
+             // The handler may have run already: then there's nothing to keep.
+             if task
+                 .compare_exchange(NO_TASK, id, Ordering::AcqRel, Ordering::Acquire)
+@@ -115,6 +124,7 @@ fn end_task(id: usize) {
+         // SAFETY: `endBackgroundTask:` takes the identifier begun above, once, from any thread.
+         autoreleasepool(|_| unsafe {
+             let _: () = msg_send![app, endBackgroundTask: id];
++            eprintln!("[PROBE] bgtask-end abs={:.3} id {id}", ook_ui::probe_abs());
+         });
+     }
+ }
+@@ -128,7 +138,7 @@ pub struct AudioSession;
+ )]
+ impl ook_ui::SpeechSession for AudioSession {
+     fn activate(&self) {
+-        with_session(|session| {
++        with_session("activate", |session| {
+             // SAFETY: `session` is `AVAudioSession.sharedInstance`, the category and mode are
+             // AVFoundation's immutable `NSString` constants, and the selectors match AVFAudio's
+             // `setCategory:mode:options:error:` and `setActive:error:`. Off the main thread:
+@@ -155,7 +165,7 @@ impl ook_ui::SpeechSession for AudioSession {
+     }
+ 
+     fn deactivate(&self) {
+-        with_session(|session| {
++        with_session("deactivate", |session| {
+             // SAFETY: as above, `setActive:withOptions:error:`, on the same one worker.
+             let res: Result<(), Retained<NSError>> = unsafe {
+                 msg_send![
+@@ -167,7 +177,10 @@ impl ook_ui::SpeechSession for AudioSession {
+             };
+             match res {
+                 // Harmless right after `stopSpeaking`, and it would use up the one logged failure.
+-                Err(e) if e.code() == IS_BUSY => Ok(()),
++                Err(e) if e.code() == IS_BUSY => {
++                    eprintln!("[PROBE] session-call deactivate IsBusy");
++                    Ok(())
++                }
+                 res => res.map_err(|e| ("setActive(false)", e)),
+             }
+         });
+@@ -186,7 +199,7 @@ fn log_once(what: &str, error: impl std::fmt::Display) {
+     clippy::disallowed_macros,
+     reason = "`msg_send!` expands to `concat!`, not to hide a path (#96)"
+ )]
+-fn with_session(call: impl FnOnce(&AnyObject) -> Result<(), (&'static str, Retained<NSError>)>) {
++fn with_session(name: &str, call: impl FnOnce(&AnyObject) -> Result<(), (&'static str, Retained<NSError>)>) {
+     autoreleasepool(|_| {
+         let Some(class) = AnyClass::get(c"AVAudioSession") else {
+             log_once("AVAudioSession", "no such class");
+@@ -194,7 +207,18 @@ fn with_session(call: impl FnOnce(&AnyObject) -> Result<(), (&'static str, Retai
+         };
+         // SAFETY: `sharedInstance` returns the process-lifetime singleton.
+         let session: Retained<AnyObject> = unsafe { msg_send![class, sharedInstance] };
+-        if let Err((what, error)) = call(&session) {
++        let t = ook_ui::probe_abs();
++        let res = call(&session);
++        let result = match &res {
++            Ok(()) => "ok".to_owned(),
++            Err((what, error)) => format!("FAILED {what} code {} {}", error.code(), error.localizedDescription()),
++        };
++        eprintln!(
++            "[PROBE] session-call {name} abs={t:.3} ms {:.2} thread {:?} {result}",
++            ook_ui::probe_abs() - t,
++            std::thread::current().name().unwrap_or("?"),
++        );
++        if let Err((what, error)) = res {
+             log_once(what, error.localizedDescription());
+         }
+     });
 diff --git a/crates/ook-ui/Cargo.toml b/crates/ook-ui/Cargo.toml
 index 0e74a82..91cc0bd 100644
 --- a/crates/ook-ui/Cargo.toml
@@ -879,7 +1074,7 @@ index 0e74a82..91cc0bd 100644
  [dev-dependencies]
  # This crate's own tests use `testing`.
 diff --git a/crates/ook-ui/src/ai_settings.rs b/crates/ook-ui/src/ai_settings.rs
-index d69e6f7..7aa39ce 100644
+index d69e6f7..3d8a974 100644
 --- a/crates/ook-ui/src/ai_settings.rs
 +++ b/crates/ook-ui/src/ai_settings.rs
 @@ -27,6 +27,10 @@ use crate::theme::{field_text, ink, quiet};
@@ -893,24 +1088,33 @@ index d69e6f7..7aa39ce 100644
  /// Under the OpenAI group, as ook-reader showed it.
  const OPENAI_NOTE: &str = "OpenAI keeps API requests for 30 days by default.";
  
-@@ -231,6 +235,8 @@ fn ask(
+@@ -231,6 +235,12 @@ fn ask(
  /// before that write and show the wrong status (#257's review), so its status stays blank until
  /// the call's own answer lands.
  pub(crate) fn opened(s: &mut State) {
-+    eprintln!("[PROBE] ai-opened t={:.1} abs={:.3}", crate::probe_ms(), crate::probe_abs());
++    eprintln!(
++        "[PROBE] ai-opened t={:.1} abs={:.3}",
++        crate::probe_ms(),
++        crate::probe_abs()
++    );
 +    PROBE_DRAWN.lock().unwrap().iter_mut().for_each(|d| *d = None);
      clear_draft(s);
      let has_store = s.services.secrets.is_some();
      for provider in Provider::ALL {
-@@ -270,6 +276,7 @@ fn save(s: &mut State, provider: Provider, tx: &mut Tx) {
+@@ -270,6 +280,12 @@ fn save(s: &mut State, provider: Provider, tx: &mut Tx) {
      }
      // The worker's copy is wiped when the call is done with it.
      let key = Zeroizing::new(s.keys.row(provider).draft.text.to_string());
-+    eprintln!("[PROBE] key-save {} abs={:.3} len {}", provider.slug(), crate::probe_abs(), key.len());
++    eprintln!(
++        "[PROBE] key-save {} abs={:.3} len {}",
++        provider.slug(),
++        crate::probe_abs(),
++        key.len()
++    );
      tx.blur();
      ask(s, provider, Call::Save, move |store| {
          api_key::save(store, provider, &key).map(|_| true)
-@@ -284,6 +291,7 @@ fn forget(s: &mut State, provider: Provider, tx: &mut Tx) {
+@@ -284,6 +300,7 @@ fn forget(s: &mut State, provider: Provider, tx: &mut Tx) {
      if !available(s, provider) || s.keys.row(provider).call.is_busy() {
          return;
      }
@@ -918,18 +1122,21 @@ index d69e6f7..7aa39ce 100644
      tx.blur();
      ask(s, provider, Call::Forget, move |store| {
          api_key::forget(store, provider).map(|()| false)
-@@ -311,6 +319,10 @@ pub(crate) fn poll(s: &mut State, tx: &mut Tx) -> bool {
+@@ -311,6 +328,13 @@ pub(crate) fn poll(s: &mut State, tx: &mut Tx) -> bool {
              row.draft.clear();
          }
          row.status = Some(status);
 +        eprintln!(
 +            "[PROBE] key-answer {} {:?} -> {} abs={:.3}",
-+            provider.slug(), answer.call, status.label(), crate::probe_abs()
++            provider.slug(),
++            answer.call,
++            status.label(),
++            crate::probe_abs()
 +        );
          // Save and Forget were asked for: say how they went. The read as the section opens is the
          // row's own text.
          if answer.call != Call::Read {
-@@ -374,6 +386,19 @@ fn provider_group(s: &State, provider: Provider, form: Form) -> El {
+@@ -374,6 +398,20 @@ fn provider_group(s: &State, provider: Provider, form: Form) -> El {
      let status = keys.status;
      let key_set = status == Some(KeyStatus::Set);
      let compact = form.compact;
@@ -942,15 +1149,57 @@ index d69e6f7..7aa39ce 100644
 +            *slot = Some(status);
 +            eprintln!(
 +                "[PROBE] ai-view {slug} status {:?} abs={:.3}",
-+                status.map(KeyStatus::label), crate::probe_abs()
++                status.map(KeyStatus::label),
++                crate::probe_abs()
 +            );
 +        }
 +    }
  
      let status_row = row()
          .key(format!("{slug}-key-row"))
+diff --git a/crates/ook-ui/src/audio_session.rs b/crates/ook-ui/src/audio_session.rs
+index 712d5aa..a92a839 100644
+--- a/crates/ook-ui/src/audio_session.rs
++++ b/crates/ook-ui/src/audio_session.rs
+@@ -143,6 +143,7 @@ impl Shared {
+                     && let Some(ready) = inner.ready.take()
+                 {
+                     drop(inner);
++                    eprintln!("[PROBE] session-ready-wake abs={:.3}", crate::probe_abs());
+                     ready();
+                     inner = self.lock();
+                 }
+@@ -217,7 +218,10 @@ impl SerialSession {
+     pub(crate) fn activate(&self, ready: Option<Ready>) -> bool {
+         let shared = self.shared();
+         let mut inner = shared.lock();
+-        match inner.order.want_active() {
++        let found = inner.order.want_active();
++        // [PROBE] #410: which of the three the wish found.
++        eprintln!("[PROBE] session-wish-active abs={:.3} {found:?}", crate::probe_abs());
++        match found {
+             Activation::Ready => true,
+             Activation::Later => {
+                 inner.ready = ready;
+@@ -249,6 +253,7 @@ impl SerialSession {
+         if !shared.lock().order.wanted {
+             return;
+         }
++        let t = crate::probe_abs();
+         // Before the worker can start on it, and outside the lock: it's the platform's call.
+         let keep = shared.session.keep_alive();
+         let mut inner = shared.lock();
+@@ -259,6 +264,8 @@ impl SerialSession {
+             shared.changed.notify_all();
+         }
+         drop(inner);
++        // [PROBE] #410: what a release costs the UI thread, the background task's begin included.
++        eprintln!("[PROBE] session-release abs={t:.3} ms {:.2}", crate::probe_abs() - t);
+         #[cfg(feature = "testing")]
+         if self.in_step.as_ref().is_some_and(|wait| wait()) {
+             self.settle();
 diff --git a/crates/ook-ui/src/book.rs b/crates/ook-ui/src/book.rs
-index d87e4b5..e9e7578 100644
+index d87e4b5..3d68817 100644
 --- a/crates/ook-ui/src/book.rs
 +++ b/crates/ook-ui/src/book.rs
 @@ -26,7 +26,7 @@
@@ -1121,19 +1370,22 @@ index d87e4b5..e9e7578 100644
              typography_change: Arc::default(),
              source: None,
              wake: None,
-@@ -867,6 +867,11 @@ impl Book {
+@@ -867,6 +867,14 @@ impl Book {
              // second line of defence): dropped, and the current key is counted in its turn.
              Counted::Done(_) if counter.generation != self.generation => false,
              Counted::Done(counts) => {
 +                let now = crate::probe_abs();
 +                eprintln!(
 +                    "[PROBE] count abs={now:.3} started_to_landed_ms {:.1} pages {} spine {} toc {}",
-+                    now - counter.probe_started, counts.pages.iter().sum::<u32>(), counts.pages.len(), counts.toc.len(),
++                    now - counter.probe_started,
++                    counts.pages.iter().sum::<u32>(),
++                    counts.pages.len(),
++                    counts.toc.len(),
 +                );
                  self.land(counter.generation, counts);
                  true
              }
-@@ -1224,7 +1229,7 @@ impl Book {
+@@ -1224,7 +1232,7 @@ impl Book {
              return;
          }
          self.theme = theme;
@@ -1142,7 +1394,7 @@ index d87e4b5..e9e7578 100644
          {
              *self.theme_change.lock().unwrap_or_else(|e| e.into_inner()) = ThemeChange {
                  theme,
-@@ -1259,7 +1264,7 @@ impl Book {
+@@ -1259,7 +1267,7 @@ impl Book {
                  .is_some_and(|r| r.has(self.theme));
          if ready {
              self.swap();
@@ -1151,7 +1403,7 @@ index d87e4b5..e9e7578 100644
              mark_theme(&self.theme_change, self.theme, |t| &mut t.drawn_taken);
          }
      }
-@@ -1285,7 +1290,7 @@ impl Book {
+@@ -1285,7 +1293,7 @@ impl Book {
          self.typography = typography;
          if let Some((viewport, scale)) = self.viewport {
              self.lay_out(viewport, scale);
@@ -1160,7 +1412,7 @@ index d87e4b5..e9e7578 100644
              {
                  *self.typography_change.lock().unwrap_or_else(|e| e.into_inner()) = TypographyChange {
                      generation: self.generation,
-@@ -1301,7 +1306,7 @@ impl Book {
+@@ -1301,7 +1309,7 @@ impl Book {
      }
  
      /// The app's steps of the latest typography change (#204): the release and the save.
@@ -1169,7 +1421,7 @@ index d87e4b5..e9e7578 100644
      pub(crate) fn mark_typography_steps(&self, [release, saved]: [std::time::Instant; 2]) {
          let mut t = self.typography_change.lock().unwrap_or_else(|e| e.into_inner());
          if t.generation == self.generation {
-@@ -1310,14 +1315,14 @@ impl Book {
+@@ -1310,14 +1318,14 @@ impl Book {
      }
  
      /// When each step of the latest typography change happened so far (#204).
@@ -1186,7 +1438,7 @@ index d87e4b5..e9e7578 100644
      pub fn layouts(&self) -> (Vec<(usize, u64)>, u64) {
          let mut held: Vec<(usize, u64)> = self.chapters.iter().map(|(i, h)| (*i, h.generation)).collect();
          held.sort_unstable();
-@@ -1325,7 +1330,7 @@ impl Book {
+@@ -1325,7 +1333,7 @@ impl Book {
      }
  
      /// The app's steps of the change to `theme` (#203): the release, the save and the kit.
@@ -1195,7 +1447,7 @@ index d87e4b5..e9e7578 100644
      pub(crate) fn mark_app_steps(&self, theme: Theme, [release, saved, kit]: [std::time::Instant; 3]) {
          let mut t = self.theme_change.lock().unwrap_or_else(|e| e.into_inner());
          if t.theme == theme {
-@@ -1335,20 +1340,52 @@ impl Book {
+@@ -1335,20 +1343,79 @@ impl Book {
  
      /// The view put the page on screen's pixels on it in `theme`: a theme change's last step, and
      /// a typography change's once they're the page's own under the change's layout.
@@ -1213,7 +1465,14 @@ index d87e4b5..e9e7578 100644
 +            let ms = |x: Option<std::time::Instant>| x.map_or(-1.0, |x| x.duration_since(o).as_secs_f64() * 1e3);
 +            eprintln!(
 +                "[PROBE] theme-change t={:.1} to {:?} saved {:.2} kit {:.2} raster_rx {:.2} rastered {:.2} drawn_taken {:.2} frame {:.2} at {:?}",
-+                crate::probe_ms(), t.theme, ms(t.saved), ms(t.kit), ms(t.raster_received), ms(t.rastered), ms(t.drawn_taken), ms(t.frame),
++                crate::probe_ms(),
++                t.theme,
++                ms(t.saved),
++                ms(t.kit),
++                ms(t.raster_received),
++                ms(t.rastered),
++                ms(t.drawn_taken),
++                ms(t.frame),
 +                self.spot().map(|s| (s.spine_index, s.page)),
 +            );
 +        }
@@ -1224,7 +1483,14 @@ index d87e4b5..e9e7578 100644
          {
 +            static PROBE_LAST_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(u64::MAX);
 +            if PROBE_LAST_GEN.swap(held.generation, std::sync::atomic::Ordering::Relaxed) != held.generation {
-+                eprintln!("[PROBE] page-drawn t={:.1} gen {} at {}:{} pages {}", crate::probe_ms(), held.generation, spot.spine_index, spot.page, held.chapter.pages().len());
++                eprintln!(
++                    "[PROBE] page-drawn t={:.1} gen {} at {}:{} pages {}",
++                    crate::probe_ms(),
++                    held.generation,
++                    spot.spine_index,
++                    spot.page,
++                    held.chapter.pages().len()
++                );
 +            }
 +            let probe_typo_first = {
 +                let t = self.typography_change.lock().unwrap_or_else(|e| e.into_inner());
@@ -1237,8 +1503,21 @@ index d87e4b5..e9e7578 100644
 +                let ms = |x: Option<std::time::Instant>| x.map_or(-1.0, |x| x.duration_since(o).as_secs_f64() * 1e3);
 +                eprintln!(
 +                    "[PROBE] typography-change t={:.1} gen {} saved {:.2} layout_rx {:.2} applied {:.2} paginated {:.2} laid_sent {:.2} landed {:.2} raster_rx {:.2} rastered {:.2} drawn_taken {:.2} frame {:.2} at {}:{} of {}",
-+                    crate::probe_ms(), t.generation, ms(t.saved), ms(t.layout_received), ms(t.applied), ms(t.paginated), ms(t.laid_sent), ms(t.landed),
-+                    ms(t.raster_received), ms(t.rastered), ms(t.drawn_taken), ms(t.frame), spot.spine_index, spot.page, held.chapter.pages().len(),
++                    crate::probe_ms(),
++                    t.generation,
++                    ms(t.saved),
++                    ms(t.layout_received),
++                    ms(t.applied),
++                    ms(t.paginated),
++                    ms(t.laid_sent),
++                    ms(t.landed),
++                    ms(t.raster_received),
++                    ms(t.rastered),
++                    ms(t.drawn_taken),
++                    ms(t.frame),
++                    spot.spine_index,
++                    spot.page,
++                    held.chapter.pages().len(),
 +                );
 +            }
          }
@@ -1250,7 +1529,7 @@ index d87e4b5..e9e7578 100644
      pub fn theme_change_timings(&self) -> ThemeChange {
          self.theme_change.lock().unwrap_or_else(|e| e.into_inner()).clone()
      }
-@@ -1377,7 +1414,7 @@ impl Book {
+@@ -1377,7 +1444,7 @@ impl Book {
      /// What the book view is waiting for, for a test helper's timeout message: the status, the
      /// focus and its window, the latest layout, each held chapter's layout, the undrawn rasters,
      /// the page on screen, the awaited landing and the gate.
@@ -1259,17 +1538,24 @@ index d87e4b5..e9e7578 100644
      pub(crate) fn debug_owed(&self) -> String {
          let mut held: Vec<(usize, u64)> = self.chapters.iter().map(|(i, h)| (*i, h.generation)).collect();
          held.sort_unstable();
-@@ -1444,6 +1481,9 @@ impl Book {
+@@ -1444,6 +1511,16 @@ impl Book {
          // onto the page on screen lands at once, and nothing is awaited.
          self.turn_awaited = nav.awaited().is_some() && (self.turn_awaited || !awaiting);
          self.go(next);
 +        if let Some(s) = self.spot() {
-+            eprintln!("[PROBE] turn t={:.1} delta {delta} to {}:{} drawn {} awaited {}", crate::probe_ms(), s.spine_index, s.page, self.pixels(s).is_some(), self.nav.as_ref().is_some_and(|n| n.awaited().is_some()));
++            eprintln!(
++                "[PROBE] turn t={:.1} delta {delta} to {}:{} drawn {} awaited {}",
++                crate::probe_ms(),
++                s.spine_index,
++                s.page,
++                self.pixels(s).is_some(),
++                self.nav.as_ref().is_some_and(|n| n.awaited().is_some())
++            );
 +        }
          self.spot() != before
      }
  
-@@ -1553,7 +1593,7 @@ impl Book {
+@@ -1553,7 +1630,7 @@ impl Book {
                  spine_index: spot.spine_index,
                  anchor,
              });
@@ -1278,7 +1564,7 @@ index d87e4b5..e9e7578 100644
              mark(&self.first_open, |t| &mut t.landed);
              self.status = Status::Ready;
          }
-@@ -1659,34 +1699,46 @@ impl Book {
+@@ -1659,34 +1736,63 @@ impl Book {
      }
  
      /// Wakes the worker to look at the tests' holds again: one opened.
@@ -1314,7 +1600,12 @@ index d87e4b5..e9e7578 100644
 -    #[cfg(feature = "testing")]
 +    #[cfg(any(feature = "testing", feature = "probe"))]
      pub(crate) fn drew_page(&self) {
-+        let first = self.first_open.lock().unwrap_or_else(|e| e.into_inner()).frame.is_none();
++        let first = self
++            .first_open
++            .lock()
++            .unwrap_or_else(|e| e.into_inner())
++            .frame
++            .is_none();
          mark(&self.first_open, |t| &mut t.frame);
 +        if first {
 +            let t = self.first_open_timings();
@@ -1322,15 +1613,27 @@ index d87e4b5..e9e7578 100644
 +            let ms = |x: Option<std::time::Instant>| x.map_or(-1.0, |x| x.duration_since(o).as_secs_f64() * 1e3);
 +            eprintln!(
 +                "[PROBE] first-open t={:.1} pub {:.1} fonts {:.1} opened_taken {:.1} layout_rx {:.1} paginated {:.1} laid_sent {:.1} landed {:.1} raster_rx {:.1} rastered {:.1} drawn_taken {:.1} frame {:.1} at {:?} theme {:?} typo {:?}",
-+                crate::probe_ms(), ms(t.publication_opened), ms(t.fonts_registered), ms(t.opened_taken), ms(t.layout_received),
-+                ms(t.paginated), ms(t.laid_sent), ms(t.landed), ms(t.raster_received), ms(t.rastered),
-+                ms(t.drawn_taken), ms(t.frame), self.spot().map(|s| (s.spine_index, s.page)), self.theme, self.typography,
++                crate::probe_ms(),
++                ms(t.publication_opened),
++                ms(t.fonts_registered),
++                ms(t.opened_taken),
++                ms(t.layout_received),
++                ms(t.paginated),
++                ms(t.laid_sent),
++                ms(t.landed),
++                ms(t.raster_received),
++                ms(t.rastered),
++                ms(t.drawn_taken),
++                ms(t.frame),
++                self.spot().map(|s| (s.spine_index, s.page)),
++                self.theme,
++                self.typography,
 +            );
 +        }
      }
  
      /// Lays the chapters out at the size a resize paused at, once its deadline has passed.
-@@ -1767,7 +1819,7 @@ impl Book {
+@@ -1767,7 +1873,7 @@ impl Book {
  
      /// Waits up to `timeout` for the worker's next update and applies it: for tests, which
      /// can't let wall-clock time decide what they see.
@@ -1339,7 +1642,7 @@ index d87e4b5..e9e7578 100644
      pub(crate) fn wait(&mut self, timeout: std::time::Duration) -> bool {
          match self.updates.recv_timeout(timeout) {
              Ok(update) => {
-@@ -1802,7 +1854,7 @@ impl Book {
+@@ -1802,7 +1908,7 @@ impl Book {
                  language,
                  sizes,
              } => {
@@ -1348,7 +1651,7 @@ index d87e4b5..e9e7578 100644
                  mark(&self.first_open, |t| &mut t.opened_taken);
                  self.toc = toc;
                  self.byline = byline;
-@@ -1818,10 +1870,10 @@ impl Book {
+@@ -1818,10 +1924,10 @@ impl Book {
                  generation,
                  chapter,
                  layers,
@@ -1361,17 +1664,24 @@ index d87e4b5..e9e7578 100644
                  self.parses.push((spine_index, parses));
                  return self.laid(spine_index, generation, chapter, layers);
              }
-@@ -1855,7 +1907,8 @@ impl Book {
+@@ -1855,7 +1961,15 @@ impl Book {
                      (slot.drawn, slot.theme, slot.standin) = (true, theme, false);
                  }
                  let here = self.spot() == Some(spot);
 -                #[cfg(feature = "testing")]
-+                eprintln!("[PROBE] drawn t={:.1} {}:{} theme {:?} gen {generation} here {here} shown {:?}", crate::probe_ms(), spot.spine_index, spot.page, theme, self.shown);
++                eprintln!(
++                    "[PROBE] drawn t={:.1} {}:{} theme {:?} gen {generation} here {here} shown {:?}",
++                    crate::probe_ms(),
++                    spot.spine_index,
++                    spot.page,
++                    theme,
++                    self.shown
++                );
 +                #[cfg(any(feature = "testing", feature = "probe"))]
                  if here {
                      mark_typography(&self.typography_change, generation, |t| &mut t.drawn_taken);
                  }
-@@ -1863,7 +1916,7 @@ impl Book {
+@@ -1863,7 +1977,7 @@ impl Book {
                  if here {
                      self.swap_if_ready();
                  }
@@ -1380,7 +1690,7 @@ index d87e4b5..e9e7578 100644
                  if here {
                      mark(&self.first_open, |t| &mut t.drawn_taken);
                  }
-@@ -1934,7 +1987,7 @@ impl Book {
+@@ -1934,7 +2048,7 @@ impl Book {
              self.landed_turn = true;
          }
          self.go(next);
@@ -1389,7 +1699,7 @@ index d87e4b5..e9e7578 100644
          if landed && self.spine_index() == Some(spine_index) {
              mark_typography(&self.typography_change, generation, |t| &mut t.landed);
          }
-@@ -2030,11 +2083,11 @@ struct WorkerOpening {
+@@ -2030,11 +2144,11 @@ struct WorkerOpening {
      hold: Option<Gate>,
      /// The tests' hold on rasters.
      raster_hold: Option<Gate>,
@@ -1404,7 +1714,7 @@ index d87e4b5..e9e7578 100644
      typography_change: Arc<std::sync::Mutex<TypographyChange>>,
  }
  
-@@ -2066,11 +2119,11 @@ struct Worker {
+@@ -2066,11 +2180,11 @@ struct Worker {
      /// The pages mounted at the latest ask.
      mounted: Vec<Spot>,
      cx: RasterContext,
@@ -1419,7 +1729,7 @@ index d87e4b5..e9e7578 100644
      typography_change: Arc<std::sync::Mutex<TypographyChange>>,
  }
  
-@@ -2114,11 +2167,11 @@ fn run_worker(start: WorkerOpening, jobs: Receiver<Job>, updates: &Sender<Update
+@@ -2114,11 +2228,11 @@ fn run_worker(start: WorkerOpening, jobs: Receiver<Job>, updates: &Sender<Update
          gate,
          hold,
          raster_hold,
@@ -1434,7 +1744,7 @@ index d87e4b5..e9e7578 100644
          typography_change,
      } = start;
      let send = |update: Update| {
-@@ -2139,7 +2192,7 @@ fn run_worker(start: WorkerOpening, jobs: Receiver<Job>, updates: &Sender<Update
+@@ -2139,7 +2253,7 @@ fn run_worker(start: WorkerOpening, jobs: Receiver<Job>, updates: &Sender<Update
              return send(Update::Failed(e));
          }
      };
@@ -1443,7 +1753,7 @@ index d87e4b5..e9e7578 100644
      mark(&first_open, |t| &mut t.publication_opened);
      let spine_count = book.spine().len();
      let start_spine = start.spine_index;
-@@ -2155,7 +2208,7 @@ fn run_worker(start: WorkerOpening, jobs: Receiver<Job>, updates: &Sender<Update
+@@ -2155,7 +2269,7 @@ fn run_worker(start: WorkerOpening, jobs: Receiver<Job>, updates: &Sender<Update
      // the faces of every stylesheet in its manifest, so what a chapter can name doesn't depend on
      // which chapter is laid out first. The engine is this book's, and ends with it.
      engine.register_book_fonts(&BookFonts::of(&book), &book);
@@ -1452,7 +1762,7 @@ index d87e4b5..e9e7578 100644
      mark(&first_open, |t| &mut t.fonts_registered);
      let mut w = Worker {
          book,
-@@ -2173,11 +2226,11 @@ fn run_worker(start: WorkerOpening, jobs: Receiver<Job>, updates: &Sender<Update
+@@ -2173,11 +2287,11 @@ fn run_worker(start: WorkerOpening, jobs: Receiver<Job>, updates: &Sender<Update
          rasters: VecDeque::new(),
          mounted: Vec::new(),
          cx: RasterContext::new(),
@@ -1467,7 +1777,7 @@ index d87e4b5..e9e7578 100644
          typography_change,
      };
      // One unit of work at a time (a chapter's layout, a page's raster), taking in every job
-@@ -2225,7 +2278,7 @@ impl Worker {
+@@ -2225,7 +2339,7 @@ impl Worker {
                  typography,
                  generation,
              } => {
@@ -1476,7 +1786,7 @@ index d87e4b5..e9e7578 100644
                  {
                      mark(&self.first_open, |t| &mut t.layout_received);
                      mark_typography(&self.typography_change, generation, |t| &mut t.layout_received);
-@@ -2247,7 +2300,7 @@ impl Worker {
+@@ -2247,7 +2361,7 @@ impl Worker {
                  theme,
                  mounted,
              } => {
@@ -1485,11 +1795,15 @@ index d87e4b5..e9e7578 100644
                  {
                      mark(&self.first_open, |t| &mut t.raster_received);
                      mark_theme(&self.theme_change, theme, |t| &mut t.raster_received);
-@@ -2258,10 +2311,11 @@ impl Worker {
+@@ -2258,10 +2372,15 @@ impl Worker {
              // A memory warning frees the glyph cache, and the kept styled blocks (#204): the next
              // raster builds the one again, the next layout of each chapter parses it again.
              Job::Trim => {
-+                eprintln!("[PROBE] trim t={:.1} kept styled {:?}", crate::probe_ms(), self.styled.keys().collect::<Vec<_>>());
++                eprintln!(
++                    "[PROBE] trim t={:.1} kept styled {:?}",
++                    crate::probe_ms(),
++                    self.styled.keys().collect::<Vec<_>>()
++                );
                  self.cx = RasterContext::new();
                  self.styled.clear();
              }
@@ -1498,7 +1812,7 @@ index d87e4b5..e9e7578 100644
              Job::Nudge => {}
          }
      }
-@@ -2321,10 +2375,10 @@ impl Worker {
+@@ -2321,10 +2440,10 @@ impl Worker {
                  self.todo.retain(|&i| i != spine_index);
                  // The difference counts this lay-out's parses only: it runs on the worker's one
                  // thread, with nothing else using the engine meanwhile.
@@ -1511,7 +1825,7 @@ index d87e4b5..e9e7578 100644
                  {
                      if spine_index == self.opened_at {
                          mark(&self.first_open, |t| &mut t.paginated);
-@@ -2342,7 +2396,7 @@ impl Worker {
+@@ -2342,7 +2461,7 @@ impl Worker {
                  let layers = chapter.pages().iter().map(|p| page_layers(p, &chapter)).collect();
                  let chapter = Arc::new(chapter);
                  self.cache.insert(spine_index, key, chapter.clone());
@@ -1520,7 +1834,7 @@ index d87e4b5..e9e7578 100644
                  {
                      if spine_index == self.opened_at {
                          mark(&self.first_open, |t| &mut t.laid_sent);
-@@ -2356,7 +2410,7 @@ impl Worker {
+@@ -2356,7 +2475,7 @@ impl Worker {
                      generation,
                      chapter,
                      layers,
@@ -1529,7 +1843,7 @@ index d87e4b5..e9e7578 100644
                      parses: self.engine.parses() - parsed,
                  });
              }
-@@ -2370,12 +2424,15 @@ impl Worker {
+@@ -2370,12 +2489,25 @@ impl Worker {
                  let Some(page) = chapter.pages().get(spot.page) else {
                      return;
                  };
@@ -1542,12 +1856,22 @@ index d87e4b5..e9e7578 100644
 +                let probe_images = page.images.len();
                  let raster = raster(page, key.scale, theme, &mut self.cx, &self.book);
 -                #[cfg(feature = "testing")]
-+                eprintln!("[PROBE] raster t={:.1} {}:{} theme {:?} gen {generation} images {} ms {:.2} px {}x{}", crate::probe_ms(), spot.spine_index, spot.page, theme, probe_images, probe_start.elapsed().as_secs_f64() * 1e3, raster.width, raster.height);
++                eprintln!(
++                    "[PROBE] raster t={:.1} {}:{} theme {:?} gen {generation} images {} ms {:.2} px {}x{}",
++                    crate::probe_ms(),
++                    spot.spine_index,
++                    spot.page,
++                    theme,
++                    probe_images,
++                    probe_start.elapsed().as_secs_f64() * 1e3,
++                    raster.width,
++                    raster.height
++                );
 +                #[cfg(any(feature = "testing", feature = "probe"))]
                  {
                      mark(&self.first_open, |t| &mut t.rastered);
                      mark_theme(&self.theme_change, theme, |t| &mut t.rastered);
-@@ -2400,6 +2457,13 @@ impl Worker {
+@@ -2400,6 +2532,13 @@ impl Worker {
      fn lay_out(&mut self, spine_index: usize, key: &LayoutKey) -> Chapter {
          #[cfg(feature = "testing")]
          crate::testing::fault::lay_out_panics(&self.source, spine_index, self.opened_at);
@@ -1561,7 +1885,7 @@ index d87e4b5..e9e7578 100644
          let styled = match self.styled.entry(spine_index) {
              std::collections::hash_map::Entry::Occupied(kept) => kept.into_mut(),
              std::collections::hash_map::Entry::Vacant(slot) => {
-@@ -2409,11 +2473,20 @@ impl Worker {
+@@ -2409,11 +2548,28 @@ impl Worker {
                      href: &href,
                      bytes: &bytes,
                  };
@@ -1578,15 +1902,23 @@ index d87e4b5..e9e7578 100644
 +        let ms = |d: std::time::Duration| d.as_secs_f64() * 1e3;
 +        eprintln!(
 +            "[PROBE] layout t={:.1} spine {spine_index} {} style {:.2} apply {:.2} typeset {:.2} paginate {:.2} total {:.2} pages {} viewport {:?} typo {:?}",
-+            crate::probe_ms(), if probe_kept { "restyle" } else { "parse" }, probe_styled_ms.get(), ms(sp.apply), ms(sp.typeset), ms(sp.paginate),
-+            probe_start.elapsed().as_secs_f64() * 1e3, chapter.pages().len(), key.viewport, key.typography,
++            crate::probe_ms(),
++            if probe_kept { "restyle" } else { "parse" },
++            probe_styled_ms.get(),
++            ms(sp.apply),
++            ms(sp.typeset),
++            ms(sp.paginate),
++            probe_start.elapsed().as_secs_f64() * 1e3,
++            chapter.pages().len(),
++            key.viewport,
++            key.typography,
 +        );
 +        chapter
      }
  }
  
 diff --git a/crates/ook-ui/src/chat.rs b/crates/ook-ui/src/chat.rs
-index d9cb8c6..4ddeb78 100644
+index fbfe159..da4c716 100644
 --- a/crates/ook-ui/src/chat.rs
 +++ b/crates/ook-ui/src/chat.rs
 @@ -136,6 +136,19 @@ pub(crate) const CHAT_DRAIN: WakeKey = WakeKey::new(7);
@@ -1638,14 +1970,19 @@ index d9cb8c6..4ddeb78 100644
          // The generation first: the aborted task's guard ([`Unsettled`]) pushes as it's dropped on
          // the runtime's thread, maybe before `abort` returns, and that piece must be stale.
          if let Some(mailbox) = &self.mailbox {
-@@ -425,6 +453,15 @@ pub(crate) fn ask_ai(s: &mut State, tx: &mut Tx) {
+@@ -425,6 +453,20 @@ pub(crate) fn ask_ai(s: &mut State, tx: &mut Tx) {
  /// Rune hides the chrome from VoiceOver too (`the_book_under_the_chat_is_out_of_reach`). It's
  /// here in case a later Rune or a non-modal panel lets it through.
  pub(crate) fn ask_about(s: &mut State, selected: Option<&str>, tx: &mut Tx) {
 +    #[cfg(feature = "probe")]
 +    {
 +        let at = crate::probe_abs();
-+        eprintln!("[PROBE] chat-ask abs={at:.3} clock {:.4} sel_len {:?} open {}", tx.clock(), selected.map(|t| t.chars().count()), s.chat.open);
++        eprintln!(
++            "[PROBE] chat-ask abs={at:.3} clock {:.4} sel_len {:?} open {}",
++            tx.clock(),
++            selected.map(|t| t.chars().count()),
++            s.chat.open
++        );
 +        crate::chat_probe::with(|p| {
 +            p.asked = Some(at);
 +            p.panel_views = 0;
@@ -1654,13 +1991,15 @@ index d9cb8c6..4ddeb78 100644
      s.toc_open = false;
      crate::panel::close(s, tx);
      let message = selected.and_then(|selected| passage_message(s, selected));
-@@ -449,6 +486,13 @@ pub(crate) fn ask_about(s: &mut State, selected: Option<&str>, tx: &mut Tx) {
+@@ -449,6 +491,15 @@ pub(crate) fn ask_about(s: &mut State, selected: Option<&str>, tx: &mut Tx) {
          // The composer takes the focus (on the Mac) once the answer shows it ([`take_key`]).
          s.chat.key = None;
          check_key(s);
 +        #[cfg(feature = "probe")]
 +        for i in 0..crate::chat_probe::seed() {
-+            s.chat.conversation.ask(&format!("Question {i}: what does this passage mean for the story?"));
++            s.chat
++                .conversation
++                .ask(&format!("Question {i}: what does this passage mean for the story?"));
 +            s.chat.conversation.settle(Ok(Reply {
 +                text: crate::chat_probe::seed_reply(i),
 +            }));
@@ -1668,7 +2007,7 @@ index d9cb8c6..4ddeb78 100644
      }
      if let Some(message) = message {
          deliver(s, message, tx);
-@@ -604,9 +648,16 @@ fn send(s: &mut State, tx: &mut Tx) {
+@@ -604,9 +655,21 @@ fn send(s: &mut State, tx: &mut Tx) {
  /// `text` becomes the chat's next message, and its reply starts streaming. False (and nothing
  /// sent) when it's blank or a reply streams.
  fn send_text(s: &mut State, text: &str, tx: &mut Tx) -> bool {
@@ -1679,13 +2018,18 @@ index d9cb8c6..4ddeb78 100644
      }
 +    #[cfg(feature = "probe")]
 +    {
-+        eprintln!("[PROBE] chat-send abs={probe_send:.3} clock {:.4} first {} len {}", tx.clock(), s.chat.runtime.is_none(), text.chars().count());
++        eprintln!(
++            "[PROBE] chat-send abs={probe_send:.3} clock {:.4} first {} len {}",
++            tx.clock(),
++            s.chat.runtime.is_none(),
++            text.chars().count()
++        );
 +        crate::chat_probe::with(|p| p.streaming = true);
 +    }
      // Once: the reply's words aren't announced as they stream, only once it settles ([`poll`]).
      tx.announce("Thinking…", LiveRegion::Polite);
      let history = s.chat.conversation.messages().to_vec();
-@@ -621,7 +672,12 @@ fn send_text(s: &mut State, text: &str, tx: &mut Tx) -> bool {
+@@ -621,7 +684,15 @@ fn send_text(s: &mut State, text: &str, tx: &mut Tx) -> bool {
          return true;
      };
      if chat.runtime.is_none() {
@@ -1694,12 +2038,15 @@ index d9cb8c6..4ddeb78 100644
 +        let built = crate::probe_abs();
 +        let started = ChatRuntime::start();
 +        #[cfg(feature = "probe")]
-+        eprintln!("[PROBE] chat-runtime-build abs={built:.3} us={:.0}", (crate::probe_abs() - built) * 1000.0);
++        eprintln!(
++            "[PROBE] chat-runtime-build abs={built:.3} us={:.0}",
++            (crate::probe_abs() - built) * 1000.0
++        );
 +        match started {
              Ok(runtime) => chat.runtime = Some(runtime),
              Err(e) => {
                  // The OS's reason, never anything of the chat.
-@@ -639,6 +695,12 @@ fn send_text(s: &mut State, text: &str, tx: &mut Tx) -> bool {
+@@ -639,6 +710,12 @@ fn send_text(s: &mut State, text: &str, tx: &mut Tx) -> bool {
      chat.task = Some(handle.spawn(async move {
          #[cfg(feature = "testing")]
          let _alive = alive;
@@ -1712,7 +2059,7 @@ index d9cb8c6..4ddeb78 100644
          let mut unsettled = Unsettled {
              mailbox: Some(mailbox.clone()),
              generation,
-@@ -822,7 +884,12 @@ async fn reply(
+@@ -822,7 +899,15 @@ async fn reply(
      };
      // Blocks the runtime's thread while the keychain answers (it may show a prompt): an abort
      // meanwhile lands only once this returns, at the stream's first wait.
@@ -1721,12 +2068,15 @@ index d9cb8c6..4ddeb78 100644
 +    let probe_key = crate::probe_abs();
 +    let provided = providers(store.as_ref(), model);
 +    #[cfg(feature = "probe")]
-+    eprintln!("[PROBE] chat-provider abs={probe_key:.3} us={:.0}", (crate::probe_abs() - probe_key) * 1000.0);
++    eprintln!(
++        "[PROBE] chat-provider abs={probe_key:.3} us={:.0}",
++        (crate::probe_abs() - probe_key) * 1000.0
++    );
 +    let provider = match provided {
          Ok(Some(provider)) => provider,
          Ok(None) => return Piece::Failed(missing_key(model)),
          Err(e) => {
-@@ -897,7 +964,7 @@ fn drain(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
+@@ -897,7 +982,7 @@ fn drain(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
              }
              return false;
          }
@@ -1735,7 +2085,7 @@ index d9cb8c6..4ddeb78 100644
          if clock + EARLY < next {
              // Too soon after the last drain: its wake drains it, and nothing wakes the app before.
              inbox.waking = false;
-@@ -912,9 +979,22 @@ fn drain(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
+@@ -912,9 +997,22 @@ fn drain(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
          // means it's slow: the next piece wakes the app again.
          let fast = chat.due.is_some();
          inbox.waking = !fast;
@@ -1759,7 +2109,7 @@ index d9cb8c6..4ddeb78 100644
      chat.last_drain = clock;
      if let Some(due) = chat.due {
          tx.wake_at_key(CHAT_DRAIN, due);
-@@ -934,6 +1014,8 @@ fn drain(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
+@@ -934,6 +1032,8 @@ fn drain(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
              }
          }
      }
@@ -1768,7 +2118,7 @@ index d9cb8c6..4ddeb78 100644
      if chat.task.is_none() {
          // Settled: nothing more is coming.
          if chat.due.take().is_some() {
-@@ -942,6 +1024,22 @@ fn drain(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
+@@ -942,6 +1042,22 @@ fn drain(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
          mailbox.lock().waking = true;
      }
      announce_settled(&chat.conversation, &before.1, tx);
@@ -1791,7 +2141,7 @@ index d9cb8c6..4ddeb78 100644
      (chat.conversation.messages().len(), chat.conversation.status()) != (before.0, &before.1)
  }
  
-@@ -1013,7 +1111,67 @@ pub(crate) fn ask_ai_button(s: &State) -> El {
+@@ -1014,7 +1130,70 @@ pub(crate) fn ask_ai_button(s: &State) -> El {
  /// the row sits below the list, as in the prototype). Its controls are glass's flat composite:
  /// nothing changes under them, so the chat's one real blur is the picker's listbox, over the
  /// messages (decision 5 on #318, amended for the chat).
@@ -1845,7 +2195,10 @@ index d9cb8c6..4ddeb78 100644
 +        }
 +        if draft != p.draft_len {
 +            p.draft_len = draft;
-+            eprintln!("[PROBE] chat-draft-view len {draft} abs={now:.3} build_us {:.0}", (now - start) * 1000.0);
++            eprintln!(
++                "[PROBE] chat-draft-view len {draft} abs={now:.3} build_us {:.0}",
++                (now - start) * 1000.0
++            );
 +        }
 +        p.drained.is_empty() && PROBE_REPORT.swap(false, std::sync::atomic::Ordering::Relaxed)
 +    });
@@ -1861,10 +2214,10 @@ index d9cb8c6..4ddeb78 100644
      }
 diff --git a/crates/ook-ui/src/chat_probe.rs b/crates/ook-ui/src/chat_probe.rs
 new file mode 100644
-index 0000000..f35411c
+index 0000000..09d7bbd
 --- /dev/null
 +++ b/crates/ook-ui/src/chat_probe.rs
-@@ -0,0 +1,300 @@
+@@ -0,0 +1,342 @@
 +//! [PROBE] slice 11 (#271): scripted chat replies on the device, and the chat's timings. Only
 +//! with the `probe` feature (`docs/agents/probe-slice11.patch`); never in a user's build.
 +//!
@@ -1910,7 +2263,12 @@ index 0000000..f35411c
 +    let rate = parts.next().and_then(|r| r.parse().ok()).unwrap_or(200.0);
 +    let secs = parts.next().and_then(|r| r.parse().ok()).unwrap_or(60.0);
 +    let hold_ms = parts.next().and_then(|r| r.parse().ok()).unwrap_or(0);
-+    let plan = Plan { kind, rate, secs, hold_ms };
++    let plan = Plan {
++        kind,
++        rate,
++        secs,
++        hold_ms,
++    };
 +    eprintln!("[PROBE] chat-plan {plan:?}");
 +    Some(plan)
 +}
@@ -1930,9 +2288,13 @@ index 0000000..f35411c
 +fn words() -> Vec<String> {
 +    let mut pieces = Vec::new();
 +    for line in MARKDOWN.lines() {
-+        let Some(start) = line.find("\"content\": \"") else { continue };
++        let Some(start) = line.find("\"content\": \"") else {
++            continue;
++        };
 +        let rest = &line[start + 12..];
-+        let Some(end) = rest.rfind("\"}, \"finish_reason\"") else { continue };
++        let Some(end) = rest.rfind("\"}, \"finish_reason\"") else {
++            continue;
++        };
 +        let content = &rest[..end];
 +        for piece in content.split_inclusive(' ') {
 +            if !piece.is_empty() {
@@ -1960,7 +2322,11 @@ index 0000000..f35411c
 +    chunks.push(b"data: {\"choices\": [{\"index\": 0, \"delta\": {}, \"finish_reason\": \"stop\"}]}\n\n".to_vec());
 +    chunks.push(b"data: [DONE]\n\n".to_vec());
 +    let script = Script::new(Provider::OpenAi, chunks);
-+    if plan.kind == "fail" { script.fail_after(201) } else { script }
++    if plan.kind == "fail" {
++        script.fail_after(201)
++    } else {
++        script
++    }
 +}
 +
 +/// Bumped by Stop, Reset and close: a releaser from before stops releasing.
@@ -1988,7 +2354,10 @@ index 0000000..f35411c
 +                releaser.release(1);
 +                std::thread::sleep(Duration::from_millis(hold));
 +                let t0 = Instant::now();
-+                eprintln!("[PROBE] chat-release-start abs={:.3} pieces {pieces} rate {rate}", crate::probe_abs());
++                eprintln!(
++                    "[PROBE] chat-release-start abs={:.3} pieces {pieces} rate {rate}",
++                    crate::probe_abs()
++                );
 +                for i in 1..=pieces {
 +                    if GENERATION.load(Ordering::SeqCst) != generation {
 +                        eprintln!("[PROBE] chat-release-cancelled at {i} abs={:.3}", crate::probe_abs());
@@ -2010,14 +2379,20 @@ index 0000000..f35411c
 +
 +/// The settled exchanges `OOK_PROBE_CHAT_SEED` asks for.
 +pub fn seed() -> usize {
-+    std::env::var("OOK_PROBE_CHAT_SEED").ok().and_then(|n| n.parse().ok()).unwrap_or(0)
++    std::env::var("OOK_PROBE_CHAT_SEED")
++        .ok()
++        .and_then(|n| n.parse().ok())
++        .unwrap_or(0)
 +}
 +
 +/// A reply of the seed: a few paragraphs of the Markdown reply's words, unescaped roughly.
 +pub fn seed_reply(i: usize) -> String {
 +    let words = words();
 +    let start = (i * 97) % (words.len() - 120);
-+    words[start..start + 120].concat().replace("\\n", "\n").replace("\\\"", "\"")
++    words[start..start + 120]
++        .concat()
++        .replace("\\n", "\n")
++        .replace("\\\"", "\"")
 +}
 +
 +/// What the chat's timings gather between a send and its settle.
@@ -2075,7 +2450,8 @@ index 0000000..f35411c
 +        if let Some((_, last_cpu, last_clock)) = p.last_poll
 +            && (p.streaming || !p.drained.is_empty() || p.cycle_drew)
 +        {
-+            p.cycles.push((now, cpu - last_cpu, (clock - last_clock) * 1000.0, p.cycle_drew));
++            p.cycles
++                .push((now, cpu - last_cpu, (clock - last_clock) * 1000.0, p.cycle_drew));
 +        }
 +        p.last_poll = Some((now, cpu, clock));
 +        p.cycle_drew = false;
@@ -2117,14 +2493,27 @@ index 0000000..f35411c
 +                windows[w] += 1;
 +            }
 +        }
-+        let full = if windows.len() > 1 { &windows[..windows.len() - 1] } else { &windows[..] };
++        let full = if windows.len() > 1 {
++            &windows[..windows.len() - 1]
++        } else {
++            &windows[..]
++        };
 +        let wmax = full.iter().max().copied().unwrap_or(0);
 +        let wmin = full.iter().min().copied().unwrap_or(0);
 +        let span = draws.last().zip(draws.first()).map_or(0.0, |(l, f)| l - f);
 +        eprintln!(
 +            "[PROBE] chat-report {how} abs={:.3} pieces {} drains {} draws {} over {:.0} ms; piece->view ms n {n} p50 {p50:.1} p95 {p95:.1} max {max:.1}; panel view us p50 {b50:.0} p95 {b95:.0} max {bmax:.0}; draws/1s full windows {} max {wmax} min {wmin} mean {:.1}",
-+            crate::probe_abs(), s.pieces, s.drains, draws.len(), span, full.len(),
-+            if span > 0.0 { (draws.len() as f64 - 1.0) / (span / 1000.0) } else { 0.0 },
++            crate::probe_abs(),
++            s.pieces,
++            s.drains,
++            draws.len(),
++            span,
++            full.len(),
++            if span > 0.0 {
++                (draws.len() as f64 - 1.0) / (span / 1000.0)
++            } else {
++                0.0
++            },
 +        );
 +        eprintln!("[PROBE] chat-windows {windows:?}");
 +        for chunk in draws.chunks(150) {
@@ -2145,7 +2534,11 @@ index 0000000..f35411c
 +        eprintln!(
 +            "[PROBE] chat-frames polls {} over {span:.0} ms = {:.1}/s; drew {} cpu ms p50 {d50:.2} p95 {d95:.2} max {dmax:.2}; others {} cpu ms p50 {i50:.2} p95 {i95:.2} max {imax:.2}",
 +            cycles.len(),
-+            if span > 0.0 { cycles.len() as f64 / (span / 1000.0) } else { 0.0 },
++            if span > 0.0 {
++                cycles.len() as f64 / (span / 1000.0)
++            } else {
++                0.0
++            },
 +            drew.len(),
 +            idle.len()
 +        );
@@ -2153,7 +2546,9 @@ index 0000000..f35411c
 +        if let Some(first) = cycles.first().map(|c| c.0) {
 +            for c in &cycles {
 +                let w = ((c.0 - first) / 1000.0) as usize;
-+                if per_s.len() <= w { per_s.resize(w + 1, 0); }
++                if per_s.len() <= w {
++                    per_s.resize(w + 1, 0);
++                }
 +                per_s[w] += 1;
 +            }
 +        }
@@ -2166,7 +2561,7 @@ index 0000000..f35411c
 +    });
 +}
 diff --git a/crates/ook-ui/src/counter.rs b/crates/ook-ui/src/counter.rs
-index 23d360d..b49ddc6 100644
+index 23d360d..b16d8e6 100644
 --- a/crates/ook-ui/src/counter.rs
 +++ b/crates/ook-ui/src/counter.rs
 @@ -24,6 +24,8 @@ use crate::gate::Gate;
@@ -2178,16 +2573,19 @@ index 23d360d..b49ddc6 100644
      cancel: Arc<AtomicBool>,
      /// The count, or `None` when it failed (a panic, or a book the counter couldn't open).
      result: Receiver<Option<Count>>,
-@@ -59,6 +61,8 @@ impl Counter {
+@@ -59,6 +61,11 @@ impl Counter {
          wake: Waker,
          between: Option<Gate>,
      ) -> Counter {
 +        let probe_started = crate::probe_abs();
-+        eprintln!("[PROBE] count-start abs={probe_started:.3} gen {generation} toc {} key {key:?}", toc.len());
++        eprintln!(
++            "[PROBE] count-start abs={probe_started:.3} gen {generation} toc {} key {key:?}",
++            toc.len()
++        );
          let cancel = Arc::new(AtomicBool::new(false));
          let (tx, result) = channel();
          let flag = cancel.clone();
-@@ -69,6 +73,7 @@ impl Counter {
+@@ -69,6 +76,7 @@ impl Counter {
              };
              // The book has moved on: nobody is waiting, so no wake.
              if flag.load(Ordering::Relaxed) {
@@ -2195,7 +2593,7 @@ index 23d360d..b49ddc6 100644
                  return;
              }
              let _ = tx.send(counts);
-@@ -79,6 +84,7 @@ impl Counter {
+@@ -79,6 +87,7 @@ impl Counter {
          drop(thread);
          Counter {
              generation,
@@ -2203,7 +2601,7 @@ index 23d360d..b49ddc6 100644
              cancel,
              result,
              #[cfg(feature = "testing")]
-@@ -174,14 +180,49 @@ fn count(
+@@ -174,14 +183,53 @@ fn count(
      }
      let mut engine = ReaderEngine::new();
      engine.register_book_fonts(&BookFonts::of(&book), &book);
@@ -2229,8 +2627,12 @@ index 23d360d..b49ddc6 100644
 +        });
 +        eprintln!(
 +            "[PROBE] count-pass abs={:.3} wall_ms {:.1} cpu_ms {:.1} chapters_by_core {cores:?} done {} pages {} spine {}",
-+            crate::probe_abs(), wall.elapsed().as_secs_f64() * 1e3, probe_cpu_ms() - cpu, counted.is_some(),
-+            counted.as_ref().map_or(0, |c| c.pages.iter().sum::<u32>()), counted.as_ref().map_or(0, |c| c.pages.len()),
++            crate::probe_abs(),
++            wall.elapsed().as_secs_f64() * 1e3,
++            probe_cpu_ms() - cpu,
++            counted.is_some(),
++            counted.as_ref().map_or(0, |c| c.pages.iter().sum::<u32>()),
++            counted.as_ref().map_or(0, |c| c.pages.len()),
 +        );
 +        if !looping || counted.is_none() {
 +            return Ok(counted);
@@ -2261,10 +2663,10 @@ index 23d360d..b49ddc6 100644
  
  /// Utility QoS (#359 §1): iOS may run the count on the efficiency cores, leaving the performance
 diff --git a/crates/ook-ui/src/import.rs b/crates/ook-ui/src/import.rs
-index 5f01d2c..6e840dd 100644
+index 5f01d2c..00118dc 100644
 --- a/crates/ook-ui/src/import.rs
 +++ b/crates/ook-ui/src/import.rs
-@@ -219,8 +219,10 @@ fn decode(
+@@ -219,8 +219,17 @@ fn decode(
          if let Some(gate) = &holds.covers {
              gate.wait_open();
          }
@@ -2272,12 +2674,19 @@ index 5f01d2c..6e840dd 100644
 -            .unwrap_or_else(|panic| Err(format!("decoding panicked: {}", panic_message(&panic))))
 +        let probe_start = std::time::Instant::now();
 +        let r = catch_unwind(AssertUnwindSafe(|| decode_cover(&path, size)));
-+        eprintln!("[PROBE] t={:.1} decode_ms {:.2} {}x{} {}", crate::probe_ms(), probe_start.elapsed().as_secs_f64() * 1e3, size.width, size.height, name);
++        eprintln!(
++            "[PROBE] t={:.1} decode_ms {:.2} {}x{} {}",
++            crate::probe_ms(),
++            probe_start.elapsed().as_secs_f64() * 1e3,
++            size.width,
++            size.height,
++            name
++        );
 +        r.unwrap_or_else(|panic| Err(format!("decoding panicked: {}", panic_message(&panic))))
      });
      if done.send(Done::Decoded(Decoded { name, size, raster })).is_err() {
          return false;
-@@ -236,12 +238,14 @@ fn stage(importer: &Importer, source: PathBuf, holds: &Holds, done: &Sender<Done
+@@ -236,12 +245,18 @@ fn stage(importer: &Importer, source: PathBuf, holds: &Holds, done: &Sender<Done
      }
      #[cfg(feature = "testing")]
      crate::testing::fault::kill_worker_on(&source);
@@ -2288,16 +2697,20 @@ index 5f01d2c..6e840dd 100644
          importer.stage(&source).map_err(|e| e.to_string())
      }))
      .unwrap_or_else(|panic| Err(format!("staging panicked: {}", panic_message(&panic))));
-+    eprintln!("[PROBE] t={:.1} stage_ms {:.1}", crate::probe_ms(), probe_start.elapsed().as_secs_f64() * 1e3);
++    eprintln!(
++        "[PROBE] t={:.1} stage_ms {:.1}",
++        crate::probe_ms(),
++        probe_start.elapsed().as_secs_f64() * 1e3
++    );
      if done.send(Done::Staged { source, staged }).is_err() {
          return false;
      }
 diff --git a/crates/ook-ui/src/lib.rs b/crates/ook-ui/src/lib.rs
-index 08fe182..a8aec2d 100644
+index e16694f..10e8f57 100644
 --- a/crates/ook-ui/src/lib.rs
 +++ b/crates/ook-ui/src/lib.rs
-@@ -45,6 +45,8 @@ use rune_kit::{ControlSize, IconButton, IconButtonVariant, Kit, Placement, Popov
- mod ai_settings;
+@@ -46,6 +46,8 @@ mod ai_settings;
+ mod audio_session;
  mod book;
  mod chat;
 +#[cfg(feature = "probe")]
@@ -2305,7 +2718,7 @@ index 08fe182..a8aec2d 100644
  mod counter;
  mod covers;
  mod gate;
-@@ -72,7 +74,7 @@ pub use ai_settings::Secrets;
+@@ -74,7 +76,7 @@ pub use audio_session::{KeepAlive, SerialSession, SpeechSession};
  pub use book::Holds;
  pub use book::{Book, Followed, Opening, Status};
  use book::{CountWatch, ImageLayer, OpeningWatch};
@@ -2314,13 +2727,15 @@ index 08fe182..a8aec2d 100644
  pub use book::{FirstOpen, ThemeChange, TypographyChange};
  pub use chat::{Providers, providers};
  #[doc(hidden)]
-@@ -248,6 +250,34 @@ impl std::fmt::Debug for Services {
+@@ -251,6 +253,36 @@ impl std::fmt::Debug for Services {
      }
  }
  
 +/// [PROBE] throwaway: ms since the probe clock started.
 +pub static PROBE_T0: std::sync::LazyLock<std::time::Instant> = std::sync::LazyLock::new(std::time::Instant::now);
-+pub fn probe_ms() -> f64 { PROBE_T0.elapsed().as_secs_f64() * 1000.0 }
++pub fn probe_ms() -> f64 {
++    PROBE_T0.elapsed().as_secs_f64() * 1000.0
++}
 +
 +/// [PROBE] slice 9: the host's uptime clock in ms (`mach_absolute_time`), the same clock as the tap
 +/// probe's `CACurrentMediaTime()`, so `abs=` values in Rust and Swift lines subtract directly.
@@ -2349,7 +2764,7 @@ index 08fe182..a8aec2d 100644
  /// The short commit this build was made from, `-dirty` if the tree had changes, `unknown`
  /// outside git (`build.rs`).
  #[allow(clippy::disallowed_macros, reason = "a build-stamp value from build.rs, not a path")]
-@@ -508,19 +538,20 @@ pub(crate) fn choose_theme(s: &mut State, theme: Theme, tx: &mut Tx) {
+@@ -514,19 +546,20 @@ pub(crate) fn choose_theme(s: &mut State, theme: Theme, tx: &mut Tx) {
      if theme == s.settings.theme {
          return;
      }
@@ -2374,7 +2789,7 @@ index 08fe182..a8aec2d 100644
          book.mark_app_steps(theme, [release, saved, kit]);
      }
      tx.instant();
-@@ -536,17 +567,18 @@ pub(crate) fn choose_typography(s: &mut State, typography: Typography, tx: &mut
+@@ -542,17 +575,18 @@ pub(crate) fn choose_typography(s: &mut State, typography: Typography, tx: &mut
      if typography == s.settings.typography {
          return;
      }
@@ -2396,7 +2811,7 @@ index 08fe182..a8aec2d 100644
          book.mark_typography_steps([release, saved]);
      }
      tx.clear_text_selection();
-@@ -860,6 +892,9 @@ fn poll(s: &mut State, clock: f64, tx: &mut rune::Tx) -> bool {
+@@ -878,6 +912,9 @@ fn poll(s: &mut State, clock: f64, tx: &mut rune::Tx) -> bool {
          s.faces = true;
          pills::register_heading_faces(tx);
      }
@@ -2406,7 +2821,7 @@ index 08fe182..a8aec2d 100644
      // **No headless test can observe this.** A test could set `frame_autosave`, but there is no
      // NSWindow, so `remember_frame` never returns true there, and `rune-mac` has no seam to see
      // the call or its result (and #102 keeps headless tests off AppKit). Covered by hand: #105's
-@@ -940,6 +975,29 @@ fn poll(s: &mut State, clock: f64, tx: &mut rune::Tx) -> bool {
+@@ -962,6 +999,32 @@ fn poll(s: &mut State, clock: f64, tx: &mut rune::Tx) -> bool {
      changed
  }
  
@@ -2428,7 +2843,10 @@ index 08fe182..a8aec2d 100644
 +            .collect();
 +        eprintln!(
 +            "[PROBE] window-{name} from={from:.3} dur {:.0} n {} last {} at [{}]",
-+            to - from, times.len(), times.last().map_or("-", |t| t.as_str()), times.join(" "),
++            to - from,
++            times.len(),
++            times.last().map_or("-", |t| t.as_str()),
++            times.join(" "),
 +        );
 +    }
 +}
@@ -2436,7 +2854,7 @@ index 08fe182..a8aec2d 100644
  /// Slides the strip after this frame's turns and the book's landings, or lands it (see
  /// [`strip::Strip::follow`]). True when the view has to run again.
  fn follow_strip(s: &mut State, tx: &mut Tx) -> bool {
-@@ -1099,6 +1157,18 @@ fn arbitrate(s: &mut State, input: Input, fired: bool, tx: &mut Tx) -> Verdict {
+@@ -1121,6 +1184,21 @@ fn arbitrate(s: &mut State, input: Input, fired: bool, tx: &mut Tx) -> Verdict {
          ..scene(s)
      };
      let verdict = s.gesture.step(input, &scene);
@@ -2446,7 +2864,10 @@ index 08fe182..a8aec2d 100644
 +    if !probe_quiet {
 +        eprintln!(
 +            "[PROBE] step t={:.1} abs={:.3} clock {:.4} fired {fired} sel {} {input:?} -> {verdict:?}",
-+            crate::probe_ms(), crate::probe_abs(), tx.clock(), scene.selection,
++            crate::probe_ms(),
++            crate::probe_abs(),
++            tx.clock(),
++            scene.selection,
 +        );
 +    }
 +    if let Verdict::WakeAt(_) = verdict {
@@ -2455,7 +2876,7 @@ index 08fe182..a8aec2d 100644
      match verdict {
          Verdict::Nothing => {}
          // An assistive turn moves the focus to the new page too (#220), once it lands.
-@@ -1159,7 +1229,18 @@ fn unwake_held(s: &mut State, tx: &mut Tx) {
+@@ -1181,7 +1259,21 @@ fn unwake_held(s: &mut State, tx: &mut Tx) {
  /// opened over the page since drops it. Nothing draws meanwhile: the view polls only for input
  /// and for the wake. True when it turned: the view runs again, for the page on screen.
  fn follow_held(s: &mut State, tx: &mut Tx) -> bool {
@@ -2468,13 +2889,16 @@ index 08fe182..a8aec2d 100644
 +        // The poll that fired or dropped the held turn is counted too.
 +        eprintln!(
 +            "[PROBE] held-end t={:.1} abs={:.3} clock {:.4} turned {turned} polls_while_held {}",
-+            crate::probe_ms(), crate::probe_abs(), tx.clock(), PROBE_HELD_POLLS.load(std::sync::atomic::Ordering::Relaxed),
++            crate::probe_ms(),
++            crate::probe_abs(),
++            tx.clock(),
++            PROBE_HELD_POLLS.load(std::sync::atomic::Ordering::Relaxed),
 +        );
 +    }
      unwake_held(s, tx);
      turned
  }
-@@ -1190,6 +1271,12 @@ fn on_strip_drag(s: &mut State, d: &mut rune::Drag, tx: &mut Tx) {
+@@ -1212,6 +1304,15 @@ fn on_strip_drag(s: &mut State, d: &mut rune::Drag, tx: &mut Tx) {
  /// a mouse's `Down` reads, as its press has cleared Rune's own by then (see [`step`]).
  fn on_selection_change(s: &mut State, change: &rune::SelectionChange, tx: &mut Tx) {
      s.selection_heard = change.selection().is_some();
@@ -2482,53 +2906,72 @@ index 08fe182..a8aec2d 100644
 +    // that draws it (the double tap's highlight, a long press's word).
 +    eprintln!(
 +        "[PROBE] selection t={:.1} abs={:.3} clock {:.4} some {}",
-+        crate::probe_ms(), crate::probe_abs(), tx.clock(), s.selection_heard,
++        crate::probe_ms(),
++        crate::probe_abs(),
++        tx.clock(),
++        s.selection_heard,
 +    );
      // A passage being read stops when its selection goes or changes (slice 16, decision 4), and the
      // popup goes (#407). Picking Speak keeps the selection, so its own reading goes on.
      // The popup's view reads the selection's boxes, so Rune runs it again as they change: nothing to
-@@ -1332,6 +1419,10 @@ fn turn(s: &mut State, delta: isize, assistive: bool, tx: &mut Tx) {
+@@ -1354,6 +1455,13 @@ fn turn(s: &mut State, delta: isize, assistive: bool, tx: &mut Tx) {
      let Some(book) = &mut s.book else { return };
      let from = book.spot();
      let moved = book.turn(delta);
 +    eprintln!(
 +        "[PROBE] accept t={:.1} abs={:.3} clock {:.4} delta {delta} assistive {assistive} moved {moved} awaits {}",
-+        crate::probe_ms(), crate::probe_abs(), tx.clock(), book.awaits_landing(),
++        crate::probe_ms(),
++        crate::probe_abs(),
++        tx.clock(),
++        book.awaits_landing(),
 +    );
      if let Some(from) = from
          && (moved || book.awaits_landing())
      {
-@@ -1396,6 +1487,10 @@ fn announce_turn(s: &mut State, tx: &mut Tx) {
+@@ -1418,6 +1526,12 @@ fn announce_turn(s: &mut State, tx: &mut Tx) {
              Some(chapter) if spot.spine_index != turned.from.spine_index => format!("{chapter}, page {page}"),
              _ => format!("Page {page}"),
          };
 +        eprintln!(
 +            "[PROBE] announce t={:.1} abs={:.3} assistive {} {words:?}",
-+            crate::probe_ms(), crate::probe_abs(), turned.assistive,
++            crate::probe_ms(),
++            crate::probe_abs(),
++            turned.assistive,
 +        );
          tx.announce(words, LiveRegion::Polite);
      }
      if turned.assistive && !surface_open(s) {
-@@ -1439,6 +1534,7 @@ fn follow_read_on(s: &mut State, tx: &mut Tx) -> bool {
+@@ -1461,6 +1575,12 @@ fn follow_read_on(s: &mut State, tx: &mut Tx) -> bool {
  /// A "Next page" (1) or "Previous page" (-1) from VoiceOver (#220): a page's action or a turn
  /// button's press, as the arbiter's [`Input::A11yTurn`].
  fn assistive_turn(s: &mut State, delta: isize, tx: &mut Tx) {
-+    eprintln!("[PROBE] a11y-turn t={:.1} abs={:.3} clock {:.4} delta {delta}", crate::probe_ms(), crate::probe_abs(), tx.clock());
++    eprintln!(
++        "[PROBE] a11y-turn t={:.1} abs={:.3} clock {:.4} delta {delta}",
++        crate::probe_ms(),
++        crate::probe_abs(),
++        tx.clock()
++    );
      step(s, Input::A11yTurn(delta), tx);
  }
  
-@@ -1522,6 +1618,10 @@ fn focus_follows(s: &mut State, tx: &mut Tx) {
+@@ -1544,6 +1664,16 @@ fn focus_follows(s: &mut State, tx: &mut Tx) {
  /// fills the rest, below it (#198): nothing of the page is drawn under the chrome, and the chrome
  /// comes before the page in the accessibility order. With no book open the screen is the library.
  fn view(s: &State, cx: &mut Cx<State>) -> El {
 +    PROBE_VIEWS.lock().unwrap().push(probe_abs());
 +    // [PROBE] slice 12 (#302): the first view run, on the host's uptime clock (the cold launch's end).
 +    static FIRST_VIEW: std::sync::Once = std::sync::Once::new();
-+    FIRST_VIEW.call_once(|| eprintln!("[PROBE] first-view t={:.1} abs={:.3}", crate::probe_ms(), crate::probe_abs()));
++    FIRST_VIEW.call_once(|| {
++        eprintln!(
++            "[PROBE] first-view t={:.1} abs={:.3}",
++            crate::probe_ms(),
++            crate::probe_abs()
++        )
++    });
      // Every screen's colours come from Increase Contrast's role table while it's on (#327).
      theme::set_increased_contrast(cx.system_increased_contrast());
      // No focus ring on iOS; on the Mac, the accent's, once the keys move focus (#351).
-@@ -2209,7 +2309,7 @@ fn page_el(book: &Book, current: Spot, spot: Spot, dx: f32, theme: Theme, turns:
+@@ -2231,7 +2361,7 @@ fn page_el(book: &Book, current: Spot, spot: Spot, dx: f32, theme: Theme, turns:
      let mut raster = el().absolute(0.0, 0.0).size(page.width, page.height).a11y_hidden();
      if let Some(pixels) = book.pixels(spot) {
          raster = raster.pixels(pixels);
@@ -2538,7 +2981,7 @@ index 08fe182..a8aec2d 100644
              book.drew_page();
              book.drew_page_in(theme);
 diff --git a/crates/ook-ui/src/library.rs b/crates/ook-ui/src/library.rs
-index 15adf84..61c3f39 100644
+index 15adf84..7faf655 100644
 --- a/crates/ook-ui/src/library.rs
 +++ b/crates/ook-ui/src/library.rs
 @@ -188,7 +188,11 @@ pub(crate) fn save_position(s: &mut State) {
@@ -2554,7 +2997,7 @@ index 15adf84..61c3f39 100644
          log::warn!("couldn't save book {}'s reading position: {e}", reading.id);
      }
      reading.stored = Some(position.clone());
-@@ -227,6 +231,29 @@ pub(crate) fn open_store(s: &mut State) {
+@@ -227,6 +231,32 @@ pub(crate) fn open_store(s: &mut State) {
              Err(e) => log::warn!("couldn't read the reading settings: {e}; using the defaults"),
          }
      }
@@ -2569,7 +3012,10 @@ index 15adf84..61c3f39 100644
 +    if let Ok(title) = std::env::var("OOK_PROBE_BOOK_TEMPLATE")
 +        && let Shelf::Open { library, .. } = &s.shelf
 +    {
-+        let id = library.list().ok().and_then(|books| books.iter().find(|b| b.title == title).map(|b| b.id));
++        let id = library
++            .list()
++            .ok()
++            .and_then(|books| books.iter().find(|b| b.title == title).map(|b| b.id));
 +        match id {
 +            Some(id) => {
 +                let r = library.save_prompt_template(
@@ -2584,25 +3030,31 @@ index 15adf84..61c3f39 100644
  }
  
  /// The library's database, while it's open.
-@@ -244,7 +271,10 @@ pub(crate) fn save_settings(s: &State) {
+@@ -244,7 +274,14 @@ pub(crate) fn save_settings(s: &State) {
      let Shelf::Open { library, .. } = &s.shelf else {
          return;
      };
 -    if let Err(e) = library.save_settings(&s.settings) {
 +    let probe_start = std::time::Instant::now();
 +    let probe_r = library.save_settings(&s.settings);
-+    eprintln!("[PROBE] t={:.1} settings_save_us {:.1}", crate::probe_ms(), probe_start.elapsed().as_secs_f64() * 1e6);
++    eprintln!(
++        "[PROBE] t={:.1} settings_save_us {:.1}",
++        crate::probe_ms(),
++        probe_start.elapsed().as_secs_f64() * 1e6
++    );
 +    if let Err(e) = probe_r {
          log::warn!("couldn't save the reading settings: {e}");
      }
  }
-@@ -296,6 +326,14 @@ fn add(s: &mut State, tx: &mut Tx) {
+@@ -296,6 +333,16 @@ fn add(s: &mut State, tx: &mut Tx) {
          ..FileDialogOptions::default()
      }
      .filter("EPUB books", &["epub"]);
 +    if let Some(dir) = std::env::var_os("OOK_PROBE_IMPORT") {
 +        let mut files: Vec<std::path::PathBuf> = std::fs::read_dir(std::env::home_dir().unwrap().join(dir))
-+            .unwrap().map(|e| e.unwrap().path()).collect();
++            .unwrap()
++            .map(|e| e.unwrap().path())
++            .collect();
 +        files.sort();
 +        eprintln!("[PROBE] t={:.1} import start {}", crate::probe_ms(), files.len());
 +        picked(s, Ok(Some(files)), tx);
@@ -2611,7 +3063,7 @@ index 15adf84..61c3f39 100644
      tx.open_files(options, picked);
  }
  
-@@ -352,7 +390,11 @@ pub(crate) fn poll(s: &mut State) -> bool {
+@@ -352,7 +399,11 @@ pub(crate) fn poll(s: &mut State) -> bool {
      } else {
          Vec::new()
      };
@@ -2656,27 +3108,27 @@ index ed3481d..4f5eac8 100644
          panel = panel.child(
              popover_glass(
 diff --git a/crates/ook-ui/src/prompt_template.rs b/crates/ook-ui/src/prompt_template.rs
-index c1dc73b..db8f793 100644
+index c1dc73b..0adb880 100644
 --- a/crates/ook-ui/src/prompt_template.rs
 +++ b/crates/ook-ui/src/prompt_template.rs
-@@ -26,6 +26,10 @@ use rune_kit::TextArea;
+@@ -26,6 +26,9 @@ use rune_kit::TextArea;
  use crate::State;
  use crate::theme::{FIELD_PAD, ink, quiet};
  
 +/// [PROBE] slice 10: each editor's last drawn length and status.
-+static PROBE_DRAWN: std::sync::Mutex<[Option<(usize, &'static str)>; 2]> =
-+    std::sync::Mutex::new([None; 2]);
++static PROBE_DRAWN: std::sync::Mutex<[Option<(usize, &'static str)>; 2]> = std::sync::Mutex::new([None; 2]);
 +
  /// Under the editor, as ook-reader showed it.
  const PLACEHOLDER_HINT: &str = "Placeholders: {title} {author} {chapter} {selection}";
  
-@@ -213,6 +217,10 @@ pub(crate) fn opened(s: &mut State, which: Which) {
+@@ -213,6 +216,11 @@ pub(crate) fn opened(s: &mut State, which: Which) {
  
  /// An edit (typing, a paste, an input method's committed text): the save waits for typing to stop.
  fn edited(s: &mut State, which: Which, tx: &mut Tx) {
 +    eprintln!(
 +        "[PROBE] tpl-edit {which:?} len {} abs={:.3}",
-+        editor_ref(s, which).edit.text.len(), crate::probe_abs()
++        editor_ref(s, which).edit.text.len(),
++        crate::probe_abs()
 +    );
      let due = tx.clock() + SAVE_AFTER;
      editor(s, which).due = Some(due);
@@ -2697,7 +3149,7 @@ index c1dc73b..db8f793 100644
          Ok(()) => editor(s, which).custom = read(s, which).custom,
          Err(e) => log::warn!("couldn't save the prompt template: {e}"),
      }
-@@ -315,6 +330,17 @@ pub(crate) fn group(s: &State, which: Which, compact: bool, reduced: bool) -> El
+@@ -315,6 +330,20 @@ pub(crate) fn group(s: &State, which: Which, compact: bool, reduced: bool) -> El
      let editor = editor_ref(s, which);
      let status = status(s, which);
      let reset = format!("{stem}-reset");
@@ -2709,25 +3161,32 @@ index c1dc73b..db8f793 100644
 +        let slot = &mut drawn[which as usize];
 +        if *slot != Some((len, status)) {
 +            *slot = Some((len, status));
-+            eprintln!("[PROBE] tpl-view {which:?} len {len} status {status} abs={:.3}", crate::probe_abs());
++            eprintln!(
++                "[PROBE] tpl-view {which:?} len {len} status {status} abs={:.3}",
++                crate::probe_abs()
++            );
 +        }
 +    }
      let status_row = row()
          .key(format!("{stem}-row"))
          .w_full()
 diff --git a/crates/ook-ui/src/scrubber.rs b/crates/ook-ui/src/scrubber.rs
-index 8b49756..c80582b 100644
+index 8b49756..0ab2ff7 100644
 --- a/crates/ook-ui/src/scrubber.rs
 +++ b/crates/ook-ui/src/scrubber.rs
-@@ -166,6 +166,7 @@ pub(crate) const SLIDER_KEY: &str = "scrubber-slider";
+@@ -166,6 +166,11 @@ pub(crate) const SLIDER_KEY: &str = "scrubber-slider";
  /// focus to the slider, as ⌥⌘G does (§4, §6); a click or a tap leaves the focus where it was, with
  /// no ring (#351).
  fn toggle(s: &mut State, tx: &mut Tx) {
-+    eprintln!("[PROBE] folio-press abs={:.3} shown {}", crate::probe_abs(), s.scrubber.shown);
++    eprintln!(
++        "[PROBE] folio-press abs={:.3} shown {}",
++        crate::probe_abs(),
++        s.scrubber.shown
++    );
      if s.scrubber.shown {
          hide(s);
      } else if s.book.is_some() {
-@@ -396,6 +397,12 @@ pub(crate) fn scrubber_els(
+@@ -396,6 +401,12 @@ pub(crate) fn scrubber_els(
      if !s.scrubber.shown {
          return None;
      }
@@ -2740,24 +3199,32 @@ index 8b49756..c80582b 100644
      let theme = s.theme();
      let r = theme::roles(theme);
      let rest = book
-@@ -687,6 +694,7 @@ fn on_press(s: &mut State, d: &mut rune::Drag, rest: f32, travel: f32, tx: &mut
+@@ -687,6 +698,10 @@ fn on_press(s: &mut State, d: &mut rune::Drag, rest: f32, travel: f32, tx: &mut
  /// same frame (§4). No jump onto the page on screen, nor, before the count, onto the start of the
  /// chapter already on screen: a release in its own stretch keeps the place.
  fn release(s: &mut State, value: f32, by_chapter: bool) {
-+    eprintln!("[PROBE] scrub-release abs={:.3} value {value:.4} by_chapter {by_chapter}", crate::probe_abs());
++    eprintln!(
++        "[PROBE] scrub-release abs={:.3} value {value:.4} by_chapter {by_chapter}",
++        crate::probe_abs()
++    );
      hide(s);
      let Some(book) = &mut s.book else { return };
      let Some(current) = book.spot() else { return };
 diff --git a/crates/ook-ui/src/selection_menu.rs b/crates/ook-ui/src/selection_menu.rs
-index 0d09e0a..c563041 100644
+index 9032093..8f19570 100644
 --- a/crates/ook-ui/src/selection_menu.rs
 +++ b/crates/ook-ui/src/selection_menu.rs
-@@ -30,6 +30,8 @@ pub(crate) fn build(s: &State, ctx: &SelectionMenuContext, menu: PopupMenu) -> P
+@@ -35,6 +35,13 @@ pub(crate) fn build(s: &State, ctx: &SelectionMenuContext, menu: PopupMenu) -> P
      } else {
          PopupItem::new("speak", "Speak").enabled(selected)
      };
 +    // [PROBE] slice 9: Rune asks for the menu as it shows it (iOS edit menu, macOS popup).
-+    eprintln!("[PROBE] selection-menu t={:.1} abs={:.3} chars {}", crate::probe_ms(), crate::probe_abs(), ctx.text().chars().count());
++    eprintln!(
++        "[PROBE] selection-menu t={:.1} abs={:.3} chars {}",
++        crate::probe_ms(),
++        crate::probe_abs(),
++        ctx.text().chars().count()
++    );
      menu.item(PopupItem::new("look-up", "Look Up").enabled(selected))
          .item(PopupItem::new("search-web", "Search Web").enabled(selected))
          .item(PopupItem::new("ask-ai", "Ask AI").enabled(selected))
@@ -2775,21 +3242,25 @@ index b437151..f1eb062 100644
          self.motion == Motion::Held { offset: 0.0 }
      }
 diff --git a/crates/ook-ui/src/speak.rs b/crates/ook-ui/src/speak.rs
-index 1d9ced6..c745afc 100644
+index 27bd9c2..d0ff584 100644
 --- a/crates/ook-ui/src/speak.rs
 +++ b/crates/ook-ui/src/speak.rs
-@@ -111,6 +111,10 @@ impl Speaking {
+@@ -103,6 +103,14 @@ impl Speaking {
  /// which Rune would fall back from silently. With none found no voice is set, and the system's
  /// default reads it; that is logged once per book, with the tags and never the text.
  pub(crate) fn speak(s: &mut State, ctx: &SelectionMenuContext) {
 +    // [PROBE] slice 16: never the text, only its length.
 +    let picked = crate::probe_abs();
++    probe_press(picked);
 +    let first = s.speaking.speech.is_none();
-+    eprintln!("[PROBE] speak-pick abs={picked:.3} first {first} chars {}", ctx.text().chars().count());
++    eprintln!(
++        "[PROBE] speak-pick abs={picked:.3} first {first} chars {}",
++        ctx.text().chars().count()
++    );
      // The selection the menu was built for, the one `ctx.text()` reads (never `tx`'s, which a
      // right-click on another word may already have changed). It carries the book's `dc:language`.
      let tags: Vec<String> = match (ctx.selection(), &s.book) {
-@@ -126,6 +130,7 @@ pub(crate) fn speak(s: &mut State, ctx: &SelectionMenuContext) {
+@@ -118,6 +126,7 @@ pub(crate) fn speak(s: &mut State, ctx: &SelectionMenuContext) {
      });
      // Rune lists the voices when it makes the handle and caches them (no `refresh_voices`), so a
      // voice installed mid-session isn't used until the app is relaunched.
@@ -2797,7 +3268,7 @@ index 1d9ced6..c745afc 100644
      let installed = speech.voices();
      let voices: Vec<Voice> = installed
          .iter()
-@@ -155,7 +160,13 @@ pub(crate) fn speak(s: &mut State, ctx: &SelectionMenuContext) {
+@@ -147,7 +156,26 @@ pub(crate) fn speak(s: &mut State, ctx: &SelectionMenuContext) {
          options,
          reading: false,
      });
@@ -2806,36 +3277,81 @@ index 1d9ced6..c745afc 100644
 +    let now = crate::probe_abs();
 +    eprintln!(
 +        "[PROBE] speak-setup abs={now:.3} first {first} ms {:.2} languages_and_factory {:.2} voice {:.2} session_and_speak {:.2} voices {}",
-+        now - picked, made - picked, voiced - made, now - voiced, s.speaking.speech.as_ref().map_or(0, |s| s.voices().len()),
++        now - picked,
++        made - picked,
++        voiced - made,
++        now - voiced,
++        s.speaking.speech.as_ref().map_or(0, |s| s.voices().len()),
 +    );
++}
++
++/// [PROBE] #410: the last pick or Play, on the `abs=` clock.
++static PROBE_PRESS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
++fn probe_press(at: f64) {
++    PROBE_PRESS.store(at.to_bits(), std::sync::atomic::Ordering::Relaxed);
++}
++fn probe_pressed() -> f64 {
++    f64::from_bits(PROBE_PRESS.load(std::sync::atomic::Ordering::Relaxed))
  }
  
- /// Reads the passage from its start: Speak, and the popup's Play.
-@@ -166,18 +177,23 @@ fn read(s: &mut State) {
-     // Once per reading: a Speak over a passage still being read (none is offered: the menu says
-     // Stop Speaking then) would otherwise activate twice.
-     if !s.speaking.session_active {
-+        let t = crate::probe_abs();
-         if let Some(session) = &s.services.speech_session {
-             session.activate();
-         }
-         s.speaking.session_active = true;
-+        eprintln!("[PROBE] speak-session ms {:.2}", crate::probe_abs() - t);
-     }
-+    let t = crate::probe_abs();
-     speech.speak(&passage.text, &passage.options);
-+    eprintln!("[PROBE] speak-call ms {:.2}", crate::probe_abs() - t);
+ /// Reads the passage from its start: Speak, and the popup's Play. With the audio session still
+@@ -158,7 +186,14 @@ fn read(s: &mut State) {
+     };
      passage.reading = true;
+     let session = s.services.speech_session.as_ref();
++    let t = crate::probe_abs();
+     s.speaking.waiting = !session.is_none_or(|session| session.activate(s.wake.clone()));
++    // [PROBE] #410: the UI thread's wait for the session, and whether the passage now waits.
++    eprintln!(
++        "[PROBE] speak-session abs={t:.3} ms {:.2} waiting {}",
++        crate::probe_abs() - t,
++        s.speaking.waiting
++    );
+     if !s.speaking.waiting {
+         say(&s.speaking);
+     }
+@@ -167,13 +202,31 @@ fn read(s: &mut State) {
+ /// Gives the synthesizer the passage.
+ fn say(speaking: &Speaking) {
+     if let (Some(speech), Some(passage)) = (&speaking.speech, &speaking.passage) {
+-        speech.speak(&passage.text, &passage.options);
++        let t = crate::probe_abs();
++        // [PROBE] #420: the simulator trial speaks at volume 0, so the Mac plays nothing.
++        let mut options = passage.options.clone();
++        if std::env::var_os("OOK_PROBE_SILENT").is_some() {
++            eprintln!("[PROBE] speak-silent");
++            options = options.volume(0.0);
++        }
++        speech.speak(&passage.text, &options);
++        // [PROBE] #410: `speak()`, and how long after the press (pick or Play) it came.
++        eprintln!(
++            "[PROBE] speak-call abs={t:.3} ms {:.2} since_press {:.2}",
++            crate::probe_abs() - t,
++            t - probe_pressed()
++        );
+     }
  }
  
  /// The popup's button, pressed: Stop or Play, whichever it showed. (A reading that ended in the
  /// frame of the press isn't started again: the button still said Stop.)
  pub(crate) fn toggle(s: &mut State) {
-+    eprintln!("[PROBE] speak-press abs={:.3} was_reading {:?}", crate::probe_abs(), s.speaking.popup());
++    eprintln!(
++        "[PROBE] speak-press abs={:.3} was_reading {:?}",
++        crate::probe_abs(),
++        s.speaking.popup()
++    );
      if s.speaking.popup() == Some(true) {
          stop(s);
          // Not left to the next `poll`: a second press in this frame is Play's.
-@@ -203,7 +219,25 @@ pub(crate) fn dismiss(s: &mut State) {
+@@ -181,6 +234,7 @@ pub(crate) fn toggle(s: &mut State) {
+             passage.reading = false;
+         }
+     } else {
++        probe_press(crate::probe_abs());
+         read(s);
+     }
+ }
+@@ -199,7 +253,30 @@ pub(crate) fn dismiss(s: &mut State) {
  /// with one still active is dropped. `Weak`, since `speech` owns the waker.
  fn wake_at_the_end(speech: &Arc<Speech>, wake: Waker) {
      let weak = Arc::downgrade(speech);
@@ -2856,35 +3372,31 @@ index 1d9ced6..c745afc 100644
 +                SpeechEvent::Failed { .. } => "Failed",
 +                _ => "other",
 +            };
-+            eprintln!("[PROBE] speak event {name} abs={:.3} words {}", crate::probe_abs(), words.swap(0, Relaxed));
++            let now = crate::probe_abs();
++            eprintln!(
++                "[PROBE] speak event {name} abs={now:.3} words {} since_press {:.2}",
++                words.swap(0, Relaxed),
++                now - probe_pressed()
++            );
 +        }
          if weak.upgrade().is_some_and(|speech| !speech.is_active()) {
              wake();
          }
-@@ -224,7 +258,9 @@ pub(crate) fn closed(s: &mut State) {
- /// activated it, here rather than in [`poll`]: leaving the app may bring no poll after it.
+@@ -221,7 +298,9 @@ pub(crate) fn closed(s: &mut State) {
  pub(crate) fn stop(s: &mut State) {
+     s.speaking.waiting = false;
      if let Some(speech) = &s.speaking.speech {
 +        let t = crate::probe_abs();
          speech.stop();
 +        eprintln!("[PROBE] speak-stop abs={t:.3} ms {:.2}", crate::probe_abs() - t);
      }
-     deactivate(s);
- }
-@@ -257,6 +293,8 @@ fn deactivate(s: &mut State) {
-     if std::mem::take(&mut s.speaking.session_active)
-         && let Some(session) = &s.services.speech_session
-     {
-+        let t = crate::probe_abs();
-         session.deactivate();
-+        eprintln!("[PROBE] speak-deactivate abs={t:.3} ms {:.2}", crate::probe_abs() - t);
-     }
+     release(s);
  }
 diff --git a/crates/ook-ui/src/speak_popup.rs b/crates/ook-ui/src/speak_popup.rs
-index 343c7a0..a3af7d2 100644
+index 8c4c75b..4898a77 100644
 --- a/crates/ook-ui/src/speak_popup.rs
 +++ b/crates/ook-ui/src/speak_popup.rs
-@@ -53,6 +53,12 @@ pub(crate) fn popup(s: &State, cx: &Cx<State>, page: [f32; 4], reduced: bool) ->
+@@ -53,6 +53,17 @@ pub(crate) fn popup(s: &State, cx: &Cx<State>, page: [f32; 4], reduced: bool) ->
      let [top, _, bottom, _] = cx.safe_area();
      let middle = (top + cx.window_size().1 - bottom) / 2.0;
      let [x, y] = place(&cx.selection_rects(), page, s.services.ios.then_some(middle))?;
@@ -2892,45 +3404,58 @@ index 343c7a0..a3af7d2 100644
 +    static SHOWN: std::sync::Mutex<Option<(bool, i32, i32)>> = std::sync::Mutex::new(None);
 +    let now = Some((reading, x as i32, y as i32));
 +    if std::mem::replace(&mut *SHOWN.lock().unwrap(), now) != now {
-+        eprintln!("[PROBE] speak-popup-view abs={:.3} reading {reading} centre {:.0},{:.0}", crate::probe_abs(), x + SIDE / 2.0, y + SIDE / 2.0);
++        eprintln!(
++            "[PROBE] speak-popup-view abs={:.3} reading {reading} centre {:.0},{:.0}",
++            crate::probe_abs(),
++            x + SIDE / 2.0,
++            y + SIDE / 2.0
++        );
 +    }
      let theme = s.theme();
      let (glyph, label) = if reading { (&STOP, "Stop") } else { (&PLAY, "Play") };
      let look = glass(
 diff --git a/crates/ook-ui/src/strip.rs b/crates/ook-ui/src/strip.rs
-index 7091bb0..db1fb11 100644
+index 7091bb0..ba6b43b 100644
 --- a/crates/ook-ui/src/strip.rs
 +++ b/crates/ook-ui/src/strip.rs
-@@ -37,6 +37,8 @@ use crate::slide::{REST_PIXELS, SPRING, Slide};
+@@ -37,6 +37,9 @@ use crate::slide::{REST_PIXELS, SPRING, Slide};
  /// (`testing::settle`'s) draws the start where the model says one step on. Change it with Rune's.
  const RUNE_STEP: f64 = 1.0 / 120.0;
  
-+static PROBE_POLL: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| std::env::var_os("OOK_PROBE_POLL").is_some());
++static PROBE_POLL: std::sync::LazyLock<bool> =
++    std::sync::LazyLock::new(|| std::env::var_os("OOK_PROBE_POLL").is_some());
 +
  pub(crate) struct Strip {
      /// The strip element's offset, `[x, 0]`, which Rune springs with [`SPRING`].
      live: Live<[f32; 2]>,
-@@ -123,6 +125,9 @@ impl Strip {
+@@ -123,6 +126,12 @@ impl Strip {
          // A book still loading (or none) keeps the size it had.
          let size = size.unwrap_or(self.slide.size());
          let now = tx.clock();
 +        if *PROBE_POLL && !self.slide.at_rest() {
-+            eprintln!("[PROBE] poll clock {now:.5} offset_px {:.3}", self.slide.sample(now).0 * self.slide.size().1);
++            eprintln!(
++                "[PROBE] poll clock {now:.5} offset_px {:.3}",
++                self.slide.sample(now).0 * self.slide.size().1
++            );
 +        }
          if spot != self.shown || size != self.slide.size() {
              let pages = match (self.shown, spot) {
                  // A turn accepted in the frame a re-layout lands snaps too: its pages were the old
-@@ -164,6 +169,9 @@ impl Strip {
+@@ -164,6 +173,13 @@ impl Strip {
          if reduced {
              return self.land();
          }
 +        if *PROBE_POLL {
-+            eprintln!("[PROBE] release clock {:.5} from {:.2} velocity {velocity:.1}", tx.clock(), self.slide.sample(tx.clock()).0);
++            eprintln!(
++                "[PROBE] release clock {:.5} from {:.2} velocity {velocity:.1}",
++                tx.clock(),
++                self.slide.sample(tx.clock()).0
++            );
 +        }
          self.slide.release(velocity, tx.clock() - RUNE_STEP);
          self.live.set_with_velocity([-self.base, 0.0], [velocity, 0.0]);
          false
-@@ -172,6 +180,15 @@ impl Strip {
+@@ -172,6 +188,22 @@ impl Strip {
      /// The page on screen moved `pages` along the strip, and the spring takes it from `start`.
      fn slide_by(&mut self, pages: isize, start: f64) -> bool {
          let rebased = self.slide.rebase(pages, start);
@@ -2938,15 +3463,22 @@ index 7091bb0..db1fb11 100644
 +        // next vsync), drawn one Rune step along the spring.
 +        eprintln!(
 +            "[PROBE] slide-start t={:.1} abs={:.3} start {start:.4} pages {pages} jump {:.2} velocity {:.1}",
-+            crate::probe_ms(), crate::probe_abs(), rebased.jump, rebased.velocity,
++            crate::probe_ms(),
++            crate::probe_abs(),
++            rebased.jump,
++            rebased.velocity,
 +        );
 +        if *PROBE_POLL {
-+            eprintln!("[PROBE] slide pages {pages} start {start:.5} from {:.2} velocity {:.1}", self.slide.sample(start).0, rebased.velocity);
++            eprintln!(
++                "[PROBE] slide pages {pages} start {start:.5} from {:.2} velocity {:.1}",
++                self.slide.sample(start).0,
++                rebased.velocity
++            );
 +        }
          // The page on screen is at `base + live`: the pages move in the element by the turn, less
          // what the clamp took, and the `Live` carries on from where it's drawn.
          let (width, _) = self.slide.size();
-@@ -185,6 +202,9 @@ impl Strip {
+@@ -185,6 +217,9 @@ impl Strip {
      /// Lands the strip at rest, the page on screen at the element's origin. True when the pages
      /// moved in the element.
      fn land(&mut self) -> bool {
