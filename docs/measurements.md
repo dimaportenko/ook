@@ -2627,3 +2627,35 @@ Times after a tap count from the finger's lift unless the row says otherwise. Th
 ### After the round
 
 The probe folder is gone and the plain Release app of `90c9635` is installed (SHA-256 of the copy that was installed begins `e244fec900d65cf9`). The user's library folder is there, the dev library too, and Ook isn't running. The phone needs a restart to free Instruments' data.
+
+## Without `metal-wgsl-compiler` (after #420)
+
+Measured by an agent on 2026-12-24, an Apple M1 Pro. "Before" is `main` at **`35dca7d`**, "after" the same with the feature off (Rune `6069225`). Release, #306's commands; "stripped" is `strip` on a copy.
+
+| Binary | Before | After | Change |
+|---|---|---|---|
+| macOS `ook-macos` | 73,727,152 B | 72,513,472 B | −1,213,680 B |
+| iOS `Ook.app/Ook` | 66,505,120 B | 65,309,696 B | −1,195,424 B |
+| macOS, stripped | 59,997,264 B | 58,930,864 B | −1,066,400 B |
+| iOS, stripped | 53,415,312 B | 52,406,808 B | −1,008,504 B |
+
+- **Headless `--snap` draws through the Metal pipelines at this pin** (with `RUNE_DISABLE_METALLIB=1` it fails on the uber shader, before and after). 58 snaps (library, book, ToC, Aa, scrubber and its bubble, illustrated pages, delete dialog, selection, Settings; macOS and phone sizes) and 6 of the chat panel are pixel-identical before and after. The CPU-painter note in `running-the-app.md` dates from an earlier pin.
+- **The simulator** (a throwaway iPhone 17, iOS 27.2, deleted afterwards), Debug and Release without the feature: the same screens, plus the selection menu and the Speak popup with a silent fake voice, drew with no shader error in the log.
+
+### Other savings, looked at and not taken
+
+Released binaries, against the "after" above (72,513,472 B and 65,309,696 B); MB is 10⁶ bytes. The feature rows are temporary edits of `Cargo.toml`; the profile rows a temporary `[profile.release]` (environment variables don't reach Xcode's cargo step).
+
+| Change | macOS | iOS | macOS / iOS, both stripped | Confidence | Risk |
+|---|---|---|---|---|---|
+| Strip the shipped binary, keeping a dSYM | −13.58 MB | −12.90 MB | (this is the strip) | size measured; symbolication untried | Crash reports need the dSYM of that exact build. Rust has no line tables here (`debug` is off): add `debug = "line-tables-only"` and `split-debuginfo = "packed"`, run `dsymutil`, then strip, then sign. Xcode may already strip an archived iOS app (not checked). |
+| `lto = "fat"`, `codegen-units = 1` | −18.65 MB | −14.02 MB | −12.35 / −9.38 MB | size measured | Never run. Much longer Release builds; timings must be re-read. (Thin LTO: only −0.47 MB on macOS.) |
+| `panic = "abort"` | −13.41 MB | −12.04 MB | −10.93 / −8.76 MB | size measured | **Don't**: Ook's `catch_unwind` around image and cover decodes, the count and the layout worker would become crashes, and Rune uses it too. |
+| Both of the above | −25.33 MB | −20.13 MB | −17.71 / −14.03 MB | size measured | As above. |
+| Rune's `jpeg` `gif` `webp` `icc` `svg-raster` off (#309) | −0.44 MB | −0.44 MB | −0.41 / −0.41 MB | builds; never run | Low: Ook decodes its own images. Nearly all of it is `svg-raster` (0.40 MB); `jpeg`, `gif`, `webp` save nothing, `icc` 0.05 MB. |
+| … and `svg` too | −1.16 MB | −1.12 MB | −1.05 / −0.99 MB | builds; never run | Medium: colour SVG icons would stop drawing. Needs snapshots. |
+| `macos-standard-menus` off on iOS only (drops `desktop-shell`) | — | −0.49 MB | — / −0.29 MB | builds; never run | Medium: needs target-specific features; `rune-kit` and Ook must still draw the same. |
+| System SQLite instead of bundled | up to ~1.0 MB | similar | — | symbol sizes only | Reverses ADR-0006. |
+| Apple's TLS instead of rustls and ring | up to ~0.9 MB | similar | — | symbol sizes only | A code change in `ook-ai`. |
+
+Nothing else reaches 0.3 MB: the duplicate crates (`base64`, `miniz_oxide`, `getrandom`) are small, the bundled book fonts (about 5.9 MB) and Inter are used, and Rune's copy of IBM Plex Mono is 0.16 MB.
