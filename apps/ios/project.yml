@@ -82,9 +82,11 @@ schemes:
         Ook: all
     run:
       config: Debug
-      # Xcode's GPU Frame Capture wraps the Metal device in a proxy (CaptureMTLDevice) that
-      # objc2's debug-build message checks reject, so a Debug run panics at launch (#46). For a
-      # Metal capture, turn it back on in the scheme's Run options and run Release.
+      # Xcode's GPU Frame Capture wraps the Metal device in a proxy (CaptureMTLDevice). objc2's
+      # debug-build message checks rejected it, so a Debug run panicked at launch (#46). Rune has
+      # since dropped objc2 and allows for the proxy (950ac58a16), so this can probably go: remove it
+      # once a Debug run from Xcode on a device, with capture on, launches and captures a frame.
+      # Until then, for a Metal capture turn it on in the scheme's Run options and run Release.
       enableGPUFrameCaptureMode: disabled
     profile:
       config: Release
