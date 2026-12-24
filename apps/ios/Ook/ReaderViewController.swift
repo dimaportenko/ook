@@ -12,21 +12,6 @@ final class ReaderViewController: UIViewController {
     private var runeView: UIView?
     private var statusBarStyle: UIStatusBarStyle = .default
 
-    /// Shown in the keyboard's place while the page itself is first responder.
-    private let noKeyboard = UIView()
-
-    /// Keeps the keyboard off the page (#403). Since iOS 26, "›" in the selection menu opens a
-    /// list with type-to-select, and UIKit then reloads the first responder's keyboard. That's the
-    /// RuneView, which takes no text and has no `inputView`, so the system keyboard came up. UIKit
-    /// asks for `inputView` up the responder chain, so this answers for the RuneView. Rune's text
-    /// input is a subview of it, so it isn't answered for and keeps its keyboard.
-    ///
-    /// Reported as anomalyco/rune#11547. It can go once RuneView returns an empty `inputView` while
-    /// it is first responder itself, or UIKit stops reloading the keyboard for that list.
-    override var inputView: UIView? {
-        runeView?.isFirstResponder == true ? noKeyboard : super.inputView
-    }
-
     override func viewDidLoad() {
         super.viewDidLoad()
         // The Day paper colour, so nothing else shows before the first frame.
