@@ -101,9 +101,9 @@ pub(crate) const KEEPS_SELECTION: &str = "keeps-selection";
 ///
 /// A workaround (#417): Rune `6069225` takes a finger away while the menu is up, so no element hears
 /// it lift, and Rune doesn't clear the selection itself. The window's pointer hook still hears both
-/// ends of it. The hook can't tell a lift from a touch the
-/// system cancels, so one cancelled while the menu is up clears the selection too. Drop this, `plain`
-/// and `KEEPS_SELECTION` once `rune_gap_tap_with_edit_menu_up_clears_selection` passes.
+/// ends of it. The hook can't tell a lift from a touch the system cancels, so one cancelled while the
+/// menu is up clears the selection too. Drop this, `plain` and `KEEPS_SELECTION` once
+/// `rune_gap_tap_with_edit_menu_up_clears_selection` passes.
 ///
 /// Shared by the hook, which gets no state, and `State`, whose `poll` clears.
 #[derive(Clone, Default)]
