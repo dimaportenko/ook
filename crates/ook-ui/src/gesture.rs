@@ -57,7 +57,7 @@
 const MOUSE_SLOP: f32 = 4.0;
 /// Rune's touch slop (`TOUCH_SLOP`, 8 pt in any direction at `2e4cf2c`,
 /// `runtime/input/touch_machine.rs`). Change it with Rune's.
-const TOUCH_SLOP: f32 = 8.0;
+pub(crate) const TOUCH_SLOP: f32 = 8.0;
 /// How far apart two finger taps' lifts can be and still be a double tap, by Rune's count
 /// (`TOUCH_MULTI_TAP_SLOP`, 40 pt in any direction at `4007e61`, `runtime/input/pointer/mod.rs`;
 /// `press_run::within_slop`). A mouse's is [`MOUSE_SLOP`] along each axis between the presses.
@@ -141,10 +141,6 @@ pub(crate) enum Input {
     /// The pointer went up on the page, and Rune counted it as a press there (no event time: Rune
     /// gives a press none); or the page strip's drag ended (#137), at `t`.
     Up { at: [f32; 2], t: Option<f64> },
-    /// A finger lifted at `at`, whatever Rune made of it (#417). It means something only when Rune
-    /// told no handler: at `6069225` it takes the finger away while the edit menu is up
-    /// ([`Scene::menu`]), so the lift of the tap that closes the menu reaches no element.
-    Lift { at: [f32; 2] },
     /// The page strip's drag moved (#137): Rune gave the strip a finger past the touch slop,
     /// mostly sideways (`claims_drag_axis`), or a mouse drag on it.
     Drag { at: [f32; 2], t: f64 },
@@ -213,10 +209,6 @@ pub(crate) struct Scene {
     /// sequence: rule 4 (a) for every tap (#217), the link row's (#181) and rule 5's swipe veto
     /// (#137).
     pub selection: bool,
-    /// Whether the edit menu was up as the input arrived (#417). A finger's `Down` keeps it: Rune
-    /// takes that finger away, so its tap is the [`Input::Lift`]. At the `Lift` it means a menu
-    /// that opened since, by the finger's own long press: that one was never a tap.
-    pub menu: bool,
     /// Whether a surface over the page (the ToC, the reading settings panel, the scrubber) is open:
     /// it holds the keyboard, and it drops a held turn (#217).
     pub surface_holds_keys: bool,
@@ -246,9 +238,6 @@ pub(crate) enum Verdict {
     Turn(isize),
     /// Clear the selection.
     ClearSelection,
-    /// Select the word at this point: the second tap of a double tap whose first Rune never
-    /// counted ([`Input::Lift`]), so it doesn't select there itself.
-    SelectWord([f32; 2]),
     /// Follow a link (#181).
     FollowLink(LinkAt),
     /// Draw the page on screen at `offset` points from its rest: a finger is dragging the strip.
@@ -305,8 +294,6 @@ struct Press {
     /// are no double press (#236's review). A mouse's press is stamped at its `Down`, before the
     /// link is known, and gets it at its `Link`.
     link: Option<Element>,
-    /// Rune didn't count it: it was an [`Input::Lift`]. The arbiter pairs the next tap with it.
-    uncounted: bool,
 }
 
 impl Press {
@@ -441,18 +428,6 @@ pub(crate) fn banded(raw: f32, scene: &Scene) -> f32 {
     rubber_band_clamp(raw, min, max, width)
 }
 
-/// The way a tap at `x` turns the page: back (-1), forward (1), or not (0, the centre).
-fn edge(x: f32, scene: &Scene) -> isize {
-    let [left, _, width, _] = scene.page;
-    if x < left + width * EDGE_ZONE {
-        -1
-    } else if x > left + width * (1.0 - EDGE_ZONE) {
-        1
-    } else {
-        0
-    }
-}
-
 /// A sequence still within its slop, so still a tap if it lifts now.
 #[derive(Debug)]
 struct Pending {
@@ -469,8 +444,6 @@ struct Pending {
     /// The element of the link the run's last press was on, as this press went down: a mouse's `paired` is
     /// decided at its `Down`, before it knows its own link, and holds only on that same link.
     run_link: Option<Element>,
-    /// The edit menu was up as this finger went down ([`Scene::menu`]).
-    menu: bool,
 }
 
 impl Pending {
@@ -551,7 +524,6 @@ impl Arbiter {
                         pointer,
                         t: scene.now,
                         link: None,
-                        uncounted: false,
                     });
                 }
                 self.pending = Some(Pending {
@@ -561,7 +533,6 @@ impl Arbiter {
                     selection: scene.selection,
                     paired,
                     run_link,
-                    menu: scene.menu && pointer == Pointer::Touch,
                 });
                 self.finger = (pointer == Pointer::Touch).then_some(Finger {
                     from: at,
@@ -596,10 +567,8 @@ impl Arbiter {
                     let (dx, dy) = (at[0] - swipe.from[0], at[1] - swipe.from[1]);
                     return release(dx, dy, velocity, swipe.offset(at[0], scene), scene);
                 }
-                let uncounted = self.last.is_some_and(|last| last.uncounted);
                 match self.pending.take() {
                     Some(p) if p.within_slop(at) => match self.counted(&p, at, None, scene) {
-                        Ok(true) if uncounted => Verdict::SelectWord(at),
                         Ok(paired) => self.tap(at, &p, paired, scene),
                         Err(fire) => {
                             // Judged again once the held turn has fired: still this tap.
@@ -609,24 +578,6 @@ impl Arbiter {
                     },
                     _ => Verdict::Nothing,
                 }
-            }
-            // Rule 4 (a) for a finger Rune took away: it clears the selection wherever it is, and
-            // does nothing else. In the page's centre it can still be the first of a double tap; in
-            // an edge zone the next tap is one of its own.
-            Input::Lift { at } => {
-                let tap = |p: &mut Pending| p.menu && !scene.menu && p.within_slop(at);
-                if self.pending.take_if(tap).is_none() {
-                    return Verdict::Nothing;
-                }
-                self.finger = None;
-                self.last = (edge(at[0], scene) == 0).then_some(Press {
-                    at,
-                    pointer: Pointer::Touch,
-                    t: scene.now,
-                    link: None,
-                    uncounted: true,
-                });
-                Verdict::ClearSelection
             }
             Input::Drag { at, t } => {
                 if let Some(finger) = self.finger.take_if(|f| {
@@ -672,8 +623,6 @@ impl Arbiter {
                     self.finger = None;
                     return Verdict::Nothing;
                 };
-                // A link's tap pairs with no tap Rune didn't count (#417): it follows.
-                self.last = self.last.filter(|last| !last.uncounted);
                 // A link's tap is a tap too: Rune counts it, and the second of a double press
                 // selects there rather than follows; one that doesn't pair fires a held turn first.
                 let paired = match self.counted(&p, p.from, Some(region.element), scene) {
@@ -775,7 +724,6 @@ impl Arbiter {
                 pointer: Pointer::Touch,
                 t: scene.now,
                 link,
-                uncounted: false,
             });
         } else if let Some(last) = &mut self.last {
             // The mouse's press, stamped at its `Down`, is on this link.
@@ -787,14 +735,20 @@ impl Arbiter {
     /// Rule 4: what a tap `p`, released at `at`, means, with no turn held. `paired`: it carries on
     /// Rune's run from the last press, so Rune selects under it (rule 3): it never turns.
     fn tap(&mut self, released: [f32; 2], p: &Pending, paired: bool, scene: &Scene) -> Verdict {
-        if p.selection {
+        let [left, _, width, _] = scene.page;
+        let x = released[0];
+        let turn = if p.selection {
             return Verdict::ClearSelection;
-        }
-        // The centre (#198): the header is always shown, so there's nothing to toggle.
-        let turn = edge(released[0], scene);
-        if paired || turn == 0 {
+        } else if paired {
             return Verdict::Nothing;
-        }
+        } else if x < left + width * EDGE_ZONE {
+            -1
+        } else if x > left + width * (1.0 - EDGE_ZONE) {
+            1
+        } else {
+            // The centre (#198): the header is always shown, so there's nothing to toggle.
+            return Verdict::Nothing;
+        };
         // Rule 4 (c): the turn waits out Rune's window, from where Rune counts it (`Held`).
         let deadline = match p.pointer {
             Pointer::Mouse => p.down + scene.double_press,

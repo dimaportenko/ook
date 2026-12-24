@@ -29,9 +29,7 @@
 //! the window out again under a new key, restyling the worker's kept blocks with no parse, and
 //! lands on the reading position's page, the old page's pixels kept over it until it's drawn.
 
-use std::cell::Cell;
 use std::path::PathBuf;
-use std::rc::Rc;
 use std::sync::Arc;
 
 use ook_core::{ReadingSettings, Spot, Theme, TocEntry, Typography};
@@ -375,12 +373,8 @@ pub struct State {
     /// Whether text on the page is selected, as the page last heard (#181): a mouse press clears
     /// Rune's selection before the page hears the press (see `step`).
     selection_heard: bool,
-    /// Whether the page's edit menu may be up (#417): set as Rune builds one, and spent by the next
-    /// press. Rune doesn't say when a menu closes, so it can be stale; a tap Rune then hands to the
-    /// page as usual is no [`gesture::Input::Lift`].
-    edit_menu: Cell<bool>,
-    /// Where a pointer last went up, until `poll` reads it ([`gesture::Input::Lift`]).
-    lifted: Rc<Cell<Option<[f32; 2]>>>,
+    /// The tap that closes the edit menu (#417).
+    menu_tap: selection_menu::MenuTap,
     /// Speak's synthesizer, once made (slice 16).
     speaking: speak::Speaking,
     /// Tests only: counts the wakes of the app's own waker (`setup`'s), for `testing::app_wakes`.
@@ -452,8 +446,7 @@ impl State {
             folio_rect: [0.0; 4],
             scrubber: scrubber::Scrubber::default(),
             selection_heard: false,
-            edit_menu: Cell::new(false),
-            lifted: Rc::default(),
+            menu_tap: selection_menu::MenuTap::default(),
             speaking: speak::Speaking::default(),
             #[cfg(feature = "testing")]
             wakes: testing::WakeProbe::default(),
@@ -755,17 +748,10 @@ pub fn app(services: Services) -> App<State> {
         on_key: Some(on_key),
         ..AppSpec::new("Ook", (900.0, 1100.0), || State::new(Services::library(None)), view)
     };
-    // Rune `6069225` takes a finger away while the edit menu is up, and tells no element of its
-    // lift; this hook still hears it, unhandled (`Input::Lift`, #417). Drop the hook, `Input::Lift`
-    // and `Verdict::SelectWord` once Rune keeps that finger.
-    let lifted: Rc<Cell<Option<[f32; 2]>>> = Rc::default();
-    let heard = lifted.clone();
+    let menu_tap = selection_menu::MenuTap::default();
+    let heard = menu_tap.clone();
     App::new(spec)
-        .on_window_pointer(move |ev| {
-            if ev.kind() == rune::WindowPointerKind::Up && !ev.is_handled() {
-                heard.set(Some(ev.pos()));
-            }
-        })
+        .on_window_pointer(move |ev| heard.hear(ev))
         // A press inside selected text drags a copy of it out by default (since Rune's
         // `2026-12-19-selectable-text-copy-drag`), so a drag there no longer selects anew. Rune has
         // only this switch, set once for the window, so on the Mac Ook's fields (the chat's, the
@@ -775,7 +761,7 @@ pub fn app(services: Services) -> App<State> {
         .on_memory_warning(on_memory_warning)
         .on_visibility(on_visibility)
         .init(move || State {
-            lifted,
+            menu_tap,
             ..State::new(services)
         })
         // `--snap --settle` waits for the layout worker and the covers' decodes before capturing.
@@ -931,9 +917,9 @@ fn poll(s: &mut State, clock: f64, tx: &mut rune::Tx) -> bool {
             CountWatch::Cancel => tx.cancel_wake(COUNT_DUE),
         }
     }
-    // The lift of a tap that closed the edit menu, which no handler hears (#417).
-    if let Some(at) = s.lifted.take() {
-        step(s, Input::Lift { at }, tx);
+    // The tap that closed the edit menu, on whichever screen shows (#417).
+    if s.menu_tap.take() {
+        tx.clear_text_selection();
     }
     // Surfaces are exclusive (#318 §7): the ToC, Aa or Ask AI opening hides the scrubber (#362).
     // Before the held turn's tick, which a surface open drops either way.
@@ -1071,7 +1057,6 @@ fn scene(s: &State) -> gesture::Scene {
     gesture::Scene {
         page: s.page_rect,
         selection: false,
-        menu: s.edit_menu.get(),
         // While the ToC is open its list's key layer hears the turn keys before the page and the
         // window do (`toc_key`), so for the ToC this is a backstop no headless test reaches; the
         // reading settings panel's key layer does the same (`panel::panel_key`). But with the
@@ -1142,16 +1127,6 @@ fn arbitrate(s: &mut State, input: Input, fired: bool, tx: &mut Tx) -> Verdict {
         Verdict::Turn(delta) => turn(s, delta, matches!(input, Input::A11yTurn(_)), tx),
         // A tap with text selected (rule 4 (a)): it clears it and does nothing else.
         Verdict::ClearSelection => tx.clear_text_selection(),
-        // The word a double tap is on, when Rune didn't count its first tap (#417).
-        Verdict::SelectWord([x, y]) => {
-            let [left, top, ..] = s.page_rect;
-            if let Some(book) = &s.book
-                && let Some(spot) = book.spot()
-                && let Some((k, word)) = book.word_at([x - left, y - top])
-            {
-                tx.select_text(format!("text-{}-{k}", page_id(spot, spot)), word);
-            }
-        }
         // An edge tap's turn waits for Rune's double-press window (#217): a wake, never a frame.
         Verdict::WakeAt(due) => {
             tx.wake_at_key(HELD_TAP, due);
@@ -1328,7 +1303,6 @@ fn on_pointer_down(s: &mut State, button: PointerButton, p: rune::PointerEvent, 
     let pointer = if p.touch() { Pointer::Touch } else { Pointer::Mouse };
     let at = [p.window_x, p.window_y];
     step(s, Input::Down { at, pointer }, tx);
-    s.edit_menu.set(false);
 }
 
 /// The pointer moved over the window (the arbiter ignores a move with no sequence under way).

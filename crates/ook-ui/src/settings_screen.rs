@@ -531,7 +531,10 @@ fn content(s: &State, section: Section, frame: Frame, reduced: bool, layer: &mut
         }
         // No heading of its own: the notices' first row, their title, is this section's (a second
         // heading right under it read as two).
-        Section::Acknowledgements => col().key("section-content").w_full().child(notices()),
+        Section::Acknowledgements => col()
+            .key("section-content")
+            .w_full()
+            .child(crate::selection_menu::plain(notices())),
     }
 }
 

@@ -47,6 +47,7 @@ pub(crate) fn phone_with(store: Secrets, scripts: impl IntoIterator<Item = Scrip
     let mut rt = testing::headless(
         Services {
             spine: Some(3),
+            ios: true,
             ..services
         },
         PHONE,

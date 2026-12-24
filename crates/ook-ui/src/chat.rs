@@ -998,6 +998,7 @@ pub(crate) fn ask_ai_button(s: &State) -> El {
         .build(s.kit())
         .radius(crate::CHROME_BUTTON / 2.0)
         .keeps_text_selection()
+        .trace_name(crate::selection_menu::KEEPS_SELECTION)
         .key(ASK_AI)
 }
 
@@ -1128,6 +1129,7 @@ pub(crate) fn panel(s: &State, cx: &mut Cx<State>, layer: &mut Vec<El>) {
         .min_h(0.0)
         .scroll(rune::ScrollSpec::stick_bottom())
         .child(messages);
+    let list = crate::selection_menu::plain(list);
 
     let (composer_pad, rows) = if short {
         (COMPOSER_PAD_SHORT, COMPOSER_ROWS_SHORT)

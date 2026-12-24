@@ -1131,24 +1131,6 @@ impl Book {
         Some((position(start), position(end)))
     }
 
-    /// The word a double tap at `at`, in points of the page on screen, selects: its text layer's
-    /// index, and its bytes in that layer. By Rune's own hit test and word ends, so it's the word
-    /// Rune would take; both are hidden from Rune's docs, and go with the workaround (#417).
-    pub(crate) fn word_at(&self, [x, y]: [f32; 2]) -> Option<(usize, Range<usize>)> {
-        let texts = &self.layers(self.spot()?)?.texts;
-        let k = texts.iter().position(|t| y < t.rect[1] + t.rect[3])?;
-        let layer = &texts[k];
-        let (at, _) = layer.text.hit(x - layer.rect[0], y - layer.rect[1]);
-        let mut start = 0;
-        for end in rune::text::segmenter::word_ends(layer.text.text()) {
-            if at < end || end == layer.text.len() {
-                return Some((k, start..end));
-            }
-            start = end;
-        }
-        None
-    }
-
     /// The languages the selected passage is in, innermost first (slice 16, #387): the innermost
     /// declared language (`xml:lang`, else `lang`) of an element that holds the whole selection,
     /// then each one out from it, the chapter's own, and the book's `dc:language`. Tags as

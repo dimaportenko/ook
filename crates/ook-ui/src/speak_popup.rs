@@ -69,6 +69,7 @@ pub(crate) fn popup(s: &State, cx: &Cx<State>, page: [f32; 4], reduced: bool) ->
             .label(label)
             .on_press(|s: &mut State| speak::toggle(s))
             .keeps_text_selection()
+            .trace_name(crate::selection_menu::KEEPS_SELECTION)
             // It floats over the page: a wheel or a trackpad swipe there still turns.
             .on_wheel(on_wheel)
             .child(icon(glyph, pills::TOOL_GLYPH).color(roles(theme).ink).a11y_hidden()),
