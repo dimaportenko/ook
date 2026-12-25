@@ -19,7 +19,10 @@ settings:
     Debug:
       RUST_PROFILE: debug
     Release:
-      RUST_PROFILE: release
+      RUST_PROFILE: dist
+      # Strip the app after its dSYM is made and before it's signed, in a plain build too (Xcode
+      # otherwise does it only when archiving).
+      DEPLOYMENT_POSTPROCESSING: YES
 targets:
   Ook:
     type: application
@@ -54,6 +57,16 @@ targets:
       - name: cargo build ook-ios
         path: build-rust.sh
         # cargo decides what's stale, so the phase runs on every build.
+        basedOnDependencyAnalysis: false
+    postBuildScripts:
+      # Release only: the next build overwrites Xcode's dSYM, so keep this one.
+      - name: keep the dSYM
+        script: |
+          [ "$DEBUG_INFORMATION_FORMAT" = dwarf-with-dsym ] || exit 0
+          "$SRCROOT/../../scripts/save-dsym.sh" "ios-$PLATFORM_NAME" "$DWARF_DSYM_FOLDER_PATH/$DWARF_DSYM_FILE_NAME"
+        # Orders this after Xcode writes the dSYM.
+        inputFiles:
+          - $(DWARF_DSYM_FOLDER_PATH)/$(DWARF_DSYM_FILE_NAME)/Contents/Resources/DWARF/$(EXECUTABLE_NAME)
         basedOnDependencyAnalysis: false
     dependencies:
       # The frameworks Rune's iOS code needs (`--print native-static-libs` on ook-ios).

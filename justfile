@@ -35,9 +35,10 @@ sim-signed:
 # Timing tests (ignored, release): they print their numbers and gate nothing. `--ignored` also
 # selects the live provider tests (`live_*`, `just smoke`) and the snapshot writers (`snap_*`, which
 # need `OOK_CHAT_SNAPS`), so both are skipped by name, and the provider keys are unset so nothing
-# here can send a real request (#315).
-perf:
-    env -u OPENAI_API_KEY -u GEMINI_API_KEY -u ANTHROPIC_API_KEY cargo test --workspace --release -- --ignored --nocapture --skip corpus_ --skip rune_gap_ --skip live_ --skip snap_
+# here can send a real request (#315). `just perf dist` times the shipped builds' profile, and takes
+# minutes longer to build.
+perf profile="release":
+    env -u OPENAI_API_KEY -u GEMINI_API_KEY -u ANTHROPIC_API_KEY cargo test --workspace --profile {{profile}} -- --ignored --nocapture --skip corpus_ --skip rune_gap_ --skip live_ --skip snap_
 
 # Deep property runs.
 soak:
@@ -62,9 +63,9 @@ bless:
 
 # The corpus sweep (#14, #31): downloads the corpus into ./corpus (gitignored, kept between runs)
 # and runs the ignored `corpus_*` tests in release, which print a line per book.
-corpus:
+corpus profile="release":
     scripts/fetch-corpus.sh corpus
-    cargo test --release -p ook-layout --test layout -- --ignored --nocapture corpus_
+    cargo test --profile {{profile}} -p ook-layout --test layout -- --ignored --nocapture corpus_
 
 # Build and run the commit under test (#89): `just walk` is origin/main, `just walk 94` is PR #94's head,
 # or give a branch, tag or commit. One persistent worktree, `ook-walk`, so rebuilds stay warm; the
@@ -85,8 +86,9 @@ tidy *args:
 prune-deps *args:
     python3 -I scripts/prune-deps.py {{args}}
 
-# Ook.app (#105, ADR-0004): the release binary, Info.plist and icon in target/bundle/Ook.app, signed
-# with the local Apple Development identity for team F2MP7G7FM5, not sandboxed. Local only.
+# Ook.app (#105, ADR-0004): the `dist` binary (stripped; its dSYM in target/dsyms/macos),
+# Info.plist and icon in target/bundle/Ook.app, signed with the local Apple Development identity for
+# team F2MP7G7FM5, not sandboxed. Local only.
 bundle-macos:
     scripts/bundle-macos.sh
 

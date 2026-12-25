@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Builds target/bundle/Ook.app (#105, ADR-0004): the release binary, apps/macos/Info.plist, the
-# icon, signed with the local Apple Development identity of team F2MP7G7FM5. Local only; it reads
+# Builds target/bundle/Ook.app (#105, ADR-0004): the `dist` profile's binary, stripped,
+# apps/macos/Info.plist, the icon, signed with the local Apple Development identity of team F2MP7G7FM5. Local only; it reads
 # the login keychain's identities and changes nothing machine-wide. No entitlements are passed,
-# so the app is not sandboxed (ADR-0006).
+# so the app is not sandboxed (ADR-0006). The binary's dSYM is kept in target/dsyms/macos
+# (scripts/save-dsym.sh): a crash report from this build is read with it.
 #
 # OOK_SIGN_IDENTITY overrides the identity (a SHA-1 hash or a name from
 # `security find-identity -v -p codesigning`).
@@ -24,14 +25,14 @@ if [ -z "$identity" ]; then
 fi
 : "${identity:?bundle-macos: no valid Apple Development identity for team $team in the keychain (security find-identity -v -p codesigning)}"
 
-# Before the build, not after it: the release build takes minutes.
+# Before the build, not after it: the build takes minutes.
 for tool in jq plutil codesign; do
     command -v "$tool" >/dev/null || { echo "bundle-macos: $tool is needed and not on PATH" >&2; exit 1; }
 done
 
 version=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "ook-macos") | .version')
-timeout 3000 cargo build --release -p ook-macos
-bin=target/release/ook-macos
+timeout 3000 cargo build --profile dist -p ook-macos
+bin=target/dist/ook-macos
 
 app=target/bundle/Ook.app
 rm -rf "$app"
@@ -40,6 +41,9 @@ cp "$bin" "$app/Contents/MacOS/ook-macos"
 cp assets/icons/icon.icns "$app/Contents/Resources/Ook.icns"
 # The third-party notices (#170, #206): the file the Settings screen shows, beside the icon.
 cp crates/ook-ui/NOTICES.txt "$app/Contents/Resources/NOTICES.txt"
+# Keep the dSYM, then strip, then sign.
+scripts/save-dsym.sh macos "$bin.dSYM"
+strip "$app/Contents/MacOS/ook-macos"
 sed "s/@VERSION@/$version/g" apps/macos/Info.plist > "$app/Contents/Info.plist"
 plutil -lint "$app/Contents/Info.plist" >/dev/null
 

@@ -149,3 +149,17 @@ opt-level = 2
 [profile.dev.package.rune-runtime-a11y]
 opt-level = 2
 debug-assertions = false
+
+# The builds that get installed (`just bundle-macos`, the Xcode Release configuration): smaller by
+# fat LTO, and with line tables for the dSYM kept beside them before the binary is stripped. Its own
+# profile because fat LTO makes a one-crate rebuild take minutes, not seconds: `release` stays for
+# `just perf`, `just corpus` and `just walk`. Never `panic = "abort"`: Ook and Rune recover from
+# some panics (image and cover decodes, fonts).
+[profile.dist]
+inherits = "release"
+lto = "fat"
+codegen-units = 1
+debug = "line-tables-only"
+# macOS: rustc writes `ook-macos.dSYM` beside the binary. (iOS: Xcode makes the app's from the
+# line tables in the static library.)
+split-debuginfo = "packed"

@@ -53,6 +53,19 @@ dirname "$(cargo metadata --format-version 1 | jq -r '.packages[] | select(.name
 - **The open panel (Add, #107).** Not under slice 13's exception: a window script presses Add (`{"type": "click", "key": "library-add"}`) but can't answer the native panel (`a window does not replay FileDialogFiles`). With the panel up, `osascript -e 'tell application "System Events" to tell process "ook-macos"' -e 'set frontmost to true' -e 'keystroke "a" using command down' -e 'keystroke return' -e 'end tell'` picks every enabled file in the folder it shows and presses Open. The panel opens on the user's own folders (Downloads, or the last one picked): point it at a scratch folder before a screenshot (#107 used a throwaway, uncommitted `directory` in `library::add`'s `FileDialogOptions`), and crop out the sidebar, whose Favorites are the user's. A panel on screen is in the user's way: keep such runs few and short.
 - **The window script can't replay a resize** (`a window does not replay Resize`), and pointer input in a scripted window does nothing until the first key arrives (#67). Send a key first.
 
+## Shipped builds and their crash reports
+
+`just bundle-macos` and the Xcode **Release** configuration build cargo's `dist` profile (`Cargo.toml`: fat LTO, one codegen unit) and strip the binary. A clean one takes ~6 min on an M1 Pro, and **a one-crate edit rebuilds in 4–5 min**, so `just perf`, `just corpus` and `just walk` stay on `release` (`just perf dist` and `just corpus dist` run the shipped profile).
+
+**Symbols:** each of those builds zips its dSYM to `target/dsyms/<platform>/<date>-<commit>-<uuid>.zip` (~60 MB each) (`macos`, `ios-iphoneos`, `ios-iphonesimulator`) in the checkout that built it (`scripts/save-dsym.sh`). Nothing deletes them but you, `cargo clean` and removing the worktree (`just tidy`): **keep the dSYM of a build that's installed somewhere**, or its crash reports can't be read. Without it a report has only addresses; a panic message still names its file and line.
+
+**Reading a crash report** (`~/Library/Logs/DiagnosticReports/*.ips`, or the phone's `systemCrashLogs`, see `measuring-on-device.md`): each entry in `usedImages` has a `uuid` and a load address (`base`). Unzip the file whose name ends in that UUID into a new folder, then give `atos` the addresses (`base` + a frame's `imageOffset`, **minus 4 for every frame but the innermost**: those are return addresses, and after a call that never returns, one points into the next function):
+
+```sh
+ditto -x -k <file>.zip <folder>
+xcrun atos -i -arch arm64 -o <folder>/Contents/Resources/DWARF/* -l <base> <address>…
+```
+
 ## iOS simulator
 
 - Boot **`Ook iPhone 16 Pro`** (iOS 27.2): `xcrun simctl boot "Ook iPhone 16 Pro"`, then `xcrun simctl bootstatus "Ook iPhone 16 Pro" -b`. The simulators were reinstalled after slice 4, and the stock devices listed from before that fail with "cannot be located on disk"; leave them, and don't delete or erase devices you didn't create. Shut it down when you're done.
