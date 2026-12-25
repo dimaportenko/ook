@@ -112,12 +112,13 @@ fn a_deep_inline_svg_leaves_the_rest_of_its_chapter() {
 fn only_wrappers_are_flattened() {
     // `<html>`, `<body>`, the `<p>` and what's in it are the other four.
     let at = |divs: usize| {
-        let inside = concat!(
+        let inside = [
             "<style>.none { display: none }</style><script>var no;</script>",
             r##"<p id="deep">one <b id="b">two</b> <a href="#x">three</a> &amp; <i>4 &lt; 5</i></p>"##,
             "<pre>five\nsix</pre><p class=\"none\">no</p><p>seven</p>",
-        );
-        document("", &nested("<div>", "</div>", divs, inside))
+        ]
+        .concat();
+        document("", &nested("<div>", "</div>", divs, &inside))
     };
     let path = |depth: usize| vec![0u32; depth];
     let lines = |c: &Chapter| {
