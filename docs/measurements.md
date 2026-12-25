@@ -2659,3 +2659,37 @@ Released binaries, against the "after" above (72,513,472 B and 65,309,696 B); MB
 | Apple's TLS instead of rustls and ring | up to ~0.9 MB | similar | — | symbol sizes only | A code change in `ook-ai`. |
 
 Nothing else reaches 0.3 MB: the duplicate crates (`base64`, `miniz_oxide`, `getrandom`) are small, the bundled book fonts (about 5.9 MB) and Inter are used, and Rune's copy of IBM Plex Mono is 0.16 MB.
+
+## The `dist` profile: fat LTO and stripped binaries (after #425)
+
+Measured by an agent on 2026-12-25, an Apple M1 Pro, Xcode 27.3, Rune `6069225`. "Before" is `main` at **`83a1c18`** (`release`), "after" the same with `[profile.dist]` (fat LTO, one codegen unit, line tables) and the binary stripped. `just bundle-macos` (signed ad hoc), and `xcodebuild -configuration Release -destination generic/platform=iOS CODE_SIGNING_ALLOWED=NO`. The load average swung from 3 to 230 with other apps, so build times are rough.
+
+| Size | Before | After | Change |
+|---|---|---|---|
+| macOS `ook-macos`, shipped | 72,110,000 B | **46,330,816 B** | **−25,779,184 B** |
+| iOS `Ook.app/Ook`, shipped | 65,309,928 B | **43,025,336 B** | **−22,284,592 B** |
+| macOS, not stripped | 72,110,000 B | 56,512,264 B (53,859,248 B without line tables) | |
+| iOS, not stripped | 65,309,928 B | 51,424,848 B | |
+| macOS / iOS `release`, stripped only | | 58,632,704 / 52,406,808 B | |
+| `Ook.app`, sum of files, macOS | 73,837,553 B | 48,058,369 B | |
+| `Ook.app`, sum of files, iOS | 66,699,998 B | 44,415,406 B | |
+
+A dSYM is ~235 MB, kept zipped at 62 MB (macOS) and 66 MB (iOS).
+
+| Build (macOS unless said) | `release` | with fat LTO |
+|---|---|---|
+| Clean `-p ook-macos` | 149 s | 386 s (448 s through `just bundle-macos`) |
+| After touching `ook-ui` | 8 s | 268 s |
+| Clean `-p ook-ios`, device | 137 s | 350 s |
+| After touching `ook-ui`, iOS | 7 s | 248 s |
+| `just perf`'s build, after touching `ook-ui` | 25 s | 513 s |
+
+That's why it's a profile of its own: `just perf`, `just corpus` and `just walk` stay on `release`.
+
+**Speed.** `just perf` three times under each profile, alternated, nothing else building. Over 29 readings (layout, restyle, count, raster, decode, first open, theme and typography change, chat frame, accessibility tree, saves) the median ratio after / before is 0.93. Layout, restyle and the page count are 5–10 % faster. None is slower beyond its own run-to-run spread. `just corpus`: the `corpus …` result lines are identical in all six runs; the test itself took 121 / 121 / 114 s before and 113 / 110 / 106 s after. Shipped macOS process load (exit on a bad flag, 40 alternated runs): 7.5 → 7.1 ms median. Simulator footprint, three alternated launches: library 45–58 MB and a book open 93–134 MB, in both.
+
+**Stack.** The iOS launch path, on the linked app: 154 KB before and after (budget 512 KB; the largest frame 64 → 80 KB). A deeply nested book on a 2 MiB thread (the layout worker's and the count's) overflows above ~729 nested elements on `release` and ~704 on `dist`: **no limit guards either**.
+
+**Same output.** 60 `--snap` scenes (macOS and phone sizes) and 15 chat-panel snapshots are byte-identical between the two profiles (both built with debug assertions, which `--snap` needs). `cargo test --workspace --profile dist`: 1151 passed, 34 ignored, and two `missing_glyph*_log*` tests failed, as they do on `release` (they assert a debug-only log).
+
+**Crash reports.** A temporary `abort()` in `ook-ui`, on a stripped macOS build (no window) and a stripped simulator build: `atos` on the saved dSYM gave the function, file and line of each frame, the inlined one included (`running-the-app.md`). Not tried on a phone's report.
