@@ -9,19 +9,24 @@
 //!   it, not `env!("CARGO_MANIFEST_DIR")`: cargo can reuse a build from another checkout.
 //!
 //! - [`toc_book`]: a small EPUB built in code, for the ToC's page numbers (#375).
+//! - [`SmallBook`] and [`nested`]: EPUBs of a shape the test gives, nested too deeply (#427).
+//! - [`survives`]: runs a test body in a process of its own, for one that may overflow its stack.
 //!
 //! [`Goldens`] is the same thing with the mode and the output directory passed in, so the
 //! helpers can be tested without touching the environment.
 
 mod books;
 mod golden;
+mod survives;
 
 pub use books::{
-    TOC_BOOK_DEEP, TOC_BOOK_FRAGMENTS, TOC_BOOK_LONG_TITLE, language_book, toc_book, toc_book_deep, toc_book_entry,
-    toc_book_with_a_broken_chapter,
+    SmallBook, TOC_BOOK_DEEP, TOC_BOOK_FRAGMENTS, TOC_BOOK_LONG_TITLE, language_book, nested, toc_book, toc_book_deep,
+    toc_book_entry, toc_book_with_a_broken_chapter,
 };
 
 pub use golden::{GoldenError, Goldens, Image, Mode, Tolerance, assert_json_golden, assert_png_golden};
+
+pub use survives::survives;
 
 use std::path::{Path, PathBuf};
 

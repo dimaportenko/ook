@@ -29,6 +29,7 @@ mod raster;
 mod sheets;
 mod shrink;
 pub mod style;
+mod svg_depth;
 mod text;
 mod typeset;
 

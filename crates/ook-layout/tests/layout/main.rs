@@ -21,6 +21,7 @@ mod inline;
 mod languages;
 mod links;
 mod missing;
+mod nesting;
 mod pages;
 mod perf;
 mod replaced;

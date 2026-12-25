@@ -184,15 +184,7 @@ fn build_toc_book(shape: Shape) -> Vec<u8> {
     if broken {
         files.push(("broken.xhtml", "this is not a document <<<".to_owned()));
     }
-    let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
-    let stored = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
-    zip.start_file("mimetype", stored).expect("a zip entry");
-    zip.write_all(b"application/epub+zip").expect("written");
-    for (name, body) in files {
-        zip.start_file(name, stored).expect("a zip entry");
-        zip.write_all(body.as_bytes()).expect("written");
-    }
-    zip.finish().expect("the zip finishes").into_inner()
+    zipped(&files)
 }
 
 /// A one-chapter EPUB 2 for the language tests (slice 16, #387; CC0: written for the tests): its
@@ -219,6 +211,11 @@ pub fn language_book(dc_languages: &[&str], html_attrs: &str, body: &str) -> Vec
         ("toc.ncx", ncx.to_owned()),
         ("c.xhtml", chapter),
     ];
+    zipped(&files)
+}
+
+/// An EPUB holding `files` (zip path and content), stored uncompressed.
+fn zipped(files: &[(&str, String)]) -> Vec<u8> {
     let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
     let stored = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
     zip.start_file("mimetype", stored).expect("a zip entry");
@@ -228,4 +225,71 @@ pub fn language_book(dc_languages: &[&str], html_attrs: &str, body: &str) -> Vec
         zip.write_all(body.as_bytes()).expect("written");
     }
     zip.finish().expect("the zip finishes").into_inner()
+}
+
+/// A small EPUB of a shape the caller gives (#427): the tests of books nested too deeply build
+/// theirs with it, so no such book is ever a file.
+#[derive(Clone, Debug, Default)]
+pub struct SmallBook {
+    /// Put into the OPF's `<metadata>`, after its title and language.
+    pub metadata: String,
+    /// The `navPoint`s of its NCX.
+    pub nav_points: String,
+    /// The `<nav>`s of its EPUB 3 navigation document; blank has none.
+    pub navs: String,
+    /// Each content document's `<body>`: `c0.xhtml`, `c1.xhtml`, …
+    pub chapters: Vec<String>,
+    /// Its cover, an SVG (`cover.svg`); blank has none.
+    pub cover: String,
+}
+
+impl SmallBook {
+    /// The EPUB's bytes.
+    pub fn build(&self) -> Vec<u8> {
+        let (mut items, mut spine, mut files) = (String::new(), String::new(), Vec::new());
+        let names: Vec<String> = (0..self.chapters.len()).map(|i| format!("c{i}.xhtml")).collect();
+        for (i, body) in self.chapters.iter().enumerate() {
+            let name = &names[i];
+            items += &format!(r#"<item id="c{i}" href="{name}" media-type="application/xhtml+xml"/>"#);
+            spine += &format!(r#"<itemref idref="c{i}"/>"#);
+            files.push((name.as_str(), document("Chapter", body)));
+        }
+        let mut meta = String::new();
+        if !self.cover.is_empty() {
+            meta += r#"<meta name="cover" content="cover"/>"#;
+            items += r#"<item id="cover" href="cover.svg" media-type="image/svg+xml" properties="cover-image"/>"#;
+            files.push(("cover.svg", self.cover.clone()));
+        }
+        if !self.navs.is_empty() {
+            items += r#"<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>"#;
+            let nav = document("Contents", &self.navs);
+            files.push((
+                "nav.xhtml",
+                nav.replace("<html ", r#"<html xmlns:epub="http://www.idpf.org/2007/ops" "#),
+            ));
+        }
+        let (metadata, points) = (&self.metadata, &self.nav_points);
+        files.push((
+            "content.opf",
+            format!(
+                r#"<?xml version="1.0" encoding="utf-8"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">small-book</dc:identifier><dc:title id="title">Small book</dc:title><dc:language>en</dc:language>{meta}{metadata}</metadata><manifest><item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>{items}</manifest><spine toc="ncx">{spine}</spine></package>"#
+            ),
+        ));
+        files.push((
+            "toc.ncx",
+            format!(
+                r#"<?xml version="1.0" encoding="utf-8"?><ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1"><head><meta name="dtb:uid" content="small-book"/></head><docTitle><text>Small book</text></docTitle><navMap>{points}</navMap></ncx>"#
+            ),
+        ));
+        files.push((
+            "META-INF/container.xml",
+            r#"<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"#.to_owned(),
+        ));
+        zipped(&files)
+    }
+}
+
+/// `depth` elements one inside another (`open` and `close` are their tags) around `inside`.
+pub fn nested(open: &str, close: &str, depth: usize, inside: &str) -> String {
+    format!("{}{inside}{}", open.repeat(depth), close.repeat(depth))
 }

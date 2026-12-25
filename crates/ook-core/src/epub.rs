@@ -11,9 +11,11 @@ use std::path::{Path, PathBuf};
 use percent_encoding::percent_decode_str;
 use rbook::Epub;
 use rbook::ebook::errors::{ArchiveError, EbookError, FormatError};
+use rbook::epub::EpubOpenOptions;
 use rbook::epub::errors::EpubError;
 
 use crate::toc::{TocEntry, toc_entries};
+use crate::xml;
 
 const XHTML: &str = "application/xhtml+xml";
 
@@ -168,7 +170,7 @@ impl Publication {
 
     /// The EPUB whose zip is `bytes`, such as one compiled into the app.
     pub fn from_bytes(bytes: &'static [u8]) -> Result<Publication, OpenError> {
-        let epub = Epub::read(std::io::Cursor::new(bytes))?;
+        let epub = open_guarded(|options| options.read(io::Cursor::new(bytes)))?;
         let spine = spine_hrefs(&epub)?;
         Ok(Publication::new(epub, spine, Zip::Bytes(bytes)))
     }
@@ -467,8 +469,37 @@ pub fn spine_hrefs(epub: &Epub) -> Result<Vec<String>, Error> {
         .collect()
 }
 
+/// Opens a book with `open`, without what nests too deeply for rbook (#427): it drops a ToC and
+/// walks a chain of refining metadata by recursion, and has no limit of its own. So the book is
+/// first opened without either, both are checked, and it's opened again without its ToC (it then
+/// has none) or its metadata (it's then "Untitled") if that one is past [`xml::MAX_DEPTH`].
+fn open_guarded(open: impl Fn(&EpubOpenOptions) -> Result<Epub, EbookError>) -> Result<Epub, EbookError> {
+    let mut options = Epub::options();
+    let bare = open(options.skip_toc(true).skip_metadata(true))?;
+    let opf = bare.read_resource_str(bare.package().location()).unwrap_or_default();
+    let ncx = xml::tags(&opf).find_map(|(at, _)| {
+        let tag = &opf[at];
+        let name = tag[1..].split(|c: char| c.is_ascii_whitespace()).next()?;
+        (name.rsplit(':').next() == Some("spine")).then(|| xml::attribute(tag, "toc"))?
+    });
+    let deep_toc = (bare.manifest().iter())
+        .filter(|entry| Some(entry.id()) == ncx || entry.properties().has_property("nav"))
+        .any(|entry| entry.read_str().is_ok_and(|toc| xml::depth(&toc) > xml::MAX_DEPTH));
+    let deep_metadata = xml::refines_too_deep(&opf);
+    if deep_toc {
+        log::warn!(
+            "the ToC nests more than {} deep: the book opens without it",
+            xml::MAX_DEPTH
+        );
+    }
+    if deep_metadata {
+        log::warn!("the metadata refines itself too deeply: the book opens without it");
+    }
+    open(options.skip_toc(deep_toc).skip_metadata(deep_metadata))
+}
+
 pub fn open_with_spine(path: &Path) -> Result<(Epub, Vec<String>), OpenError> {
-    let epub = Epub::open(path).map_err(|e| OpenError::at(path, e))?;
+    let epub = open_guarded(|options| options.open(path)).map_err(|e| OpenError::at(path, e))?;
     let docs = spine_hrefs(&epub).map_err(|e| OpenError::at(path, e))?;
     Ok((epub, docs))
 }
@@ -484,6 +515,50 @@ mod test {
     fn is_image(bytes: &[u8]) -> bool {
         // JPEG → FF D8 FF; PNG → 89 50 4E 47.
         bytes.starts_with(&[0xFF, 0xD8, 0xFF]) || bytes.starts_with(&[0x89, 0x50, 0x4E, 0x47])
+    }
+
+    /// A ToC or a chain of refining metadata nested past any stack (#427): the book opens without
+    /// it, and reads. At the limit both are kept.
+    #[test]
+    fn a_book_opens_without_what_nests_too_deeply() {
+        use ook_testkit::{SmallBook, nested};
+        fn book(points: usize, items: usize, refining: usize) -> Publication {
+            let point = r#"<navPoint><navLabel><text>One</text></navLabel><content src="c0.xhtml"/>"#;
+            let item = r#"<ol><li><a href="c0.xhtml">One</a>"#;
+            let navs = nested(item, "</li></ol>", items, "");
+            let metadata = (1..=refining)
+                .map(|i| format!(r##"<meta id="m{i}" property="p" refines="#m{}">v</meta>"##, i + 1))
+                .collect();
+            let book = SmallBook {
+                metadata,
+                nav_points: nested(point, "</navPoint>", points, ""),
+                navs: if items > 0 {
+                    format!(r#"<nav epub:type="toc">{navs}</nav>"#)
+                } else {
+                    navs
+                },
+                chapters: vec!["<p>One</p>".into()],
+                ..SmallBook::default()
+            };
+            Publication::from_bytes(book.build().leak()).expect("the book opens")
+        }
+        let test = "epub::test::a_book_opens_without_what_nests_too_deeply";
+        ook_testkit::survives(test, 1 << 20, || {
+            for (points, items, refining) in [(50_000, 0, 0), (0, 50_000, 0), (0, 0, 50_000)] {
+                let deep = book(points, items, refining);
+                assert_eq!(deep.toc(), []);
+                assert!(deep.content_document(0).is_some());
+                assert_eq!(deep.metadata().title == "Untitled", refining > 0);
+            }
+            // `<ncx><navMap>` and `<navLabel><text>`; `<html><body><nav>` and `<a>`.
+            assert_eq!(book(xml::MAX_DEPTH - 4, 0, 0).toc().len(), xml::MAX_DEPTH - 4);
+            assert_eq!(book(xml::MAX_DEPTH - 3, 0, 0).toc(), []);
+            assert_eq!(
+                book(0, (xml::MAX_DEPTH - 4) / 2, 0).toc().len(),
+                (xml::MAX_DEPTH - 4) / 2
+            );
+            assert_eq!(book(0, 0, xml::MAX_DEPTH - 1).metadata().title, "Small book");
+        });
     }
 
     #[test]
