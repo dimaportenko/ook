@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Builds target/bundle/Ook.app (#105, ADR-0004): the `dist` profile's binary, stripped,
-# apps/macos/Info.plist, the icon, signed with the local Apple Development identity of team F2MP7G7FM5. Local only; it reads
-# the login keychain's identities and changes nothing machine-wide. No entitlements are passed,
-# so the app is not sandboxed (ADR-0006). The binary's dSYM is kept in target/dsyms/macos
-# (scripts/save-dsym.sh): a crash report from this build is read with it.
+# apps/macos/Info.plist and the icon, signed with the local Apple Development identity of team
+# F2MP7G7FM5. Local only; it reads the login keychain's identities and changes nothing
+# machine-wide. No entitlements are passed, so the app is not sandboxed (ADR-0006). The binary's
+# dSYM is kept in ook-dsyms/macos beside the main checkout (scripts/save-dsym.sh): a crash report
+# from this build is read with it.
 #
 # OOK_SIGN_IDENTITY overrides the identity (a SHA-1 hash or a name from
 # `security find-identity -v -p codesigning`).

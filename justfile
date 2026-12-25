@@ -86,9 +86,9 @@ tidy *args:
 prune-deps *args:
     python3 -I scripts/prune-deps.py {{args}}
 
-# Ook.app (#105, ADR-0004): the `dist` binary (stripped; its dSYM in target/dsyms/macos),
-# Info.plist and icon in target/bundle/Ook.app, signed with the local Apple Development identity for
-# team F2MP7G7FM5, not sandboxed. Local only.
+# Ook.app (#105, ADR-0004): the `dist` binary (stripped; its dSYM in ook-dsyms/macos beside the
+# main checkout), Info.plist and icon in target/bundle/Ook.app, signed with the local Apple
+# Development identity for team F2MP7G7FM5, not sandboxed. Local only.
 bundle-macos:
     scripts/bundle-macos.sh
 
