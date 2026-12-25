@@ -299,7 +299,7 @@ fn an_ordinary_svg_is_not_refused() {
 
 /// Everything at its limit at once, one inside the other: a chapter nested to the limit around an
 /// SVG that goes as deep as one may, holding another that does. It fits in half a worker's stack,
-/// in this unoptimised build too.
+/// in this debug build too.
 #[test]
 fn every_limit_at_once_fits_in_half_a_workers_stack() {
     survives(
