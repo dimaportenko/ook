@@ -37,10 +37,10 @@ fn a_deep_book_never_closes_the_app() {
     survives("nesting::a_deep_book_never_closes_the_app", 8 << 20, || {
         let library = TestLibrary::new();
         let id = library.seed("deep", &deep_book());
-        // A launch: the library decodes the cover, and shows its placeholder.
+        // A launch: the library decodes the cover, and draws it.
         let mut rt = testing::headless(testing::counting(library.services()), PHONE, 2.0);
         settle(&mut rt);
-        assert!(rt.presented(&format!("cover-{id}-title")).is_some(), "the placeholder");
+        assert!(rt.presented(&format!("cover-{id}-title")).is_none(), "no placeholder");
 
         let ([x, y, w, h], _) = rt.presented(&format!("cover-{id}")).unwrap();
         let (x, y) = (x + w / 2.0, y + h / 2.0);

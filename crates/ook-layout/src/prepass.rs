@@ -18,7 +18,7 @@
 //! Comments outside declaration blocks are dropped. Unbalanced braces end the sheet where they
 //! stop making sense, as simplecss would.
 
-use ook_core::xml::MAX_DEPTH;
+use crate::parse::MAX_DEPTH;
 
 use crate::style::honours;
 

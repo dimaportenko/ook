@@ -2,7 +2,12 @@
 
 use std::borrow::Cow;
 
-use ook_core::xml::{MAX_DEPTH, TagKind, tags};
+use roxmltree::{Document, Node};
+
+/// The deepest a content document's elements may nest once read, `<html>` counted (#427): everything
+/// that walks one recurses as deeply. The corpus's deepest chapter is 24 deep; the first overflow
+/// was at 668 (a debug build, on the 2 MiB stack every worker thread has).
+pub const MAX_DEPTH: usize = 128;
 
 /// Why a content document couldn't be read.
 #[derive(Debug, thiserror::Error)]
@@ -11,10 +16,6 @@ pub enum ParseError {
     Xml(#[from] roxmltree::Error),
     #[error("the content document has no <body>")]
     NoBody,
-    /// Only elements inside its DTD's entities still nest too deeply once [`prepare`] has
-    /// flattened it (#427).
-    #[error("the content document nests more than {MAX_DEPTH} elements deep")]
-    TooDeep,
 }
 
 /// The XML-predefined entities, which the parser decodes itself.
@@ -56,83 +57,137 @@ pub fn decode_html_entities(xhtml: &str) -> Cow<'_, str> {
     Cow::Owned(out)
 }
 
-/// `xhtml` with no more than [`MAX_DEPTH`] elements open at once (#427): everything that walks a
-/// content document recurses as deeply as it nests. An element past that is closed where it opens
-/// (`<p id="a">text</p>` becomes `<p id="a"/>text`), so its text, its images and its id are
-/// all still there, inside its ancestor at the limit. Text anchors and ids are of the flattened
-/// document, the same at every open.
-pub fn flatten(xhtml: &str) -> Cow<'_, str> {
-    let mut out = String::new();
-    let (mut depth, mut copied) = (0usize, 0);
-    for (at, kind) in tags(xhtml) {
-        match kind {
-            TagKind::Open => {
-                depth += 1;
-                if depth > MAX_DEPTH {
-                    out.push_str(&xhtml[copied..at.end - 1]);
-                    out.push_str("/>");
-                    copied = at.end;
-                }
-            }
-            TagKind::Close => {
-                if depth > MAX_DEPTH {
-                    out.push_str(&xhtml[copied..at.start]);
-                    copied = at.end;
-                }
-                depth = depth.saturating_sub(1);
-            }
-            TagKind::Empty => {}
-        }
-    }
-    if copied == 0 {
-        return Cow::Borrowed(xhtml);
-    }
-    out.push_str(&xhtml[copied..]);
-    Cow::Owned(out)
-}
-
-/// The document's text: UTF-8, without a byte-order mark, with HTML entities made numeric and
-/// elements nested too deeply flattened ([`flatten`]).
-pub fn prepare(bytes: &[u8]) -> String {
+/// Reads the content document in `bytes` and gives it to `then`: UTF-8, without a byte-order mark,
+/// with HTML entities made numeric, and flattened if it nests too deeply ([`flatten`]). DTDs are
+/// allowed: every Project Gutenberg book has a DOCTYPE (#14).
+pub fn read<T>(bytes: &[u8], then: impl FnOnce(&Document<'_>) -> T) -> Result<T, ParseError> {
     let text = String::from_utf8_lossy(bytes);
     let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
     let text = decode_html_entities(text);
-    match flatten(&text) {
-        Cow::Borrowed(_) => text.into_owned(),
-        Cow::Owned(flat) => {
-            log::warn!("a content document nests more than {MAX_DEPTH} elements deep: flattened there");
-            flat
-        }
-    }
+    let doc = parse(&text)?;
+    let Some(flat) = flatten(&doc) else {
+        return Ok(then(&doc));
+    };
+    log::warn!("a content document nests more than {MAX_DEPTH} elements deep: flattened");
+    drop(doc);
+    Ok(then(&parse(&flat)?))
 }
 
-/// Parses prepared XHTML. DTDs are allowed: every Project Gutenberg book has a DOCTYPE (#14).
-pub fn parse(text: &str) -> Result<roxmltree::Document<'_>, ParseError> {
+fn parse(text: &str) -> Result<Document<'_>, roxmltree::Error> {
     let options = roxmltree::ParsingOptions {
         allow_dtd: true,
         ..roxmltree::ParsingOptions::default()
     };
-    let doc = roxmltree::Document::parse_with_options(text, options)?;
-    // One more than `flatten` leaves open: what it closes, and any `<br/>`, is inside the last.
-    if depth(&doc) > MAX_DEPTH + 1 {
-        return Err(ParseError::TooDeep);
-    }
-    Ok(doc)
+    Document::parse_with_options(text, options)
 }
 
-/// How deeply `doc`'s elements nest, its DTD's entities expanded.
-pub(crate) fn depth(doc: &roxmltree::Document<'_>) -> usize {
+/// `doc` written out again with no more than [`MAX_DEPTH`] elements inside one another, or `None`
+/// if it has no more (#427).
+///
+/// It's the middle that goes: from half the limit down, an element with too much inside it to fit
+/// is left empty where it opened (with its id) and where it closed, and what was in it goes beside
+/// it. So a wrapper still breaks the text around it as its kind does, and every element with up to
+/// half the limit inside it is there whole: paragraphs, links, `<pre>`, `<style>`. An `<svg>` that
+/// goes takes what's in it along: its labels aren't the chapter's text. Text anchors and ids are of the flattened document, the same at every open.
+fn flatten(doc: &Document<'_>) -> Option<String> {
     // By node id: a parent comes before its children.
-    let mut depths: Vec<usize> = Vec::new();
-    for node in doc.descendants() {
-        let above = node.parent().map_or(0, |p| depths[p.id().get_usize()]);
-        depths.push(above + usize::from(node.is_element()));
+    let nodes: Vec<Node<'_, '_>> = doc.descendants().collect();
+    let index = |node: Node<'_, '_>| node.id().get_usize();
+    // How many elements deep each goes, itself included.
+    let mut heights = vec![0usize; nodes.len()];
+    for node in nodes.iter().rev() {
+        let height = heights[index(*node)] + usize::from(node.is_element());
+        heights[index(*node)] = height;
+        if let Some(parent) = node.parent() {
+            heights[index(parent)] = heights[index(parent)].max(height);
+        }
     }
-    depths.into_iter().max().unwrap_or(0)
+    if heights[0] <= MAX_DEPTH {
+        return None;
+    }
+
+    enum Step<'a, 'i> {
+        /// A node, how many elements are open around it, and the default namespace there.
+        Node(Node<'a, 'i>, usize, &'a str),
+        Close(&'a str),
+        Empty(&'a str),
+    }
+    let mut out = String::new();
+    let mut left = vec![Step::Node(doc.root(), 0, "")];
+    while let Some(step) = left.pop() {
+        let (node, open, around) = match step {
+            Step::Node(node, open, around) => (node, open, around),
+            Step::Close(name) => {
+                out.extend(["</", name, ">"]);
+                continue;
+            }
+            Step::Empty(name) => {
+                out.extend(["<", name, "/>"]);
+                continue;
+            }
+        };
+        if node.is_text() {
+            escape(node.text().unwrap_or_default(), &mut out);
+        }
+        let (mut inside, mut namespace) = (open, around);
+        if node.is_element() {
+            let name = node.tag_name().name();
+            let whole = open < MAX_DEPTH / 2 || open + heights[index(node)] <= MAX_DEPTH;
+            out.extend(["<", name]);
+            if whole {
+                inside += 1;
+                namespace = node.tag_name().namespace().unwrap_or("");
+                if namespace != around {
+                    attribute("xmlns", namespace, &mut out);
+                }
+            }
+            for (i, a) in node.attributes().enumerate() {
+                match a.namespace() {
+                    None if whole || a.name() == "id" => attribute(a.name(), a.value(), &mut out),
+                    Some(XML) if whole => attribute(&format!("xml:{}", a.name()), a.value(), &mut out),
+                    Some(ns) if whole => {
+                        attribute(&format!("xmlns:n{i}"), ns, &mut out);
+                        attribute(&format!("n{i}:{}", a.name()), a.value(), &mut out);
+                    }
+                    _ => {}
+                }
+            }
+            if whole {
+                out.push('>');
+                left.push(Step::Close(name));
+            } else {
+                out.push_str("/>");
+                if name == "svg" {
+                    continue;
+                }
+                left.push(Step::Empty(name));
+            }
+        }
+        left.extend(node.children().rev().map(|child| Step::Node(child, inside, namespace)));
+    }
+    Some(out)
+}
+
+const XML: &str = "http://www.w3.org/XML/1998/namespace";
+
+fn attribute(name: &str, value: &str, out: &mut String) {
+    out.extend([" ", name, "=\""]);
+    escape(value, out);
+    out.push('"');
+}
+
+/// `text` as XML that reads back as the same text, in an element or a quoted attribute.
+fn escape(text: &str, out: &mut String) {
+    for c in text.chars() {
+        match c {
+            '&' | '<' | '>' | '"' | '\r' | '\n' | '\t' => out.push_str(&format!("&#{};", c as u32)),
+            c => out.push(c),
+        }
+    }
 }
 
 /// The document's `<body>`.
-pub fn body<'a, 'input>(doc: &'a roxmltree::Document<'input>) -> Result<roxmltree::Node<'a, 'input>, ParseError> {
+pub fn body<'a, 'input>(doc: &'a Document<'input>) -> Result<Node<'a, 'input>, ParseError> {
     doc.root_element()
         .children()
         .find(|n| n.tag_name().name().eq_ignore_ascii_case("body"))

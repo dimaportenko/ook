@@ -20,7 +20,6 @@
 //! an interlaced PNG, a GIF and a WebP.
 
 use std::io::Cursor;
-use std::sync::Arc;
 
 use image::metadata::Orientation;
 use image::{DynamicImage, ImageBuffer, ImageDecoder, ImageFormat, ImageReader};
@@ -365,54 +364,11 @@ fn decode_whole(bytes: &[u8], format: ImageFormat, target: ImageBox, fit: Fit) -
     Ok(Plan::new(image.width(), image.height(), target, fit).shrink(image, 1.0, (0.0, 0.0)))
 }
 
-/// How usvg reads a book's SVG, which is untrusted: an `href` that isn't a `data:` URL names
-/// nothing. usvg's default opens it as a path on the device. `data:` images still resolve (only
-/// SVG ones are painted: no `raster-images`), and an SVG among them opens nothing either (usvg
-/// parses it with these options, one level down).
-///
-/// `nested` is how many SVGs may still be inside one another as `data:` images (#427): usvg reads
-/// one while it converts the one around it, however many there are.
-fn svg_options(nested: usize) -> usvg::Options<'static> {
-    let other = usvg::ImageHrefResolver::default_data_resolver();
-    usvg::Options {
-        image_href_resolver: usvg::ImageHrefResolver {
-            resolve_string: Box::new(|_, _| None),
-            resolve_data: Box::new(move |mime, data: Arc<Vec<u8>>, options| {
-                // What usvg's own resolver would read as an SVG.
-                let svg = mime == "image/svg+xml" || (mime == "text/plain" && image::guess_format(&data).is_err());
-                if !svg {
-                    return other(mime, data, options);
-                }
-                let tree = svg_tree(&data, nested.checked_sub(1)?);
-                tree.map(usvg::ImageKind::SVG)
-                    .inspect_err(|e| log::warn!("an SVG inside an SVG can't be read: {e}"))
-                    .ok()
-            }),
-        },
-        ..usvg::Options::default()
-    }
-}
-
-/// A book's SVG as usvg reads it: every parse of one comes through here. One that nests too deeply
-/// is refused (#427, [`svg_depth`](crate::svg_depth)) before usvg, which recurses into it, sees it.
-fn svg_tree(bytes: &[u8], nested: usize) -> Result<usvg::Tree, String> {
-    let text = std::str::from_utf8(bytes).map_err(|e| e.to_string())?;
-    let options = roxmltree::ParsingOptions {
-        allow_dtd: true,
-        ..roxmltree::ParsingOptions::default()
-    };
-    let doc = roxmltree::Document::parse_with_options(text, options).map_err(|e| e.to_string())?;
-    if crate::svg_depth::too_deep(&doc) {
-        return Err("its elements or references nest too deeply".into());
-    }
-    usvg::Tree::from_xmltree(&doc, &svg_options(nested)).map_err(|e| e.to_string())
-}
-
-/// The SVGs a book's SVG may hold inside one another as `data:` images: one.
-const NESTED_SVGS: usize = 1;
-
 fn decode_svg(bytes: &[u8], target: ImageBox, fit: Fit) -> Result<Raster, ImageError> {
-    let tree = svg_tree(bytes, NESTED_SVGS).map_err(ImageError::Corrupt)?;
+    crate::svg::with_svg(bytes, |tree| draw_svg(tree, target, fit)).map_err(ImageError::Corrupt)?
+}
+
+fn draw_svg(tree: &usvg::Tree, target: ImageBox, fit: Fit) -> Result<Raster, ImageError> {
     let size = tree.size();
     let (width, height, transform) = match fit {
         Fit::Within => {
@@ -440,7 +396,7 @@ fn decode_svg(bytes: &[u8], target: ImageBox, fit: Fit) -> Result<Raster, ImageE
         },
     };
     let mut pixmap = tiny_skia::Pixmap::new(width, height).ok_or(ImageError::TooLarge)?;
-    resvg::render(&tree, transform, &mut pixmap.as_mut());
+    resvg::render(tree, transform, &mut pixmap.as_mut());
     // tiny-skia draws premultiplied; a Raster is straight alpha.
     let rgba = pixmap
         .pixels()
@@ -567,8 +523,7 @@ fn svg_info(href: &str, bytes: &[u8]) -> Option<ImageInfo> {
 
 /// An SVG's size as usvg reads it.
 pub(crate) fn svg_size(bytes: &[u8]) -> Option<[f32; 2]> {
-    let tree = svg_tree(bytes, NESTED_SVGS).ok()?;
-    let size = tree.size();
+    let size = crate::svg::with_svg(bytes, |tree| tree.size()).ok()?;
     Some([size.width(), size.height()])
 }
 
@@ -607,21 +562,22 @@ const SVG_UNDRAWN: [&str; 11] = [
 /// wrapping one raster image, #182). Resvg as Rune builds it draws no raster image inside an SVG,
 /// so this one is drawn in the SVG's place; any other raster `image` draws nothing.
 pub(crate) fn lone_image<'a>(svg: roxmltree::Node<'a, '_>) -> Option<&'a str> {
-    fn drawn<'a, 'i>(node: roxmltree::Node<'a, 'i>, out: &mut Vec<roxmltree::Node<'a, 'i>>) {
-        for child in node.children().filter(|c| c.is_element()) {
-            let name = child.tag_name().name();
-            if SVG_UNDRAWN.contains(&name) {
-                continue;
-            }
-            if SVG_DRAWN.contains(&name) {
-                out.push(child);
-            } else {
-                drawn(child, out);
-            }
+    // Without recursion: an SVG file nests as deeply as it likes (#427).
+    let elements = |node: roxmltree::Node<'a, '_>| -> Vec<_> {
+        let children = node.children().rev().filter(|c| c.is_element());
+        children
+            .filter(|c| !SVG_UNDRAWN.contains(&c.tag_name().name()))
+            .collect()
+    };
+    let mut left = elements(svg);
+    let mut out = Vec::new();
+    while let Some(node) = left.pop() {
+        if SVG_DRAWN.contains(&node.tag_name().name()) {
+            out.push(node);
+        } else {
+            left.extend(elements(node));
         }
     }
-    let mut out = Vec::new();
-    drawn(svg, &mut out);
     match out.as_slice() {
         [image] if image.tag_name().name() == "image" => image
             .attribute((XLINK, "href"))

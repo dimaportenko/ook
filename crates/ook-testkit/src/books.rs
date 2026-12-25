@@ -241,6 +241,8 @@ pub struct SmallBook {
     pub chapters: Vec<String>,
     /// Its cover, an SVG (`cover.svg`); blank has none.
     pub cover: String,
+    /// Text of its OPF and its NCX, and what's there instead: for one written unusually.
+    pub instead: Vec<(&'static str, &'static str)>,
 }
 
 impl SmallBook {
@@ -285,6 +287,13 @@ impl SmallBook {
             "META-INF/container.xml",
             r#"<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"#.to_owned(),
         ));
+        for (name, text) in &mut files {
+            if matches!(*name, "content.opf" | "toc.ncx") {
+                for (was, now) in &self.instead {
+                    *text = text.replacen(was, now, 1);
+                }
+            }
+        }
         zipped(&files)
     }
 }

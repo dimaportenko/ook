@@ -2,12 +2,11 @@
 //! which would close the app. Each test that would overflow without its guard runs in a process of
 //! its own ([`survives`]), on half the 2 MiB stack the app's worker threads have.
 
-use ook_core::xml::MAX_DEPTH;
 use ook_core::{TextAnchor, Typography};
-use ook_layout::{
-    Chapter, ContentDocument, ImageBox, LayoutError, NoResources, ParseError, ReaderEngine, decode_image,
-};
+use ook_layout::parse::MAX_DEPTH;
+use ook_layout::{Chapter, ContentDocument, ImageBox, LayoutError, NoResources, ReaderEngine, decode_image};
 use ook_testkit::{nested, survives};
+use resvg::{tiny_skia, usvg};
 
 use crate::support::VIEWPORT;
 
@@ -52,6 +51,7 @@ fn chain(n: usize, link: impl Fn(usize) -> String, first: &str) -> String {
     svg(&format!("<defs>{links}</defs>{first}"))
 }
 
+/// `n` patterns, each filled with the next, and the last with black.
 fn patterns(n: usize) -> String {
     let link = |i| {
         format!(
@@ -59,7 +59,8 @@ fn patterns(n: usize) -> String {
             i + 1
         )
     };
-    chain(n, link, r##"<rect width="9" height="9" fill="url(#r0)"/>"##)
+    let last = format!("url(#r{n})");
+    chain(n, link, r##"<rect width="9" height="9" fill="url(#r0)"/>"##).replace(&last, "black")
 }
 
 /// Every kind of nesting a chapter can have, 3,000 deep: it lays out, with the text inside it.
@@ -86,67 +87,90 @@ fn a_chapter_nested_past_any_stack_still_shows_its_text() {
     );
 }
 
-/// An inline SVG nested as deeply is flattened with its chapter, and the text after it is there.
+/// An inline SVG nested as deeply isn't drawn, and the text after it is there.
 #[test]
 fn a_deep_inline_svg_leaves_the_rest_of_its_chapter() {
     survives(
         "nesting::a_deep_inline_svg_leaves_the_rest_of_its_chapter",
         HALF_A_WORKERS_STACK,
         || {
-            for name in ["g", "unknown"] {
-                let deep = svg(&nested(&format!("<{name}>"), &format!("</{name}>"), 50_000, RECT));
-                let chapter = lay_out(&document("", &format!("{deep}<p>after</p>"))).expect("it lays out");
-                assert!(text(&chapter).contains("after"));
+            for (name, around) in [("g", 0), ("unknown", 0), ("g", MAX_DEPTH / 2)] {
+                let label = "<text>label</text>";
+                let deep = svg(&nested(&format!("<{name}>"), &format!("</{name}>"), 50_000, label));
+                let inside = nested("<div>", "</div>", around, &deep) + "<p>after</p>";
+                let chapter = lay_out(&document("", &inside)).expect("it lays out");
+                assert_eq!(text(&chapter), "after");
             }
         },
     );
 }
 
-/// At the limit a chapter is read as written. One element deeper, that element alone is flattened
-/// into its parent: its text, its id and what follows it are there, and an anchor taken in it is
-/// found again at the next open.
+/// At the limit a chapter is read as written. Past it, only wrappers go: what they hold is laid out
+/// as it was, with its links, ids and line breaks, and an anchor taken in it is found again at the
+/// next open.
 #[test]
-fn only_what_is_past_the_limit_is_flattened() {
-    // `<html>`, `<body>` and the `<p>` are the other three.
+fn only_wrappers_are_flattened() {
+    // `<html>`, `<body>`, the `<p>` and what's in it are the other four.
     let at = |divs: usize| {
-        let inside = r#"<p id="deep">one <b id="b">two</b><br/>three &amp; four</p>five"#;
+        let inside = concat!(
+            "<style>.none { display: none }</style><script>var no;</script>",
+            r##"<p id="deep">one <b id="b">two</b> <a href="#x">three</a> &amp; <i>4 &lt; 5</i></p>"##,
+            "<pre>five\nsix</pre><p class=\"none\">no</p><p>seven</p>",
+        );
         document("", &nested("<div>", "</div>", divs, inside))
     };
     let path = |depth: usize| vec![0u32; depth];
+    let lines = |c: &Chapter| {
+        let segments =
+            |p: &ook_layout::Page| -> Vec<_> { p.segments.iter().map(|s| p.text[s.text.clone()].to_owned()).collect() };
+        c.pages().iter().map(segments).collect::<Vec<_>>()
+    };
 
     let kept = lay_out(&at(MAX_DEPTH - 4)).unwrap();
-    assert_eq!(kept.fragment_anchor("deep").unwrap().path, path(MAX_DEPTH - 3));
-    assert_eq!(kept.fragment_anchor("b").unwrap().path, path(MAX_DEPTH - 2));
+    assert_eq!(kept.fragment_anchor("deep").unwrap().path.len(), MAX_DEPTH - 3);
+    assert!(text(&kept).contains("4 < 5"));
 
-    let flat = lay_out(&at(MAX_DEPTH - 2)).unwrap();
-    let words = |c: &Chapter| text(c).split_whitespace().collect::<Vec<_>>().join(" ");
-    assert_eq!(words(&flat), words(&kept).replace("four five", "fourfive"));
-    let (p, b) = (
-        flat.fragment_anchor("deep").unwrap(),
-        flat.fragment_anchor("b").unwrap(),
+    let flat = lay_out(&at(3 * MAX_DEPTH)).unwrap();
+    assert_eq!(lines(&flat), lines(&kept));
+    assert_eq!(flat.pages()[0].links.len(), 1);
+    let deep = flat.fragment_anchor("deep").unwrap().path;
+    assert_eq!(
+        deep[..MAX_DEPTH / 2 - 2],
+        path(MAX_DEPTH / 2 - 2)[..],
+        "half the limit is as written"
     );
-    assert_eq!(p.path, path(MAX_DEPTH - 1), "inside the last element kept");
-    assert_eq!(b.path[..MAX_DEPTH - 2], p.path[..MAX_DEPTH - 2], "beside it");
+    assert!(deep.len() <= MAX_DEPTH - 3);
 
-    let here = flat.anchor_of(0);
+    let here = flat.fragment_anchor("b").unwrap();
     assert_ne!(here, TextAnchor::default());
-    assert_eq!(lay_out(&at(MAX_DEPTH - 2)).unwrap().line_of(&here), flat.line_of(&here));
+    assert_eq!(lay_out(&at(3 * MAX_DEPTH)).unwrap().line_of(&here), flat.line_of(&here));
 }
 
-/// Elements a DTD's entities expand to can't be flattened as text: past the limit the chapter
-/// fails with an error, which shows as the failed chapter's page.
+/// A flattened wrapper still breaks the text around it if it's a block, and only then.
 #[test]
-fn nesting_inside_entities_is_an_error() {
+fn a_flattened_block_still_breaks_the_text_around_it() {
+    let around = |tag: &str| {
+        let deep = nested("<span>", "</span>", MAX_DEPTH, "three");
+        let inside = format!("one<{tag}>two{deep}four</{tag}>five");
+        text(&lay_out(&document("", &nested("<div>", "</div>", MAX_DEPTH, &inside))).unwrap())
+    };
+    assert_eq!(around("div"), "one twothreefour five");
+    assert_eq!(around("span"), "onetwothreefourfive");
+}
+
+/// Elements a DTD's entities expand to are flattened as well.
+#[test]
+fn nesting_inside_entities_is_flattened() {
     survives(
-        "nesting::nesting_inside_entities_is_an_error",
+        "nesting::nesting_inside_entities_is_flattened",
         HALF_A_WORKERS_STACK,
         || {
-            let entity = |n: usize| {
-                let dtd = format!(r#"<!DOCTYPE html [<!ENTITY e "{}">]>"#, nested("<i>", "</i>", n, "x"));
-                lay_out(&(dtd + &document("", "<p>&e;</p>")))
-            };
-            assert!(entity(20).is_ok());
-            assert!(matches!(entity(5_000), Err(LayoutError::Parse(ParseError::TooDeep))));
+            let dtd = format!(
+                r#"<!DOCTYPE html [<!ENTITY e "{}">]>"#,
+                nested("<i>", "</i>", 5_000, "x")
+            );
+            let chapter = lay_out(&(dtd + &document("", "<p>&e; y</p>"))).expect("it lays out");
+            assert_eq!(text(&chapter), "x y");
         },
     );
 }
@@ -183,16 +207,15 @@ fn deep_css_is_dropped_alone() {
     });
 }
 
-/// An SVG too deep in any way is refused, as a corrupt one is: a cover then shows its placeholder,
-/// where it would have closed the app at every launch.
+/// An SVG that nests, or refers from one thing to the next, past any thread's stack is drawn.
 #[test]
-fn a_deep_svg_is_refused() {
-    survives("nesting::a_deep_svg_is_refused", HALF_A_WORKERS_STACK, || {
+fn a_deep_svg_is_drawn() {
+    survives("nesting::a_deep_svg_is_drawn", HALF_A_WORKERS_STACK, || {
         const N: usize = 1_500;
         let next = |i: usize| i + 1;
         let deep = [
-            ("elements", svg(&nested("<g>", "</g>", N, RECT))),
-            ("text", svg(&format!("<text>{}</text>", nested("<tspan>", "</tspan>", 3 * N, "x")))),
+            ("elements", svg(&nested("<g>", "</g>", 1_000, RECT))),
+            ("text", svg(&format!("<text>{}</text>", nested("<tspan>", "</tspan>", 20_000, "x")))),
             ("patterns", patterns(N)),
             (
                 "clip paths",
@@ -228,11 +251,12 @@ fn a_deep_svg_is_refused() {
             (
                 "filters",
                 chain(
-                    N,
+                    400,
                     |i| {
                         format!(
-                            r##"<filter id="f{i}"><feImage xlink:href="#r{}"/></filter><g id="r{i}" filter="url(#f{i})">{RECT}</g>"##,
-                            next(i)
+                            r##"<filter id="f{i}"><feImage xlink:href="#r{}"/></filter><g id="r{i}">{}</g>"##,
+                            next(i),
+                            nested("<g>", "</g>", 40, &format!(r##"<g filter="url(#f{i})">{RECT}</g>"##))
                         )
                     },
                     r##"<use xlink:href="#r0"/>"##,
@@ -257,73 +281,224 @@ fn a_deep_svg_is_refused() {
                     r##"<rect width="9" height="9" fill="url(#r0)"/>"##,
                 ),
             ),
+            // One element is on the stack once for each pattern: a product, not a sum.
+            (
+                "patterns that use the same deep element",
+                chain(
+                    300,
+                    |i| {
+                        format!(
+                            r##"<pattern id="r{i}" width="4" height="4" patternUnits="userSpaceOnUse" fill="url(#r{})"><use xlink:href="#deep"/></pattern>"##,
+                            next(i)
+                        )
+                    },
+                    r##"<rect width="9" height="9" fill="url(#r0)"/>"##,
+                )
+                .replace(
+                    "</defs>",
+                    &format!(r#"<g id="deep">{}</g></defs>"#, nested(r#"<g opacity=".9">"#, "</g>", 40, RECT)),
+                ),
+            ),
+            (
+                "uses",
+                chain(
+                    300,
+                    |i| format!(r##"<g id="r{i}"><use xlink:href="#r{}"/></g>"##, next(i)),
+                    r##"<use xlink:href="#r0"/>"##,
+                )
+                .replace("</defs>", &format!(r#"<g id="r300">{RECT}</g></defs>"#)),
+            ),
             (
                 "a selector",
                 svg(&format!("<style>{}rect {{ fill: red }}</style>{}", "rect+".repeat(5 * N), RECT.repeat(5 * N + 1))),
             ),
         ];
         for (what, svg) in deep {
-            assert!(!draws(&svg), "{what}");
+            assert!(draws(&svg), "{what}");
         }
-        let mut inner = svg(RECT);
-        for _ in 0..500 {
-            let data = inner
-                .replace('%', "%25")
-                .replace('#', "%23")
-                .replace('"', "%22")
-                .replace('<', "%3C");
-            inner = svg(&format!(
-                r#"<image width="9" height="9" xlink:href="data:image/svg+xml,{data}"/>"#
-            ));
-        }
-        assert!(draws(&inner), "SVGs in an SVG: those past the first aren't read");
     });
 }
 
-/// What ordinary drawing programs write is under the limit, and still drawn.
+/// SVGs in an SVG, as `data:` images: one in another, and many side by side, are drawn. One that
+/// could need more stack than there's room for is left out alone.
 #[test]
-fn an_ordinary_svg_is_not_refused() {
-    let shapes = r##"
-        <style>.c { clip-path: url(#clip) }</style>
-        <g fill="url(#grad)" class="c"><defs>
-            <linearGradient id="base"><stop offset="0" stop-color="red"/></linearGradient>
-            <linearGradient id="grad" xlink:href="#base"/>
-            <rect id="shape" width="40" height="40"/>
-            <clipPath id="clip"><use xlink:href="#shape"/></clipPath>
-        </defs><a xlink:href="#self" id="self"><use xlink:href="#shape"/></a></g>"##;
-    let raster = decode_image(svg(shapes).as_bytes(), Some("image/svg+xml"), ImageBox::new(40, 40)).unwrap();
-    assert_eq!(raster.rgba[..4], [255, 0, 0, 255]);
-    assert!(draws(&svg(&nested("<g>", "</g>", 60, RECT))));
-    assert!(draws(&patterns(15)));
-}
-
-/// Everything at its limit at once, one inside the other: a chapter nested to the limit around an
-/// SVG that goes as deep as one may, holding another that does. It fits in half a worker's stack,
-/// in this debug build too.
-#[test]
-fn every_limit_at_once_fits_in_half_a_workers_stack() {
-    survives(
-        "nesting::every_limit_at_once_fits_in_half_a_workers_stack",
-        HALF_A_WORKERS_STACK,
-        || {
-            // The most patterns an SVG may have, one filled with the next.
-            let most = (1..).take_while(|&n| draws(&patterns(n))).last().unwrap();
-            assert!(most > 10);
-            let data = patterns(most)
-                .replace('#', "%23")
+fn svgs_in_an_svg_are_drawn() {
+    survives("nesting::svgs_in_an_svg_are_drawn", HALF_A_WORKERS_STACK, || {
+        let image = |svg: &str| {
+            let data = (svg.replace('%', "%25").replace('#', "%23"))
                 .replace('"', "%22")
                 .replace('<', "%3C");
-            let image = format!(r#"<image width="9" height="9" xlink:href="data:image/svg+xml,{data}"/>"#);
-            // The image in the last pattern, as far down as the SVG may have it.
-            let most = (1..)
-                .map(|n| patterns(n).replace(&format!(r##"fill="url(#r{n})"/>"##), &format!("/>{image}")))
-                .take_while(|svg| draws(svg))
-                .last()
-                .unwrap();
-            let chapter = document("", &nested("<div>", "</div>", MAX_DEPTH - 8, &(most + "<p>after</p>")));
-            let chapter = lay_out(&chapter).expect("it lays out");
-            assert_eq!(text(&chapter), "after");
-            assert_eq!(chapter.pages().iter().flat_map(|p| &p.images).count(), 1);
+            format!(r#"<image width="40" height="40" xlink:href="data:image/svg+xml,{data}"/>"#)
+        };
+        let drawn = |svg: String| {
+            let raster = decode_image(svg.as_bytes(), Some("image/svg+xml"), ImageBox::new(40, 40));
+            raster.expect("it's read").rgba[3] > 0
+        };
+        let inside = (0..200).fold(svg(RECT), |inner, _| svg(&image(&inner)));
+        assert!(drawn(inside));
+        let beside = image(&svg("")).repeat(1_500) + &image(&svg(RECT));
+        assert!(drawn(svg(&beside)));
+        assert!(drawn(svg(&image(&patterns(1_000)))));
+        assert!(!drawn(svg(&image(&patterns(10_000)))));
+    });
+}
+
+/// What usvg and resvg draw by themselves, given all the stack they ask for.
+fn drawn_directly(svg: &str) -> Vec<u8> {
+    let tree = usvg::Tree::from_str(svg, &usvg::Options::default()).expect("usvg reads it");
+    let mut pixmap = tiny_skia::Pixmap::new(40, 40).unwrap();
+    resvg::render(&tree, tiny_skia::Transform::default(), &mut pixmap.as_mut());
+    let straight = |p: &tiny_skia::PremultipliedColorU8| {
+        let c = p.demultiply();
+        [c.red(), c.green(), c.blue(), c.alpha()]
+    };
+    pixmap.pixels().iter().flat_map(straight).collect()
+}
+
+/// References that run in a circle, or only look as if they did, are usvg's to cut: the rest of the
+/// SVG is drawn, as usvg draws it.
+#[test]
+fn an_svg_that_refers_to_itself_is_drawn() {
+    let units = r#"width="4" height="4" patternUnits="userSpaceOnUse""#;
+    let red = r#"<rect width="20" height="20" fill="red"/>"#;
+    for (what, inside) in [
+        (
+            "a marker styled by a rule for the path in it",
+            r##"<style>path { marker-end: url(#m); stroke: red }</style><marker id="m" overflow="visible"><path d="M0 0L5 5"/></marker><path d="M0 0L20 20"/>"##.to_owned(),
+        ),
+        (
+            "a pattern inside the group it fills",
+            format!(r##"<g fill="url(#p)"><pattern id="p" {units}><rect width="2" height="2"/></pattern>{red}<rect width="9" height="9"/></g>"##),
+        ),
+        (
+            "an animation of its parent",
+            format!(r##"<g id="a">{red}<animate xlink:href="#a" attributeName="x"/></g>"##),
+        ),
+        ("a use of its ancestor", format!(r##"<g id="a">{red}<use xlink:href="#a" x="3"/></g>{red}"##)),
+    ] {
+        let svg = svg(&inside);
+        let raster = decode_image(svg.as_bytes(), Some("image/svg+xml"), ImageBox::new(40, 40));
+        let raster = raster.unwrap_or_else(|e| panic!("{what}: {e}"));
+        assert!(raster.rgba.contains(&255), "{what}: something is drawn");
+        assert_eq!(raster.rgba, drawn_directly(&svg), "{what}");
+    }
+}
+
+/// Chains of references that a reader of the file other than usvg's own may not see as chains
+/// (#429): each once overflowed the stack past a check that read the file for itself.
+#[test]
+fn a_chain_is_followed_however_it_is_written() {
+    const N: usize = 600;
+    /// Patterns, each filled with the next by its class `c{i}`.
+    fn by_class() -> String {
+        patterns(N)
+            .replace("fill=\"url(#r", "class=\"c")
+            .replace(")\"/></pattern>", "\"/></pattern>")
+    }
+    fn rules() -> String {
+        (0..=N).map(|i| format!(".c{i}{{fill:url(#r{i})}}")).collect()
+    }
+    /// `link` once for each of the chain, with `{i}` and the next as `{j}`.
+    fn each(link: &str, first: &str) -> String {
+        chain(
+            N,
+            |i| link.replace("{i}", &i.to_string()).replace("{j}", &(i + 1).to_string()),
+            first,
+        )
+    }
+    survives(
+        "nesting::a_chain_is_followed_however_it_is_written",
+        HALF_A_WORKERS_STACK,
+        || {
+            let (by_class, rules) = (by_class(), rules());
+            let styled = |style: &str| by_class.replacen("<defs>", &format!("{style}<defs>"), 1);
+            let ns = |svg: String| svg.replacen("<svg ", "<svg xmlns:f=\"urn:f\" ", 1);
+            let rect = |by: &str| format!(r##"<rect width="9" height="9" {by}="url(#r0)"/>"##);
+            for (what, svg) in [
+                (
+                    "a comment opened in a comment",
+                    styled(&format!("<style><!-- /* -->{rules}</style>")),
+                ),
+                (
+                    "a comment left open in another <style>",
+                    styled(&format!("<style>/* </style><style>{rules}</style>")),
+                ),
+                (
+                    "another namespace's id first",
+                    ns(patterns(N).replace(" id=", " f:id=\"x\" id=")),
+                ),
+                (
+                    "ids of unknown elements",
+                    each(
+                        r##"<x id="r{i}"/><pattern id="r{i}" width="4" height="4" patternUnits="userSpaceOnUse"><rect width="9" height="9" fill="url(#r{j})"/></pattern><x id="r{i}"/>"##,
+                        &rect("fill"),
+                    ),
+                ),
+                (
+                    "a bracket in a quoted url",
+                    each(
+                        r##"<pattern id="r{i})1" width="4" height="4" patternUnits="userSpaceOnUse"><rect width="9" height="9" fill="url('#r{j})1')"/></pattern>"##,
+                        r##"<rect width="9" height="9" fill="url('#r0)1')"/>"##,
+                    ),
+                ),
+                (
+                    "an inherited clip path",
+                    each(
+                        &format!(
+                            r##"<g clip-path="url(#r{{j}})"><clipPath id="r{{i}}" clip-path="inherit">{RECT}</clipPath></g>"##
+                        ),
+                        &rect("clip-path"),
+                    ),
+                ),
+                (
+                    "an inherited mask",
+                    each(
+                        &format!(r##"<g mask="url(#r{{j}})"><mask id="r{{i}}" mask="inherit">{RECT}</mask></g>"##),
+                        &rect("mask"),
+                    ),
+                ),
+                (
+                    "an inherited filter",
+                    each(
+                        r##"<filter id="f{i}"><feImage xlink:href="#r{j}"/></filter><g filter="url(#f{i})"><rect id="r{i}" width="9" height="9" filter="inherit"/></g>"##,
+                        r##"<use xlink:href="#r0"/>"##,
+                    ),
+                ),
+            ] {
+                assert!(draws(&svg), "{what}");
+            }
+        },
+    );
+}
+
+/// The limit is far past what a drawing program writes, and what's over it is refused, as a corrupt
+/// SVG is: a cover then shows its placeholder.
+#[test]
+fn only_an_svg_that_could_need_too_much_stack_is_refused() {
+    let clips = |n: usize| {
+        let clip = |i| format!(r##"<clipPath id="c{i}">{RECT}</clipPath><g clip-path="url(#c{i})">{RECT}</g>"##);
+        svg(&(0..n).map(clip).collect::<String>())
+    };
+    assert!(draws(&clips(5_000)));
+    assert!(!draws(&clips(50_000)));
+}
+
+/// Everything at its deepest at once: a chapter nested to its limit, around an inline SVG that's as
+/// deep as one may be there and still be read on the chapter's own thread. It fits in half a
+/// worker's stack, in this debug build too.
+#[test]
+fn a_deep_svg_in_a_deep_chapter_fits_in_half_a_workers_stack() {
+    survives(
+        "nesting::a_deep_svg_in_a_deep_chapter_fits_in_half_a_workers_stack",
+        HALF_A_WORKERS_STACK,
+        || {
+            for links in (1..60).step_by(4) {
+                let inside = patterns(links) + "<p>after</p>";
+                let chapter = lay_out(&document("", &nested("<div>", "</div>", MAX_DEPTH - 8, &inside)));
+                let chapter = chapter.expect("it lays out");
+                assert_eq!(text(&chapter), "after");
+                assert_eq!(chapter.pages().iter().flat_map(|p| &p.images).count(), 1);
+            }
         },
     );
 }
