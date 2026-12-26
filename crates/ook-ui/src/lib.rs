@@ -798,7 +798,7 @@ pub fn app(services: Services) -> App<State> {
 fn on_visibility(s: &mut State, visible: bool, tx: &mut Tx) {
     if s.services.ios {
         if visible {
-            s.shelf.back();
+            s.shelf.back((s.services.clock)());
         } else {
             speak::stop(s);
             s.shelf.leaving((s.services.clock)());

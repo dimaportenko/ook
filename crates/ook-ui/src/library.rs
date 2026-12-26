@@ -85,7 +85,8 @@ impl Shelf {
         }
     }
 
-    /// The reader is leaving the app: a cover just begun is no strike (#430).
+    /// The reader is leaving the app: a cover just begun is no strike, nor one begun
+    /// while they're away (#430).
     pub(crate) fn leaving(&self, now: i64) {
         if let Shelf::Open { imports, .. } = self {
             imports.notes().leaving(now);
@@ -93,9 +94,9 @@ impl Shelf {
     }
 
     /// The reader is back in the app.
-    pub(crate) fn back(&self) {
+    pub(crate) fn back(&self, now: i64) {
         if let Shelf::Open { imports, .. } = self {
-            imports.notes().back();
+            imports.notes().back(now);
         }
     }
 

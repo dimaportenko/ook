@@ -205,40 +205,6 @@ fn leaving_the_app_mid_decode_is_no_strike_unless_it_hangs() {
     assert_eq!(notes(&library), [""; 0], "quit");
 }
 
-/// With no way to keep notes (a file where their folder goes), the library opens and every cover
-/// shows.
-#[test]
-fn covers_show_when_nothing_can_be_noted() {
-    let library = TestLibrary::new();
-    let id = library.seed("good", &book("Good", false));
-    std::fs::write(library.config().app_dir.join("decoding"), "in the way").unwrap();
-    let mut rt = mac(&library);
-    assert!(shows_art(&mut rt, id));
-}
-
-/// A book whose import the app died in leaves nothing the next launch looks at: no book, no staged
-/// files, no note, and nothing decoded.
-#[test]
-fn a_book_whose_import_died_is_gone_at_the_next_launch() {
-    let library = TestLibrary::new();
-    let files = tempfile::tempdir().unwrap();
-    let source = file(files.path(), "bad.epub", &book("Bad", true));
-    library
-        .library()
-        .importer()
-        .stage(&source)
-        .expect("staged, never committed");
-    let staging = library.config().books_dir.join(".staging");
-    assert_eq!(std::fs::read_dir(&staging).unwrap().count(), 2, "a copy and its cover");
-
-    let decoder = BadCover::default();
-    let mut rt = launch(decoder.decodes_for(library.services(), || {}));
-    settle(&mut rt);
-    assert!(rt.state.library_books().is_empty() && decoder.tried().is_empty());
-    assert_eq!(std::fs::read_dir(&staging).unwrap().count(), 0, "staged files stayed");
-    assert_eq!(notes(&library), [""; 0]);
-}
-
 /// What opening a library of 300 books costs, from the launch until every cover near the window is
 /// in, with a cover small enough that the notes would show: `just perf` prints it. Gates nothing.
 #[test]

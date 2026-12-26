@@ -125,7 +125,7 @@ impl Importer {
 pub struct Library {
     db: Db,
     files: BookFiles,
-    app_dir: PathBuf,
+    config: Config,
 }
 
 impl Library {
@@ -139,7 +139,7 @@ impl Library {
         Ok(Library {
             db: Db::open(&config.app_dir)?,
             files,
-            app_dir: config.app_dir.clone(),
+            config: config.clone(),
         })
     }
 
@@ -153,14 +153,14 @@ impl Library {
     /// The notes on the cover being decoded (#430), for the worker that decodes them. `build` names
     /// this build of the app.
     pub fn cover_notes(&self, build: &'static str) -> CoverNotes {
-        CoverNotes::new(&self.app_dir, build)
+        CoverNotes::new(&self.config, build)
     }
 
     /// Deletes a book's files, and the note on its cover if it has one.
     fn remove_files(&self, files: &ManagedFiles) {
         self.files.remove(files);
         if let Some(cover) = &files.cover {
-            decoding::forget(&decoding::dir_in(&self.app_dir).join(cover));
+            decoding::forget_cover(&self.config, cover);
         }
     }
 
