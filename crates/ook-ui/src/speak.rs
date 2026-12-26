@@ -52,12 +52,10 @@
 use std::sync::Arc;
 
 use ook_core::voice::{self, Quality, Voice};
-use rune::{SelectionMenuContext, Speech, SpeechEvent, SpeechOptions, SpeechVoiceQuality, Tx, WakeKey, Waker};
+use rune::{SelectionMenuContext, Speech, SpeechEvent, SpeechOptions, SpeechVoiceQuality, Tx, Waker};
 
 use crate::State;
-
-/// The wake for the frame after the popup's first, which makes the synthesizer (#411).
-const MAKE_SPEECH: WakeKey = WakeKey::new(8);
+use crate::wake::Wake;
 
 /// Makes the synthesizer (decision 9): `Speech::new` in the apps ([`system`]), `Speech::fake`
 /// over a test's `FakeSpeech` (`testing::with_speech`). Called once, at the first Speak.
@@ -273,7 +271,7 @@ pub(crate) fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
         let shown = *wait.shown.get_or_insert(clock);
         let session = s.services.speech_session.as_ref();
         if s.speaking.speech.is_none() && clock <= shown {
-            tx.wake_at_key(MAKE_SPEECH, clock);
+            tx.wake_at_key(Wake::MakeSpeech.key(), clock);
         } else if session.is_none_or(|session| session.is_ready()) {
             s.speaking.waiting = None;
             say(s);
