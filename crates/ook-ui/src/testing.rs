@@ -671,13 +671,26 @@ pub(crate) struct WakeProbe(Arc<(std::sync::Mutex<u64>, std::sync::Condvar)>);
 impl WakeProbe {
     /// `wake`, counted first.
     pub(crate) fn wrap(&self, wake: rune::Waker) -> rune::Waker {
-        let probe = self.0.clone();
+        let probe = self.clone();
         Arc::new(move || {
-            let (wakes, changed) = &*probe;
-            *wakes.lock().unwrap_or_else(|e| e.into_inner()) += 1;
-            changed.notify_all();
+            probe.add();
             wake();
         })
+    }
+
+    /// `wake`, counted once it's done: a wake counted here is in [`app_wakes`] too.
+    pub(crate) fn wrap_after(&self, wake: rune::Waker) -> rune::Waker {
+        let probe = self.clone();
+        Arc::new(move || {
+            wake();
+            probe.add();
+        })
+    }
+
+    fn add(&self) {
+        let (wakes, changed) = &*self.0;
+        *wakes.lock().unwrap_or_else(|e| e.into_inner()) += 1;
+        changed.notify_all();
     }
 
     /// The wakes so far.
@@ -704,6 +717,9 @@ impl WakeProbe {
 /// The library worker is waited on through its wake, and the app's own `poll` commits what it
 /// sent on the next frame: a wake whose frame commits nothing panics, so neither the worker's
 /// `wake()` nor the app's poll wiring can go missing unnoticed.
+///
+/// It returns only once the layout worker has woken the app for every update taken in, so none of
+/// those wakes lands in what the test does next (#431).
 ///
 /// While the book is busy but the worker owes nothing, the next move is the app's (#52): the
 /// view's layout report, which asks for the first layout, lands a frame after the view is laid
@@ -798,6 +814,11 @@ pub fn settle_workers(rt: &mut Runtime<State>) {
         let owed = rt.state.shelf.imports_owed() > 0 || rt.state.book().is_some_and(Book::busy) || keys_owed(rt);
         if !owed {
             if quiet {
+                // The last update may have been taken in before its wake.
+                assert!(
+                    rt.state.book().is_none_or(|book| book.woken(Duration::from_secs(30))),
+                    "the layout worker didn't wake the app for an update it sent, for 30 s"
+                );
                 return;
             }
             quiet = true;
@@ -865,9 +886,11 @@ pub fn settle_workers(rt: &mut Runtime<State>) {
 mod tests {
     use std::path::Path;
     use std::process::Command;
+    use std::sync::Arc;
+    use std::time::Duration;
 
-    use super::{services, settle};
-    use crate::{Source, Status};
+    use super::{Gate, services, settle};
+    use crate::{Book, Opening, Source, Status};
 
     const CHILD: &str = "testing::tests::child_checks_the_fixture_it_was_told_to_expect";
 
@@ -926,6 +949,31 @@ mod tests {
         let book = rt.state.book().unwrap();
         assert!(matches!(book.status(), Status::Ready), "{:?}", book.status());
         assert!(book.pixels(book.spot().unwrap()).is_some());
+    }
+
+    /// #431: an update can be taken in before its wake, and the book then says so until the app has
+    /// had the wake (not only once it's on its way), so `settle` returns with none to come.
+    #[test]
+    fn an_update_taken_in_owes_its_wake() {
+        let hold = Gate::closed();
+        let held = hold.clone();
+        let (waking, started) = std::sync::mpsc::channel();
+        let opening = Opening {
+            source: services().publication.unwrap(),
+            spine: Some(3),
+            position: None,
+        };
+        let wake = move || {
+            let _ = waking.send(());
+            held.wait_open();
+        };
+        let mut book = Book::open(opening, None, Arc::new(wake));
+        assert!(book.woken(Duration::ZERO), "nothing taken in yet");
+        assert!(book.wait(Duration::from_secs(30)), "the publication opened");
+        started.recv_timeout(Duration::from_secs(30)).expect("the wake started");
+        assert!(!book.woken(Duration::ZERO), "its wake is held");
+        hold.open();
+        assert!(book.woken(Duration::from_secs(30)), "woken");
     }
 }
 
