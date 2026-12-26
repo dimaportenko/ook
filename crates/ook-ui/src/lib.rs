@@ -37,8 +37,8 @@ use ook_core::{folio, folio_label, page_words};
 use ook_layout::Viewport;
 use rune::{
     Align, Anim, App, AppSpec, ColorScheme, Current, Cursor, Curve, Cx, Easing, El, GesturePhase, Icon, Key, KeyEvent,
-    Link, LinkPaint, LiveRegion, PointerButton, PointerKind, StatusBarStyle, SystemChrome, TextStyle, Tx, WakeKey,
-    Waker, WheelEvent, col, el, positioned_text, row, text,
+    Link, LinkPaint, LiveRegion, PointerButton, PointerKind, StatusBarStyle, SystemChrome, TextStyle, Tx, Waker,
+    WheelEvent, col, el, positioned_text, row, text,
 };
 use rune_kit::{ControlSize, IconButton, IconButtonVariant, Kit, Placement, Popover, SelectState, popover};
 
@@ -67,6 +67,7 @@ mod strip;
 #[cfg(feature = "testing")]
 pub mod testing;
 mod theme;
+mod wake;
 
 pub use ai_settings::Secrets;
 pub use audio_session::{KeepAlive, SerialSession, SpeechSession};
@@ -84,6 +85,7 @@ use gesture::{Arbiter, Element, Input, LinkAt, Phase, Pointer, Verdict};
 pub use import::CoverDecoder;
 pub use settings_screen::NOTICES;
 pub use speak::{SpeechFactory, system as system_speech};
+use wake::Wake;
 
 /// Unix seconds now: the wall clock in the apps (`ook_core::clock::now_secs`), a settable one in
 /// tests (`testing::TestLibrary`), so no test reads the wall clock.
@@ -392,7 +394,7 @@ pub struct State {
     /// Tests only: counts the wakes of the app's own waker (`setup`'s), for `testing::app_wakes`.
     #[cfg(feature = "testing")]
     wakes: testing::WakeProbe,
-    /// Whether the held tap's wake ([`HELD_TAP`]) is set (#217).
+    /// Whether the held tap's wake ([`Wake::HeldTap`]) is set (#217).
     held_wake: bool,
     /// The turns since the page on screen was last announced (#220): announced once they land.
     turned: Option<Turned>,
@@ -846,16 +848,6 @@ pub fn on_memory_warning(s: &mut State, _tx: &mut Tx) -> bool {
     s.shelf.trim_covers() && s.book.is_none() || recount
 }
 
-/// The wake for the end of a resize's debounce.
-const RESIZE_SETTLED: WakeKey = WakeKey::new(1);
-
-/// The wake for the time a loading book has to open before "Opening…" shows (#130).
-const OPENING_SLOW: WakeKey = WakeKey::new(3);
-
-/// The wake for the start of the book's count (#360): a second after the page on screen is drawn
-/// under a new layout key.
-const COUNT_DUE: WakeKey = WakeKey::new(5);
-
 /// How the ToC's numbers arrive (#374 §3, #377): when they appear with the ToC open, and the
 /// count's landing is all this frame's poll brought, every cell fades in together on its own timed
 /// opacity ([`TOC_NUMBER_FADE`]), and nothing else in the commit moves: the folio taking its total
@@ -918,22 +910,22 @@ fn poll(s: &mut State, clock: f64, tx: &mut rune::Tx) -> bool {
     if let Some(book) = s.book.as_mut() {
         match book.watch_opening(clock) {
             OpeningWatch::Nothing => {}
-            OpeningWatch::Arm(due) => tx.wake_at_key(OPENING_SLOW, due),
+            OpeningWatch::Arm(due) => tx.wake_at_key(Wake::OpeningSlow.key(), due),
             OpeningWatch::Show => {
                 changed = true;
                 others = true;
                 // The screen is no longer blank; a screen reader can't see that.
                 tx.announce("Opening…", LiveRegion::Polite);
             }
-            OpeningWatch::Cancel => tx.cancel_wake(OPENING_SLOW),
+            OpeningWatch::Cancel => tx.cancel_wake(Wake::OpeningSlow.key()),
         }
         // After the book's poll, which took in the raster that draws the page on screen. The
         // counter runs on its own thread: nothing is drawn until its count lands (one wake, one
         // view run, in `Book::poll`).
         match book.watch_count(clock) {
             CountWatch::Nothing => {}
-            CountWatch::Arm(due) => tx.wake_at_key(COUNT_DUE, due),
-            CountWatch::Cancel => tx.cancel_wake(COUNT_DUE),
+            CountWatch::Arm(due) => tx.wake_at_key(Wake::CountDue.key(), due),
+            CountWatch::Cancel => tx.cancel_wake(Wake::CountDue.key()),
         }
     }
     // The tap that closed the edit menu, on whichever screen shows (#417).
@@ -1094,9 +1086,6 @@ fn scene(s: &State) -> gesture::Scene {
     }
 }
 
-/// The wake for an edge tap's held turn (#217): the end of Rune's double-press window.
-const HELD_TAP: WakeKey = WakeKey::new(4);
-
 /// Hands the gesture arbiter one input, does what it says, and returns what it said: for an input
 /// that fired a held turn first ([`Verdict::Fire`]), that, so no caller takes the handler for one
 /// that changed nothing (`live_only`), which would keep the turn's view from running.
@@ -1148,7 +1137,7 @@ fn arbitrate(s: &mut State, input: Input, fired: bool, tx: &mut Tx) -> Verdict {
         Verdict::ClearSelection => tx.clear_text_selection(),
         // An edge tap's turn waits for Rune's double-press window (#217): a wake, never a frame.
         Verdict::WakeAt(due) => {
-            tx.wake_at_key(HELD_TAP, due);
+            tx.wake_at_key(Wake::HeldTap.key(), due);
             s.held_wake = true;
         }
         // The held turn goes first; then this input means what it means after it.
@@ -1191,7 +1180,7 @@ fn arbitrate(s: &mut State, input: Input, fired: bool, tx: &mut Tx) -> Verdict {
 /// after its handlers.
 fn unwake_held(s: &mut State, tx: &mut Tx) {
     if s.held_wake && !s.gesture.holding() {
-        tx.cancel_wake(HELD_TAP);
+        tx.cancel_wake(Wake::HeldTap.key());
         s.held_wake = false;
     }
 }
@@ -1609,7 +1598,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
             if let Some(book) = &mut s.book
                 && let Some(due) = book.resize(Viewport { width, height }, scale, tx.clock())
             {
-                tx.wake_at_key(RESIZE_SETTLED, due);
+                tx.wake_at_key(Wake::ResizeSettled.key(), due);
             }
         });
     let stage = el()

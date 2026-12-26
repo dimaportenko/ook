@@ -20,11 +20,12 @@
 //! reader's fingers.
 
 use ook_core::library::{PromptTemplateScope, PromptTemplateView};
-use rune::{El, Key, KeyEvent, TextEdit, TextStyle, Tx, WakeKey, col, row, text};
+use rune::{El, Key, KeyEvent, TextEdit, TextStyle, Tx, col, row, text};
 use rune_kit::TextArea;
 
 use crate::State;
 use crate::theme::{FIELD_PAD, ink, quiet};
+use crate::wake::Wake;
 
 /// Under the editor, as ook-reader showed it.
 const PLACEHOLDER_HINT: &str = "Placeholders: {title} {author} {chapter} {selection}";
@@ -55,7 +56,7 @@ struct Labels {
     inherited: &'static str,
     reset: &'static str,
     /// The wake for the save after typing stops.
-    wake: WakeKey,
+    wake: Wake,
 }
 
 const GLOBAL: Labels = Labels {
@@ -65,7 +66,7 @@ const GLOBAL: Labels = Labels {
     custom: "Custom",
     inherited: "Default",
     reset: "Reset to default",
-    wake: WakeKey::new(5),
+    wake: Wake::GlobalTemplate,
 };
 
 const BOOK: Labels = Labels {
@@ -75,7 +76,7 @@ const BOOK: Labels = Labels {
     custom: "Custom template",
     inherited: "Following global",
     reset: "Use global",
-    wake: WakeKey::new(6),
+    wake: Wake::BookTemplate,
 };
 
 impl Which {
@@ -215,14 +216,14 @@ pub(crate) fn opened(s: &mut State, which: Which) {
 fn edited(s: &mut State, which: Which, tx: &mut Tx) {
     let due = tx.clock() + SAVE_AFTER;
     editor(s, which).due = Some(due);
-    tx.wake_at_key(which.labels().wake, due);
+    tx.wake_at_key(which.labels().wake.key(), due);
 }
 
 /// Saves an edit still waiting, now: the editor lost focus, or the section, the screen or the panel
 /// is left.
 pub(crate) fn flush(s: &mut State, which: Which, tx: &mut Tx) {
     if editor(s, which).due.take().is_some() {
-        tx.cancel_wake(which.labels().wake);
+        tx.cancel_wake(which.labels().wake.key());
         save(s, which);
     }
 }
@@ -270,7 +271,7 @@ pub(crate) fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
 /// inherited one. It lets go of the focus, as Forget does: the button is disabled once it's done.
 fn reset_template(s: &mut State, which: Which, tx: &mut Tx) {
     editor(s, which).due = None;
-    tx.cancel_wake(which.labels().wake);
+    tx.cancel_wake(which.labels().wake.key());
     if let (Some(library), Some(scope)) = (crate::library::store(s), scope(s, which))
         && let Err(e) = library.reset_prompt_template(scope)
     {

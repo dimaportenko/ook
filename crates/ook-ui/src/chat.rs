@@ -69,7 +69,7 @@
 //! It calls the app's `Waker` only when the inbox goes from empty to not empty, and only while the
 //! inbox is *waking*. `poll` drains it into the [`Conversation`] at most every 1/30 s on the frame
 //! clock ([`DRAIN_EVERY`]): a wake under 1/30 s after the last drain waits on a keyed wake
-//! ([`CHAT_DRAIN`]) at the last drain + 1/30 s instead, and the inbox stops waking until then, so a
+//! ([`Wake::ChatDrain`]) at the last drain + 1/30 s instead, and the inbox stops waking until then, so a
 //! fast reply is one frame per drain and a slow one one frame per piece, and Rune's iOS display
 //! link rests between drains (`streaming_lets_the_ios_display_link_rest`). Once a reply settles
 //! nothing is drawn (`no_frames_at_rest_after_stream`). `poll` returns `true` only when the text or
@@ -95,8 +95,8 @@ use ook_core::library::PromptTemplateScope;
 use ook_core::secrets::{SecretError, SecretStore, api_key};
 use ook_core::{Theme, Typography};
 use rune::{
-    Color, Cx, Drag, El, Family, Icon, Live, LiveRegion, Phase, Shadow, TextEdit, TextStyle, Tx, WakeKey, Waker, col,
-    el, row, text,
+    Color, Cx, Drag, El, Family, Icon, Live, LiveRegion, Phase, Shadow, TextEdit, TextStyle, Tx, Waker, col, el, row,
+    text,
 };
 use rune_kit::markdown::Rendered;
 use rune_kit::{
@@ -108,6 +108,7 @@ use crate::State;
 use crate::ai_settings::{ChatKey, KeyStatus};
 use crate::slide::{REST_PIXELS, SPRING};
 use crate::theme::{Backdrop, Layer, glass, ink, quiet, roles, selection};
+use crate::wake::Wake;
 
 /// Builds the provider a chat model streams from, with its provider's key from the store, or
 /// `None` when no key is kept: `ook_ai::provider_for` in the apps, a scripted provider in tests
@@ -119,9 +120,6 @@ pub type Providers =
 pub fn providers() -> Providers {
     Arc::new(|store, model| ook_ai::provider_for(store, model))
 }
-
-/// The wake for the next drain of a streaming reply.
-pub(crate) const CHAT_DRAIN: WakeKey = WakeKey::new(7);
 
 /// The least time between two drains, on the frame clock: ≤ 30 frames a second while a reply
 /// streams (#20's budget, #264), on the iPhone too (#289).
@@ -288,7 +286,7 @@ pub(crate) struct Chat {
     runtime: Option<ChatRuntime>,
     /// The frame clock of the last drain.
     last_drain: f64,
-    /// The drain's wake ([`CHAT_DRAIN`]), while it's set.
+    /// The drain's wake ([`Wake::ChatDrain`]), while it's set.
     due: Option<f64>,
     /// A press landed in the panel since the last `poll`: [`refocus_after_press`] looks at where
     /// it left the focus.
@@ -402,7 +400,7 @@ impl Chat {
             task.abort();
         }
         if self.due.take().is_some() {
-            tx.cancel_wake(CHAT_DRAIN);
+            tx.cancel_wake(Wake::ChatDrain.key());
         }
     }
 }
@@ -903,7 +901,7 @@ fn drain(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
             inbox.waking = false;
             if chat.due.is_none() {
                 chat.due = Some(next);
-                tx.wake_at_key(CHAT_DRAIN, next);
+                tx.wake_at_key(Wake::ChatDrain.key(), next);
             }
             return false;
         }
@@ -917,7 +915,7 @@ fn drain(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     };
     chat.last_drain = clock;
     if let Some(due) = chat.due {
-        tx.wake_at_key(CHAT_DRAIN, due);
+        tx.wake_at_key(Wake::ChatDrain.key(), due);
     }
     let before = (chat.conversation.messages().len(), chat.conversation.status().clone());
     for piece in pieces {
@@ -937,7 +935,7 @@ fn drain(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     if chat.task.is_none() {
         // Settled: nothing more is coming.
         if chat.due.take().is_some() {
-            tx.cancel_wake(CHAT_DRAIN);
+            tx.cancel_wake(Wake::ChatDrain.key());
         }
         mailbox.lock().waking = true;
     }
