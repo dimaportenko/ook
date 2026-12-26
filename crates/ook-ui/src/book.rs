@@ -349,6 +349,13 @@ pub struct Book {
     /// Updates a test waited for, left for the next poll to take in ([`Book::wait_for_poll`]).
     #[cfg(feature = "testing")]
     waited: VecDeque<Update>,
+    /// The layout worker's wakes, each counted once the app has had it, and the updates taken in:
+    /// the worker sends an update and then wakes, so an update can be taken in before its wake
+    /// (#431, [`Book::woken`]).
+    #[cfg(feature = "testing")]
+    layout_wakes: crate::testing::WakeProbe,
+    #[cfg(feature = "testing")]
+    taken: u64,
     /// The counter's wakes, counted (`testing::land_count` waits on one).
     #[cfg(feature = "testing")]
     count_wakes: crate::testing::WakeProbe,
@@ -571,6 +578,10 @@ impl Book {
         let typography_change = Arc::new(std::sync::Mutex::new(TypographyChange::default()));
         let source = opening.source.clone();
         let counter_wake = wake.clone();
+        #[cfg(feature = "testing")]
+        let layout_wakes = crate::testing::WakeProbe::default();
+        #[cfg(feature = "testing")]
+        let wake = layout_wakes.wrap_after(wake);
         let worker_opening = WorkerOpening {
             opening,
             gate: worker_gate,
@@ -595,6 +606,7 @@ impl Book {
         book.count_between = count_between;
         #[cfg(feature = "testing")]
         {
+            book.layout_wakes = layout_wakes;
             book.first_open = first_open;
             book.theme_change = theme_change;
             book.typography_change = typography_change;
@@ -660,6 +672,10 @@ impl Book {
             count_failed: None,
             #[cfg(feature = "testing")]
             waited: VecDeque::new(),
+            #[cfg(feature = "testing")]
+            layout_wakes: crate::testing::WakeProbe::default(),
+            #[cfg(feature = "testing")]
+            taken: 0,
             #[cfg(feature = "testing")]
             count_wakes: crate::testing::WakeProbe::default(),
             #[cfg(feature = "testing")]
@@ -1792,7 +1808,18 @@ impl Book {
         }
     }
 
+    /// Waits up to `timeout` for the wake of every update taken in: each owes the app one. False
+    /// on a timeout.
+    #[cfg(feature = "testing")]
+    pub(crate) fn woken(&self, timeout: std::time::Duration) -> bool {
+        self.taken == 0 || self.layout_wakes.wait_past(self.taken - 1, timeout).is_some()
+    }
+
     fn apply(&mut self, update: Update) -> bool {
+        #[cfg(feature = "testing")]
+        {
+            self.taken += 1;
+        }
         match update {
             Update::Opened {
                 spine,
