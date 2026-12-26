@@ -1210,9 +1210,9 @@ impl TestSpeech {
     }
 
     /// How many times the app activated and deactivated its audio session, in that order, once its
-    /// worker has made every call due. With a deactivation held, what has ended so far.
+    /// worker has made every call due. With a call held, what has ended so far.
     pub fn session(&self) -> (usize, usize) {
-        if !self.session.gate.lock().held {
+        if !self.session.held() {
             self.serial.settle();
         }
         let out_of_turn = self.session.out_of_turn.load(Ordering::Relaxed);
@@ -1228,23 +1228,33 @@ impl TestSpeech {
     /// Holds every later deactivation in the worker, as iOS's takes its ~0.58 s, until
     /// [`finish_deactivation`](TestSpeech::finish_deactivation).
     pub fn hold_deactivation(&self) {
-        self.session.gate.lock().held = true;
+        self.session.deactivation.hold();
     }
 
     /// Waits for the worker to be inside a held deactivation.
     pub fn wait_deactivating(&self) {
-        let gate = &self.session.gate;
-        let (_state, waited) = gate
-            .changed
-            .wait_timeout_while(gate.lock(), STUCK, |state| !state.deactivating)
-            .unwrap_or_else(|e| e.into_inner());
-        assert!(!waited.timed_out(), "no deactivation started");
+        self.session.deactivation.wait_running();
     }
 
     /// Lets the held deactivation end, and every later one run through.
     pub fn finish_deactivation(&self) {
-        self.session.gate.lock().held = false;
-        self.session.gate.changed.notify_all();
+        self.session.deactivation.finish();
+    }
+
+    /// Holds every later activation in the worker until
+    /// [`finish_activation`](TestSpeech::finish_activation) (#411).
+    pub fn hold_activation(&self) {
+        self.session.activation.hold();
+    }
+
+    /// Waits for the worker to be inside a held activation.
+    pub fn wait_activating(&self) {
+        self.session.activation.wait_running();
+    }
+
+    /// Lets the held activation end, and every later one run through.
+    pub fn finish_activation(&self) {
+        self.session.activation.finish();
     }
 
     /// How many of the guards that keep the app running for a deactivation were taken and
@@ -1284,12 +1294,13 @@ struct CountingSession {
     voice_left_on: std::sync::atomic::AtomicBool,
     kept: AtomicUsize,
     let_go: Arc<AtomicUsize>,
-    gate: DeactivationGate,
+    activation: CallGate,
+    deactivation: CallGate,
 }
 
-/// Where a test holds a deactivation.
+/// Where a test holds one kind of session call.
 #[derive(Default)]
-struct DeactivationGate {
+struct CallGate {
     state: std::sync::Mutex<GateState>,
     changed: std::sync::Condvar,
 }
@@ -1297,16 +1308,51 @@ struct DeactivationGate {
 #[derive(Default)]
 struct GateState {
     held: bool,
-    deactivating: bool,
+    running: bool,
 }
 
-impl DeactivationGate {
+impl CallGate {
     fn lock(&self) -> std::sync::MutexGuard<'_, GateState> {
         self.state.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn hold(&self) {
+        self.lock().held = true;
+    }
+
+    fn finish(&self) {
+        self.lock().held = false;
+        self.changed.notify_all();
+    }
+
+    fn wait_running(&self) {
+        let (_state, waited) = self
+            .changed
+            .wait_timeout_while(self.lock(), STUCK, |state| !state.running)
+            .unwrap_or_else(|e| e.into_inner());
+        assert!(!waited.timed_out(), "the held call never started");
+    }
+
+    /// Runs one call, waiting while it's held. False when nobody let it go: a UI thread that waited
+    /// for the call never would, and the limit turns that into a failure.
+    fn pass(&self) -> bool {
+        let mut state = self.lock();
+        state.running = true;
+        self.changed.notify_all();
+        let (mut state, waited) = self
+            .changed
+            .wait_timeout_while(state, STUCK, |state| state.held)
+            .unwrap_or_else(|e| e.into_inner());
+        state.running = false;
+        !waited.timed_out()
     }
 }
 
 impl CountingSession {
+    fn held(&self) -> bool {
+        self.activation.lock().held || self.deactivation.lock().held
+    }
+
     fn note_out_of_turn(&self, out_of_turn: bool) {
         self.out_of_turn.fetch_or(out_of_turn, Ordering::Relaxed);
     }
@@ -1321,6 +1367,7 @@ impl CountingSession {
 
 impl crate::SpeechSession for CountingSession {
     fn activate(&self) {
+        self.note_out_of_turn(!self.activation.pass());
         let before = self.activated.fetch_add(1, Ordering::Relaxed);
         self.note_out_of_turn(before != self.deactivated.load(Ordering::Relaxed));
         let spoken = self.fake.spoken().len();
@@ -1329,19 +1376,7 @@ impl crate::SpeechSession for CountingSession {
 
     fn deactivate(&self) {
         self.note_voice();
-        let mut state = self.gate.lock();
-        state.deactivating = true;
-        self.gate.changed.notify_all();
-        // A UI thread that waited for this would never let it go: the limit turns that into a
-        // failure.
-        let (mut state, waited) = self
-            .gate
-            .changed
-            .wait_timeout_while(state, STUCK, |state| state.held)
-            .unwrap_or_else(|e| e.into_inner());
-        self.note_out_of_turn(waited.timed_out());
-        state.deactivating = false;
-        drop(state);
+        self.note_out_of_turn(!self.deactivation.pass());
         // Nor may a passage have been given while it ran.
         self.note_voice();
         let after = self.deactivated.fetch_add(1, Ordering::Relaxed) + 1;
@@ -1360,11 +1395,11 @@ impl crate::SpeechSession for CountingSession {
     }
 }
 
-/// The app's worker over `session`, waited for after each release unless a deactivation is held:
-/// only a held one is still running when the test acts next.
+/// The app's worker over `session`, waited for after each wish unless a call is held: only a held
+/// one is still running when the test acts next.
 fn in_step(session: Arc<CountingSession>) -> crate::SerialSession {
-    let gate = session.clone();
-    crate::SerialSession::new(session).in_step(move || !gate.gate.lock().held)
+    let calls = session.clone();
+    crate::SerialSession::new(session).in_step(move || !calls.held())
 }
 
 /// `services` whose Speak reads to a [`TestSpeech`] this hands back, in its counting audio session.
