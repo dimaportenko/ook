@@ -45,11 +45,14 @@ fn last_item(rt: &Rt) -> (String, String) {
     }
 }
 
-/// The open menu's `id`, picked, then settled.
+/// The open menu's `id`, picked, then settled, with one frame that moves the clock: the first
+/// Speak makes the synthesizer only in a later frame than the popup's (#411), and `settle`'s are all
+/// at one time.
 fn pick(rt: &mut Rt, id: &str) {
     rt.resolve_popup(Some(id))
         .unwrap_or_else(|e| panic!("{id} not picked: {e:?}"));
     settle(rt);
+    frames(rt, 1);
 }
 
 /// "Sherlock Holmes, one day in the autumn" selected by a mouse drag, right-clicked inside, and
@@ -223,15 +226,21 @@ fn launch_makes_no_synthesizer() {
 
 /// #411: making the synthesizer holds the UI thread for ~0.15 s on the iPhone (Rune lists every
 /// voice there), so the first Speak's popup is on screen before it, whole: a popup only starting to
-/// fade in would be invisible through the wait. (Rune plays no entrance in a commit no input of the
-/// window caused, and a menu's pick is none.) The synthesizer is made in the next frame, which is
+/// fade in would be invisible through the wait. The synthesizer is made in the next frame, which is
 /// asked for: nothing else may wake the app.
 #[test]
 fn the_popup_shows_before_the_synthesizer_is_made() {
-    for ((mut rt, speech), speak, scale) in [
-        (mac(), select_a_line as fn(&mut Rt), 2.0),
-        (phone(), select_a_word, 3.0),
-    ] {
+    // A touch in the pick's frame has Rune poll twice in it (before its input, and after a handler),
+    // and play an entrance, which it doesn't for a menu's pick alone.
+    type Case = (fn() -> (Rt, TestSpeech), fn(&mut Rt), f32, bool);
+    let cases: [Case; 4] = [
+        (mac, select_a_line, 2.0, false),
+        (phone, select_a_word, 3.0, false),
+        (mac, select_a_line, 2.0, true),
+        (phone, select_a_word, 3.0, true),
+    ];
+    for (open, speak, scale, touched) in cases {
+        let (mut rt, speech) = open();
         let inked = |rt: &mut Rt| {
             use crate::theme::{capture, pixel};
             let (x, y) = crate::settings::centre_of(rt, "speak-popup");
@@ -242,6 +251,9 @@ fn the_popup_shows_before_the_synthesizer_is_made() {
         speak(&mut rt);
         rt.resolve_popup(Some("speak")).expect("Speak picked");
         assert_eq!((speech.made(), spoken(&speech).len()), (0, 0), "in the pick itself");
+        if touched {
+            rt.touch(1, TouchPhase::Started, 200.0, 500.0, rt.clock());
+        }
         rt.frame(0.0);
         assert_eq!(button(&rt).as_deref(), Some("Stop"), "the pick's own frame");
         assert!(inked(&mut rt), "the popup isn't whole in its first frame");

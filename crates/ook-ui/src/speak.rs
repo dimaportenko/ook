@@ -12,7 +12,7 @@
 //!   launch, the library and opening a book never make one. It's kept until the app ends.
 //! - **The popup shows first** (#411): that listing holds the UI thread for ~0.15 s on the iPhone,
 //!   whatever thread asks for it, so the pick only notes the passage. The popup is drawn whole in
-//!   the pick's own frame, and the [`poll`] of the next one makes the handle. A stop before then
+//!   the pick's own frame, and a [`poll`] at a later clock makes the handle. A stop before then
 //!   makes none. Drop this once Rune lists the voices off the main thread.
 //! - **One wake, when the reading ends** (decision 10): Rune's `Speech` calls its waker on every
 //!   word boundary, and nothing on screen depends on the words, so the waker passes a call on only
@@ -72,18 +72,21 @@ pub fn system() -> SpeechFactory {
 #[derive(Default)]
 pub(crate) struct Speaking {
     speech: Option<Arc<Speech>>,
-    /// Whether the passage is still to be read: once the audio session is active (#410), and the
+    /// The passage is still to be read: once the audio session is active (#410), and the
     /// synthesizer made (#411).
-    waiting: bool,
-    /// Whether, while it waits, the worker is to wake the app with the session active.
-    activating: bool,
-    /// Whether the frame that shows the popup's Stop has been polled, so the next may make the
-    /// synthesizer. Read only until it's made.
-    shown: bool,
+    waiting: Option<Wait>,
     /// Whether this book's "no voice for these languages" line is logged (once per book).
     logged_unvoiced: bool,
     /// The passage last read, while the selection it was read from stands (#407).
     passage: Option<Passage>,
+}
+
+/// A passage waiting to be read.
+#[derive(Default)]
+struct Wait {
+    /// The clock of its first [`poll`], which is that of the frame that shows the popup's Stop. The
+    /// synthesizer is made only at a later one: Rune may poll twice in a frame, at the same clock.
+    shown: Option<f64>,
 }
 
 /// A passage as Speak read it, for the popup's Play to read again.
@@ -98,9 +101,14 @@ struct Passage {
 
 impl Speaking {
     /// Whether a passage is being read (Rune's `is_active`: speaking or paused), or is about to be,
-    /// once the audio session is active.
+    /// once the audio session is active and the synthesizer made.
     pub(crate) fn is_active(&self) -> bool {
-        self.waiting || self.speech.as_ref().is_some_and(|speech| speech.is_active())
+        self.waiting.is_some() || self.speech.as_ref().is_some_and(|speech| speech.is_active())
+    }
+
+    /// Whether the synthesizer is still to be made.
+    pub(crate) fn is_unmade(&self) -> bool {
+        self.speech.is_none()
     }
 
     /// The popup: `None` with none, else whether its button is Stop.
@@ -167,11 +175,11 @@ fn read(s: &mut State) {
     passage.reading = true;
     let session = s.services.speech_session.as_ref();
     let active = session.is_none_or(|session| session.activate(s.wake.clone()));
-    s.speaking.activating = !active;
-    s.speaking.waiting = !active || s.speaking.speech.is_none();
-    s.speaking.shown = false;
-    if !s.speaking.waiting {
+    if active && !s.speaking.is_unmade() {
+        s.speaking.waiting = None;
         say(s);
+    } else {
+        s.speaking.waiting = Some(Wait::default());
     }
 }
 
@@ -237,7 +245,7 @@ pub(crate) fn closed(s: &mut State) {
 /// back). Every stop goes through here. With none, Rune's `stop` reaches no synthesizer. Lets the
 /// audio session go here rather than in [`poll`]: leaving the app may bring no poll after it.
 pub(crate) fn stop(s: &mut State) {
-    s.speaking.waiting = false;
+    s.speaking.waiting = None;
     if let Some(speech) = &s.speaking.speech {
         speech.stop();
     }
@@ -247,9 +255,10 @@ pub(crate) fn stop(s: &mut State) {
 /// Drains the synthesizer's events: a failed passage is logged once, with its error and never its
 /// text (decision 13). A passage waiting for the audio session is read once it's active. The first
 /// one also makes the synthesizer, and never in the frame that shows the popup: Rune polls before
-/// it runs the view, so this asks for the next frame (#411). With nothing being read, however it
-/// ended (Rune's `Finished` or `Failed`, or `Cancelled` if iOS cancels it), lets the audio session
-/// go. True when that turns the popup's Stop into Play: the view runs once.
+/// it runs the view, and again if the frame's input ran a handler, so this asks for a frame at a
+/// later clock (#411). With nothing being read, however it ended (Rune's `Finished` or `Failed`, or
+/// `Cancelled` if iOS cancels it), lets the audio session go. True when that turns the popup's Stop
+/// into Play: the view runs once.
 ///
 /// Workaround: `rune-speech` doesn't manage the iOS session at `6069225`. anomalyco/rune#11546 asks
 /// it to hold one while an utterance is active. Drop the session here, `audio_session` and
@@ -260,14 +269,13 @@ pub(crate) fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
             log::warn!("Speak failed: {error}");
         }
     }
-    if s.speaking.waiting {
-        if s.speaking.speech.is_none() && !std::mem::replace(&mut s.speaking.shown, true) {
-            tx.wake_at_key(MAKE_SPEECH, clock);
-            return false;
-        }
+    if let Some(wait) = &mut s.speaking.waiting {
+        let shown = *wait.shown.get_or_insert(clock);
         let session = s.services.speech_session.as_ref();
-        if !s.speaking.activating || session.is_some_and(|session| session.is_ready()) {
-            s.speaking.waiting = false;
+        if s.speaking.speech.is_none() && clock <= shown {
+            tx.wake_at_key(MAKE_SPEECH, clock);
+        } else if session.is_none_or(|session| session.is_ready()) {
+            s.speaking.waiting = None;
             say(s);
         }
     }

@@ -95,8 +95,9 @@ impl Order {
 #[derive(Default)]
 struct Inner {
     order: Order,
-    /// The last [`SerialSession::activate`]'s waker. A released one is never called: the session is
-    /// next active for a later `activate`, which leaves its own.
+    /// The last [`SerialSession::activate`]'s waker. A release leaves it: the session is next active
+    /// for a later `activate`, which leaves its own. (The worker may have taken it just before the
+    /// release: that costs one spare poll, which finds nothing to read.)
     ready: Option<Ready>,
     keep: Option<KeepAlive>,
     spawned: bool,
@@ -266,9 +267,11 @@ impl SerialSession {
         self.keep_step();
     }
 
-    /// Whether the session is active and staying so.
+    /// Whether a passage may be read: the session is active and staying so, or there's no worker to
+    /// activate it (its thread couldn't start), so nothing to wait for.
     pub(crate) fn is_ready(&self) -> bool {
-        self.shared().lock().order.is_ready()
+        let inner = self.shared().lock();
+        !inner.spawned || inner.order.is_ready()
     }
 
     /// Waits for the worker to have made every call due, woken the app and dropped its guard.
@@ -419,6 +422,17 @@ mod tests {
         assert!(!session.activate(None), "not waited for");
         session.settle();
         assert!(session.is_ready());
+    }
+
+    /// With no worker nobody would ever say the session is active, so nothing waits for it.
+    #[test]
+    fn with_no_worker_nothing_waits() {
+        struct Never;
+        impl super::SpeechSession for Never {
+            fn activate(&self) {}
+            fn deactivate(&self) {}
+        }
+        assert!(super::SerialSession::new(std::sync::Arc::new(Never)).is_ready());
     }
 
     /// An `Order` with its session active and nothing running.
