@@ -8,12 +8,23 @@
 //! its tree is, `<use>` expanded, by reading it with that as the limit (`Options::max_depth`).
 //!
 //! Why it holds: usvg goes from one element down to its children, or into a **resource** (a clip
-//! path, mask, pattern, filter or marker, or what an `feImage` names). It cuts references that run
-//! in a circle, so on any one way down each resource is entered at most once, and each `feImage`
-//! followed at most once. So the way down is at most the document's own depth, plus every
-//! resource's, plus the whole depth again for each `feImage`. A `context-fill` alone can go on from
-//! a marker into a pattern no reference names; a pattern is converted once, and so is on the way
-//! down at most once, with at most all of that before each.
+//! path, mask, pattern, filter or marker, or what an `feImage` names).
+//!
+//! - A pattern is converted once, from what was converted before it, so it can't be inside itself:
+//!   any one way down enters each pattern at most once. What's in it may be another pattern's (by
+//!   `href`), and many may share it, so each counts as deep as the deepest.
+//! - From one pattern to the next, each step is a reference written in the file, and usvg cuts those
+//!   that run in a circle: each mask, marker and `feImage` is entered at most once **for each
+//!   pattern**. `context-fill` is why not just once: it leads from a mask or a marker into a
+//!   pattern that nothing in it names, and from there to the same mask again. Whether a file says
+//!   `context-fill` isn't asked: there are too many ways to write it.
+//! - In a clip path usvg ignores paint, masks, filters and markers, so only clip paths follow one:
+//!   they end a way down, and each is entered at most once. A filter ends one too, unless it goes on
+//!   by an `feImage`, which is counted with the filter it's in.
+//!
+//! **This holds only with usvg's `text` feature off.** With it on, a `text-decoration` takes its
+//! paint from an ancestor, which usvg's search for circles doesn't look at. Before `text` is turned
+//! on (#402), the bound has to be proved again.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
@@ -22,7 +33,8 @@ use ook_core::stack;
 use resvg::usvg::{self, roxmltree};
 use roxmltree::{Document, Node};
 
-/// Stack for each level of elements: at most 3.4 KB measured, in debug, `release` and `dist`.
+/// Stack for each level of elements: at most 3.4 KB measured, 57 % of it (nested `<svg>`s in `dist`;
+/// 2.6 KB in debug and `release`).
 const LEVEL: usize = 6 << 10;
 /// Stack for entering a resource: at most 4 KB measured (a pattern), over its content's levels.
 const RESOURCE: usize = 8 << 10;
@@ -131,19 +143,22 @@ fn nested_svg(bytes: &[u8], left: &Arc<AtomicUsize>) -> Result<usvg::Tree, Strin
     Err("no stack left for it".into())
 }
 
+/// How deep a resource is, and how deep its own elements go below it, or `None` when a `<use>` in it
+/// may bring in others.
+type Resource = (usize, Option<usize>);
+
 /// What bounds how deeply usvg and resvg recurse into an SVG.
 struct Shape {
     /// How deeply its elements nest.
     depth: usize,
     /// How deeply the elements in a `<text>` go below it.
     text: usize,
-    /// For each resource, how deep it is and how deep its own elements go below it, or `None` when
-    /// a `<use>` in it may bring in others.
-    resources: Vec<(usize, Option<usize>)>,
-    patterns: usize,
+    /// Each clip path and filter.
+    once: Vec<Resource>,
+    /// Each mask and marker.
+    again: Vec<Resource>,
+    patterns: Vec<Resource>,
     fe_images: usize,
-    /// Whether anything in it may be painted with `context-fill` or `context-stroke`.
-    context: bool,
     /// Whether it may hold a `data:` image.
     data: bool,
     /// The most parts a selector can have that are matched one inside another.
@@ -182,11 +197,14 @@ impl Shape {
                     .iter()
                     .any(|n| n.is_text() && n.text().unwrap_or("").contains(what))
         };
-        let resource = |n: &&Node<'_, '_>| {
-            matches!(
-                n.tag_name().name(),
-                "clipPath" | "mask" | "pattern" | "filter" | "marker"
-            )
+        let resources = |names: &[&str]| -> Vec<Resource> {
+            let named = nodes.iter().filter(|n| names.contains(&n.tag_name().name()));
+            named
+                .map(|n| {
+                    let (height, uses) = below[index(*n)];
+                    (depths[index(*n)], (!uses).then_some(height))
+                })
+                .collect()
         };
         Shape {
             depth: depths.iter().copied().max().unwrap_or(0),
@@ -194,15 +212,10 @@ impl Shape {
                 .map(|n| below[index(*n)].0)
                 .max()
                 .unwrap_or(0),
-            resources: (nodes.iter().filter(resource))
-                .map(|n| {
-                    let (height, uses) = below[index(*n)];
-                    (depths[index(*n)], (!uses).then_some(height))
-                })
-                .collect(),
-            patterns: named("pattern"),
+            once: resources(&["clipPath", "filter"]),
+            again: resources(&["mask", "marker"]),
+            patterns: resources(&["pattern"]),
             fe_images: named("feImage"),
-            context: says("context-"),
             data: says("data:"),
             selector: (css / 2).min(nodes.len()),
         }
@@ -224,13 +237,15 @@ impl Shape {
     fn stack(&self, max_depth: usize) -> usize {
         let whole = max_depth + 1 + self.text;
         let levels = |n: usize| n.saturating_mul(LEVEL);
-        let entered =
-            |&(at, below): &(usize, Option<usize>)| RESOURCE + levels(below.unwrap_or(whole.saturating_sub(at)));
-        let resources = self.resources.iter().map(entered).fold(0, usize::saturating_add);
-        let fe_images = self.fe_images.saturating_mul(RESOURCE + levels(whole));
-        let once = levels(whole).saturating_add(resources).saturating_add(fe_images);
-        let times = if self.context { self.patterns + 1 } else { 1 };
-        once.saturating_mul(times)
+        let entered = |&(at, below): &Resource| RESOURCE + levels(below.unwrap_or(whole.saturating_sub(at)));
+        let all = |resources: &[Resource]| resources.iter().map(entered).fold(0, usize::saturating_add);
+        let deepest = self.patterns.iter().map(entered).max().unwrap_or(0);
+        let fe_images = self.fe_images.saturating_mul(2 * RESOURCE + levels(whole));
+        let again = all(&self.again).saturating_add(fe_images);
+        levels(whole)
+            .saturating_add(all(&self.once))
+            .saturating_add(deepest.saturating_mul(self.patterns.len()))
+            .saturating_add(again.saturating_mul(self.patterns.len() + 1))
             .saturating_add(self.selector.saturating_mul(SELECTOR))
             .saturating_add(BASE)
     }

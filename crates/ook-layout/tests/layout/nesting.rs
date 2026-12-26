@@ -320,6 +320,79 @@ fn a_deep_svg_is_drawn() {
     });
 }
 
+/// `context-fill` leads from the last mask of a chain into the next pattern, which no reference
+/// says, so every mask is on the stack once for each pattern. It's drawn however the word is
+/// written: here a comment cuts it in two, which usvg reads as one.
+#[test]
+fn masks_between_patterns_that_only_context_fill_leads_to_are_drawn() {
+    survives(
+        "nesting::masks_between_patterns_that_only_context_fill_leads_to_are_drawn",
+        HALF_A_WORKERS_STACK,
+        || {
+            const N: usize = 30;
+            let masks: String = (0..N)
+                .map(|i| {
+                    let inside = match i + 1 {
+                        N => r#"<rect class="c" width="9" height="9"/>"#.to_owned(),
+                        j => format!(r##"<rect width="9" height="9" fill="white" mask="url(#m{j})"/>"##),
+                    };
+                    format!(r#"<mask id="m{i}">{}</mask>"#, nested("<g>", "</g>", 40, &inside))
+                })
+                .collect();
+            let link = |i| {
+                format!(
+                    r##"<pattern id="r{i}" width="9" height="9" patternUnits="userSpaceOnUse"><use xlink:href="#e" fill="url(#r{})"/></pattern>"##,
+                    i + 1
+                )
+            };
+            let svg = chain(N, link, r##"<rect width="9" height="9" fill="url(#r0)"/>"##)
+                .replace(&format!("url(#r{N})"), "white")
+                .replace(
+                    "<defs>",
+                    &format!(
+                        r##"<style>.c{{fill:context<!-- -->-fill}}</style><defs>{masks}<rect id="e" width="9" height="9" style="fill: red" mask="url(#m0)"/>"##
+                    ),
+                );
+            let raster = decode_image(svg.as_bytes(), Some("image/svg+xml"), ImageBox::new(40, 40));
+            assert!(
+                raster.expect("it's read").rgba[3] > 0,
+                "the last pattern shows through them all"
+            );
+        },
+    );
+}
+
+/// Patterns that take what's in them from one other (`xlink:href`), each painted from inside with the
+/// one before: what's in that other one is on the stack once for each.
+#[test]
+fn patterns_that_share_their_content_are_drawn() {
+    survives(
+        "nesting::patterns_that_share_their_content_are_drawn",
+        HALF_A_WORKERS_STACK,
+        || {
+            const N: usize = 150;
+            let units = r#"width="9" height="9" patternUnits="userSpaceOnUse""#;
+            let inside = r#"<rect width="9" height="9" fill="context-fill"/><rect width="1" height="1" fill="red"/>"#;
+            let content = nested("<g>", "</g>", 100, inside);
+            // Each `<use>` is inside the one before, so its pattern is read with that one's as context.
+            let link = |i| {
+                format!(
+                    r##"<pattern id="r{i}" {units} xlink:href="#content"/><g id="u{i}"><use xlink:href="#u{}" fill="url(#r{i})"/></g>"##,
+                    i + 1
+                )
+            };
+            let svg = chain(N, link, r##"<use xlink:href="#u0"/>"##).replace(
+                "</defs>",
+                &format!(
+                    r##"<pattern id="content" {units}>{content}</pattern><rect id="u{N}" width="9" height="9" fill="context-fill"/></defs>"##
+                ),
+            );
+            let raster = decode_image(svg.as_bytes(), Some("image/svg+xml"), ImageBox::new(40, 40));
+            assert!(raster.expect("it's read").rgba[3] > 0, "it's drawn");
+        },
+    );
+}
+
 /// SVGs in an SVG, as `data:` images: one in another, and many side by side, are drawn. One that
 /// could need more stack than there's room for is left out alone.
 #[test]

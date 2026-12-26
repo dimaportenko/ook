@@ -88,7 +88,8 @@ fn parse(text: &str) -> Result<Document<'_>, roxmltree::Error> {
 /// is left empty where it opened (with its id) and where it closed, and what was in it goes beside
 /// it. So a wrapper still breaks the text around it as its kind does, and every element with up to
 /// half the limit inside it is there whole: paragraphs, links, `<pre>`, `<style>`. An `<svg>` that
-/// goes takes what's in it along: its labels aren't the chapter's text. Text anchors and ids are of the flattened document, the same at every open.
+/// goes takes what's in it along: its labels aren't the chapter's text. Text anchors and ids are of
+/// the flattened document, the same at every open.
 fn flatten(doc: &Document<'_>) -> Option<String> {
     // By node id: a parent comes before its children.
     let nodes: Vec<Node<'_, '_>> = doc.descendants().collect();

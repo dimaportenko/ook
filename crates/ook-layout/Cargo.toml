@@ -29,7 +29,8 @@ image = { version = "0.25", default-features = false, features = ["jpeg", "png",
 # Both are already in the tree through `image`, at these versions.
 zune-jpeg = "0.5.17"
 png = "0.18"
-# As Rune has it: no text (no font database) and no raster images inside an SVG.
+# As Rune has it: no text (no font database) and no raster images inside an SVG. Before `text` is
+# turned on (#402), the stack bound in `svg.rs` has to be proved again: it holds only without it.
 resvg = { version = "0.50", default-features = false }
 # Hyphenation (#160): TeX's hyphenation patterns as automata, embedded. All 48 of hypher's languages
 # added 1.11 MiB to the iOS release binary, over #155's ~1 MB line, so only the seven #155 names;
