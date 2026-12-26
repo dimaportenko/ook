@@ -12,15 +12,20 @@
 //! - Property names and type selectors are lowercased. Classes, ids, attribute selectors and
 //!   values keep their case.
 //!
+//! An `@media` or `@supports` nested more than [`MAX_DEPTH`] deep is dropped (#427): both walks
+//! here recurse into them.
+//!
 //! Comments outside declaration blocks are dropped. Unbalanced braces end the sheet where they
 //! stop making sense, as simplecss would.
+
+use crate::parse::MAX_DEPTH;
 
 use crate::style::honours;
 
 /// `css` with the pre-passes applied.
 pub fn prepass(css: &str) -> String {
     let mut out = String::with_capacity(css.len());
-    statements(css, &mut out);
+    statements(css, 1, &mut out);
     out
 }
 
@@ -151,11 +156,11 @@ pub struct FontFaceRule {
 /// `unicode-range` and `font-display` (the whole font registers).
 pub fn font_faces(css: &str) -> Vec<FontFaceRule> {
     let mut out = Vec::new();
-    faces_in(css, &mut out);
+    faces_in(css, 1, &mut out);
     out
 }
 
-fn faces_in(css: &str, out: &mut Vec<FontFaceRule>) {
+fn faces_in(css: &str, depth: usize, out: &mut Vec<FontFaceRule>) {
     let mut s = Scanner::new(css);
     while s.skip_space_and_comments() {
         if s.peek() == Some('@') {
@@ -168,8 +173,11 @@ fn faces_in(css: &str, out: &mut Vec<FontFaceRule>) {
                     let body = s.block();
                     match name.as_str() {
                         "font-face" => out.extend(font_face(body)),
-                        "media" if media_applies(prelude) && !prelude.trim().is_empty() => faces_in(body, out),
-                        "supports" if supports_applies(prelude) => faces_in(body, out),
+                        _ if depth == MAX_DEPTH => {}
+                        "media" if media_applies(prelude) && !prelude.trim().is_empty() => {
+                            faces_in(body, depth + 1, out);
+                        }
+                        "supports" if supports_applies(prelude) => faces_in(body, depth + 1, out),
                         _ => {}
                     }
                 }
@@ -247,8 +255,9 @@ fn sources(value: &str) -> Vec<String> {
     out
 }
 
-/// A list of statements (a sheet, or the inside of an unwrapped `@media`/`@supports`).
-fn statements(css: &str, out: &mut String) {
+/// A list of statements (a sheet, or the inside of an unwrapped `@media`/`@supports`, one more
+/// `depth`).
+fn statements(css: &str, depth: usize, out: &mut String) {
     let mut s = Scanner::new(css);
     while s.skip_space_and_comments() {
         if s.peek() == Some('@') {
@@ -264,8 +273,8 @@ fn statements(css: &str, out: &mut String) {
                         "supports" => supports_applies(prelude),
                         _ => false,
                     };
-                    if keep {
-                        statements(body, out);
+                    if keep && depth < MAX_DEPTH {
+                        statements(body, depth + 1, out);
                     }
                 }
                 Some(_) => s.bump(), // `;`: a statement at-rule, dropped

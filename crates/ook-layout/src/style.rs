@@ -46,7 +46,23 @@ pub trait CssParser {
 #[derive(Clone, Copy)]
 pub struct Element<'a, 'input>(pub roxmltree::Node<'a, 'input>);
 
-/// [`CssParser`] over simplecss.
+/// The longest selector matched, in bytes (#427): simplecss matches one by recursion, a part
+/// (`p+p+p`) at a time. The corpus's longest is 118.
+const MAX_SELECTOR: usize = 1024;
+
+/// Whether `selector` is longer than [`MAX_SELECTOR`].
+pub(crate) fn too_long(selector: &simplecss::Selector<'_>) -> bool {
+    struct Room(usize);
+    impl fmt::Write for Room {
+        fn write_str(&mut self, s: &str) -> fmt::Result {
+            self.0 = self.0.checked_sub(s.len()).ok_or(fmt::Error)?;
+            Ok(())
+        }
+    }
+    fmt::Write::write_fmt(&mut Room(MAX_SELECTOR), format_args!("{selector}")).is_err()
+}
+
+/// [`CssParser`] over simplecss, without the rules whose selector is [`too_long`].
 pub struct SimpleCss;
 
 impl CssParser for SimpleCss {
@@ -54,6 +70,7 @@ impl CssParser for SimpleCss {
         simplecss::StyleSheet::parse(css)
             .rules
             .into_iter()
+            .filter(|rule| !too_long(&rule.selector))
             .map(|rule| Rule {
                 specificity: rule.selector.specificity(),
                 selector: Box::new(SimpleSelector(rule.selector)),

@@ -29,6 +29,7 @@ mod raster;
 mod sheets;
 mod shrink;
 pub mod style;
+mod svg;
 mod text;
 mod typeset;
 
@@ -237,12 +238,6 @@ impl ReaderEngine {
         log::warn!("{href}: no face has {}: each drawn as a placeholder", list.join(", "));
     }
 
-    /// Parses `text` (a pre-passed content document), counted.
-    fn parse<'t>(&self, text: &'t str) -> Result<roxmltree::Document<'t>, ParseError> {
-        self.parses.fetch_add(1, Ordering::Relaxed);
-        parse::parse(text)
-    }
-
     /// The content document's blocks, styled by its own stylesheets (from `resources`) under
     /// `settings`: the same blocks [`BookEngine::paginate`] lays out, given the same resources.
     pub fn blocks(
@@ -251,9 +246,8 @@ impl ReaderEngine {
         resources: &dyn ResourceResolver,
         settings: &Typography,
     ) -> Result<BlockTree, LayoutError> {
-        let text = parse::prepare(document.bytes);
-        let doc = self.parse(&text)?;
-        let mut tree = self.cascade(&doc, document.href, resources)?;
+        self.parses.fetch_add(1, Ordering::Relaxed);
+        let mut tree = parse::read(document.bytes, |doc| self.cascade(doc, document.href, resources))??;
         blocks::apply(&mut tree, settings);
         Ok(tree)
     }
@@ -267,15 +261,23 @@ impl ReaderEngine {
         document: ContentDocument<'_>,
         resources: &dyn ResourceResolver,
     ) -> Result<StyledDocument, LayoutError> {
-        let text = parse::prepare(document.bytes);
-        let doc = self.parse(&text)?;
-        let body = parse::body(&doc)?;
-        let tree = self.cascade(&doc, document.href, resources)?;
+        self.parses.fetch_add(1, Ordering::Relaxed);
+        parse::read(document.bytes, |doc| self.style_parsed(doc, document, resources))?
+    }
+
+    fn style_parsed(
+        &mut self,
+        doc: &roxmltree::Document<'_>,
+        document: ContentDocument<'_>,
+        resources: &dyn ResourceResolver,
+    ) -> Result<StyledDocument, LayoutError> {
+        let body = parse::body(doc)?;
+        let tree = self.cascade(doc, document.href, resources)?;
         let headings = tree.text_blocks().iter().map(|b| b.heading_level()).collect();
         // The document's own `<style>` faces, for it alone (#183): registered at its first
         // layout, under names no other document's stack can reach.
         if !self.fonts.has_document(document.href) {
-            let faces = sheets::inline_faces(&doc, document.href);
+            let faces = sheets::inline_faces(doc, document.href);
             self.fonts.register_document(document.href, &faces, resources);
         }
         Ok(StyledDocument {

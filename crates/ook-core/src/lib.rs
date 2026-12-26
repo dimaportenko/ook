@@ -9,10 +9,12 @@ pub mod config;
 pub mod epub;
 pub mod library;
 pub mod nav;
+mod open;
 pub mod reader;
 pub mod scrub;
 pub mod secrets;
 pub mod settings;
+pub mod stack;
 pub mod toc;
 pub mod voice;
 
