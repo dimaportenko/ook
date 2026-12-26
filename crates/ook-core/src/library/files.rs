@@ -140,7 +140,7 @@ impl BookFiles {
     }
 }
 
-fn bare(name: &str) -> Result<&str, Error> {
+pub(super) fn bare(name: &str) -> Result<&str, Error> {
     match Path::new(name).file_name().and_then(|n| n.to_str()) == Some(name) {
         true => Ok(name),
         false => Err(Error::NotBareName(name.to_owned())),

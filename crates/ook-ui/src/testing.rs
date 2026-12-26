@@ -522,6 +522,77 @@ pub fn hold_covers_again(rt: &mut Runtime<State>) {
     }
 }
 
+/// A decoder that a bad cover closes or hangs (#430): a cover file holding [`BadCover::MARK`] never
+/// comes back from it, and every other cover is decoded as in the apps. It keeps the order the
+/// covers were tried in.
+///
+/// The worker it hangs stays parked until the test process ends, as a hung decode does until the
+/// app is closed: dropping the runtime is the reader's force-quit.
+#[derive(Clone, Default)]
+pub struct BadCover(Arc<(std::sync::Mutex<Tried>, std::sync::Condvar)>);
+
+#[derive(Default)]
+struct Tried {
+    names: Vec<String>,
+    stuck: bool,
+}
+
+impl BadCover {
+    /// What marks a cover file as bad.
+    pub const MARK: &str = "bad-cover";
+
+    /// `services` with this decoder; `then` runs when it reaches the bad cover, before it hangs (a
+    /// child process kills itself there).
+    pub fn decodes_for(&self, services: Services, then: fn()) -> Services {
+        let tried = self.0.clone();
+        let decoder = move |path: &std::path::Path, size| {
+            let bad = std::fs::read(path)
+                .is_ok_and(|bytes| bytes.windows(Self::MARK.len()).any(|w| w == Self::MARK.as_bytes()));
+            let (state, changed) = &*tried;
+            let mut state = state.lock().unwrap_or_else(|e| e.into_inner());
+            let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+            state.names.push(name);
+            if !bad {
+                drop(state);
+                return crate::import::decode_cover(path, size);
+            }
+            then();
+            state.stuck = true;
+            changed.notify_all();
+            drop(state);
+            loop {
+                std::thread::park();
+            }
+        };
+        Services {
+            cover_decoder: Some(crate::CoverDecoder(Arc::new(decoder))),
+            ..services
+        }
+    }
+
+    /// The cover files decoded or tried so far, in order.
+    pub fn tried(&self) -> Vec<String> {
+        self.0.0.lock().unwrap_or_else(|e| e.into_inner()).names.clone()
+    }
+
+    /// Runs frames until the bad cover has hung the library worker and the app has taken in
+    /// everything the worker answered before it ([`settle`] would wait for the hung decode).
+    pub fn settle_until_stuck(&self, rt: &mut Runtime<State>) {
+        let (state, changed) = &*self.0;
+        for _ in 0..3_000 {
+            rt.frame(0.0);
+            let state = state.lock().unwrap_or_else(|e| e.into_inner());
+            let wait = changed.wait_timeout_while(state, Duration::from_millis(10), |s| !s.stuck);
+            if wait.unwrap_or_else(|e| e.into_inner()).0.stuck {
+                rt.frame(0.0);
+                rt.frame(0.0);
+                return;
+            }
+        }
+        panic!("no bad cover was tried in 30 s; tried {:?}", self.tried());
+    }
+}
+
 /// Files the workers treat as faults in test builds, to show one bad file costs only itself
 /// (#107's review, S1) and a dead layout worker shows as a failed book (#129). Picked under
 /// these names, they never reach `ook-core`.
@@ -716,6 +787,14 @@ pub fn settle_workers(rt: &mut Runtime<State>) {
     // that came into the library's grid asks for its art, #110).
     let mut quiet = false;
     loop {
+        // A suspect cover goes to the worker at the app's next poll (#430).
+        if rt.state.shelf.suspect_due() {
+            quiet = false;
+            app_frames += 1;
+            assert!(app_frames <= APP_FRAMES, "the app never decoded a suspect cover");
+            rt.frame(0.0);
+            continue;
+        }
         let owed = rt.state.shelf.imports_owed() > 0 || rt.state.book().is_some_and(Book::busy) || keys_owed(rt);
         if !owed {
             if quiet {

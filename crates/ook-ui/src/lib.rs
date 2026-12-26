@@ -80,6 +80,8 @@ pub use chat::{Providers, providers};
 #[doc(hidden)]
 pub use gate::Gate;
 use gesture::{Arbiter, Element, Input, LinkAt, Phase, Pointer, Verdict};
+#[doc(hidden)]
+pub use import::CoverDecoder;
 pub use settings_screen::NOTICES;
 pub use speak::{SpeechFactory, system as system_speech};
 
@@ -138,6 +140,14 @@ pub struct Services {
     /// place of the 64 MiB the apps use.
     #[doc(hidden)]
     pub cover_budget: Option<usize>,
+    /// Tests only (`testing::BadCover`): stands in for the image decoder, so a cover can close or
+    /// hang the app (#430). Always `None` in the apps.
+    #[doc(hidden)]
+    pub cover_decoder: Option<CoverDecoder>,
+    /// Names this build in the notes on covers that closed the app (#430): the commit
+    /// ([`build_stamp`]), in release builds too, since the version number rarely moves.
+    #[doc(hidden)]
+    pub build: &'static str,
     /// The commit this build was made from, shown small in the chrome: `Some` in dev builds
     /// ([`dev_stamp`]), `None` in release builds (#89).
     pub build_stamp: Option<&'static str>,
@@ -194,6 +204,8 @@ impl Services {
             import_gate: None,
             cover_gate: None,
             cover_budget: None,
+            cover_decoder: None,
+            build: build_stamp(),
             build_stamp: dev_stamp(),
             frame_autosave: None,
             secrets: None,
@@ -760,6 +772,7 @@ pub fn app(services: Services) -> App<State> {
         .text_drag_and_drop(false)
         .on_memory_warning(on_memory_warning)
         .on_visibility(on_visibility)
+        .on_quit(|s: &mut State, _| s.shelf.leaving((s.services.clock)()))
         .init(move || State {
             menu_tap,
             ..State::new(services)
@@ -771,8 +784,9 @@ pub fn app(services: Services) -> App<State> {
 }
 
 /// The window went off screen or came back. On iOS that's leaving the app (Home, another app, the
-/// lock), which stops a reading (slice 16, decision 6); the Mac's goes on with its window
-/// minimised or covered.
+/// lock), which stops a reading (slice 16, decision 6) and excuses the cover being decoded, since iOS
+/// may kill the app unseen from here on (#430). On the Mac both go on with the window minimised or
+/// covered.
 ///
 /// Rune calls this inside `DidEnterBackground`, before the app is suspended. Not
 /// `on_window_focus` or `App::on_focus`: those hear resign-active, which Control Center and a
@@ -782,8 +796,13 @@ pub fn app(services: Services) -> App<State> {
 /// Headless tests call it through `Runtime::set_live_visible`; that iOS sends it on the phone is
 /// by hand (#391, iPhone step 6).
 fn on_visibility(s: &mut State, visible: bool, tx: &mut Tx) {
-    if !visible && s.services.ios {
-        speak::stop(s);
+    if s.services.ios {
+        if visible {
+            s.shelf.back((s.services.clock)());
+        } else {
+            speak::stop(s);
+            s.shelf.leaving((s.services.clock)());
+        }
     }
     tx.live_only();
 }

@@ -514,6 +514,49 @@ fn leftover_staged_files_are_cleared_on_open() {
     assert_eq!(library.list().expect("list"), vec![book]);
 }
 
+/// Removing a book, or importing it again, takes the note on its old cover with it (#430).
+#[test]
+fn a_book_that_goes_takes_the_note_on_its_cover() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let (library, source, _) = library_with_source(&dir);
+    let killed = |book: &Book| {
+        let cover = book.cover_name.as_deref().expect("a cover");
+        library.cover_notes("build").begin(cover, 0);
+        assert_eq!(library.cover_notes("build").strikes().len(), 1);
+    };
+    let book = library.add_from_path(&source, 1_000).expect("import");
+    killed(&book);
+
+    let again = library.add_from_path(&source, 2_000).expect("import again");
+    assert!(library.cover_notes("build").strikes().is_empty(), "imported again");
+
+    killed(&again);
+    library.remove(again.id).expect("remove");
+    assert!(library.cover_notes("build").strikes().is_empty(), "removed");
+}
+
+/// A bad row can't reach outside the notes' folder, as it can't outside `books/`: a cover name that
+/// leads to the database leaves it there when its book is imported again and when it's removed.
+#[test]
+fn a_cover_name_that_leads_out_of_the_notes_folder_deletes_nothing() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let (library, source, _) = library_with_source(&dir);
+    let book = library.add_from_path(&source, 1_000).expect("import");
+    // The folder has to be there for `..` to lead out of it.
+    library.cover_notes("build").begin("other.jpg", 0);
+    let row = rusqlite::Connection::open(dir.path().join(db::DB_FILENAME)).unwrap();
+    let stray = dir.path().join("stray");
+    for step in ["imported again", "removed"] {
+        std::fs::write(&stray, "kept").unwrap();
+        row.execute("UPDATE books SET cover_name = '../stray'", []).unwrap();
+        match step {
+            "removed" => assert!(library.remove(book.id).expect("remove")),
+            _ => assert_eq!(library.add_from_path(&source, 2_000).expect("import").id, book.id),
+        }
+        assert_eq!(std::fs::read(&stray).unwrap_or_default(), b"kept", "{step}");
+    }
+}
+
 /// A name source that repeats a stem gets an error, never another book's file overwritten:
 /// staging opens its copy with `create_new`, and commit won't move onto an existing file.
 #[test]
