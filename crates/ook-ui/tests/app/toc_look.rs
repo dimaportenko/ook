@@ -73,16 +73,23 @@ fn cells(rt: &Rt) -> Vec<(String, f32)> {
         .collect()
 }
 
-/// Whether a frame (and its wake) is owed: the definition of "not at rest" (slice 2). With the
-/// book not yet counted, the count's own start is a wake the frames don't owe the ToC.
-fn drawing(rt: &Rt, counted: bool) -> bool {
-    rt.animating || (counted && rt.wake_deadline().is_some())
+/// Whether a frame (and its wake) is owed: the definition of "not at rest" (slice 2).
+fn drawing(rt: &Rt) -> bool {
+    rt.animating || rt.wake_deadline().is_some()
 }
 
 /// Runs 10 s on the virtual clock and asserts nothing is drawing or waiting for a wake after it.
-fn assert_rests(rt: &mut Rt, counted: bool, what: &str) {
+/// Not with a count due or free to land: Rune runs such a frame in two steps, up to the wake that
+/// starts the count and then the rest, and a count that finishes between them lands in the second,
+/// its fade still owing a frame (#434).
+fn assert_rests(rt: &mut Rt, what: &str) {
     rt.frame(10.0);
-    assert!(!drawing(rt, counted), "{what}: still drawing after 10 s");
+    assert!(
+        !drawing(rt),
+        "{what}: still drawing after 10 s (animating {}, deadline {:?})",
+        rt.animating,
+        rt.wake_deadline()
+    );
 }
 
 /// The folio, which takes the book's total in the frame the count lands in, is where its layout
@@ -112,12 +119,12 @@ fn assert_folio_lands(rt: &Rt, what: &str) {
 /// The numbers arrive together (#374 §3): with the ToC open, the frame the count lands in and the
 /// ones after it fade every cell in with one opacity, from nothing to full in about 0.2 s (a timed
 /// tween on the cells alone), and then nothing animates (0 frames at rest, merged in here). Blank,
-/// the open ToC draws nothing either. The folio, which takes its total in the same frame, lands
-/// there at once, whether the ToC is open or closed: the fade moves nothing else. A turn of the
-/// phone blanks the numbers at once, never faded out, and the ToC opened with the count in has
-/// them in its first frame. Turning back to the cached key brings them back with the relaid-out
-/// page at once, and the page mounted in that frame doesn't fade in. Frames from the landing to
-/// the last animating one are recorded.
+/// while the book is counted, the open ToC draws nothing either. The folio, which takes its total
+/// in the same frame, lands there at once, whether the ToC is open or closed: the fade moves
+/// nothing else. A turn of the phone blanks the numbers at once, never faded out, and the ToC
+/// opened with the count in has them in its first frame. Turning back to the cached key brings them
+/// back with the relaid-out page at once, and the page mounted in that frame doesn't fade in.
+/// Frames from the landing to the last animating one are recorded.
 #[test]
 fn the_toc_numbers_fade_in_together() {
     // With the ToC closed the landing moves only the folio, and lands it at once.
@@ -126,8 +133,10 @@ fn the_toc_numbers_fade_in_together() {
     testing::land_count(&mut rt);
     assert_folio_lands(&rt, "the ToC closed");
 
-    // Its counter is behind a gate, to be held again through the turn of the phone.
-    let mut rt = start(Services::compiled_in(ook_testkit::toc_book()), PHONE, 2.0);
+    // Its counter is behind a gate, to be held again through the turn of the phone, and stops
+    // between its chapters until it's let go, so the count can't land while the blank ToC rests.
+    let services = testing::hold_count_between_chapters(Services::compiled_in(ook_testkit::toc_book()));
+    let mut rt = start(services, PHONE, 2.0);
     testing::release_count(&mut rt);
     open_toc(&mut rt);
     assert!(
@@ -138,9 +147,10 @@ fn the_toc_numbers_fade_in_together() {
     for _ in 0..40 {
         rt.frame(FRAME);
     }
-    assert_rests(&mut rt, false, "the open ToC, blank");
-
     testing::start_count(&mut rt);
+    assert_rests(&mut rt, "the open ToC, blank, the count under way");
+
+    testing::release_count_between_chapters(&mut rt);
     testing::land_count(&mut rt);
     assert_folio_lands(&rt, "the ToC open");
     let mut seen = vec![cells(&rt)];
@@ -174,7 +184,7 @@ fn the_toc_numbers_fade_in_together() {
         (10..=16).contains(&last_animating),
         "the fade took {last_animating} frames, not about 0.2 s"
     );
-    assert_rests(&mut rt, true, "the open ToC, numbered");
+    assert_rests(&mut rt, "the open ToC, numbered");
 
     // Closed and opened again with the count in: the numbers are in its first frame.
     tap(&mut rt, "chrome-toc");
@@ -212,7 +222,7 @@ fn the_toc_numbers_fade_in_together() {
     settle(&mut rt);
     testing::release_count(&mut rt);
     testing::count_book(&mut rt);
-    assert_rests(&mut rt, true, "the open ToC, numbered in landscape");
+    assert_rests(&mut rt, "the open ToC, numbered in landscape");
     let generation = rt.state.book().unwrap().layouts().1;
     rt.set_viewport(PHONE, 2.0);
     let mut back = None;
@@ -267,8 +277,8 @@ fn reduce_motion_shows_the_toc_numbers_at_once() {
     // Rune asks for one frame more after the landing's; nothing in it moves.
     rt.frame(FRAME);
     assert_eq!(cells(&rt), landed, "the frame after the landing's");
-    assert!(!drawing(&rt, true), "Reduce Motion still animates the landing");
-    assert_rests(&mut rt, true, "Reduce Motion, numbered");
+    assert!(!drawing(&rt), "Reduce Motion still animates the landing");
+    assert_rests(&mut rt, "Reduce Motion, numbered");
 }
 
 /// The quiet number's pixels against the row it's on, in each theme, normally, under Reduce
