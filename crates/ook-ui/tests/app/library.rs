@@ -25,7 +25,7 @@ fn phone(library: &TestLibrary) -> Rt {
     rt
 }
 
-fn mac(library: &TestLibrary) -> Rt {
+pub(crate) fn mac(library: &TestLibrary) -> Rt {
     let mut rt = testing::headless(library.services(), MAC, 2.0);
     settle(&mut rt);
     rt
@@ -40,7 +40,7 @@ fn tap(rt: &mut Rt, (x, y): (f32, f32)) {
 }
 
 /// A mouse click.
-fn click(rt: &mut Rt, (x, y): (f32, f32)) {
+pub(crate) fn click(rt: &mut Rt, (x, y): (f32, f32)) {
     rt.pointer_move(x, y);
     rt.pointer_down(x, y);
     rt.pointer_up(x, y);
@@ -56,16 +56,16 @@ fn key(rt: &mut Rt, key: Key) {
 }
 
 /// The rect (x, y, width, height) of the element keyed `key` as presented.
-fn rect(rt: &Rt, key: &str) -> [f32; 4] {
+pub(crate) fn rect(rt: &Rt, key: &str) -> [f32; 4] {
     rt.presented(key).unwrap_or_else(|| panic!("{key} isn't on screen")).0
 }
 
-fn centre_of(rt: &Rt, key: &str) -> (f32, f32) {
+pub(crate) fn centre_of(rt: &Rt, key: &str) -> (f32, f32) {
     let [x, y, w, h] = rect(rt, key);
     (x + w * 0.5, y + h * 0.5)
 }
 
-fn cover(id: i64) -> String {
+pub(crate) fn cover(id: i64) -> String {
     format!("cover-{id}")
 }
 
@@ -636,7 +636,7 @@ fn rest(rt: &mut Rt) {
 }
 
 /// `press` at `at`, then the transitions it starts run out.
-fn act(rt: &mut Rt, press: fn(&mut Rt, (f32, f32)), at: (f32, f32)) {
+pub(crate) fn act(rt: &mut Rt, press: fn(&mut Rt, (f32, f32)), at: (f32, f32)) {
     press(rt, at);
     rest(rt);
 }
@@ -647,11 +647,11 @@ fn key_rest(rt: &mut Rt, k: Key) {
 }
 
 /// Whether the delete dialog is up (its Cancel is on screen).
-fn dialog_open(rt: &Rt) -> bool {
+pub(crate) fn dialog_open(rt: &Rt) -> bool {
     rt.presented("delete-cancel").is_some()
 }
 
-fn delete_badge(id: i64) -> String {
+pub(crate) fn delete_badge(id: i64) -> String {
     format!("delete-{id}")
 }
 
@@ -1090,7 +1090,7 @@ fn delete_dialog_is_legible_on_the_day_paper() {
 
 /// Presses Add with `press` and checks the dialog it asks the platform for: an Open dialog,
 /// several files at once, offering EPUBs only (#107).
-fn press_add(rt: &mut Rt, press: fn(&mut Rt, (f32, f32))) {
+pub(crate) fn press_add(rt: &mut Rt, press: fn(&mut Rt, (f32, f32))) {
     let at = centre_of(rt, "library-add");
     press(rt, at);
     let (kind, options) = rt.file_dialog().expect("Add opened no file dialog");
@@ -1106,20 +1106,20 @@ fn press_add(rt: &mut Rt, press: fn(&mut Rt, (f32, f32))) {
 
 /// Answers the open file dialog as the platform's does (`None` is Cancel), and waits for the
 /// import it starts.
-fn pick(rt: &mut Rt, paths: Option<Vec<std::path::PathBuf>>) {
+pub(crate) fn pick(rt: &mut Rt, paths: Option<Vec<std::path::PathBuf>>) {
     rt.resolve_file_dialog_files(paths).expect("a file dialog is open");
     settle(rt);
 }
 
 /// Writes `bytes` to `<dir>/<name>`, as a file the reader has, and returns its path.
-fn file(dir: &std::path::Path, name: &str, bytes: &[u8]) -> std::path::PathBuf {
+pub(crate) fn file(dir: &std::path::Path, name: &str, bytes: &[u8]) -> std::path::PathBuf {
     let path = dir.join(name);
     std::fs::write(&path, bytes).unwrap();
     path
 }
 
 /// The text of the header's status line, if it shows.
-fn status_line(rt: &Rt) -> Option<String> {
+pub(crate) fn status_line(rt: &Rt) -> Option<String> {
     rt.presented("library-status")?;
     rt.elements()
         .into_iter()
@@ -1431,13 +1431,13 @@ fn not_animating_in_library_states() {
 // book opens on it. Each test opens the book by a finger on its cover, as the phone does.
 
 /// Opens library book `id` by a tap on its cover, from the library.
-fn open_book(rt: &mut Rt, id: i64) {
+pub(crate) fn open_book(rt: &mut Rt, id: i64) {
     let at = centre_of(rt, &cover(id));
     open_by(rt, tap, at);
 }
 
 /// Closes the open book by a tap on the chrome's Close.
-fn close_book(rt: &mut Rt) {
+pub(crate) fn close_book(rt: &mut Rt) {
     let close = centre_of(rt, "chrome-close");
     tap(rt, close);
     assert!(rt.state.book().is_none(), "Close left the book open");
@@ -1962,7 +1962,7 @@ fn differs((cw, ch, got): &Cell, scale: f32, want: &ook_layout::Raster) -> f32 {
 }
 
 /// The mean RGB over the cover in `key`'s cell, its corners left out.
-fn cover_colour(rt: &mut Rt, scale: f32, key: &str) -> [u8; 3] {
+pub(crate) fn cover_colour(rt: &mut Rt, scale: f32, key: &str) -> [u8; 3] {
     let (cw, ch, got) = drawn_cover(rt, scale, key);
     let margin = (6.0 * scale) as usize;
     let mut sum = [0u64; 3];

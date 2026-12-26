@@ -14,6 +14,7 @@
 //! worker has decoded it for the cell (`covers`, #110), and the placeholder until then.
 
 use std::collections::HashSet;
+use std::sync::Arc;
 
 use ook_core::library::{self, Library};
 use ook_core::{Position, Theme};
@@ -26,7 +27,7 @@ use rune_kit::{Button, ButtonVariant, Kit};
 
 use crate::book::Opening;
 use crate::covers::Covers;
-use crate::import::{Holds, Imports};
+use crate::import::{Holds, Imports, Tools};
 use crate::pills::{TOOL_GLYPH, pill, screen_heading, washed};
 use crate::theme::{Backdrop, FOCUS_RING, Layer, cover_fill, cover_shadows, folio, glass, ink, paper, quiet, roles};
 use crate::{Source, State};
@@ -82,6 +83,26 @@ impl Shelf {
             Shelf::Open { covers, .. } => covers.trim(),
             Shelf::Closed | Shelf::Failed(_) => false,
         }
+    }
+
+    /// The reader is leaving the app: a cover just begun is no strike (#430).
+    pub(crate) fn leaving(&self, now: i64) {
+        if let Shelf::Open { imports, .. } = self {
+            imports.notes().leaving(now);
+        }
+    }
+
+    /// The reader is back in the app.
+    pub(crate) fn back(&self) {
+        if let Shelf::Open { imports, .. } = self {
+            imports.notes().back();
+        }
+    }
+
+    /// Whether the next move on a suspect cover is the app's (`Imports::suspect_due`).
+    #[cfg(feature = "testing")]
+    pub(crate) fn suspect_due(&self) -> bool {
+        matches!(self, Shelf::Open { imports, .. } if imports.suspect_due())
     }
 
     /// The decoded covers' bytes, and those on screen (`testing::cover_footprint`).
@@ -356,6 +377,9 @@ pub(crate) fn poll(s: &mut State) -> bool {
         reload(s);
     }
     ask(s, again);
+    if let (Shelf::Open { library, imports, .. }, Some(wake)) = (&mut s.shelf, &s.wake) {
+        imports.decode_suspect(library, clock(), wake);
+    }
     polled.is_some() || art
 }
 
@@ -406,13 +430,18 @@ fn open(services: &crate::Services) -> Shelf {
     };
     match Library::open(config, services.names.clone()) {
         Ok(library) => Shelf::Open {
-            library,
             books: Vec::new(),
             mode: Mode::Browsing,
-            imports: Box::new(Imports::new(Holds {
-                imports: services.import_gate.clone(),
-                covers: services.cover_gate.clone(),
+            imports: Box::new(Imports::new(Tools {
+                notes: Arc::new(library.cover_notes(services.build)),
+                clock: services.clock.clone(),
+                holds: Holds {
+                    imports: services.import_gate.clone(),
+                    covers: services.cover_gate.clone(),
+                    decoder: services.cover_decoder.clone(),
+                },
             })),
+            library,
             covers: Box::new(services.cover_budget.map_or_else(Covers::default, Covers::with_budget)),
         },
         Err(e) => {

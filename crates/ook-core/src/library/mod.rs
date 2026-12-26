@@ -22,9 +22,11 @@ use crate::config::Config;
 use crate::epub::{self, OpenError, Publication};
 
 mod db;
+mod decoding;
 mod files;
 
 pub use db::Book;
+pub use decoding::{CoverNotes, Strikes};
 pub use files::{Names, uuid_names};
 
 use db::{Db, NewBook};
@@ -123,6 +125,7 @@ impl Importer {
 pub struct Library {
     db: Db,
     files: BookFiles,
+    app_dir: PathBuf,
 }
 
 impl Library {
@@ -136,6 +139,7 @@ impl Library {
         Ok(Library {
             db: Db::open(&config.app_dir)?,
             files,
+            app_dir: config.app_dir.clone(),
         })
     }
 
@@ -143,6 +147,20 @@ impl Library {
     pub fn importer(&self) -> Importer {
         Importer {
             files: self.files.clone(),
+        }
+    }
+
+    /// The notes on the cover being decoded (#430), for the worker that decodes them. `build` names
+    /// this build of the app.
+    pub fn cover_notes(&self, build: &'static str) -> CoverNotes {
+        CoverNotes::new(&self.app_dir, build)
+    }
+
+    /// Deletes a book's files, and the note on its cover if it has one.
+    fn remove_files(&self, files: &ManagedFiles) {
+        self.files.remove(files);
+        if let Some(cover) = &files.cover {
+            decoding::forget(&decoding::dir_in(&self.app_dir).join(cover));
         }
     }
 
@@ -166,7 +184,7 @@ impl Library {
         match written {
             Ok((book, replaced)) => {
                 if let Some(replaced) = replaced {
-                    self.files.remove(&replaced);
+                    self.remove_files(&replaced);
                 }
                 Ok(book)
             }
@@ -212,7 +230,7 @@ impl Library {
         let Some(files) = self.db.delete_book(id)? else {
             return Ok(false);
         };
-        self.files.remove(&files);
+        self.remove_files(&files);
         Ok(true)
     }
 
