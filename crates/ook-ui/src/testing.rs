@@ -719,7 +719,8 @@ impl WakeProbe {
 /// `wake()` nor the app's poll wiring can go missing unnoticed.
 ///
 /// It returns only once the layout worker has woken the app for every update taken in, so none of
-/// those wakes lands in what the test does next (#431).
+/// those wakes lands in what the test does next (#431). The wake a worker makes as it exits isn't
+/// waited for: a book that failed to open, was closed or was replaced can still wake the app once.
 ///
 /// While the book is busy but the worker owes nothing, the next move is the app's (#52): the
 /// view's layout report, which asks for the first layout, lands a frame after the view is laid
@@ -952,7 +953,8 @@ mod tests {
     }
 
     /// #431: an update can be taken in before its wake, and the book then says so until the app has
-    /// had the wake (not only once it's on its way), so `settle` returns with none to come.
+    /// had the wake (not only once it's on its way). `settle`'s own call isn't covered: that needs a
+    /// timed hold, or a hook in the worker only that test would use.
     #[test]
     fn an_update_taken_in_owes_its_wake() {
         let hold = Gate::closed();
