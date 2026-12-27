@@ -13,7 +13,9 @@
 //! - **The popup shows first** (#411): that listing holds the UI thread for ~0.15 s on the iPhone,
 //!   whatever thread asks for it, so the pick only notes the passage. The popup is drawn whole in
 //!   the pick's own frame, and a [`poll`] at a later clock makes the handle. A stop before then
-//!   makes none. Drop this once Rune lists the voices off the main thread.
+//!   makes none. Known limit: a frame iOS had no drawable for is polled but never shown, and Rune
+//!   doesn't tell the app, so the listing can still come before the popup is on screen. Drop this
+//!   once Rune lists the voices off the main thread.
 //! - **One wake, when the reading ends** (decision 10): Rune's `Speech` calls its waker on every
 //!   word boundary, and nothing on screen depends on the words, so the waker passes a call on only
 //!   once nothing is being read ([`wake_at_the_end`]). Reading a passage draws no frames; its end
@@ -254,9 +256,10 @@ pub(crate) fn stop(s: &mut State) {
 /// text (decision 13). A passage waiting for the audio session is read once it's active. The first
 /// one also makes the synthesizer, and never in the frame that shows the popup: Rune polls before
 /// it runs the view, and again if the frame's input ran a handler, so this asks for a frame at a
-/// later clock (#411). With nothing being read, however it ended (Rune's `Finished` or `Failed`, or
-/// `Cancelled` if iOS cancels it), lets the audio session go. True when that turns the popup's Stop
-/// into Play: the view runs once.
+/// later clock (#411; it can't tell whether iOS showed the popup's: the known limit in the module's
+/// docs). With nothing being read, however it ended (Rune's `Finished` or `Failed`, or `Cancelled` if
+/// iOS cancels it), lets the audio session go. True when that turns the popup's Stop into Play: the
+/// view runs once.
 ///
 /// Workaround: `rune-speech` doesn't manage the iOS session at `6069225`. anomalyco/rune#11546 asks
 /// it to hold one while an utterance is active. Drop the session here, `audio_session` and
