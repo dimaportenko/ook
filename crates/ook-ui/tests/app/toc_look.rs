@@ -413,3 +413,41 @@ fn a_long_title_wraps_and_its_number_stays_whole() {
         }
     }
 }
+
+/// The fine light line along the top of the ToC's glass is under its rim, and is drawn over the
+/// corners' height alone: Rune shades every pixel of the box an inset shadow is on, which over the
+/// whole list was a sixth of each frame's GPU time (#422, offscreen on a Mac).
+#[test]
+fn the_toc_glass_draws_its_highlight_without_shading_the_whole_list() {
+    const SCALE: f32 = 2.0;
+    let mut rt = open(ook_testkit::toc_book(), PHONE, SCALE);
+    for theme in Theme::ALL {
+        testing::choose_theme(&mut rt, theme);
+        if rt.presented("toc-list").is_none() {
+            open_toc(&mut rt);
+        }
+        settle(&mut rt);
+        let [x, y, w, h] = rect(&rt, "toc-glass");
+        assert!(h > 200.0, "{theme:?}: the list is too short to tell: {h}");
+
+        let shaded: f32 = rt
+            .instances
+            .iter()
+            .filter(|i| i.kind() == Some(rune::render::instance::Kind::Inset))
+            .filter(|i| i.rect[0] >= x * SCALE && i.rect[1] >= y * SCALE)
+            .map(|i| i.rect[2] * i.rect[3] / (SCALE * SCALE))
+            .sum();
+        assert!(shaded > 0.0, "{theme:?}: no highlight");
+        assert!(
+            shaded <= w * 50.0,
+            "{theme:?}: the highlight shades {shaded} pt² of a {w} × {h} glass"
+        );
+
+        // The point under the 1 pt rim, midway along: the line is more opaque than the bare glass
+        // below it (the capture is the glass alone, over nothing).
+        let (width, rgba) = capture(&mut rt, "toc-glass");
+        let alpha = |down: f32| rgba[((down * SCALE) as usize * width + width / 2) * 4 + 3];
+        let (line, glass) = (alpha(1.25), alpha(3.25));
+        assert!(line > glass + 10, "{theme:?}: no light line: {line} over {glass}");
+    }
+}
