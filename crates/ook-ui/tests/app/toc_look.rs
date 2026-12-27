@@ -446,8 +446,16 @@ fn the_toc_glass_draws_its_highlight_without_shading_the_whole_list() {
         // The point under the 1 pt rim, midway along: the line is more opaque than the bare glass
         // below it (the capture is the glass alone, over nothing).
         let (width, rgba) = capture(&mut rt, "toc-glass");
-        let alpha = |down: f32| rgba[((down * SCALE) as usize * width + width / 2) * 4 + 3];
-        let (line, glass) = (alpha(1.25), alpha(3.25));
+        let alpha =
+            |across: f32, down: f32| rgba[((down * SCALE) as usize * width + (across * SCALE) as usize) * 4 + 3];
+        let (line, glass) = (alpha(w / 2.0, 1.25), alpha(w / 2.0, 3.25));
         assert!(line > glass + 10, "{theme:?}: no light line: {line} over {glass}");
+        // It follows the round corners: outside them, at its own height, there's only the glass's
+        // soft shadow.
+        let corners = [alpha(2.25, 1.25), alpha(w - 2.25, 1.25)];
+        assert!(
+            corners.iter().all(|a| *a < 20),
+            "{theme:?}: the line sticks out past the corners: {corners:?}"
+        );
     }
 }

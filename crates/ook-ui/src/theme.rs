@@ -401,14 +401,7 @@ pub(crate) fn glass_blur() -> BackdropBlur {
 /// Under Increase Contrast it's opaque as under Reduce Transparency, with a rim in ink (#327).
 pub(crate) fn glass(el: El, theme: Theme, layer: Layer, backdrop: Backdrop, reduced: bool) -> El {
     let look = glass_look(theme, layer, reduced);
-    glass_lit(
-        el,
-        look,
-        layer,
-        backdrop,
-        reduced || roles(theme).increased,
-        look.highlight,
-    )
+    glass_unlit(el, look, layer, backdrop, reduced || roles(theme).increased).box_shadow(top_line(look.highlight))
 }
 
 /// The look [`glass`] draws `layer` in: the opaque one under Reduce Transparency (`reduced`) or
@@ -434,8 +427,8 @@ fn top_line(color: Color) -> Shadow {
     }
 }
 
-/// [`glass`] in `look`, its top line in `line`.
-fn glass_lit(el: El, look: &GlassLook, layer: Layer, backdrop: Backdrop, reduced: bool, line: Color) -> El {
+/// [`glass`] in `look`, without its top line.
+fn glass_unlit(el: El, look: &GlassLook, layer: Layer, backdrop: Backdrop, reduced: bool) -> El {
     let el = if backdrop == Backdrop::Changing && !reduced {
         el.backdrop_blur(glass_blur())
     } else {
@@ -458,7 +451,6 @@ fn glass_lit(el: El, look: &GlassLook, layer: Layer, backdrop: Backdrop, reduced
     };
     el.fill(look.fill)
         .border(1.0, look.rim)
-        .box_shadow(top_line(line))
         .box_shadow(near)
         .box_shadow(far)
 }
@@ -609,20 +601,17 @@ pub(crate) fn field_ring(el: El, theme: Theme) -> El {
 /// changes, decision 5 on #318), and opaque paper under Reduce Transparency.
 ///
 /// Its top line is a strip's of its own, as tall as the corners need: on the glass itself Rune
-/// shades the whole box for it, and these are tall and redrawn every frame of a fling (#422). The
-/// glass keeps a clear line, which draws nothing but has Rune draw the rim apart from the fill, as
-/// under any inset shadow: without it the corners' antialiasing changes.
+/// shades the whole box for it, and these are tall and redrawn every frame of a fling (#422).
 pub(crate) fn popover_glass(el: El, theme: Theme, reduced: bool) -> El {
     let look = glass_look(theme, Layer::Popover, reduced);
     let opaque = reduced || roles(theme).increased;
     let inner = POPOVER_RADIUS - 1.0;
-    glass_lit(
+    glass_unlit(
         el.radius(POPOVER_RADIUS),
         look,
         Layer::Popover,
         Backdrop::Changing,
         opaque,
-        Color::TRANSPARENT,
     )
     .child(
         // Inside the 1 pt rim. Rune caps a corner at half the shorter side, hence twice the radius.
