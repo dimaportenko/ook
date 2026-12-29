@@ -263,6 +263,49 @@ fn tap_with_edit_menu_up_clears_selection_in_a_reply() {
     }
 }
 
+/// A selection that went with what held it clears nothing later (#440): the message it was in (a failed
+/// reply's error, gone as the next question is sent), or the whole panel, closed with Escape. The next
+/// tap on a link follows it.
+#[test]
+fn a_tap_follows_a_link_after_the_selection_left() {
+    for closed in [false, true] {
+        let failed = reply_of(&["Baker Street.\n\n"]).fail_after(1);
+        let answer = reply_of(&["[the docs](https://docs.example/a)\n\n"]);
+        let mut rt = phone_with(keyed(), [failed.clone(), answer.clone()]);
+        let ask_ai = centre_of(&rt, "chrome-ask-ai");
+        tap(&mut rt, ask_ai);
+        let composer = centre_of(&rt, "chat-composer");
+        tap(&mut rt, composer);
+        ask(&mut rt, "Where?");
+        failed.release_all();
+        testing::take_reply(&mut rt, &failed);
+        settle(&mut rt);
+        let ([x, y, _, h], _) = rt.presented("chat-error").expect("the error");
+        crate::selection::long_press(&mut rt, (x + 12.0, y + h / 2.0));
+        rt.touch(1, TouchPhase::Ended, x + 12.0, y + h / 2.0, 3.0);
+        settle(&mut rt);
+        assert!(rt.selected_text().is_some(), "nothing selected");
+        rt.resolve_popup(None).expect("the menu dismissed");
+        if closed {
+            crate::settings::press(&mut rt, rune::Key::Escape);
+            settle(&mut rt);
+            assert!(!testing::chat_open(&rt), "Escape closed the chat");
+            let ask_ai = centre_of(&rt, "chrome-ask-ai");
+            tap(&mut rt, ask_ai);
+            let composer = centre_of(&rt, "chat-composer");
+            tap(&mut rt, composer);
+        }
+        ask(&mut rt, "And now?");
+        answer.release_all();
+        testing::take_reply(&mut rt, &answer);
+        settle(&mut rt);
+        assert_eq!(rt.selected_text(), None, "closed {closed}: the selection stayed");
+        let docs = link(&rt, "https://docs.example/a");
+        tap(&mut rt, docs);
+        assert_eq!(opened(&mut rt), ["https://docs.example/a"], "closed {closed}");
+    }
+}
+
 /// Open Link in the menu a long press on a reply's link brings up opens it, with other text still
 /// selected too: only a tap clears instead (#440).
 #[test]

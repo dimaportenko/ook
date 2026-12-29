@@ -1530,7 +1530,7 @@ fn bubble(key: String, role: Role, body: &str, drawn: Drawn, style: &MarkdownSty
 /// reply's, so the open is `open_url_redacted`, whose failure Rune logs without it. A finger's tap
 /// with text selected only clears the selection, as on the page (ADR-0005 rule 4 (a)).
 fn open_link(s: &mut State, dest: &str, tx: &mut Tx) {
-    if std::mem::take(&mut s.chat.selected) && tx.touch_tap() {
+    if s.chat.selected && tx.touch_tap() {
         return;
     }
     if let Some(href) = safe_href(dest) {
