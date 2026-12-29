@@ -387,8 +387,6 @@ pub struct State {
     /// Whether text on the page is selected, as the page last heard (#181): a mouse press clears
     /// Rune's selection before the page hears the press (see `step`).
     selection_heard: bool,
-    /// The tap that closes the edit menu (#417).
-    menu_tap: selection_menu::MenuTap,
     /// Speak's synthesizer, once made (slice 16).
     speaking: speak::Speaking,
     /// Tests only: counts the wakes of the app's own waker (`setup`'s), for `testing::app_wakes`.
@@ -460,7 +458,6 @@ impl State {
             folio_rect: [0.0; 4],
             scrubber: scrubber::Scrubber::default(),
             selection_heard: false,
-            menu_tap: selection_menu::MenuTap::default(),
             speaking: speak::Speaking::default(),
             #[cfg(feature = "testing")]
             wakes: testing::WakeProbe::default(),
@@ -762,15 +759,13 @@ pub fn app(services: Services) -> App<State> {
         on_key: Some(on_key),
         ..AppSpec::new("Ook", (900.0, 1100.0), || State::new(Services::library(None)), view)
     };
-    let menu_tap = selection_menu::MenuTap::default();
-    let heard = menu_tap.clone();
     App::new(spec)
-        .on_window_pointer(move |ev| heard.hear(ev))
         // A press inside selected text drags a copy of it out by default (since Rune's
         // `2026-12-19-selectable-text-copy-drag`), so a drag there no longer selects anew. Rune has
-        // only this switch, set once for the window, so on the Mac Ook's fields (the chat's, the
-        // settings') lose it both ways: their text doesn't drag out, and text from another app
-        // can't be dropped in. anomalyco/rune#11976 asks to opt one element out: then drop this.
+        // an opt-out for one text (`El::drag_selection`, anomalyco/rune#11976), but its Markdown, the
+        // chat's messages, passes none on to its blocks, so this switch stays (#440). It's the
+        // window's: on the Mac Ook's fields (the chat's, the settings') lose it both ways, their
+        // text dragged out and another app's dropped in. Drop this once `Markdown` has the opt-out.
         .text_drag_and_drop(false)
         // Rune dithers soft shadows by default since `f2b3a7c0`: a grain in every glass panel's
         // shadow, up to 7 levels of 255 on Day's paper. Ook draws them plain, as it always has (#440).
@@ -778,10 +773,7 @@ pub fn app(services: Services) -> App<State> {
         .on_memory_warning(on_memory_warning)
         .on_visibility(on_visibility)
         .on_quit(|s: &mut State, _| s.shelf.leaving((s.services.clock)()))
-        .init(move || State {
-            menu_tap,
-            ..State::new(services)
-        })
+        .init(move || State::new(services))
         // `--snap --settle` waits for the layout worker and the covers' decodes before capturing.
         .settle_ready(std::time::Duration::from_secs(10), |s: &State| {
             !s.book().is_some_and(Book::busy) && !s.shelf.decoding() && !s.keys.busy()
@@ -861,14 +853,15 @@ pub fn on_memory_warning(s: &mut State, _tx: &mut Tx) -> bool {
 /// poll: `others` is whether anything before it changed the view besides the count.
 ///
 /// A poll's commit has no input, and Rune lands every change of such an "unprompted" commit at
-/// once, an element's `opacity_motion` included (Rune `6069225`: `runtime/frame/step.rs` sets
+/// once, an element's `opacity_motion` included (`runtime/frame/step.rs` sets
 /// `Tx::unprompted` unless the commit asked for motion, and `runtime/commit/apply.rs` makes it
 /// snap). So the commit asks for motion (`animated`) and gives its layout no curve
 /// (`motion_curve(INSTANT)`): the cells' opacity runs on their own curve, and no layout springs
 /// (`animated` alone sprang the folio). Asking for motion also stops the commit landing its mounts
 /// and unmounts at once (`commit/apply.rs`: `cut = instant || tx.unprompted`), so a page mounted in
-/// the same commit would fade in: hence only when nothing else came. Drop all of this once Rune
-/// runs `opacity_motion` in an unprompted commit (anomalyco/rune#10810).
+/// the same commit would fade in: hence only when nothing else came. Since #440's bump an element can
+/// ask for its `opacity_motion` in an unprompted commit (`El::opacity_in_unprompted`,
+/// anomalyco/rune#10810), which could replace all of this.
 fn follow_toc_numbers(s: &mut State, others: bool, tx: &mut rune::Tx) -> bool {
     let shown = s.book.as_ref().is_some_and(Book::toc_numbers_shown);
     // With the ToC closed nothing of it is drawn, and its commit stays as the rest of the poll
@@ -930,10 +923,6 @@ fn poll(s: &mut State, clock: f64, tx: &mut rune::Tx) -> bool {
             CountWatch::Arm(due) => tx.wake_at_key(Wake::CountDue.key(), due),
             CountWatch::Cancel => tx.cancel_wake(Wake::CountDue.key()),
         }
-    }
-    // The tap that closed the edit menu, on whichever screen shows (#417).
-    if s.menu_tap.take() {
-        tx.clear_text_selection();
     }
     // Surfaces are exclusive (#318 §7): the ToC, Aa or Ask AI opening hides the scrubber (#362).
     // Before the held turn's tick, which a surface open drops either way.

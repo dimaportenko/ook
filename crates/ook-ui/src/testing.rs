@@ -124,7 +124,11 @@ impl TestLibrary {
 /// focus-only work only in a focused window, and a headless one starts unfocused (#84: a caret
 /// blinking at 2 Hz passed every headless test).
 pub fn headless(services: Services, size: (f32, f32), scale: f32) -> Runtime<State> {
+    let ios = services.ios;
     let mut rt = crate::app(services).headless_runtime(size, rune::Env::new(false, scale));
+    // As Rune's iOS host sets it: a finger that lands with the edit menu up closes the menu and is
+    // the app's (anomalyco/rune#11974).
+    rt.core_mut().host.text_menus = ios;
     rt.window_focus(true);
     rt
 }

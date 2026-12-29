@@ -124,7 +124,7 @@ pub fn providers() -> Providers {
 /// The least time between two drains, on the frame clock: ≤ 30 frames a second while a reply
 /// streams (#20's budget, #264), on the iPhone too (#289).
 ///
-/// On iOS that holds because Rune's host (`6069225`, since rune#7951 at `dd9ea02`) keeps its
+/// On iOS that holds because Rune's host (`f45386f`, since rune#7951 at `dd9ea02`) keeps its
 /// `CADisplayLink` running after a frame only while the next wake is at most `1.25 ×` the refresh
 /// period from the frame's own clock (`platform/ios/machine.rs`, `keep_link_wake_threshold_secs`):
 /// ~10.4 ms at 120 Hz, ~20.8 ms at 60 Hz. A drain's wake, 1/30 s off, is further than that at
@@ -291,6 +291,9 @@ pub(crate) struct Chat {
     /// A press landed in the panel since the last `poll`: [`refocus_after_press`] looks at where
     /// it left the focus.
     pressed: bool,
+    /// Whether text in the messages is selected, as the list last heard: Rune clears a selection
+    /// before a tap's link is followed, and tells the list after ([`open_link`]).
+    selected: bool,
     /// The panel's offset while a finger swipes it right (narrow windows, [`swipe`]): `[x, 0]`.
     swipe: Live<[f32; 2]>,
     /// The swipe's speed, for its release.
@@ -337,6 +340,7 @@ impl Default for Chat {
             last_drain: f64::NEG_INFINITY,
             due: None,
             pressed: false,
+            selected: false,
             swipe: Live::new([0.0; 2]),
             swipe_speed: VelocityTracker::new(),
             typography: Typography::default(),
@@ -562,6 +566,7 @@ pub(crate) fn end(s: &mut State, tx: &mut Tx) {
         return;
     }
     chat.open = false;
+    chat.selected = false;
     chat.conversation = Conversation::default();
     chat.draft.clear();
     chat.picker = SelectState::new();
@@ -996,7 +1001,6 @@ pub(crate) fn ask_ai_button(s: &State) -> El {
         .build(s.kit())
         .radius(crate::CHROME_BUTTON / 2.0)
         .keeps_text_selection()
-        .trace_name(crate::selection_menu::KEEPS_SELECTION)
         .key(ASK_AI)
 }
 
@@ -1126,8 +1130,11 @@ pub(crate) fn panel(s: &State, cx: &mut Cx<State>, layer: &mut Vec<El>) {
         .grow(1.0)
         .min_h(0.0)
         .scroll(rune::ScrollSpec::stick_bottom())
+        .on_selection_change(|s: &mut State, change, tx: &mut Tx| {
+            s.chat.selected = change.selection().is_some();
+            tx.live_only();
+        })
         .child(messages);
-    let list = crate::selection_menu::plain(list);
 
     let (composer_pad, rows) = if short {
         (COMPOSER_PAD_SHORT, COMPOSER_ROWS_SHORT)
@@ -1520,8 +1527,12 @@ fn bubble(key: String, role: Role, body: &str, drawn: Drawn, style: &MarkdownSty
 /// A reply's link, clicked, tapped, activated by key or VoiceOver, or picked in Rune's own menu
 /// (its Open Link runs this handler): it opens only what [`safe_href`] makes of it (#270). The
 /// rest never get here, as `link_targets` draws them as text. Nothing is logged: the URL is the
-/// reply's, so the open is `open_url_redacted`, whose failure Rune logs without it.
-fn open_link(_: &mut State, dest: &str, tx: &mut Tx) {
+/// reply's, so the open is `open_url_redacted`, whose failure Rune logs without it. A finger's tap
+/// with text selected only clears the selection, as on the page (ADR-0005 rule 4 (a)).
+fn open_link(s: &mut State, dest: &str, tx: &mut Tx) {
+    if std::mem::take(&mut s.chat.selected) && tx.touch_tap() {
+        return;
+    }
     if let Some(href) = safe_href(dest) {
         let _ = tx.open_url_redacted(&href);
     }

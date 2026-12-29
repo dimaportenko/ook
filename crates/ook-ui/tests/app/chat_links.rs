@@ -256,5 +256,26 @@ fn tap_with_edit_menu_up_clears_selection_in_a_reply() {
         assert_eq!(rt.selected_text(), None, "on a link: {on_link}");
         assert_eq!(opened(&mut rt), Vec::<String>::new());
         assert!(testing::chat_open(&rt), "the chat closed");
+        // Nothing is selected now, so a link is one again.
+        let docs = link(&rt, "https://docs.example/a");
+        tap(&mut rt, docs);
+        assert_eq!(opened(&mut rt), ["https://docs.example/a"], "the next tap");
     }
+}
+
+/// Open Link in the menu a long press on a reply's link brings up opens it, with other text still
+/// selected too: only a tap clears instead (#440).
+#[test]
+fn open_link_in_the_edit_menu_opens_with_text_selected() {
+    let mut rt = replied(&["Baker Street.\n\n", "[the docs](https://docs.example/a)\n\n"], true);
+    let (words, link) = (words(&rt, "Baker Street."), link(&rt, "https://docs.example/a"));
+    for (at, t) in [(words, 3.0), (link, 9.0)] {
+        crate::selection::long_press(&mut rt, at);
+        rt.touch(1, TouchPhase::Ended, at.0, at.1, t);
+        settle(&mut rt);
+    }
+    assert!(rt.selected_text().is_some(), "nothing selected");
+    rt.resolve_popup(Some("open-link")).expect("Open Link picked");
+    settle(&mut rt);
+    assert_eq!(opened(&mut rt), ["https://docs.example/a"]);
 }

@@ -933,7 +933,7 @@ fn a_stop_while_waiting_for_the_session_reads_nothing() {
 }
 
 /// A relayout doesn't stop a reading (decision 4: "if Rune drops the selection then"): at
-/// `6069225` Rune keeps the selection through a resize and through a rotation, so the reading goes
+/// `f45386f` Rune keeps the selection through a resize and through a rotation, so the reading goes
 /// on, and so does the selection. (An Aa step does clear the selection, but only the panel's
 /// opening can reach it: `opening_a_surface_stops_speaking`.)
 #[test]
@@ -1003,22 +1003,21 @@ fn button(rt: &Rt) -> Option<String> {
     popup(rt).map(|(name, _)| name)
 }
 
-/// A finger down and up at `at`, held 80 ms, with the edit menu up: UIKit closes the menu as it lands,
-/// after the frame in which Rune takes the finger away.
+/// A finger down and up at `at`, held 80 ms, with the edit menu up, which goes as the finger lands.
 pub(crate) fn tap_closing_menu(rt: &mut Rt, (x, y): (f32, f32)) {
     assert!(rt.popup_menu().is_some(), "no edit menu");
     rt.touch(1, TouchPhase::Started, x, y, 5.0);
     rt.frame(1.0 / 60.0);
-    rt.resolve_popup(None).expect("the menu dismissed");
+    assert!(rt.popup_menu().is_none(), "the menu stayed");
     frames(rt, 4);
     rt.touch(1, TouchPhase::Ended, x, y, 5.08);
     settle(rt);
 }
 
-/// A press on the popup's button or Ask AI, which leave the selection (`keeps_text_selection`), only
-/// closes the edit menu when it's up: the popup stays, and its next press stops the reading (#417).
+/// A press on the popup's button or Ask AI, which leave the selection (`keeps_text_selection`), closes
+/// the edit menu when it's up and works the button too (#440).
 #[test]
-fn a_press_that_keeps_the_selection_only_closes_the_edit_menu() {
+fn a_press_with_the_edit_menu_up_works_the_button() {
     for key in ["speak-popup", "chrome-ask-ai"] {
         let (mut rt, speech) = phone();
         speak_a_word(&mut rt);
@@ -1029,13 +1028,12 @@ fn a_press_that_keeps_the_selection_only_closes_the_edit_menu() {
         let stops = speech.fake.stop_count();
         let press = crate::settings::centre_of(&rt, key);
         tap_closing_menu(&mut rt, press);
-        assert_eq!(rt.selected_text(), selected, "{key}: the selection went");
-        assert_eq!(speech.fake.stop_count(), stops, "{key}: the reading stopped");
-        assert_eq!(button(&rt).as_deref(), Some("Stop"), "{key}: the popup");
-        assert!(!testing::chat_open(&rt), "{key}: the chat opened");
-        press_button(&mut rt, tap);
-        assert_eq!(speech.fake.stop_count(), stops + 1, "{key}: the next press");
-        assert_eq!(rt.selected_text(), selected, "{key}: the next press cleared it");
+        assert_eq!(speech.fake.stop_count(), stops + 1, "{key}: the reading goes on");
+        assert_eq!(testing::chat_open(&rt), key == "chrome-ask-ai", "{key}: the chat");
+        if key == "speak-popup" {
+            assert_eq!(rt.selected_text(), selected, "the selection went");
+            assert_eq!(button(&rt).as_deref(), Some("Play"));
+        }
     }
 }
 
