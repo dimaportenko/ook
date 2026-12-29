@@ -9,7 +9,7 @@
 //! **Its presses** never reach the page (ADR-0005 rule 1), and leave the selection as it is
 //! (`keeps_text_selection`). It takes no focus, so Space still turns the page after one.
 
-use rune::{Cx, Effect, El, Icon, Transition, icon, row};
+use rune::{Cx, El, Icon, icon, row};
 
 use crate::theme::{Backdrop, Layer, glass, roles};
 use crate::{State, on_wheel, pills, speak};
@@ -55,18 +55,6 @@ pub(crate) fn popup(s: &State, cx: &Cx<State>, page: [f32; 4], reduced: bool) ->
     let [x, y] = place(&cx.selection_rects(), page, s.services.ios.then_some(middle))?;
     let theme = s.theme();
     let (glyph, label) = if reading { (&STOP, "Stop") } else { (&PLAY, "Play") };
-    // Whole in its first frame while there's no synthesizer yet: making it holds the UI thread for
-    // ~0.15 s after that frame (#411), and a fade would leave the popup unseen until then. Rune plays
-    // one when the window's own input is in the pick's frame, and the glyph's own if the button's
-    // doesn't.
-    let appears = if s.speaking.is_unmade() {
-        Transition {
-            insertion: Effect::IDENTITY,
-            ..Transition::opacity()
-        }
-    } else {
-        Transition::opacity()
-    };
     let look = glass(
         row().absolute(x, y).size(SIDE, SIDE).radius(SIDE / 2.0).center(),
         theme,
@@ -77,7 +65,6 @@ pub(crate) fn popup(s: &State, cx: &Cx<State>, page: [f32; 4], reduced: bool) ->
     Some(
         pills::washed(look, theme)
             .key(KEY)
-            .transition(appears)
             .role("button")
             .label(label)
             .on_press(|s: &mut State| speak::toggle(s))
@@ -85,12 +72,7 @@ pub(crate) fn popup(s: &State, cx: &Cx<State>, page: [f32; 4], reduced: bool) ->
             .trace_name(crate::selection_menu::KEEPS_SELECTION)
             // It floats over the page: a wheel or a trackpad swipe there still turns.
             .on_wheel(on_wheel)
-            .child(
-                icon(glyph, pills::TOOL_GLYPH)
-                    .color(roles(theme).ink)
-                    .transition(appears)
-                    .a11y_hidden(),
-            ),
+            .child(icon(glyph, pills::TOOL_GLYPH).color(roles(theme).ink).a11y_hidden()),
     )
 }
 

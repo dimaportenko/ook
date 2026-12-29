@@ -22,8 +22,8 @@ pub(crate) enum Wake {
     BookTemplate = 6,
     /// The next piece of a streaming chat reply (#266).
     ChatDrain = 7,
-    /// The frame after the first Speak's popup shows, which makes the synthesizer (#411).
-    MakeSpeech = 8,
+    /// The end of the first Speak's wait for the installed voices (#440).
+    VoicesLate = 8,
 }
 
 impl Wake {

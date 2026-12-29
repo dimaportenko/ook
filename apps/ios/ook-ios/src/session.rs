@@ -7,11 +7,14 @@
 //! time. A deactivation runs under a background task ([`BackgroundTask`]), so leaving the app
 //! doesn't suspend it half done.
 //!
-//! `rune-speech` never touches the session at `6069225`, so without this a passage plays in the
-//! default `.soloAmbient` session: the Silent switch mutes it, and it stops other audio.
-//! anomalyco/rune#11546 asks `rune-speech` to hold this lease itself while an utterance is
-//! active, as `rune-media`'s `audio/ios.rs` does for playback. Drop this module, and
-//! `Services::speech_session` and `ook-ui`'s `audio_session`, once it does.
+//! Without this a passage plays in the default `.soloAmbient` session: the Silent switch mutes it,
+//! and it stops other audio. **`rune-speech` can hold a session itself** (anomalyco/rune#11546, read at
+//! `f45386f`), and Ook turns that off (`SpeechAudioSession::Unmanaged`, #440), so there's one owner.
+//! Three things would be lost with Rune's. Drop this module, `Services::speech_session` and
+//! `ook-ui`'s `audio_session` once it has them:
+//! - a background task round the deactivation as the app is left;
+//! - ducking music and pausing a podcast at once (its policies do one or the other);
+//! - an error when iOS refuses a call (it drops them).
 //!
 //! **No headless test reaches it** (`CODING_STANDARDS.md`, hosts): `ook-ui`'s tests count the
 //! calls and order them through `testing::with_speech`, and the sound is #391's walk, iPhone steps

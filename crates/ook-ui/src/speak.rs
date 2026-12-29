@@ -7,26 +7,26 @@
 //!   Play reads the same again. There's a popup exactly while there's a passage: every way a
 //!   selection goes ends in [`dismiss`]. Stop, Stop Speaking, leaving the app and the reading's own
 //!   end only stop the reading, and leave Play.
-//! - **The handle is made at the first Speak** (decision 9), from [`Services::speech`]: Rune's
-//!   `Speech::new` makes the synthesizer and lists every installed voice on the main thread, so
-//!   launch, the library and opening a book never make one. It's kept until the app ends.
-//! - **The popup shows first** (#411): that listing holds the UI thread for ~0.15 s on the iPhone,
-//!   whatever thread asks for it, so the pick only notes the passage. The popup is drawn whole in
-//!   the pick's own frame, and a [`poll`] at a later clock makes the handle. A stop before then
-//!   makes none. Known limit: a frame iOS had no drawable for is polled but never shown, and Rune
-//!   doesn't tell the app, so the listing can still come before the popup is on screen. Drop this
-//!   once Rune lists the voices off the main thread.
+//! - **The handle is made at the first Speak** (decision 9), from [`Services::speech`]: launch, the
+//!   library and opening a book never make one. It's kept until the app ends. Rune's `Speech::new`
+//!   makes the synthesizer on the UI thread (~1.5 ms on the iPhone) and lists the installed voices,
+//!   ~0.15 s there, on a thread of its own (#411, #440).
+//! - **The first passage waits for that list** (#440): until it's in, Rune has no voices, and the
+//!   system's default would read any language. The popup shows Stop meanwhile, and the list's own
+//!   wake reads the passage. If it isn't in after [`VOICES_WAIT`] the default voice reads anyway:
+//!   Rune says nothing when a listing dies.
 //! - **One wake, when the reading ends** (decision 10): Rune's `Speech` calls its waker on every
 //!   word boundary, and nothing on screen depends on the words, so the waker passes a call on only
 //!   once nothing is being read ([`wake_at_the_end`]). Reading a passage draws no frames; its end
 //!   wakes one [`poll`], which lets the audio session go and has the view run once, for the popup's
-//!   Stop to turn to Play.
+//!   Stop to turn to Play. A call or an alarm that interrupts it is an end too (#440): Rune pauses
+//!   the voice and leaves it so, and the popup would say Stop over silence.
 //! - **A reading belongs to its selection** (decision 4): it stops when the selection it was read
 //!   from goes or changes, as the page's `on_selection_change` hears it, and when the book closes
 //!   ([`closed`]). A book opens only from the library, after Close, so another book opening stops
 //!   it too.
 //!
-//!   Any change heard while a passage is read is one: at `6069225` nothing reports the selection
+//!   Any change heard while a passage is read is one: nothing reports the selection
 //!   unchanged after Speak (the pick itself, ⌘C, a right-click or a second long press on the same
 //!   words, a resize, a focus change: each was tried, #386; the popup's button: #407). Rune's one
 //!   same-selection report, at a drag's release, comes after a drag that already changed it. So
@@ -42,7 +42,10 @@
 //! - **The audio session** (decision 11, #389): [`Services::speech_session`] is wished active just
 //!   before a Speak, and inactive when Ook stops the reading itself ([`stop`]) and in the first
 //!   [`poll`] that finds nothing being read: it finished, failed, or was cancelled by the system.
-//!   Only `ook-ios` sets one; `ook-ui` holds no iOS code.
+//!   Only `ook-ios` sets one; `ook-ui` holds no iOS code. **Ook owns the session, not Rune**
+//!   (#440): Rune's own (`SpeechAudioSession`) is off in every passage's options. It can't both duck
+//!   music and pause a podcast, holds no background task while it lets the session go as the app is
+//!   left, and drops iOS's errors.
 //! - **The UI thread doesn't wait for the session** (#410, #411): a worker makes the calls
 //!   (`audio_session`). A Speak or Play shows Stop and Stop Speaking at once, and the passage goes
 //!   to the synthesizer in the [`poll`] the worker wakes once the session is active. A stop before
@@ -54,7 +57,9 @@
 use std::sync::Arc;
 
 use ook_core::voice::{self, Quality, Voice};
-use rune::{SelectionMenuContext, Speech, SpeechEvent, SpeechOptions, SpeechVoiceQuality, Tx, Waker};
+use rune::{
+    SelectionMenuContext, Speech, SpeechAudioSession, SpeechEvent, SpeechOptions, SpeechVoiceQuality, Tx, Waker,
+};
 
 use crate::State;
 use crate::wake::Wake;
@@ -63,7 +68,11 @@ use crate::wake::Wake;
 /// over a test's `FakeSpeech` (`testing::with_speech`). Called once, at the first Speak.
 pub type SpeechFactory = Arc<dyn Fn() -> Speech + Send + Sync>;
 
-/// The apps' [`SpeechFactory`]: the system's synthesizer. [`say`] gives it its waker.
+/// How long the first passage waits for the installed voices, in seconds: far over what the listing
+/// takes (~0.15 s on the iPhone), as it only ends a wait for a list that will never come.
+const VOICES_WAIT: f64 = 5.0;
+
+/// The apps' [`SpeechFactory`]: the system's synthesizer. [`read`] gives it its waker.
 pub fn system() -> SpeechFactory {
     Arc::new(Speech::new)
 }
@@ -72,21 +81,17 @@ pub fn system() -> SpeechFactory {
 #[derive(Default)]
 pub(crate) struct Speaking {
     speech: Option<Arc<Speech>>,
-    /// The passage is still to be read: once the audio session is active (#410), and the
-    /// synthesizer made (#411).
-    waiting: Option<Wait>,
+    /// The passage is still to be read: once the audio session is active (#410) and the voices are
+    /// listed (#440).
+    waiting: bool,
+    /// When a waiting passage stops waiting for the voices: [`Wake::VoicesLate`], while it's armed.
+    voices_due: Option<f64>,
+    /// The voices didn't come in [`VOICES_WAIT`]: no later passage waits for them.
+    voices_late: bool,
     /// Whether this book's "no voice for these languages" line is logged (once per book).
     logged_unvoiced: bool,
     /// The passage last read, while the selection it was read from stands (#407).
     passage: Option<Passage>,
-}
-
-/// A passage waiting to be read.
-#[derive(Default)]
-struct Wait {
-    /// The clock of its first [`poll`], which is that of the frame that shows the popup's Stop. The
-    /// synthesizer is made only at a later one: Rune may poll twice in a frame, at the same clock.
-    shown: Option<f64>,
 }
 
 /// A passage as Speak read it, for the popup's Play to read again.
@@ -101,14 +106,14 @@ struct Passage {
 
 impl Speaking {
     /// Whether a passage is being read (Rune's `is_active`: speaking or paused), or is about to be,
-    /// once the audio session is active and the synthesizer made.
+    /// once the audio session is active and the voices are listed.
     pub(crate) fn is_active(&self) -> bool {
-        self.waiting.is_some() || self.speech.as_ref().is_some_and(|speech| speech.is_active())
+        self.waiting || self.speech.as_ref().is_some_and(|speech| speech.is_active())
     }
 
-    /// Whether the synthesizer is still to be made.
-    pub(crate) fn is_unmade(&self) -> bool {
-        self.speech.is_none()
+    /// Whether a passage can be read in its language's voice, or the wait for one is over.
+    fn has_voices(&self) -> bool {
+        self.voices_late || self.speech.as_ref().is_some_and(|speech| speech.voices_loaded())
     }
 
     /// The popup: `None` with none, else whether its button is Stop.
@@ -137,9 +142,10 @@ pub(crate) fn speak(s: &mut State, ctx: &SelectionMenuContext) {
 /// The options that read a passage in `languages` in its voice: the one [`voice::voice_for`] picks
 /// of those `speech` lists. It's passed as an id, never `language(tag)`, which Rune would fall back
 /// from silently. With none found no voice is set, and the system's default reads it; that is
-/// logged once per book (`logged`), with the tags and never the text.
+/// logged once per book (`logged`), with the tags and never the text, unless the voices never came
+/// ([`poll`] logged that). Rune's audio session is off: Ook's is the only one.
 fn options_for(speech: &Speech, languages: &[String], logged: &mut bool) -> SpeechOptions {
-    // Rune lists the voices when it makes the handle and caches them (no `refresh_voices`), so a
+    // Rune lists the voices once, for the handle, and caches them (no `refresh_voices`), so a
     // voice installed mid-session isn't used until the app is relaunched.
     let installed = speech.voices();
     let voices: Vec<Voice> = installed
@@ -156,45 +162,45 @@ fn options_for(speech: &Speech, languages: &[String], logged: &mut bool) -> Spee
         })
         .collect();
     let wanted: Vec<&str> = languages.iter().map(String::as_str).collect();
-    let options = SpeechOptions::new();
+    let options = SpeechOptions::new().audio_session(SpeechAudioSession::Unmanaged);
     if let Some(id) = voice::voice_for(&wanted, &voices) {
         return options.voice(id);
     }
-    if !std::mem::replace(logged, true) {
+    if speech.voices_loaded() && !std::mem::replace(logged, true) {
         log::info!("Speak: no installed voice for {wanted:?}: the system's default reads it");
     }
     options
 }
 
-/// Reads the passage from its start: Speak, and the popup's Play. It waits for [`poll`] until the
-/// audio session is active (#410) and, the first time, for the synthesizer to be made (#411).
+/// Reads the passage from its start: Speak, and the popup's Play. The first one makes the
+/// synthesizer. It waits for [`poll`] until the audio session is active (#410) and the voices are
+/// listed (#440).
 fn read(s: &mut State) {
     let Some(passage) = &mut s.speaking.passage else {
         return;
     };
     passage.reading = true;
-    let session = s.services.speech_session.as_ref();
-    let active = session.is_none_or(|session| session.activate(s.wake.clone()));
-    if active && !s.speaking.is_unmade() {
-        s.speaking.waiting = None;
-        say(s);
-    } else {
-        s.speaking.waiting = Some(Wait::default());
-    }
-}
-
-/// Gives the synthesizer the passage, making it if this is the first one read.
-fn say(s: &mut State) {
-    let Some(passage) = &s.speaking.passage else { return };
-    let speech = s.speaking.speech.get_or_insert_with(|| {
+    s.speaking.speech.get_or_insert_with(|| {
         let speech = Arc::new((s.services.speech)());
         if let Some(wake) = s.wake.clone() {
             wake_at_the_end(&speech, wake);
         }
         speech
     });
-    let options = options_for(speech, &passage.languages, &mut s.speaking.logged_unvoiced);
-    speech.speak(&passage.text, &options);
+    let session = s.services.speech_session.as_ref();
+    let active = session.is_none_or(|session| session.activate(s.wake.clone()));
+    s.speaking.waiting = !(active && s.speaking.has_voices());
+    if !s.speaking.waiting {
+        say(s);
+    }
+}
+
+/// Gives the synthesizer the passage.
+fn say(s: &mut State) {
+    if let (Some(passage), Some(speech)) = (&s.speaking.passage, &s.speaking.speech) {
+        let options = options_for(speech, &passage.languages, &mut s.speaking.logged_unvoiced);
+        speech.speak(&passage.text, &options);
+    }
 }
 
 /// The popup's button, pressed: Stop or Play, whichever it showed. (A reading that ended in the
@@ -220,13 +226,18 @@ pub(crate) fn dismiss(s: &mut State) {
     }
 }
 
-/// Has `speech` wake the app when a reading ends (decision 10): Rune calls the waker on every event,
-/// word boundaries included, outside its lock and after clearing a passage that ended, so a call
-/// with one still active is dropped. `Weak`, since `speech` owns the waker.
+/// Has `speech` wake the app when a reading ends (decision 10) or is interrupted, and when the voices
+/// are listed (#440). Rune calls the waker on every event, word boundaries included, outside its lock
+/// and after clearing a passage that ended, so a call with one still being read is dropped. A list
+/// that was in before this set the waker wakes nothing: the pick's own frame polls after it. `Weak`,
+/// since `speech` owns the waker.
 fn wake_at_the_end(speech: &Arc<Speech>, wake: Waker) {
     let weak = Arc::downgrade(speech);
     speech.set_waker(Arc::new(move || {
-        if weak.upgrade().is_some_and(|speech| !speech.is_active()) {
+        if weak
+            .upgrade()
+            .is_some_and(|speech| !speech.is_active() || speech.is_interrupted())
+        {
             wake();
         }
     }));
@@ -245,7 +256,7 @@ pub(crate) fn closed(s: &mut State) {
 /// back). Every stop goes through here. With none, Rune's `stop` reaches no synthesizer. Lets the
 /// audio session go here rather than in [`poll`]: leaving the app may bring no poll after it.
 pub(crate) fn stop(s: &mut State) {
-    s.speaking.waiting = None;
+    s.speaking.waiting = false;
     if let Some(speech) = &s.speaking.speech {
         speech.stop();
     }
@@ -253,32 +264,25 @@ pub(crate) fn stop(s: &mut State) {
 }
 
 /// Drains the synthesizer's events: a failed passage is logged once, with its error and never its
-/// text (decision 13). A passage waiting for the audio session is read once it's active. The first
-/// one also makes the synthesizer, and never in the frame that shows the popup: Rune polls before
-/// it runs the view, and again if the frame's input ran a handler, so this asks for a frame at a
-/// later clock (#411; it can't tell whether iOS showed the popup's: the known limit in the module's
-/// docs). With nothing being read, however it ended (Rune's `Finished` or `Failed`, or `Cancelled` if
-/// iOS cancels it), lets the audio session go. True when that turns the popup's Stop into Play: the
-/// view runs once.
-///
-/// Workaround: `rune-speech` doesn't manage the iOS session at `6069225`. anomalyco/rune#11546 asks
-/// it to hold one while an utterance is active. Drop the session here, `audio_session` and
-/// `ook-ios`'s once Rune does.
+/// text (decision 13). A passage waiting for the audio session and the voices is read once both are
+/// there, or the session is and the wait for the voices is over (logged once). An interrupted one is
+/// stopped. With nothing being read, however it ended (Rune's `Finished` or `Failed`, or `Cancelled`
+/// if iOS cancels it), lets the audio session go. True when that turns the popup's Stop into Play:
+/// the view runs once.
 pub(crate) fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     for event in s.speaking.speech.iter().flat_map(|speech| speech.take_events()) {
         if let SpeechEvent::Failed { error, .. } = event {
             log::warn!("Speak failed: {error}");
         }
     }
-    if let Some(wait) = &mut s.speaking.waiting {
-        let shown = *wait.shown.get_or_insert(clock);
-        let session = s.services.speech_session.as_ref();
-        if s.speaking.speech.is_none() && clock <= shown {
-            tx.wake_at_key(Wake::MakeSpeech.key(), clock);
-        } else if session.is_none_or(|session| session.is_ready()) {
-            s.speaking.waiting = None;
-            say(s);
-        }
+    if s.speaking.speech.as_ref().is_some_and(|speech| speech.is_interrupted()) {
+        stop(s);
+    }
+    await_voices(s, clock, tx);
+    let session = s.services.speech_session.as_ref();
+    if s.speaking.waiting && s.speaking.has_voices() && session.is_none_or(|session| session.is_ready()) {
+        s.speaking.waiting = false;
+        say(s);
     }
     if s.speaking.is_active() {
         return false;
@@ -286,6 +290,27 @@ pub(crate) fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     release(s);
     let passage = s.speaking.passage.as_mut();
     passage.is_some_and(|passage| std::mem::take(&mut passage.reading))
+}
+
+/// Bounds a waiting passage's wait for the voices ([`VOICES_WAIT`] from its first poll) with a wake,
+/// armed only while there's such a wait.
+fn await_voices(s: &mut State, clock: f64, tx: &mut Tx) {
+    let speaking = &mut s.speaking;
+    if speaking.waiting && !speaking.has_voices() {
+        let due = speaking.voices_due.unwrap_or_else(|| {
+            tx.wake_at_key(Wake::VoicesLate.key(), clock + VOICES_WAIT);
+            clock + VOICES_WAIT
+        });
+        speaking.voices_due = Some(due);
+        if clock < due {
+            return;
+        }
+        log::warn!("Speak: no list of voices after {VOICES_WAIT} s: the system's default reads");
+        speaking.voices_late = true;
+    }
+    if speaking.voices_due.take().is_some() {
+        tx.cancel_wake(Wake::VoicesLate.key());
+    }
 }
 
 /// Wishes the audio session inactive: nothing unless a Speak activated it.
