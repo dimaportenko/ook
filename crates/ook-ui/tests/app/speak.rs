@@ -1436,9 +1436,10 @@ fn a_press_on_the_popup_never_reaches_the_page() {
     assert_eq!((current(&rt), spoken(&speech).len()), (1, 1), "Space turns");
 }
 
-/// #407's behaviour 7 on a real page (the rule itself is `speak_popup`'s unit test): centred above
-/// the word that was read, past where iOS's edit menu opens (#440), and still so after a rotation, with the reading
-/// going on; under a word on the page's top line; on the Mac, nearer, and following a resize.
+/// #407's behaviour 7 on a real page (the rule itself is `speak_popup`'s unit test): on iOS centred
+/// under the word that was read, off its handle (#440), and still so after a rotation, with the reading
+/// going on; on the Mac over the words, nearer, and following a resize, or under a word on the page's
+/// top line.
 #[test]
 fn the_popup_follows_the_selection() {
     // Whether the popup is right over (else under) the word whose first char is at `at`.
@@ -1470,12 +1471,12 @@ fn the_popup_follows_the_selection() {
     long_press(&mut rt, at);
     pick(&mut rt, "speak");
     let before = popup(&rt);
-    beside(&rt, "autumn", find(&rt, "autumn"), true, 58.0..66.0);
+    beside(&rt, "autumn", find(&rt, "autumn"), false, 27.0..31.0);
     rt.set_viewport((844.0, 390.0), 3.0);
     rt.set_safe_area([0.0, 59.0, 21.0, 59.0]);
     settle(&mut rt);
     assert_ne!(popup(&rt), before);
-    beside(&rt, "autumn", find(&rt, "autumn"), true, 58.0..66.0);
+    beside(&rt, "autumn", find(&rt, "autumn"), false, 27.0..31.0);
     assert_eq!((button(&rt).as_deref(), speech.fake.stop_count()), (Some("Stop"), 0));
 
     let (mut rt, _speech) = mac();
@@ -1494,6 +1495,98 @@ fn the_popup_follows_the_selection() {
     right_click(&mut rt, at);
     pick(&mut rt, "speak");
     beside(&rt, &word, find(&rt, &word), false, 5.0..12.0);
+}
+
+/// On an iPhone and an iPad, upright and on their sides (#440): under a word on the first line, in the
+/// middle and on the last line that leaves room, over one on the page's last line, and on the text of
+/// a page selected whole. It's never over the folio or below it, nor where iOS's edit menu opens (44 pt
+/// tall, 14 pt over the text), which has that room under the status bar on every line.
+#[test]
+fn the_popup_keeps_clear_of_the_menu_and_the_folio_on_ios() {
+    let devices = [
+        ("iPhone", PHONE, 3.0, PORTRAIT_INSETS),
+        ("iPhone on its side", (844.0, 390.0), 3.0, [0.0, 59.0, 21.0, 59.0]),
+        ("iPad", (834.0, 1194.0), 2.0, [24.0, 0.0, 20.0, 0.0]),
+        ("iPad on its side", (1194.0, 834.0), 2.0, [24.0, 0.0, 20.0, 0.0]),
+    ];
+    for (device, size, scale, insets) in devices {
+        let start = || {
+            let (services, _speech) = testing::with_speech(Services { ios: true, ..league() });
+            let mut rt = testing::headless(services, size, scale);
+            rt.set_safe_area(insets);
+            rt.set_titlebar_inset(0.0);
+            settle(&mut rt);
+            press_key(&mut rt, Key::Right);
+            rt
+        };
+        // The tops and bottoms of the lines on the page, and a letter in the middle of each.
+        let probe = start();
+        let page = &probe.state.book().unwrap().pages()[current(&probe)];
+        let [ox, oy] = testing::page_origin(&probe);
+        let mut lines: Vec<([f32; 2], (f32, f32))> = Vec::new();
+        for (c, [x, y, w, h]) in page.text.chars().zip(&page.rects) {
+            if !c.is_alphabetic() {
+                continue;
+            }
+            let (top, at) = (oy + y, (ox + x + w / 2.0, oy + y + h / 2.0));
+            match lines.last_mut() {
+                Some((span, letter)) if (span[0] - top).abs() < 6.0 => {
+                    if (at.0 - size.0 / 2.0).abs() < (letter.0 - size.0 / 2.0).abs() {
+                        *letter = at;
+                    }
+                }
+                _ => lines.push(([top, top + h], at)),
+            }
+        }
+        // `at` spoken, and the button: how far under the text, whose top and bottom are `span`.
+        let check = |rt: &Rt, name: &str, [top, bottom]: [f32; 2]| {
+            let (_, [_, y, _, h]) = popup(rt).unwrap_or_else(|| panic!("{device}, {name}: no popup"));
+            let (folio, _) = rt.presented("folio").expect("the folio");
+            assert!(
+                y + h <= folio[1] + 0.5,
+                "{device}, {name}: {y} over the folio {folio:?}"
+            );
+            assert!(
+                top - 58.0 >= insets[0],
+                "{device}, {name}: no room for the menu over {top}"
+            );
+            assert!(
+                y + h <= top - 58.0 || y >= top - 14.0,
+                "{device}, {name}: {y} by the menu"
+            );
+            (y - bottom, top - y - h)
+        };
+        let word = |line: &([f32; 2], (f32, f32)), name: &str| {
+            let mut rt = start();
+            long_press(&mut rt, line.1);
+            pick(&mut rt, "speak");
+            check(&rt, name, line.0)
+        };
+        let limit = probe.presented("folio").expect("the folio").0[1];
+        let last_with_room = lines.iter().rev().find(|(span, _)| span[1] + 30.0 + 44.0 <= limit);
+        for (name, line) in [
+            ("the first line", &lines[0]),
+            ("the middle", &lines[lines.len() / 2]),
+            ("the last with room", last_with_room.expect("a line")),
+        ] {
+            let (under, _) = word(line, name);
+            assert!((26.0..31.0).contains(&under), "{device}, {name}: {under} pt under");
+        }
+        let (_, over) = word(lines.last().expect("a line"), "the last line");
+        assert!((63.0..69.0).contains(&over), "{device}, the last line: {over} pt over");
+
+        let mut rt = start();
+        let text = page.text.trim_matches(|c: char| !c.is_alphabetic());
+        drag_words(&mut rt, &text[..12], &text[text.len() - 12..]);
+        assert!(
+            rt.selected_text().is_some_and(|t| t.len() * 10 > text.len() * 9),
+            "{device}"
+        );
+        right_click(&mut rt, lines[lines.len() / 2].1);
+        pick(&mut rt, "speak");
+        let whole = [lines[0].0[0], lines[lines.len() - 1].0[1]];
+        check(&rt, "the whole page", whole);
+    }
 }
 
 /// #407's behaviour 8: in every theme the glyph is drawn in the theme's ink on the popover's glass,

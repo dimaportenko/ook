@@ -25,15 +25,14 @@ const EDGE: f32 = 8.0;
 /// hears it (`hit_test_handle` in Rune's `platform/ios/field_touch.rs`, crate-private, at `f45386f`):
 /// that, and a point to spare. Re-read it at a Rune bump.
 const HANDLE_REACH: f32 = 23.0;
-/// How far a handle's dot carries that reach past its line: up from the selection's start, down from
-/// its end.
-const HANDLE_DOT: f32 = 5.0;
-/// On iOS, the room the system's edit menu takes beside the selected text, with a little to spare. A
-/// long press on the words that were read opens it again, over the button if that were in the way:
-/// it's 44 pt tall and 14 pt off the text (measured in the simulator on iOS 27.2, #407). It opens over
-/// the selection wherever it fits under the top of the screen, which it does over any line of a page:
-/// Rune asks UIKit for that since `42be950b` (#440, measured again).
-const MENU_REACH: f32 = 62.0;
+/// The room under the text on iOS: a handle's dot carries that reach 5 pt past the last line. It's
+/// kept whether or not the handle is over the button, so the gap is the same under every selection.
+const HANDLE_GAP: f32 = 5.0 + HANDLE_REACH;
+/// On iOS, the room the system's edit menu takes over the selected text, and [`GAP`] past it. A long
+/// press on the words that were read opens it again: it's 44 pt tall and 14 pt off the text. It opens
+/// over the text on every line of a page (measured in the simulator on iOS 27.2, #440): Rune asks UIKit
+/// for that since `42be950b`, and the chrome leaves the room over the first line.
+const MENU_REACH: f32 = 14.0 + 44.0 + GAP;
 
 static PLAY: Icon = Icon {
     name: "ook-play",
@@ -72,12 +71,12 @@ pub(crate) fn popup(s: &State, cx: &Cx<State>, page: [f32; 4], reduced: bool) ->
     )
 }
 
-/// The button's top-left for a selection with line `boxes` on the `page`, all in window points:
-/// centred over the selection's first line; under its last with no room above; at a side of the page,
-/// about halfway down the selection, with no room below either. Within the page's sides, off the
-/// bottom gutter (the folio's). On iOS (`ios`) always out of the reach of
-/// the selection's handles, and past the edit menu, which opens over the text, wherever that fits over
-/// it or there's room under it.
+/// The button's top-left for a selection with line `boxes` on the `page`, all in window points.
+///
+/// On iOS (`ios`) it's centred under the selection's last line, off the handles; with no room there,
+/// over its first, past the edit menu (the user's choice, #440). On the Mac it's centred over the first
+/// line, or under the last. With no room either way it's at a side of the page, about halfway down the
+/// selection, off the handles. Always within the page's sides and off its bottom gutter (the folio's).
 /// `None` with nothing selected on this page.
 fn place(boxes: &[[f32; 4]], [px, py, pw, ph]: [f32; 4], ios: bool) -> Option<[f32; 2]> {
     let on_page = |b: &&[f32; 4]| b[0] + b[2] / 2.0 >= px && b[0] + b[2] / 2.0 <= px + pw;
@@ -96,7 +95,15 @@ fn place(boxes: &[[f32; 4]], [px, py, pw, ph]: [f32; 4], ios: bool) -> Option<[f
         });
         ((l + r - SIDE) / 2.0).clamp(left, right)
     };
-    // How far off a handle's end the button at `x` has to be, up or down. The handles' stems are at the
+    let over = |gap: f32| {
+        let y = top - gap - SIDE;
+        (y >= py).then(|| [centred(first), y])
+    };
+    let under = |gap: f32| {
+        let y = bottom + gap;
+        (y + SIDE <= py + ph - ook_layout::PAGE_GUTTER).then(|| [centred(last), y])
+    };
+    // How far off a handle's line the button at `x` has to be, up or down. The handles' stems are at the
     // start of the first line and the end of the last.
     let clear = |x: f32, stem: f32| {
         let dx = (x - stem).max(stem - x - SIDE).max(0.0);
@@ -107,19 +114,6 @@ fn place(boxes: &[[f32; 4]], [px, py, pw, ph]: [f32; 4], ios: bool) -> Option<[f
         }
     };
     let (start, end) = (first[0], last[0] + last[2]);
-
-    // `gap` off the text at least, and off the nearer handle's dot: the other handle is a line away, or
-    // level with this one and without its dot on this side.
-    let over = |gap: f32| {
-        let x = centred(first);
-        let y = (top - gap).min(first[1] - HANDLE_DOT - clear(x, start)) - SIDE;
-        (y >= py).then_some([x, y])
-    };
-    let under = |gap: f32| {
-        let x = centred(last);
-        let y = (bottom + gap).max(last[1] + last[3] + HANDLE_DOT + clear(x, end));
-        (y + SIDE <= py + ph - ook_layout::PAGE_GUTTER).then_some([x, y])
-    };
     // At a side: halfway down the selection, or as near as a handle at that side lets it, between them.
     let beside = |x: f32| {
         let halfway = (top.max(py) + bottom.min(py + ph) - SIDE) / 2.0;
@@ -133,13 +127,12 @@ fn place(boxes: &[[f32; 4]], [px, py, pw, ph]: [f32; 4], ios: bool) -> Option<[f
         (highest <= lowest).then(|| [x, halfway.clamp(highest, lowest)])
     };
 
-    // Past the menu, which is over the text; with no room there, under it; then over it, in the menu's
-    // way but off the text.
-    over(if ios { MENU_REACH } else { GAP })
-        .or_else(|| under(GAP))
-        .or_else(|| over(GAP))
-        .or_else(|| beside(right))
-        .or_else(|| beside(left))
+    let near = if ios {
+        under(HANDLE_GAP).or_else(|| over(MENU_REACH))
+    } else {
+        over(GAP).or_else(|| under(GAP))
+    };
+    near.or_else(|| beside(right)).or_else(|| beside(left))
 }
 
 #[cfg(test)]
@@ -190,19 +183,13 @@ mod tests {
         );
         assert_eq!(place(&[], PAGE, true), None);
         assert_eq!(place(&word(500.0, 400.0), PAGE, true), None, "on a neighbour page");
-        // Under a word on the top line, off the handles' dots.
-        let at = place(&word(175.0, 130.0), PAGE, true).unwrap();
-        assert!(
-            (22.0..24.0).contains(&off_the_handles(&word(175.0, 130.0), at)),
-            "{at:?}"
-        );
     }
 
     /// Selections of every height, from every line, starting and ending at the page's sides or near its
     /// middle, on iPhones' and an iPad's pages, upright and on their sides, in small type and large: the
-    /// button is on the page and out of both handles' reach. It covers none of the text unless there's
-    /// no room over or under it. It's clear of the edit menu over the text wherever there's room, and
-    /// under the text it's near it.
+    /// button is on the page, off its gutter and out of both handles' reach, and the edit menu over the text
+    /// never covers it. It's 28 pt under the text wherever that fits, else 66 pt over it, and on the text
+    /// only with no room for either.
     #[test]
     fn placed_clear_of_everything_on_every_page() {
         let pages = [
@@ -235,55 +222,31 @@ mod tests {
                     assert!(x >= px && x + SIDE <= px + pw && y >= py && y + SIDE <= limit, "{why}");
                     assert!(off_the_handles(&boxes, at) > 22.0, "{why}, by a handle");
 
-                    // 28 pt off the text clears a handle and its dot; 62 the menu.
                     let (top, bottom) = (line(i), line(j) + tall);
-                    let fits = |over: f32, under: f32| top - over - SIDE >= py || bottom + under + SIDE <= limit;
-                    let covers =
-                        |b: &[f32; 4]| x < b[0] + b[2] && b[0] < x + SIDE && y < b[1] + b[3] && b[1] < y + SIDE;
-                    assert!(!fits(28.0, 28.0) || !boxes.iter().any(covers), "{why}, on the text");
-                    if fits(62.0, 28.0) {
-                        assert!(y + SIDE <= top - 58.0 || y >= top - 14.0, "{why}, the menu over");
-                    }
-                    if y >= bottom {
-                        let gap = y - bottom;
-                        assert!(gap <= 28.5, "{why}, far from the text");
+                    assert!(y + SIDE <= top - 58.0 - GAP || y >= top, "{why}, by the menu");
+                    let (under, over) = (bottom + 28.0, top - 66.0 - SIDE);
+                    if under + SIDE <= limit {
+                        assert!((y - under).abs() < 0.01, "{why}, not under the text");
+                    } else if over >= py {
+                        assert!((y - over).abs() < 0.01, "{why}, not over the menu");
+                    } else {
+                        assert!(x == px + EDGE || x == px + pw - SIDE - EDGE, "{why}, not at a side");
                     }
                 }
             }
         }
     }
 
-    /// Selections of the review of #408, on an iPhone's side: no room past the menu over them, so the
-    /// button is close under, off the text and the handle.
+    /// The room under the text is the same however wide the selection is and so wherever its end handle
+    /// is (#440: it was 8 pt under a wide word and 28 under a short one).
     #[test]
-    fn placed_under_a_few_lines_in_landscape() {
-        let lines = |tops: &[f32]| -> Vec<_> { tops.iter().map(|y| [83.0, *y, 678.0, 22.0]).collect() };
-        for tops in [
-            &[155.0, 180.0, 205.0, 231.0][..],
-            &[129.0, 155.0, 180.0, 205.0, 231.0],
-            &[129.0, 155.0, 180.0, 205.0],
-            &[110.0, 138.0, 166.0, 194.0, 223.0],
-        ] {
-            let boxes = lines(tops);
-            let bottom = tops[tops.len() - 1] + 22.0;
-            let at = place(&boxes, LANDSCAPE, true).unwrap();
-            assert!((bottom + 8.0..bottom + 32.0).contains(&at[1]), "{at:?}");
-            assert!(off_the_handles(&boxes, at) > 22.0, "{at:?}");
+    fn placed_as_far_under_every_word() {
+        for w in [10.0, 44.0, 90.0, 93.0, 200.0, 350.0] {
+            let [_, y] = place(&[[24.0, 300.0, w, 20.0]], PAGE, true).unwrap();
+            assert_eq!(y, 348.0, "{w} pt wide");
         }
-    }
-
-    /// On iOS a menu opened again over the words that were read (44 pt tall, 14 pt off the text) leaves
-    /// the button clear on every line (#440), and the button is never far from the words.
-    #[test]
-    fn placed_clear_of_the_edit_menu() {
-        for line in 0..27 {
-            let top = 124.0 + 20.0 * line as f32;
-            let [_, y] = place(&[[175.0, top, 50.0, 20.0]], PAGE, true).unwrap();
-            assert!(
-                y + SIDE <= top - 58.0 || y >= top + 20.0,
-                "line {line}: the button at {y}"
-            );
-            assert!((top - y - SIDE).max(y - top - 20.0) <= 62.0, "line {line}: {y} is far");
-        }
+        // Centred under the last line, not the first.
+        let lines = [[200.0, 300.0, 176.0, 20.0], [24.0, 324.0, 100.0, 20.0]];
+        assert_eq!(place(&lines, PAGE, true), Some([52.0, 372.0]));
     }
 }
