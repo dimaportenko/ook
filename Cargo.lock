@@ -1482,7 +1482,6 @@ dependencies = [
  "rune-shape",
  "rune-shell",
  "rune-speech",
- "rune-spell",
  "rune-staging",
  "rune-text",
  "rune-transfer",
@@ -1616,7 +1615,6 @@ dependencies = [
  "rune-paint",
  "rune-present",
  "rune-shape",
- "rune-spell",
  "rune-text-types",
  "rune-transfer",
  "rune-vector",
@@ -1707,18 +1705,10 @@ dependencies = [
  "rune-codecs",
  "rune-core",
  "rune-deflate",
- "rune-jpeg",
  "rune-objc",
- "rune-svg",
  "rune-vector",
- "rune-webp",
  "rune-win32",
 ]
-
-[[package]]
-name = "rune-jpeg"
-version = "0.1.0"
-source = "git+https://github.com/anomalyco/rune?rev=f45386f510abf1170067e6b4b049f42dd77fbc7c#f45386f510abf1170067e6b4b049f42dd77fbc7c"
 
 [[package]]
 name = "rune-json"
@@ -1922,7 +1912,6 @@ dependencies = [
  "rune-paint",
  "rune-present",
  "rune-render-core",
- "rune-spell",
  "rune-text",
  "rune-transfer",
 ]
@@ -1960,7 +1949,6 @@ dependencies = [
  "rune-present",
  "rune-render-core",
  "rune-runtime",
- "rune-spell",
  "rune-svg",
  "rune-text",
 ]
@@ -2013,17 +2001,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "rune-spell"
-version = "0.0.1"
-source = "git+https://github.com/anomalyco/rune?rev=f45386f510abf1170067e6b4b049f42dd77fbc7c#f45386f510abf1170067e6b4b049f42dd77fbc7c"
-dependencies = [
- "procwatch",
- "rune-core",
- "rune-objc",
- "rune-win32",
-]
-
-[[package]]
 name = "rune-staging"
 version = "0.0.1"
 source = "git+https://github.com/anomalyco/rune?rev=f45386f510abf1170067e6b4b049f42dd77fbc7c#f45386f510abf1170067e6b4b049f42dd77fbc7c"
@@ -2038,7 +2015,6 @@ version = "0.0.1"
 source = "git+https://github.com/anomalyco/rune?rev=f45386f510abf1170067e6b4b049f42dd77fbc7c#f45386f510abf1170067e6b4b049f42dd77fbc7c"
 dependencies = [
  "rune-core",
- "rune-deflate",
 ]
 
 [[package]]
@@ -2174,11 +2150,6 @@ source = "git+https://github.com/anomalyco/rune?rev=f45386f510abf1170067e6b4b049
 dependencies = [
  "libc",
 ]
-
-[[package]]
-name = "rune-webp"
-version = "0.1.0"
-source = "git+https://github.com/anomalyco/rune?rev=f45386f510abf1170067e6b4b049f42dd77fbc7c#f45386f510abf1170067e6b4b049f42dd77fbc7c"
 
 [[package]]
 name = "rune-win-com"

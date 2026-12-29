@@ -42,31 +42,32 @@ rune = { git = "https://github.com/anomalyco/rune", rev = "f45386f510abf1170067e
     "metal-backend",
     # The Inter UI font, which Rune falls back to: Ook registers none for the chrome.
     "embedded-fonts",
-    # Book images and covers are decoded by `ook-layout` (`image` + `resvg`) and reach Rune as
-    # `Pixels::from_rgba`; the chat's Markdown draws an image as its alt text and fetches none.
-    # So no Rune call decodes them. These are what Rune's own text and icons still use, kept so
-    # nothing visible changes: `png` is colour-emoji bitmaps (`rune-text`), `svg` colour SVG icons.
-    # `jpeg`, `gif`, `webp`, `svg-raster` and `icc` are probably unused too: #309 checks them.
-    "jpeg",
+    # `png` is what Rune's own text still decodes: colour-emoji bitmaps (`rune-text`). Book images
+    # and covers are decoded by `ook-layout` (`image` + `resvg`, features of their own) and reach
+    # Rune as `Pixels::from_rgba`, and the chat's Markdown draws an image as its alt text and
+    # fetches none. So `jpeg`, `gif`, `webp`, `svg-raster` and `icc` are off (#309; emoji PNGs are
+    # decoded without ICC either way). So is `svg`: it draws icons that name their own colours
+    # (`fill="#…"`, `stroke="#…"`, `stop-color="#…"`), and neither app links one (#309). Such an icon
+    # would draw in one colour: turn `svg` on with the first. `spellcheck` is off too: a field asks
+    # for it (`El::spellcheck`), none does by default, and none of Ook's does.
     "png",
-    "gif",
-    "webp",
-    "svg",
-    "svg-raster",
-    "icc",
     # What Rune always built at `47afa67` and has since put behind features (default-on ones, which
-    # `default-features = false` turns off). Ook keeps each it can reach, so nothing visible changes:
-    # the backdrop blur and layer shaders, text selection and fields, macOS's spelling checks in
-    # them, lists drawn by the window, Apple (AAT) shaping and hinting for the chrome's text,
-    # and the paint reuse and partial redraws that keep a frame cheap.
+    # `default-features = false` turns off). Ook keeps these, so nothing visible changes.
+    # The backdrop blur and layer shaders (the glass).
     "layer-effects",
+    # Text selection and fields.
     "text-selection",
     "text-edit",
-    "spellcheck",
+    # Lists drawn by the window. `rune-kit` turns it on anyway.
     "virtual-list",
+    # Apple (AAT) shaping and autohinting for Rune's own text. Each is under 50 KB (33 and 17 on
+    # macOS), so #309 left them without proving them unused.
     "aat",
     "autohint",
+    # TrueType hinting: Rune hints small CJK text with it, blurred without (83 KB).
     "tt-hinting",
+    # Paint reuse and partial redraws, which keep a frame cheap (1.85 MB and 0.50 MB, but speed and
+    # battery).
     "retained-paint",
     "partial-damage",
     # The Edit and Window menus (⌘C, ⌘W, ⌘M) on macOS.
