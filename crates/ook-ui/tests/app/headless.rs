@@ -1,5 +1,4 @@
 //! `ook_ui::app` under Rune's headless runtime (#21 Q4): the highest seam in the system.
-//! If headless frames can't run on a CI runner, these become local-only (see ci.yml).
 
 use ook_ui::Services;
 use ook_ui::testing::{self, settle};

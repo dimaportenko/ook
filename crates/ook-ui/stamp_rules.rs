@@ -1,5 +1,5 @@
 //! The build stamp's two decisions as pure functions (#89), shared by `build.rs` (which
-//! `#[path]`-includes this file) and the unit tests below, so `just check` and CI protect
+//! `#[path]`-includes this file) and the unit tests below, so `just check` protects
 //! "release builds stay clean".
 
 /// Whether this build shows the commit: a debug build, or any build made with `OOK_DEV_BUILD`
