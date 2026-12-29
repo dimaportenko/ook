@@ -1357,7 +1357,7 @@ fn a_press_on_the_popup_never_reaches_the_page() {
 }
 
 /// #407's behaviour 7 on a real page (the rule itself is `speak_popup`'s unit test): centred above
-/// the word that was read, clear of iOS's handles, and still so after a rotation, with the reading
+/// the word that was read, past where iOS's edit menu opens (#440), and still so after a rotation, with the reading
 /// going on; under a word on the page's top line; on the Mac, nearer, and following a resize.
 #[test]
 fn the_popup_follows_the_selection() {
@@ -1390,12 +1390,11 @@ fn the_popup_follows_the_selection() {
     long_press(&mut rt, at);
     pick(&mut rt, "speak");
     let before = popup(&rt);
-    beside(&rt, "autumn", find(&rt, "autumn"), true, 15.0..32.0);
+    beside(&rt, "autumn", find(&rt, "autumn"), true, 58.0..66.0);
     rt.set_viewport((844.0, 390.0), 3.0);
     rt.set_safe_area([0.0, 59.0, 21.0, 59.0]);
     settle(&mut rt);
     assert_ne!(popup(&rt), before);
-    // In the lower half now, where iOS's edit menu opens over the word: past it.
     beside(&rt, "autumn", find(&rt, "autumn"), true, 58.0..66.0);
     assert_eq!((button(&rt).as_deref(), speech.fake.stop_count()), (Some("Stop"), 0));
 
