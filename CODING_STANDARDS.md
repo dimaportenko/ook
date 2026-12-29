@@ -2,11 +2,11 @@
 
 ## Tests and the dev loop
 
-Keep the loop **tight**: quick enough to run on every change, reliable enough that a red result always means a real bug. Every test has to earn its place. Code review checks each rule below. The test kinds, recipes and CI jobs these rules refer to come from [Define the test strategy](https://github.com/dimaportenko/ook/issues/21).
+Keep the loop **tight**: quick enough to run on every change, reliable enough that a red result always means a real bug. Every test has to earn its place. Code review checks each rule below. The test kinds and recipes these rules refer to come from [Define the test strategy](https://github.com/dimaportenko/ook/issues/21).
 
 **Fast**
 - On a warm build, `cargo test --workspace` (not counting compile time) finishes within about 10 s, and any single test within about 1 s. Why: `just check` runs before every push, so whatever it costs is paid on every change.
-- If a test can't fit that budget, it's `#[ignore]`d and runs from a `just` recipe: corpus sweeps (`corpus_*`) from `just corpus`, timings from `just perf` (which skips the `live_*` provider tests, `just smoke`, and the `snap_*` snapshot writers, and unsets the provider keys, so it never sends a request), deep property runs from `just soak`. None of them run in `just check` or CI. Why: the slow checks still matter, but they run when their area changes, not every time.
+- If a test can't fit that budget, it's `#[ignore]`d and runs from a `just` recipe: corpus sweeps (`corpus_*`) from `just corpus`, timings from `just perf` (which skips the `live_*` provider tests, `just smoke`, and the `snap_*` snapshot writers, and unsets the provider keys, so it never sends a request), deep property runs from `just soak`. None of them run in `just check`. Why: the slow checks still matter, but they run when their area changes, not every time.
 - A test's time is read in a `deps` folder of a size like the one it's compared with: report `ls target/debug/deps | wc -l` beside any per-test time, and time main and head with similar counts (or both after `just prune-deps`). Why: macOS font fallback lists the test binary's folder, so 60,000+ stale entries made one test ~10× slower than the same binary in an empty folder (#337, `docs/agents/delegating.md`).
 - Use small fixtures, the smallest one that shows the behaviour. Property tests run at the default case count. Why: the size of the input is what usually makes a test slow.
 - Each crate has one integration-test binary: a new area is a module under `tests/<binary>/` (`ook-ui`'s `app`, `ook-layout`'s `layout`, `ook-testkit`'s `testkit`), not a new `tests/*.rs` file. No crate runs doctests (`[lib] doctest = false`) until one has a doc example. Why: on macOS every newly linked binary is scanned on its first launch (1–20 s each, #151), `cargo test` runs binaries one at a time, and rustdoc's doctest pass costs ~1.7 s a crate with nothing to run. The cost: a compile-only build after an `ook-ui` edit (`cargo test -p ook-ui --no-run`) is ~1 s slower, since its four modules build in one rustc; any test run pays that back.
@@ -27,8 +27,8 @@ Keep the loop **tight**: quick enough to run on every change, reliable enough th
 - Don't write tests for trivial getters, constructors, derive output, or behaviour Rust, Rune or a dependency already guarantees. Don't write tests that restate the implementation. Why: they cost run time and upkeep and never catch a bug.
 - When a test overlaps another one, merge or delete it. That includes ported ook-reader tests: port the ones that still pin a behaviour, and when you drop one, say why in the commit message. Why: every test is code someone has to read and run.
 
-**Fast CI**
-- CI caches cargo and builds each target once per job. Run checks in parallel jobs, not one after another, and add a job only when it catches something the existing jobs miss. Why: slow CI makes merges pile up and weakens the gate.
+**The gate is local**
+- There's no CI: `just check` on the PR's head is the gate (`docs/agents/delegating.md`). Add a step to it only when it catches something the others miss. Why: hosted macOS runners were often unavailable, and repeated what had already run here.
 
 ## Input on the page
 

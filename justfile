@@ -51,7 +51,7 @@ stress package target test runs="1000" jobs="16":
     scripts/stress.sh {{package}} {{target}} {{test}} {{runs}} {{jobs}}
 
 # The live provider tests (#247, #253): real API calls with your own keys, a few cents. Never in
-# `check` or CI. `OPENAI_API_KEY=… GEMINI_API_KEY=… just smoke` runs every provider's (a provider
+# `check`. `OPENAI_API_KEY=… GEMINI_API_KEY=… just smoke` runs every provider's (a provider
 # whose key isn't set fails its test); `GEMINI_API_KEY=… just smoke gemini` runs one.
 smoke provider="":
     @case "{{provider}}" in ""|openai|gemini) ;; *) echo "smoke: provider must be openai or gemini, not '{{provider}}'" >&2; exit 1;; esac

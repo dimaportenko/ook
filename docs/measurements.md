@@ -2755,3 +2755,16 @@ A throwaway iPhone 13 Pro (iOS 27.2, 390 × 844 pt), deleted afterwards, at `734
 | the whole page | at the page's side, halfway down | 115–510 pt |
 
 **Not checked off the phone:** the main thread's hold at the first Speak (#411), the ToC's flings (#422), the Silent switch, other apps' audio, a real call, VoiceOver itself.
+
+### The iPhone round (#411, #422)
+
+iPhone 13 Pro, 2026-12-29, at `3d06ca9` with the local probe (`aa951ad`), fixtures only.
+
+| | Rune `6069225` | Rune `f45386f` |
+|---|---|---|
+| First Speak: longest hold on the main thread, pick to `Started` | 144–163 ms (#436, 5 launches) | **18.0–38.0 ms** (8 launches); mark 16.7, missed by a little |
+| … pick → `Started` | 200–205 ms | 179–190 ms |
+| ToC fling, time on screen, p50 | 12.5 ms | **8.33 ms** (16 flings) |
+| … GPU per frame, p50 | 12.6 ms; 10.6 with #439 | 8.3 ms, so no room to spare |
+
+The first launch after installing held once for 223 ms, and none of the eight after it did. After a restart, on the old Rune, there was no longer hold than usual (154 s and 315 s after boot). By hand, all as expected: Speak with the Silent switch on and music playing, Stop, leaving the app, an alarm, and the button's place.

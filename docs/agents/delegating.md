@@ -32,17 +32,15 @@ Claims a reviewer re-checks rather than reads (slice 4 caught all three kinds st
 - **The line-change table.** The PR body lists each changed line, the edit (change its output, not just delete it) and which test went red. Implementers claimed rows they hadn't run (#95, #98, #99), and #109 only deleted lines. The reviewer re-runs at least one row itself.
 - **"Unreachable" / "can't happen".** The reviewer tries to reach it, with a test if it can. Reviews of #121, #123 and #126 each found one that was reachable.
 
-## When CI is stuck
+## The gate is local
 
-A macOS job cancelled at ~15 min with no steps run means GitHub had no runner, not a failure. So is a job still **pending** (queued, 0 steps run) several minutes after the push: it's starved too, it just hasn't timed out yet. (A job pending for seconds right after a push is only being scheduled.) Don't wait on re-runs: run the same commands locally at the PR's head (in its worktree), then merge on that and say so in the PR (`CI <job> starved; ran locally on <sha>: …`).
+There's no CI. Before a merge, `just check` has passed on the PR's head, and so has `just check-ios` when the PR touches `apps/ios` or iOS-only code. The PR says so, with the commit. If `main` has moved since, run them again on the two together.
 
-Never wait on CI: no `gh pr checks --watch`, no `gh run watch`. They block until the job ends, and a starved one ends only at its timeout (one blocked an agent for 25 minutes in slice 6). Check once (`gh pr checks <pr>`); if `macos` or `ios-sim` haven't run, run `just check` locally at the head and note it on the PR as above.
+A failure is real: fix it, never merge past it. A test that fails now and then gets an issue, and `just stress` to reproduce it.
 
-`just check` covers all three jobs (`linux`, `macos` and `ios-sim`'s `cargo build -p ook-ios --target aarch64-apple-ios-sim`); add `just check-ios` when the PR touches `apps/ios`.
+A PR that changes only `*.md` or `docs/**` needs neither: no code reads those files, and the probe patches there are never built. Merge it after review.
 
-A job that ran steps and failed is a real failure: fix it, never merge past it.
-
-A PR that changes only `*.md` or `docs/**` doesn't run CI (`paths-ignore` in `ci.yml`): merge it after review, without waiting or running `just check`. `docs/agents/probe-rust.patch` is under `docs/` too; it's never built, so the same holds.
+Nothing builds the platform-free crates (`ook-core`, `ook-ai`, `ook-layout`, `ook-testkit`) on Linux any more. Keep Apple-only code in them behind `cfg`.
 
 ## What every implementer brief carries
 
@@ -53,7 +51,7 @@ A PR that changes only `*.md` or `docs/**` doesn't run CI (`paths-ignore` in `ci
 - Commit (a WIP commit is fine) before any git command that rewrites the working tree: `checkout`, `restore`, `reset`, `stash`, `rebase`. A #87 implementer wiped its own uncommitted tests with `git checkout` and rewrote them.
 - Branch from `origin/main` after a `git fetch`, never from the local `main` (`git worktree add -b <branch> ../<name> origin/main`), and before pushing check `git diff origin/main --stat` for deletions you didn't make. A slice-9 branch cut from a stale local `main` reverted #235's tests and fix in its commit tree; the reviewer caught it and it was rebuilt on `origin/main` (#236).
 - Build in your worktree's own `target/`. To start warm, clone the main checkout's (`cp -c -R <main>/target .`); never point `CARGO_TARGET_DIR` at another checkout's. Cargo reuses a crate built from another checkout without rebuilding it, so `env!("CARGO_MANIFEST_DIR")` keeps that checkout's path: in #67, 15 tests failed looking for fixtures in a removed worktree until `cargo clean -p ook-testkit`.
-- Once your PR is open and CI is green, remove your worktree (`git worktree remove`) and with it its `target/`. Fix-ups after review get a fresh worktree.
+- Once your PR is open and `just check` has passed on its head, remove your worktree (`git worktree remove`) and with it its `target/`. Fix-ups after review get a fresh worktree.
 
 ## Time tests in `deps` folders of similar size (#337)
 

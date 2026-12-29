@@ -24,4 +24,4 @@ Handing a ticket to a subagent or a check to the user, where code review runs, a
 
 ### Coding standards
 
-Read `CODING_STANDARDS.md` before writing or reviewing tests, test fixtures or CI. It covers the tight dev loop: a fast default test run, deterministic tests, and only tests that earn their place.
+Read `CODING_STANDARDS.md` before writing or reviewing tests or test fixtures. It covers the tight dev loop: a fast default test run, deterministic tests, and only tests that earn their place.

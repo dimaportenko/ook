@@ -277,10 +277,10 @@ pub(crate) fn stop(s: &mut State) {
 
 /// Drains the synthesizer's events: a failed passage is logged once, with its error and never its
 /// text (decision 13). A passage waiting for the audio session and the voices is read once both are
-/// there, or the session is and the wait for the voices is over (logged once). One the
-/// system holds ([`is_held`]) is stopped, so it can't go on by itself afterwards. With nothing being read, however it ended (Rune's `Finished` or `Failed`, or `Cancelled`
-/// if iOS cancels it), lets the audio session go. True when that turns the popup's Stop into Play:
-/// the view runs once.
+/// there, or the session is and the wait for the voices is over (logged once). One the system holds
+/// ([`is_held`]) is stopped, so it can't go on by itself afterwards. With nothing being read,
+/// however it ended (Rune's `Finished` or `Failed`, or `Cancelled` if iOS cancels it), lets the
+/// audio session go. True when that turns the popup's Stop into Play: the view runs once.
 pub(crate) fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     for event in s.speaking.speech.iter().flat_map(|speech| speech.take_events()) {
         if let SpeechEvent::Failed { error, .. } = event {
