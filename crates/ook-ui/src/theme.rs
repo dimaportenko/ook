@@ -400,15 +400,35 @@ pub(crate) fn glass_blur() -> BackdropBlur {
 ///
 /// Under Increase Contrast it's opaque as under Reduce Transparency, with a rim in ink (#327).
 pub(crate) fn glass(el: El, theme: Theme, layer: Layer, backdrop: Backdrop, reduced: bool) -> El {
+    let look = glass_look(theme, layer, reduced);
+    glass_unlit(el, look, layer, backdrop, reduced || roles(theme).increased).box_shadow(top_line(look.highlight))
+}
+
+/// The look [`glass`] draws `layer` in: the opaque one under Reduce Transparency (`reduced`) or
+/// Increase Contrast.
+fn glass_look(theme: Theme, layer: Layer, reduced: bool) -> &'static GlassLook {
     let r = roles(theme);
     let g = &r.glass;
-    let reduced = reduced || r.increased;
-    let look = match (reduced, layer) {
+    match (reduced || r.increased, layer) {
         (false, Layer::Modal) => &g.modal,
         (false, Layer::Popover | Layer::Control) => &g.clear,
         (true, Layer::Modal | Layer::Popover) => &g.solid_surface,
         (true, Layer::Control) => &g.solid_control,
-    };
+    }
+}
+
+/// The light line along the top of a piece of glass, under its rim.
+fn top_line(color: Color) -> Shadow {
+    Shadow {
+        y: 1.0,
+        color,
+        inset: true,
+        ..Shadow::default()
+    }
+}
+
+/// [`glass`] in `look`, without its top line.
+fn glass_unlit(el: El, look: &GlassLook, layer: Layer, backdrop: Backdrop, reduced: bool) -> El {
     let el = if backdrop == Backdrop::Changing && !reduced {
         el.backdrop_blur(glass_blur())
     } else {
@@ -431,12 +451,6 @@ pub(crate) fn glass(el: El, theme: Theme, layer: Layer, backdrop: Backdrop, redu
     };
     el.fill(look.fill)
         .border(1.0, look.rim)
-        .box_shadow(Shadow {
-            y: 1.0,
-            color: look.highlight,
-            inset: true,
-            ..Shadow::default()
-        })
         .box_shadow(near)
         .box_shadow(far)
 }
@@ -585,13 +599,28 @@ pub(crate) fn field_ring(el: El, theme: Theme) -> El {
 
 /// A popover's own surface (the ToC, Aa): the glass, its radius, real blur (the page under it
 /// changes, decision 5 on #318), and opaque paper under Reduce Transparency.
+///
+/// Its top line is a strip's of its own, as tall as the corners need: on the glass itself Rune
+/// shades the whole box for it, and these are tall and redrawn every frame of a fling (#422).
 pub(crate) fn popover_glass(el: El, theme: Theme, reduced: bool) -> El {
-    glass(
+    let look = glass_look(theme, Layer::Popover, reduced);
+    let opaque = reduced || roles(theme).increased;
+    let inner = POPOVER_RADIUS - 1.0;
+    glass_unlit(
         el.radius(POPOVER_RADIUS),
-        theme,
+        look,
         Layer::Popover,
         Backdrop::Changing,
-        reduced,
+        opaque,
+    )
+    .child(
+        // Inside the 1 pt rim. Rune caps a corner at half the shorter side, hence twice the radius.
+        rune::el()
+            .role("none")
+            .pin(Some(1.0), Some(1.0), Some(1.0), None)
+            .h(2.0 * inner)
+            .corners([inner, inner, 0.0, 0.0])
+            .box_shadow(top_line(look.highlight)),
     )
 }
 
