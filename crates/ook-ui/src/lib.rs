@@ -958,7 +958,7 @@ fn poll(s: &mut State, clock: f64, tx: &mut rune::Tx) -> bool {
     let others = chat::poll(s, clock, tx) || others;
     // Speak's events, and its audio session let go once a reading ends: the popup's Stop turns to
     // Play then (#407).
-    let others = speak::poll(s) || others;
+    let others = speak::poll(s, clock, tx) || others;
     // A click or a tap that opens a surface clears the selection, and the popup goes with it. Ask
     // AI's button, the keys and VoiceOver leave the selection, so the popup goes here (#407);
     // the view runs for the surface anyway.

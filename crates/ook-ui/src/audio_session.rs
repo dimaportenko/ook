@@ -5,11 +5,11 @@
 //!
 //! **The latest wish wins** ([`Order`]). A Speak or Play cancels a deactivation that hasn't started:
 //! the session is still active, so the passage is read at once. With one running, the activation
-//! follows it on the worker, [`SerialSession::activate`] returns at once with "not yet", and the
-//! worker wakes the app once the session is active; only then is the synthesizer given the passage
-//! (`speak::poll`), so the running deactivation can't stop it. With nothing running, `activate`
-//! waits for the worker to activate, as long as the call itself takes, so an ordinary Speak is
-//! handed to the synthesizer in the same event as the pick.
+//! follows it on the worker. **The UI thread waits for no call** (#411: an activation takes 5–23 ms
+//! on the iPhone, of a 16.7 ms budget): unless the session is active already,
+//! [`SerialSession::activate`] returns at once with "not yet", and the worker wakes the app once it
+//! is. Only then is the synthesizer given the passage (`speak::poll`), so a running deactivation
+//! can't stop it.
 
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 
@@ -37,8 +37,8 @@ pub(crate) const STUCK: std::time::Duration = std::time::Duration::from_secs(10)
 /// [`SpeechSession::keep_alive`]'s guard: dropping it lets the app be suspended.
 pub type KeepAlive = Box<dyn Send>;
 
-/// Called on the worker when a session that [`SerialSession::activate`] couldn't wait for is active:
-/// the app's waker.
+/// Called on the worker once a session that wasn't active at [`SerialSession::activate`] is: the
+/// app's waker.
 type Ready = Arc<dyn Fn() + Send + Sync>;
 
 /// What's wished, what the session is, and what's running. One call at a time, and only ever the
@@ -52,25 +52,12 @@ struct Order {
     running: Option<bool>,
 }
 
-/// What a wish for an active session finds.
-#[derive(Debug, PartialEq)]
-enum Activation {
-    /// Active already, with nothing running: a deactivation not yet started is off.
-    Ready,
-    /// The activation is the next call, with nothing in its way.
-    Next,
-    /// A call is running: whatever is wished follows it.
-    Later,
-}
-
 impl Order {
-    fn want_active(&mut self) -> Activation {
+    /// True when the session is active already, with nothing running: a deactivation not yet started
+    /// is off.
+    fn want_active(&mut self) -> bool {
         self.wanted = true;
-        match (self.running, self.active) {
-            (Some(_), _) => Activation::Later,
-            (None, true) => Activation::Ready,
-            (None, false) => Activation::Next,
-        }
+        self.is_ready()
     }
 
     /// True when this wish leaves a deactivation to make.
@@ -108,9 +95,15 @@ impl Order {
 #[derive(Default)]
 struct Inner {
     order: Order,
+    /// The last [`SerialSession::activate`]'s waker. A release leaves it: the session is next active
+    /// for a later `activate`, which leaves its own. (The worker may have taken it just before the
+    /// release: that costs one spare poll, which finds nothing to read.)
     ready: Option<Ready>,
     keep: Option<KeepAlive>,
     spawned: bool,
+    /// Whether the worker is waking the app, for [`SerialSession::settle`].
+    #[cfg(feature = "testing")]
+    waking: bool,
     /// The last [`SerialSession`] is gone: the worker makes what's due, then ends.
     closed: bool,
 }
@@ -142,9 +135,17 @@ impl Shared {
                 if inner.order.is_ready()
                     && let Some(ready) = inner.ready.take()
                 {
+                    #[cfg(feature = "testing")]
+                    {
+                        inner.waking = true;
+                    }
                     drop(inner);
                     ready();
                     inner = self.lock();
+                    #[cfg(feature = "testing")]
+                    {
+                        inner.waking = false;
+                    }
                 }
                 self.changed.notify_all();
                 continue;
@@ -163,7 +164,7 @@ impl Shared {
 
 struct Handle(Arc<Shared>);
 
-/// Whether a [`release`](SerialSession::release) waits for the worker, asked at each one.
+/// Whether a wish waits for the worker, asked at each one.
 #[cfg(feature = "testing")]
 type InStep = Arc<dyn Fn() -> bool + Send + Sync>;
 
@@ -196,8 +197,9 @@ impl SerialSession {
         }
     }
 
-    /// For tests: whenever `wait` says so, [`release`](Self::release) returns only once the worker
-    /// is done, so what a test does next doesn't depend on when the worker ran.
+    /// For tests: whenever `wait` says so, [`activate`](Self::activate) and
+    /// [`release`](Self::release) return only once the worker is done, so what a test does next
+    /// doesn't depend on when the worker ran.
     #[cfg(feature = "testing")]
     pub(crate) fn in_step(mut self, wait: impl Fn() -> bool + Send + Sync + 'static) -> SerialSession {
         self.in_step = Some(Arc::new(wait));
@@ -208,8 +210,7 @@ impl SerialSession {
         &self.handle.0
     }
 
-    /// Wishes the session active. True when it is, on return: it was already, or nothing was in
-    /// the way and this waited for the worker to activate it. False with a call running: `ready`
+    /// Wishes the session active, without waiting. True when it is already. Else false, and `ready`
     /// is called once it's active and still wished so.
     ///
     /// Also true if the worker thread can't start, though no call is made then and the session
@@ -217,29 +218,34 @@ impl SerialSession {
     pub(crate) fn activate(&self, ready: Option<Ready>) -> bool {
         let shared = self.shared();
         let mut inner = shared.lock();
-        match inner.order.want_active() {
-            Activation::Ready => true,
-            Activation::Later => {
-                inner.ready = ready;
-                false
+        if inner.order.want_active() {
+            return true;
+        }
+        if !inner.spawned {
+            let worker = shared.clone();
+            let spawned = std::thread::Builder::new()
+                .name("ook-speech-session".into())
+                .spawn(move || worker.work());
+            if let Err(e) = spawned {
+                log::warn!("Speak's audio session: no worker thread: {e}");
+                inner.order = Order::default();
+                return true;
             }
-            Activation::Next => {
-                if !inner.spawned {
-                    let worker = shared.clone();
-                    let spawned = std::thread::Builder::new()
-                        .name("ook-speech-session".into())
-                        .spawn(move || worker.work());
-                    if let Err(e) = spawned {
-                        log::warn!("Speak's audio session: no worker thread: {e}");
-                        inner.order = Order::default();
-                        return true;
-                    }
-                    inner.spawned = true;
-                }
-                shared.changed.notify_all();
-                drop(shared.changed.wait_while(inner, |inner| !inner.order.is_ready()));
-                true
-            }
+            inner.spawned = true;
+        }
+        inner.ready = ready;
+        shared.changed.notify_all();
+        drop(inner);
+        #[cfg(feature = "testing")]
+        self.keep_step();
+        false
+    }
+
+    /// For tests: waits for the worker, if they asked for that ([`in_step`](Self::in_step)).
+    #[cfg(feature = "testing")]
+    fn keep_step(&self) {
+        if self.in_step.as_ref().is_some_and(|wait| wait()) {
+            self.settle();
         }
     }
 
@@ -252,32 +258,30 @@ impl SerialSession {
         // Before the worker can start on it, and outside the lock: it's the platform's call.
         let keep = shared.session.keep_alive();
         let mut inner = shared.lock();
-        // Nobody waits for the session now: a later `activate` brings its own.
-        inner.ready = None;
         if inner.order.want_inactive() {
             inner.keep = keep;
             shared.changed.notify_all();
         }
         drop(inner);
         #[cfg(feature = "testing")]
-        if self.in_step.as_ref().is_some_and(|wait| wait()) {
-            self.settle();
-        }
+        self.keep_step();
     }
 
-    /// Whether the session is active and staying so.
+    /// Whether a passage may be read: the session is active and staying so, or there's no worker to
+    /// activate it (its thread couldn't start), so nothing to wait for.
     pub(crate) fn is_ready(&self) -> bool {
-        self.shared().lock().order.is_ready()
+        let inner = self.shared().lock();
+        !inner.spawned || inner.order.is_ready()
     }
 
-    /// Waits for the worker to have made every call due, and dropped its guard.
+    /// Waits for the worker to have made every call due, woken the app and dropped its guard.
     #[cfg(feature = "testing")]
     pub(crate) fn settle(&self) {
         let shared = self.shared();
         let (inner, waited) = shared
             .changed
             .wait_timeout_while(shared.lock(), STUCK, |inner| {
-                !inner.order.is_settled() || inner.keep.is_some()
+                !inner.order.is_settled() || inner.waking || inner.keep.is_some()
             })
             .unwrap_or_else(|e| e.into_inner());
         assert!(
@@ -289,7 +293,8 @@ impl SerialSession {
     }
 }
 
-/// The UI thread waits for this worker to activate, so it runs at that thread's urgency.
+/// The reader waits for this worker to activate before a passage is heard, so it runs at the UI
+/// thread's urgency.
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 fn user_initiated_qos() {
     // SAFETY: sets the calling thread's own QoS class; no pointers are passed.
@@ -304,10 +309,10 @@ fn user_initiated_qos() {}
 
 #[cfg(test)]
 mod tests {
-    use super::{Activation, Order};
+    use super::Order;
 
-    /// A release drops the waker `activate` left: a later activation the caller waits for wakes
-    /// nobody.
+    /// A released wish wakes nobody, neither as the running call ends nor at a later activation asked
+    /// for with no waker.
     #[test]
     fn a_released_wait_wakes_nobody_later() {
         use std::sync::atomic::{AtomicUsize, Ordering};
@@ -338,14 +343,14 @@ mod tests {
         let ready: super::Ready = Arc::new(move || {
             count.fetch_add(1, Ordering::Relaxed);
         });
-        assert!(session.activate(None));
+        activated(&session);
         session.release();
         assert_eq!(said.recv_timeout(super::STUCK), Ok("deactivating"));
         assert!(!session.activate(Some(ready.clone())), "a deactivation is running");
         session.release();
         go.send(()).unwrap();
         session.settle();
-        assert!(session.activate(Some(ready)), "waited for");
+        activated(&session);
         drop(session);
         assert_eq!(said.recv_timeout(super::STUCK), Ok("dropped"));
         assert_eq!(wakes.load(Ordering::Relaxed), 0);
@@ -377,7 +382,7 @@ mod tests {
         let guards = Arc::new(Guards::default());
         let session = super::SerialSession::new(guards.clone());
         guards.shared.set(Arc::downgrade(session.shared())).unwrap();
-        assert!(session.activate(None));
+        activated(&session);
         session.release();
         assert_eq!(*guards.seen.lock().unwrap(), [(true, current().id())]);
     }
@@ -404,7 +409,7 @@ mod tests {
         }
         let (tx, said) = channel();
         let session = super::SerialSession::new(Arc::new(Says(tx)));
-        assert!(session.activate(None));
+        activated(&session);
         session.release();
         drop(session);
         for expected in ["activate", "deactivate", "dropped"] {
@@ -412,10 +417,28 @@ mod tests {
         }
     }
 
+    /// Wishes `session` active, and waits for its worker to have activated it.
+    fn activated(session: &super::SerialSession) {
+        assert!(!session.activate(None), "not waited for");
+        session.settle();
+        assert!(session.is_ready());
+    }
+
+    /// With no worker nobody would ever say the session is active, so nothing waits for it.
+    #[test]
+    fn with_no_worker_nothing_waits() {
+        struct Never;
+        impl super::SpeechSession for Never {
+            fn activate(&self) {}
+            fn deactivate(&self) {}
+        }
+        assert!(super::SerialSession::new(std::sync::Arc::new(Never)).is_ready());
+    }
+
     /// An `Order` with its session active and nothing running.
     fn active() -> Order {
         let mut order = Order::default();
-        assert_eq!(order.want_active(), Activation::Next);
+        assert!(!order.want_active());
         assert_eq!(order.begin(), Some(true));
         order.finish();
         assert!(order.is_ready());
@@ -426,7 +449,7 @@ mod tests {
     fn a_speak_cancels_a_deactivation_not_yet_started() {
         let mut order = active();
         assert!(order.want_inactive());
-        assert_eq!(order.want_active(), Activation::Ready);
+        assert!(order.want_active());
         assert_eq!(order.begin(), None, "no call is left");
     }
 
@@ -435,7 +458,7 @@ mod tests {
         let mut order = active();
         assert!(order.want_inactive());
         assert_eq!(order.begin(), Some(false));
-        assert_eq!(order.want_active(), Activation::Later);
+        assert!(!order.want_active());
         assert_eq!(order.begin(), None, "one call at a time");
         order.finish();
         assert!(!order.is_ready(), "deactivated");
@@ -469,7 +492,7 @@ mod tests {
         assert_eq!(order.begin(), Some(false));
     }
 
-    /// The UI thread waits on the worker, so the worker runs at its QoS, read back from the system.
+    /// The reader waits on the worker, so it runs at the UI thread's QoS, read back from the system.
     #[cfg(target_os = "macos")]
     #[test]
     fn the_session_s_worker_runs_at_user_initiated_qos() {
@@ -488,7 +511,7 @@ mod tests {
             fn deactivate(&self) {}
         }
         let reads = Arc::new(Reads(Mutex::new(None)));
-        assert!(super::SerialSession::new(reads.clone()).activate(None));
+        activated(&super::SerialSession::new(reads.clone()));
         let class = *reads.0.lock().unwrap();
         assert_eq!(class, Some(libc::qos_class_t::QOS_CLASS_USER_INITIATED as u32));
     }
