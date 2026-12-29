@@ -772,6 +772,9 @@ pub fn app(services: Services) -> App<State> {
         // settings') lose it both ways: their text doesn't drag out, and text from another app
         // can't be dropped in. anomalyco/rune#11976 asks to opt one element out: then drop this.
         .text_drag_and_drop(false)
+        // Rune dithers soft shadows by default since `f2b3a7c0`: a grain in every glass panel's
+        // shadow, up to 7 levels of 255 on Day's paper. Ook draws them plain, as it always has (#440).
+        .dither(false)
         .on_memory_warning(on_memory_warning)
         .on_visibility(on_visibility)
         .on_quit(|s: &mut State, _| s.shelf.leaving((s.services.clock)()))
@@ -1269,8 +1272,8 @@ fn image_link_pressed(s: &mut State, spot: Spot, region: usize, tx: &mut Tx) {
     step(s, input, tx);
 }
 
-/// Follows a link (#181): a place in the book is a jump, as a ToC entry's; anything else goes to
-/// the platform, which opens `http`, `https` and `mailto` (Safari, Mail) and refuses the rest.
+/// Follows a link (#181): a place in the book is a jump, as a ToC entry's; an `http`, `https` or
+/// `mailto` one goes to the platform (Safari, Mail), and any other opens nothing ([`opens_outside`]).
 /// A jump VoiceOver asked for (`assistive`, #218) is announced once it lands and takes the focus
 /// there, as an assistive turn does ([`announce_turn`]): to the text it landed on (a footnote's),
 /// so the reader hears where the link went (spec story 22, footnotes by ear).
@@ -1290,6 +1293,7 @@ fn follow_link(s: &mut State, at: LinkAt, assistive: bool, tx: &mut Tx) {
             }
             tx.instant();
         }
+        Followed::Open(href) if !opens_outside(&href) => log::warn!("link {href:?} not opened: its scheme"),
         Followed::Open(href) => {
             if let Err(e) = tx.open_url(&href) {
                 log::warn!("link {href:?} not opened: {e}");
@@ -1297,6 +1301,15 @@ fn follow_link(s: &mut State, at: LinkAt, assistive: bool, tx: &mut Tx) {
         }
         Followed::Nothing => {}
     }
+}
+
+/// Whether a book's link may leave the app (ADR-0005, slice 7). Rune refuses most other schemes
+/// itself, but opens `tel` and `sms` since `ae9723e0`, and a book shouldn't start a call.
+fn opens_outside(href: &str) -> bool {
+    let scheme = href.split_once(':').map_or("", |(scheme, _)| scheme);
+    ["http", "https", "mailto"]
+        .iter()
+        .any(|s| scheme.eq_ignore_ascii_case(s))
 }
 
 /// A pointer went down anywhere in the window, starting a sequence (Rune ignores a button or

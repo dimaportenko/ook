@@ -560,8 +560,8 @@ fn mailto_opens_via_platform() {
     assert_eq!((shown(&rt), chrome_shown(&rt)), (spot(CHAPTER_1, 0), true));
 }
 
-/// Any other scheme opens nothing (Rune refuses all but `http`, `https` and `mailto`), and the
-/// tap is still the link's: no turn.
+/// Any other scheme opens nothing, `tel` and `sms` too, which Rune would open (#440), and the tap is
+/// still the link's: no turn.
 #[test]
 fn unsupported_scheme_opens_nothing() {
     let mut rt = book_at(CHAPTER_1);

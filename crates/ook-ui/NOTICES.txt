@@ -4097,7 +4097,6 @@ Used by:
 * rune-codecs 0.1.0
 * rune-core 0.0.1
 * rune-deflate 0.1.0
-* rune-devtools 0.0.1
 * rune-edit 0.0.1
 * rune-el 0.0.1
 * rune-font 0.1.0

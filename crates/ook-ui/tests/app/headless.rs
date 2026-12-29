@@ -1112,6 +1112,13 @@ fn darkest(rt: &mut Runtime<ook_ui::State>, [x, y, rw, rh]: [f32; 4]) -> u8 {
     min
 }
 
+/// Shadows are drawn plain, without the grain Rune adds by default (#440). Read off the setting: a
+/// headless capture dithers whatever it says.
+#[test]
+fn shadows_are_not_dithered() {
+    assert!(!phone(testing::services()).dither());
+}
+
 /// On the iPhone the chrome and the page sit inside the safe areas (#63): the page is laid out at
 /// the view minus the insets and the chrome (#198), its text and folio sit inside them, the paper
 /// fills the strips under the system UI, and a change of insets is a resize that keeps the
@@ -1150,10 +1157,10 @@ fn safe_area_insets_the_page() {
     // The status bar's and home indicator's strips are plain paper, but for the faint top of the
     // chrome group's soft shadow just above it (#318 §2: 4 %, 12 pt): no text, no control.
     assert_eq!(darkest(&mut rt, [0.0, 0.0, 390.0, 59.0 - 12.0]), day_paper());
-    assert!(
-        day_paper().abs_diff(darkest(&mut rt, [0.0, 47.0, 390.0, 12.0])) <= 6,
-        "only a shadow"
-    );
+    // Rune's headless capture dithers the shadow whatever `App::dither` says (the window doesn't):
+    // up to 5 levels over its own 6 (#440).
+    let shadow = day_paper().abs_diff(darkest(&mut rt, [0.0, 47.0, 390.0, 12.0]));
+    assert!(shadow <= 11, "only a shadow: {shadow}");
     assert_eq!(darkest(&mut rt, [0.0, 844.0 - 34.0, 390.0, 34.0]), day_paper());
 
     for _ in 0..4 {
