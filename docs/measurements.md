@@ -2744,6 +2744,14 @@ A throwaway iPhone 13 Pro (iOS 27.2, 390 × 844 pt), deleted afterwards, at `734
 | Chat, text selected, tap a link | the selection goes, the link isn't followed; the next tap opens it |
 | 16 s at rest: page, reading, Play shown, Aa open | 0 polls, 0 view runs in each |
 
-**Found there:** iOS's selection menu now always opens over the text (Rune `42be950b`), where before it opened under a selection in the upper half of the page. It covered Speak's button on those lines. The button now sits past the menu, 62 pt over the text rather than close to it.
+**Found there:** iOS's selection menu now always opens over the text (Rune `42be950b`), where before it opened under a selection in the upper half of the page. It covered Speak's button on those lines. So the user chose, on 29 December, to have the button under the selection on iOS, 28 pt off the text.
+
+**The button with the real menu up,** at `d6dee40` plus the probe, on throwaway simulators (iPhone 13 Pro and iPad Pro 11-inch, iOS 27.2), each upright and on its side. The menu opened over the text every time, the first line included, and one tap on the button closed it and worked the button.
+
+| The selection | The button | Room between the menu and it |
+|---|---|---|
+| a word on the first line, mid-page, and low on the page | 28 pt under the text | 65 pt |
+| a word on one of the last two lines | 66 pt over the text, past the menu | 7 pt |
+| the whole page | at the page's side, halfway down | 115–510 pt |
 
 **Not checked off the phone:** the main thread's hold at the first Speak (#411), the ToC's flings (#422), the Silent switch, other apps' audio, a real call, VoiceOver itself.
