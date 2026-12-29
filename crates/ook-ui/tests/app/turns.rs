@@ -1072,7 +1072,12 @@ fn caught_slide_follows_the_finger_with_no_jump() {
     finger_to(&mut rt, 185.0, Y);
     twin.frame(FRAME);
     let caught = tracks(&mut rt, "caught");
-    assert_eq!(caught, current_edge(&twin).1, "the catch jumped the page");
+    // Equal but for a float's rounding (0.00002 pt since Rune `f45386f`).
+    let slid = current_edge(&twin).1;
+    assert!(
+        (caught - slid).abs() < 0.001,
+        "the catch jumped the page: {caught}, {slid}"
+    );
     let mut at = 185.0;
     for k in 1..=5 {
         at += 12.0;

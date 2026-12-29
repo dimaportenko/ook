@@ -45,14 +45,11 @@ fn last_item(rt: &Rt) -> (String, String) {
     }
 }
 
-/// The open menu's `id`, picked, then settled, with one frame that moves the clock: the first
-/// Speak makes the synthesizer only in a later frame than the popup's (#411), and `settle`'s are all
-/// at one time.
+/// The open menu's `id`, picked, then settled.
 fn pick(rt: &mut Rt, id: &str) {
     rt.resolve_popup(Some(id))
         .unwrap_or_else(|e| panic!("{id} not picked: {e:?}"));
     settle(rt);
-    frames(rt, 1);
 }
 
 /// "Sherlock Holmes, one day in the autumn" selected by a mouse drag, right-clicked inside, and
@@ -195,8 +192,7 @@ fn closing_the_book_stops_speaking() {
     popup_gone(&mut rt, "Close");
 }
 
-/// The synthesizer is made at the first Speak, never before (decision 9: the system's lists every
-/// installed voice on the main thread as it's made): not by launch into the library, opening a
+/// The synthesizer is made at the first Speak, never before (decision 9): not by launch into the library, opening a
 /// book, or launch with a loose book. It's kept: a second Speak makes none. The audio session
 /// (decision 11) is likewise first activated just before the first Speak, and again before a
 /// later one only once it was let go (here by the second selection, which stopped the first).
@@ -224,53 +220,122 @@ fn launch_makes_no_synthesizer() {
     assert_eq!(speech.spoken_at_activation(), [0, 1], "each activated before its Speak");
 }
 
-/// #411: making the synthesizer holds the UI thread for ~0.15 s on the iPhone (Rune lists every
-/// voice there), so the first Speak's popup is on screen before it, whole: a popup only starting to
-/// fade in would be invisible through the wait. The synthesizer is made in the next frame, which is
-/// asked for: nothing else may wake the app.
+/// The first Speak waits for the installed voices, which the system lists meanwhile (#440): the popup
+/// shows Stop at once, nothing is drawn or asked for but the wake that bounds the wait, and the list
+/// wakes the app once to read, in the passage's own language. Nothing says there's no such voice.
 #[test]
-fn the_popup_shows_before_the_synthesizer_is_made() {
-    // A touch in the pick's frame has Rune poll twice in it (before its input, and after a handler),
-    // and play an entrance, which it doesn't for a menu's pick alone.
-    type Case = (fn() -> (Rt, TestSpeech), fn(&mut Rt), f32, bool);
-    let cases: [Case; 4] = [
-        (mac, select_a_line, 2.0, false),
-        (phone, select_a_word, 3.0, false),
-        (mac, select_a_line, 2.0, true),
-        (phone, select_a_word, 3.0, true),
-    ];
-    for (open, speak, scale, touched) in cases {
-        let (mut rt, speech) = open();
-        let inked = |rt: &mut Rt| {
-            use crate::theme::{capture, pixel};
-            let (x, y) = crate::settings::centre_of(rt, "speak-popup");
-            let shot = capture(rt, "book");
-            let at = |dy: f32| pixel(&shot, scale, (x, y + dy));
-            crate::paper_and_glass::contrast(at(0.0), at(15.0)) >= 3.0
-        };
-        speak(&mut rt);
+fn the_first_speak_waits_for_the_voices() {
+    let (mut rt, speech) = languages(&["en"]);
+    unlist(&speech);
+    drag_words(&mut rt, "à la", "mode");
+    right_click_on(&mut rt, "mode");
+    let mut logs = capture_logs(|| {
         rt.resolve_popup(Some("speak")).expect("Speak picked");
-        assert_eq!((speech.made(), spoken(&speech).len()), (0, 0), "in the pick itself");
-        if touched {
-            rt.touch(1, TouchPhase::Started, 200.0, 500.0, rt.clock());
-        }
         rt.frame(0.0);
         assert_eq!(button(&rt).as_deref(), Some("Stop"), "the pick's own frame");
-        assert!(inked(&mut rt), "the popup isn't whole in its first frame");
-        assert_eq!(speech.made(), 0, "made before the popup's frame was over");
-        let due = rt.wake_deadline().expect("no frame asked for");
-        assert!(due <= rt.clock(), "asked for only at {due}");
-        rt.frame(1.0 / 120.0);
-        assert_eq!((speech.made(), spoken(&speech).len()), (1, 1), "in the next frame");
-        assert_eq!(speech.spoken_at_activation(), [0], "activated, then spoken");
-    }
+        frames(&mut rt, 60);
+        assert_eq!(
+            (speech.made(), speech.session(), spoken(&speech).len()),
+            (1, (1, 0), 0),
+            "no voices yet"
+        );
+        let (commits, wakes) = (rt.stats.commits, testing::app_wakes(&rt));
+        frames(&mut rt, 60);
+        assert_eq!((rt.stats.commits, testing::app_wakes(&rt)), (commits, wakes), "at rest");
+        assert!(!rt.animating && rt.wake_deadline().is_some_and(|due| due > rt.clock() + 2.0));
+        speech.fake.set_voices(voices());
+        assert_eq!(testing::app_wakes(&rt), wakes + 1, "the list wakes the app");
+        frames(&mut rt, 1);
+    });
+    let read = speech.fake.spoken();
+    assert_eq!((read.len(), read[0].options.voice_id()), (1, Some("voice.fr")));
+    assert_eq!(rt.wake_deadline(), None, "the wait's wake is dropped");
+    logs.retain(|l| l.contains("Speak"));
+    assert_eq!(logs, Vec::<String>::new());
 }
 
-/// #411: stopped before the synthesizer is made (the popup's Stop, Stop Speaking, a turn, leaving
-/// the app on iOS), nothing is read and none is made for it. Where the popup stays, Play makes it,
-/// again after the button's own frame, and reads the passage in its own language's voice.
+/// A list of voices that never comes (#440: Rune says nothing when a listing dies) is waited for once,
+/// for 5 s: the system's default voice reads then, and any later Speak at once. A list that comes
+/// after all is used.
 #[test]
-fn a_stop_before_the_synthesizer_is_made_reads_nothing() {
+fn a_list_of_voices_that_never_comes_is_waited_for_once() {
+    let (mut rt, speech) = languages(&["en"]);
+    unlist(&speech);
+    drag_words(&mut rt, "à la", "mode");
+    right_click_on(&mut rt, "mode");
+    let mut logs = capture_logs(|| {
+        pick(&mut rt, "speak");
+        for _ in 0..4 {
+            rt.frame(1.0);
+        }
+        assert_eq!(spoken(&speech).len(), 0, "after 4 s");
+        rt.frame(1.1);
+        let read = speech.fake.spoken();
+        assert_eq!((read.len(), read[0].options.voice_id()), (1, None), "after 5 s");
+        assert_eq!(rt.wake_deadline(), None);
+        press_button(&mut rt, click);
+        press_button(&mut rt, click);
+        assert_eq!(spoken(&speech).len(), 2, "Play doesn't wait again");
+    });
+    logs.retain(|l| l.contains("Speak"));
+    assert!(logs.len() == 1 && logs[0].contains("no list of voices"), "{logs:?}");
+    speech.fake.set_voices(voices());
+    press_button(&mut rt, click);
+    press_button(&mut rt, click);
+    let last = speech.fake.spoken().pop().expect("read");
+    assert_eq!(last.options.voice_id(), Some("voice.fr"), "the list came after all");
+}
+
+/// The Mac's first Speak has no audio session to wait for, and waits for the voices all the same
+/// (#440): read before they're in, it would be in the system's voice, not the book's language.
+#[test]
+fn the_first_speak_waits_for_the_voices_with_no_audio_session() {
+    let (mut rt, speech) = languages_with(&["fr"], false, false);
+    unlist(&speech);
+    drag_words(&mut rt, "old waiter", "twice");
+    right_click_on(&mut rt, "waiter");
+    pick(&mut rt, "speak");
+    frames(&mut rt, 10);
+    assert_eq!((speech.made(), spoken(&speech).len()), (1, 0), "no voices yet");
+    assert_eq!(button(&rt).as_deref(), Some("Stop"));
+    speech.fake.set_voices(voices());
+    frames(&mut rt, 1);
+    let read = speech.fake.spoken();
+    assert_eq!((read.len(), read[0].options.voice_id()), (1, Some("voice.fr")));
+    assert_eq!(speech.session(), (0, 0));
+}
+
+/// A passage stopped and read again in one frame waits for the voices afresh: 5 s from then, not from
+/// the first wait's start (#440).
+#[test]
+fn a_new_wait_for_the_voices_has_its_own_deadline() {
+    let (mut rt, speech) = languages(&["en"]);
+    unlist(&speech);
+    drag_words(&mut rt, "à la", "mode");
+    right_click_on(&mut rt, "mode");
+    pick(&mut rt, "speak");
+    for _ in 0..3 {
+        rt.frame(1.0);
+    }
+    for _ in 0..2 {
+        assert!(rt.accessibility_action("speak-popup", Action::Click, None));
+    }
+    rt.frame(0.0);
+    assert_eq!(button(&rt).as_deref(), Some("Stop"), "stopped, then played");
+    for _ in 0..4 {
+        rt.frame(1.0);
+    }
+    assert_eq!(spoken(&speech).len(), 0, "4 s into the second wait, 7 into the first");
+    rt.frame(1.1);
+    assert_eq!(spoken(&speech).len(), 1, "after its 5 s");
+    assert_eq!(rt.wake_deadline(), None);
+}
+
+/// Stopped before the voices are listed (the popup's Stop, Stop Speaking, a new selection, leaving the
+/// app on iOS), nothing is read, then or as the list comes (#440). Where the popup stays, Play reads
+/// the passage in its own language's voice.
+#[test]
+fn a_stop_before_the_voices_are_listed_reads_nothing() {
     type Stop = fn(&mut Rt);
     let press: Stop = |rt| assert!(rt.accessibility_action("speak-popup", Action::Click, None));
     let stops: [(&str, bool, Stop); 4] = [
@@ -287,30 +352,92 @@ fn a_stop_before_the_synthesizer_is_made_reads_nothing() {
     ];
     for (how, stays, stop) in stops {
         let (mut rt, speech) = languages_on(&["en"], how == "leaving the app");
-        speech.hold_activation();
+        unlist(&speech);
         drag_words(&mut rt, "à la", "mode");
         right_click_on(&mut rt, "mode");
         pick(&mut rt, "speak");
-        speech.wait_activating();
         assert_eq!(button(&rt).as_deref(), Some("Stop"), "{how}: before");
         stop(&mut rt);
         rt.frame(0.0);
-        speech.finish_activation();
+        assert_eq!(rt.wake_deadline(), None, "{how}: the wait's wake is dropped");
+        speech.fake.set_voices(voices());
         frames(&mut rt, 10);
-        assert_eq!((speech.made(), speech.session()), (0, (1, 1)), "{how}");
+        assert_eq!((spoken(&speech).len(), speech.session()), (0, (1, 1)), "{how}");
         assert_eq!(button(&rt).as_deref(), stays.then_some("Play"), "{how}: after");
         if stays {
             press(&mut rt);
-            rt.frame(0.0);
-            assert_eq!(
-                (button(&rt).as_deref(), speech.made()),
-                (Some("Stop"), 0),
-                "{how}: Play"
-            );
             frames(&mut rt, 2);
             let read = speech.fake.spoken();
             assert_eq!((read.len(), speech.made()), (1, 1), "{how}: read once");
             assert_eq!(read[0].options.voice_id(), Some("voice.fr"), "{how}: its own voice");
+        }
+    }
+}
+
+/// A call or an alarm that interrupts a reading ends it (#440), whichever Rune hears first of iOS's
+/// pause and its interruption (it drops the second). The app is woken, the popup turns to Play and the
+/// session is let go. The passage is stopped, not held: it can't go on by itself after the call, and
+/// Play reads it from its start.
+#[test]
+fn an_interrupted_reading_ends() {
+    type Event = fn(&TestSpeech);
+    let interrupted: Event = |speech| assert!(speech.fake.interrupt_active());
+    let paused: Event = TestSpeech::pause_active;
+    for (how, events) in [
+        ("interrupted", &[interrupted][..]),
+        ("paused", &[paused]),
+        ("interrupted, then paused", &[interrupted, paused]),
+        ("paused, then interrupted", &[paused, interrupted]),
+    ] {
+        for ((mut rt, speech), speak, press) in devices() {
+            speak(&mut rt);
+            speech.fake.step_word();
+            let wakes = testing::app_wakes(&rt);
+            for event in events {
+                event(&speech);
+            }
+            assert_eq!(testing::app_wakes(&rt), wakes + 1, "{how}: the app is woken once");
+            frames(&mut rt, 1);
+            assert_eq!(
+                (button(&rt).as_deref(), speech.session()),
+                (Some("Play"), (1, 1)),
+                "{how}"
+            );
+            assert_eq!(speech.fake.stop_count(), 1, "{how}: stopped");
+            assert!(!speech.resume_active(), "{how}: it went on by itself");
+            frames(&mut rt, 10);
+            assert_eq!(
+                (button(&rt).as_deref(), spoken(&speech).len()),
+                (Some("Play"), 1),
+                "{how}"
+            );
+            press_button(&mut rt, press);
+            let read = spoken(&speech);
+            assert_eq!((read.len(), speech.session()), (2, (2, 1)), "{how}: read again");
+            assert_eq!(read[0], read[1], "{how}: from its start");
+            assert_eq!(button(&rt).as_deref(), Some("Stop"), "{how}");
+        }
+    }
+}
+
+/// The audio session has one owner, Ook (#440): Rune's own is off for every passage, on each device,
+/// with a voice found or not.
+#[test]
+fn rune_manages_no_audio_session() {
+    for ((mut rt, speech), speak, press) in devices() {
+        speak(&mut rt);
+        press_button(&mut rt, press);
+        speech
+            .fake
+            .set_voices(vec![SpeechVoice::new("voice.en", "Eve", "en-US")]);
+        press_button(&mut rt, press);
+        let read = speech.fake.spoken();
+        assert_eq!(read.len(), 2);
+        for passage in read {
+            assert_eq!(
+                passage.options.audio_session_policy(),
+                rune::SpeechAudioSession::Unmanaged
+            );
         }
     }
 }
@@ -331,7 +458,7 @@ fn a_speak_does_not_wait_for_the_activation() {
     frames(&mut rt, 10);
     assert_eq!(
         (speech.made(), spoken(&speech).len()),
-        (0, 0),
+        (1, 0),
         "not before the session is active"
     );
     let wakes = testing::app_wakes(&rt);
@@ -357,17 +484,15 @@ fn speak_reads_with_no_audio_session() {
     settle(&mut rt);
     select_a_line(&mut rt);
     rt.resolve_popup(Some("speak")).expect("Speak picked");
-    rt.frame(0.0);
-    assert_eq!(speech.made(), 0, "the popup shows first here too");
+    assert_eq!((speech.made(), spoken(&speech).len()), (1, 1), "in the pick itself");
     frames(&mut rt, 1);
-    assert_eq!((speech.made(), spoken(&speech).len()), (1, 1));
     assert!(speech.fake.finish_active());
     frames(&mut rt, 1);
     press_button(&mut rt, click);
     assert_eq!((speech.made(), spoken(&speech).len(), speech.session()), (1, 2, (0, 0)));
 }
 
-/// #411: a synthesizer that turns out not to work, on the first Speak: logged once, the popup turns
+/// A synthesizer that turns out not to work, on the first Speak (#411): logged once, the popup turns
 /// to Play and the session is let go.
 #[test]
 fn a_first_speak_that_fails_leaves_play() {
@@ -446,20 +571,39 @@ fn languages(dc_languages: &[&str]) -> (Rt, TestSpeech) {
 
 /// [`languages`], on iOS's app or the Mac's: what leaving it does (`on_visibility`).
 fn languages_on(dc_languages: &[&str], ios: bool) -> (Rt, TestSpeech) {
+    languages_with(dc_languages, ios, true)
+}
+
+/// [`languages_on`], with an audio session or, as in the Mac's app, with none.
+fn languages_with(dc_languages: &[&str], ios: bool, session: bool) -> (Rt, TestSpeech) {
     let body = r#"<p>The old waiter said <i xml:lang="fr">à la mode</i> twice, and then <i xml:lang="la">e pluribus unum</i> once more, as the evening wore on.</p>"#;
     let bytes: &'static [u8] = Box::leak(ook_testkit::language_book(dc_languages, "", body).into_boxed_slice());
     let services = Services {
         ios,
         ..Services::compiled_in(bytes)
     };
-    let (services, speech) = testing::with_speech(services);
-    speech.fake.set_voices(vec![
-        SpeechVoice::new("voice.en", "Eve", "en-US"),
-        SpeechVoice::new("voice.fr", "Félix", "fr-FR"),
-    ]);
+    let (mut services, speech) = testing::with_speech(services);
+    if !session {
+        services.speech_session = None;
+    }
+    speech.fake.set_voices(voices());
     let mut rt = testing::headless(services, (800.0, 600.0), 2.0);
     settle(&mut rt);
     (rt, speech)
+}
+
+/// An English voice and a French one.
+fn voices() -> Vec<SpeechVoice> {
+    vec![
+        SpeechVoice::new("voice.en", "Eve", "en-US"),
+        SpeechVoice::new("voice.fr", "Félix", "fr-FR"),
+    ]
+}
+
+/// The voices aren't listed yet, as in the apps just after the synthesizer is made.
+fn unlist(speech: &TestSpeech) {
+    speech.fake.set_voices(vec![]);
+    speech.fake.set_voices_loaded(false);
 }
 
 /// Speak over the words `from`..`to` of the page, and the voice the fake was asked for.
@@ -869,7 +1013,7 @@ fn a_stop_while_waiting_for_the_session_reads_nothing() {
 }
 
 /// A relayout doesn't stop a reading (decision 4: "if Rune drops the selection then"): at
-/// `6069225` Rune keeps the selection through a resize and through a rotation, so the reading goes
+/// `f45386f` Rune keeps the selection through a resize and through a rotation, so the reading goes
 /// on, and so does the selection. (An Aa step does clear the selection, but only the panel's
 /// opening can reach it: `opening_a_surface_stops_speaking`.)
 #[test]
@@ -939,22 +1083,21 @@ fn button(rt: &Rt) -> Option<String> {
     popup(rt).map(|(name, _)| name)
 }
 
-/// A finger down and up at `at`, held 80 ms, with the edit menu up: UIKit closes the menu as it lands,
-/// after the frame in which Rune takes the finger away.
+/// A finger down and up at `at`, held 80 ms, with the edit menu up, which goes as the finger lands.
 pub(crate) fn tap_closing_menu(rt: &mut Rt, (x, y): (f32, f32)) {
     assert!(rt.popup_menu().is_some(), "no edit menu");
     rt.touch(1, TouchPhase::Started, x, y, 5.0);
     rt.frame(1.0 / 60.0);
-    rt.resolve_popup(None).expect("the menu dismissed");
+    assert!(rt.popup_menu().is_none(), "the menu stayed");
     frames(rt, 4);
     rt.touch(1, TouchPhase::Ended, x, y, 5.08);
     settle(rt);
 }
 
-/// A press on the popup's button or Ask AI, which leave the selection (`keeps_text_selection`), only
-/// closes the edit menu when it's up: the popup stays, and its next press stops the reading (#417).
+/// A press on the popup's button or Ask AI, which leave the selection (`keeps_text_selection`), closes
+/// the edit menu when it's up and works the button too (#440).
 #[test]
-fn a_press_that_keeps_the_selection_only_closes_the_edit_menu() {
+fn a_press_with_the_edit_menu_up_works_the_button() {
     for key in ["speak-popup", "chrome-ask-ai"] {
         let (mut rt, speech) = phone();
         speak_a_word(&mut rt);
@@ -965,13 +1108,12 @@ fn a_press_that_keeps_the_selection_only_closes_the_edit_menu() {
         let stops = speech.fake.stop_count();
         let press = crate::settings::centre_of(&rt, key);
         tap_closing_menu(&mut rt, press);
-        assert_eq!(rt.selected_text(), selected, "{key}: the selection went");
-        assert_eq!(speech.fake.stop_count(), stops, "{key}: the reading stopped");
-        assert_eq!(button(&rt).as_deref(), Some("Stop"), "{key}: the popup");
-        assert!(!testing::chat_open(&rt), "{key}: the chat opened");
-        press_button(&mut rt, tap);
-        assert_eq!(speech.fake.stop_count(), stops + 1, "{key}: the next press");
-        assert_eq!(rt.selected_text(), selected, "{key}: the next press cleared it");
+        assert_eq!(speech.fake.stop_count(), stops + 1, "{key}: the reading goes on");
+        assert_eq!(testing::chat_open(&rt), key == "chrome-ask-ai", "{key}: the chat");
+        if key == "speak-popup" {
+            assert_eq!(rt.selected_text(), selected, "the selection went");
+            assert_eq!(button(&rt).as_deref(), Some("Play"));
+        }
     }
 }
 
@@ -1294,9 +1436,10 @@ fn a_press_on_the_popup_never_reaches_the_page() {
     assert_eq!((current(&rt), spoken(&speech).len()), (1, 1), "Space turns");
 }
 
-/// #407's behaviour 7 on a real page (the rule itself is `speak_popup`'s unit test): centred above
-/// the word that was read, clear of iOS's handles, and still so after a rotation, with the reading
-/// going on; under a word on the page's top line; on the Mac, nearer, and following a resize.
+/// #407's behaviour 7 on a real page (the rule itself is `speak_popup`'s unit test): on iOS centred
+/// under the word that was read, off its handle (#440), and still so after a rotation, with the reading
+/// going on; on the Mac over the words, nearer, and following a resize, or under a word on the page's
+/// top line.
 #[test]
 fn the_popup_follows_the_selection() {
     // Whether the popup is right over (else under) the word whose first char is at `at`.
@@ -1328,13 +1471,12 @@ fn the_popup_follows_the_selection() {
     long_press(&mut rt, at);
     pick(&mut rt, "speak");
     let before = popup(&rt);
-    beside(&rt, "autumn", find(&rt, "autumn"), true, 15.0..32.0);
+    beside(&rt, "autumn", find(&rt, "autumn"), false, 27.0..31.0);
     rt.set_viewport((844.0, 390.0), 3.0);
     rt.set_safe_area([0.0, 59.0, 21.0, 59.0]);
     settle(&mut rt);
     assert_ne!(popup(&rt), before);
-    // In the lower half now, where iOS's edit menu opens over the word: past it.
-    beside(&rt, "autumn", find(&rt, "autumn"), true, 58.0..66.0);
+    beside(&rt, "autumn", find(&rt, "autumn"), false, 27.0..31.0);
     assert_eq!((button(&rt).as_deref(), speech.fake.stop_count()), (Some("Stop"), 0));
 
     let (mut rt, _speech) = mac();
@@ -1353,6 +1495,98 @@ fn the_popup_follows_the_selection() {
     right_click(&mut rt, at);
     pick(&mut rt, "speak");
     beside(&rt, &word, find(&rt, &word), false, 5.0..12.0);
+}
+
+/// On an iPhone and an iPad, upright and on their sides (#440): under a word on the first line, in the
+/// middle and on the last line that leaves room, over one on the page's last line, and on the text of
+/// a page selected whole. It's never over the folio or below it, nor where iOS's edit menu opens (44 pt
+/// tall, 14 pt over the text), which has that room under the status bar on every line.
+#[test]
+fn the_popup_keeps_clear_of_the_menu_and_the_folio_on_ios() {
+    let devices = [
+        ("iPhone", PHONE, 3.0, PORTRAIT_INSETS),
+        ("iPhone on its side", (844.0, 390.0), 3.0, [0.0, 59.0, 21.0, 59.0]),
+        ("iPad", (834.0, 1194.0), 2.0, [24.0, 0.0, 20.0, 0.0]),
+        ("iPad on its side", (1194.0, 834.0), 2.0, [24.0, 0.0, 20.0, 0.0]),
+    ];
+    for (device, size, scale, insets) in devices {
+        let start = || {
+            let (services, _speech) = testing::with_speech(Services { ios: true, ..league() });
+            let mut rt = testing::headless(services, size, scale);
+            rt.set_safe_area(insets);
+            rt.set_titlebar_inset(0.0);
+            settle(&mut rt);
+            press_key(&mut rt, Key::Right);
+            rt
+        };
+        // The tops and bottoms of the lines on the page, and a letter in the middle of each.
+        let probe = start();
+        let page = &probe.state.book().unwrap().pages()[current(&probe)];
+        let [ox, oy] = testing::page_origin(&probe);
+        let mut lines: Vec<([f32; 2], (f32, f32))> = Vec::new();
+        for (c, [x, y, w, h]) in page.text.chars().zip(&page.rects) {
+            if !c.is_alphabetic() {
+                continue;
+            }
+            let (top, at) = (oy + y, (ox + x + w / 2.0, oy + y + h / 2.0));
+            match lines.last_mut() {
+                Some((span, letter)) if (span[0] - top).abs() < 6.0 => {
+                    if (at.0 - size.0 / 2.0).abs() < (letter.0 - size.0 / 2.0).abs() {
+                        *letter = at;
+                    }
+                }
+                _ => lines.push(([top, top + h], at)),
+            }
+        }
+        // `at` spoken, and the button: how far under the text, whose top and bottom are `span`.
+        let check = |rt: &Rt, name: &str, [top, bottom]: [f32; 2]| {
+            let (_, [_, y, _, h]) = popup(rt).unwrap_or_else(|| panic!("{device}, {name}: no popup"));
+            let (folio, _) = rt.presented("folio").expect("the folio");
+            assert!(
+                y + h <= folio[1] + 0.5,
+                "{device}, {name}: {y} over the folio {folio:?}"
+            );
+            assert!(
+                top - 58.0 >= insets[0],
+                "{device}, {name}: no room for the menu over {top}"
+            );
+            assert!(
+                y + h <= top - 58.0 || y >= top - 14.0,
+                "{device}, {name}: {y} by the menu"
+            );
+            (y - bottom, top - y - h)
+        };
+        let word = |line: &([f32; 2], (f32, f32)), name: &str| {
+            let mut rt = start();
+            long_press(&mut rt, line.1);
+            pick(&mut rt, "speak");
+            check(&rt, name, line.0)
+        };
+        let limit = probe.presented("folio").expect("the folio").0[1];
+        let last_with_room = lines.iter().rev().find(|(span, _)| span[1] + 30.0 + 44.0 <= limit);
+        for (name, line) in [
+            ("the first line", &lines[0]),
+            ("the middle", &lines[lines.len() / 2]),
+            ("the last with room", last_with_room.expect("a line")),
+        ] {
+            let (under, _) = word(line, name);
+            assert!((26.0..31.0).contains(&under), "{device}, {name}: {under} pt under");
+        }
+        let (_, over) = word(lines.last().expect("a line"), "the last line");
+        assert!((63.0..69.0).contains(&over), "{device}, the last line: {over} pt over");
+
+        let mut rt = start();
+        let text = page.text.trim_matches(|c: char| !c.is_alphabetic());
+        drag_words(&mut rt, &text[..12], &text[text.len() - 12..]);
+        assert!(
+            rt.selected_text().is_some_and(|t| t.len() * 10 > text.len() * 9),
+            "{device}"
+        );
+        right_click(&mut rt, lines[lines.len() / 2].1);
+        pick(&mut rt, "speak");
+        let whole = [lines[0].0[0], lines[lines.len() - 1].0[1]];
+        check(&rt, "the whole page", whole);
+    }
 }
 
 /// #407's behaviour 8: in every theme the glyph is drawn in the theme's ink on the popover's glass,

@@ -28,7 +28,7 @@ ook-testkit = { path = "crates/ook-testkit" }
 # Only the default features Ook uses (#307; `rune`'s defaults also link a media player, PDF preview,
 # BMP/ICO decoders, the Linux/Windows/web backends and the devtools, ~1.6 MiB of #306's growth).
 # A new Rune feature is off until a ticket needs it. Check `rune`'s `[features]` when bumping.
-rune = { git = "https://github.com/anomalyco/rune", rev = "60692252b953373ac66b1322550544fcb3999d4f", default-features = false, features = [
+rune = { git = "https://github.com/anomalyco/rune", rev = "f45386f510abf1170067e6b4b049f42dd77fbc7c", default-features = false, features = [
     # Every window exposes its elements to NSAccessibility / UIAccessibility.
     "accessibility",
     # Apple's own Metal backend, the only one since Rune retired wgpu. (`cpu-boot` is off: it is
@@ -79,12 +79,12 @@ rune = { git = "https://github.com/anomalyco/rune", rev = "60692252b953373ac66b1
 # Rune's components, from the same rev as `rune` (#58): the book chrome's icon buttons, and the
 # chat's `Markdown` (#267). No syntax highlighter: a reply's code is plain monospace (decision 5 on
 # #264), and the reader draws none.
-rune-kit = { git = "https://github.com/anomalyco/rune", rev = "60692252b953373ac66b1322550544fcb3999d4f", default-features = false, features = ["markdown"] }
+rune-kit = { git = "https://github.com/anomalyco/rune", rev = "f45386f510abf1170067e6b4b049f42dd77fbc7c", default-features = false, features = ["markdown"] }
 # Rune's macOS helpers (`remember_frame`), from the same rev: part of Rune, a no-op off macOS.
-rune-mac = { git = "https://github.com/anomalyco/rune", rev = "60692252b953373ac66b1322550544fcb3999d4f" }
+rune-mac = { git = "https://github.com/anomalyco/rune", rev = "f45386f510abf1170067e6b4b049f42dd77fbc7c" }
 # Rune's motion maths (`Spring`, `VelocityTracker`, `rubber_band`), from the same rev: part of Rune,
 # pure maths with no runtime, so the gesture arbiter and the slide stay Rune-free (ADR-0005, #135).
-rune-motion = { git = "https://github.com/anomalyco/rune", rev = "60692252b953373ac66b1322550544fcb3999d4f" }
+rune-motion = { git = "https://github.com/anomalyco/rune", rev = "f45386f510abf1170067e6b4b049f42dd77fbc7c" }
 # parley for the book text, which gets no system fonts (ADR-0001). Ook's own since Rune `47afa67`
 # retired its parley (#301), so it builds the published parley_engine, without Rune's old patch
 # (bidi rule L1 for trailing whitespace, cached segmenters and font metrics).
@@ -137,18 +137,6 @@ opt-level = 2
 # The golden compare walks every pixel; unoptimized, a three-page PNG golden takes ~0.6 s (#157).
 [profile.dev.package.ook-testkit]
 opt-level = 2
-
-# Workaround for a Rune bug at `6069225` (#417): with an accessibility client attached (VoiceOver,
-# `idb`), a popover opened inside a popover (the Theme list in the reading settings) trips
-# `debug_assert!("walk_cached sticky_nodes must stay sorted by element index")` and aborts a Debug
-# app. A Release build has no such assertion. It also turns off, in Debug builds and tests, the rest
-# of the crate's checks (seven more assertions, and `warn_nameless`, which prints a control a screen
-# reader can't name). Drop this once `rune_gap_theme_list_opens_with_a_screen_reader` (ook-ui's
-# `theme.rs`, ignored) passes with the assertion back on; its doc has the command. The assertion
-# is anomalyco/rune#11975.
-[profile.dev.package.rune-runtime-a11y]
-opt-level = 2
-debug-assertions = false
 
 # The builds that get installed (`just bundle-macos`, the Xcode Release configuration): smaller by
 # fat LTO, and with line tables for the dSYM kept beside them before the binary is stripped. Its own

@@ -459,3 +459,36 @@ fn the_toc_glass_draws_its_highlight_without_shading_the_whole_list() {
         );
     }
 }
+
+/// The soft shadows round the ToC's and Aa's glass shade nothing under the middle of the panel: Rune
+/// draws each in four bands round it (#440, rune's `push_shadow_hole`), not one box over the whole
+/// panel, and falls back to the box when the panel is faded, clipped round or in a cached layer.
+#[test]
+fn the_glass_s_shadows_are_drawn_round_the_panel_only() {
+    for (size, scale) in [(PHONE, 3.0), ((900.0, 1100.0), 2.0)] {
+        for (surface, key) in [("ToC", "toc-glass"), ("Aa", "reading-settings-content")] {
+            let mut rt = open(ook_testkit::toc_book(), size, scale);
+            if surface == "ToC" {
+                open_toc(&mut rt);
+            } else {
+                crate::settings::open_panel(&mut rt);
+            }
+            settle(&mut rt);
+            let [x, y, w, h] = rect(&rt, key).map(|v| v * scale);
+            let bands: Vec<[f32; 4]> = (rt.instances.iter())
+                .filter(|i| i.kind() == Some(rune::render::instance::Kind::Shadow))
+                .filter(|i| (i.rect[0] - x).abs() < 1.0 && (i.rect[2] - w).abs() < 1.0)
+                .map(|i| i.clip)
+                .collect();
+            assert_eq!(bands.len(), 8, "{surface} at {size:?}: two shadows, four bands each");
+            let (left, right) = (x + 30.0 * scale, x + w - 30.0 * scale);
+            let (top, bottom) = (y + 30.0 * scale, y + h - 30.0 * scale);
+            for [x0, y0, x1, y1] in bands {
+                assert!(
+                    x1 <= left || x0 >= right || y1 <= top || y0 >= bottom,
+                    "{surface} at {size:?}: a band crosses the panel"
+                );
+            }
+        }
+    }
+}

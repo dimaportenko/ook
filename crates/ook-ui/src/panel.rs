@@ -406,6 +406,7 @@ pub(crate) fn with_listbox(
     let [_, hover, _] = capsule_washes(theme);
     let (ink, accent_ink, current, focus, quiet) = (r.ink, r.accent_ink, r.current, r.focus, r.quiet);
     let edge = r.strong_edge;
+    let key = select.key().to_owned();
     // Under Reduce Motion it shows and goes at once (#327): rune-kit's listbox fades in and out
     // otherwise (about a quarter of a second), and under Reduce Motion it still fades, with the
     // blur building up as it does (Apple: no animating into and out of blurs). Its surface goes
@@ -459,7 +460,18 @@ pub(crate) fn with_listbox(
                         .a11y_hidden(),
                 );
             if opt.selected {
-                item.fill(current).border(1.0, edge)
+                let (content, option) = (format!("{key}-content"), format!("{key}-option-{}", opt.id));
+                item.fill(current)
+                    .border(1.0, edge)
+                    // The ring is the keyboard's. In a listbox opened by a press, Rune rings the
+                    // current option too since `003833fd`, as the list mounts, just before this:
+                    // the option keeps the focus, without the ring (#440).
+                    .on_mount(move |_: &mut State, tx: &mut Tx| {
+                        if !tx.focus_visible() {
+                            tx.focus_in(content.clone(), option.clone(), false);
+                        }
+                        tx.live_only();
+                    })
             } else {
                 item
             }

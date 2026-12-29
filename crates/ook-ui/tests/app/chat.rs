@@ -275,7 +275,7 @@ const _: () = assert!(
 );
 
 /// The frames Rune's iOS host draws while `script`'s pieces are released evenly over 1 s of virtual
-/// time, on a `CADisplayLink` at `hz`, as Rune `6069225` decides it (rune#7951, `dd9ea02`). After
+/// time, on a `CADisplayLink` at `hz`, as Rune `f45386f` decides it (rune#7951, `dd9ea02`). After
 /// each frame the link keeps running, a frame at every refresh, while the app animates or its next
 /// wake is at most `1.25 ×` the refresh period from the frame's own clock (`platform/ios/machine.rs`,
 /// `keep_link_wake_threshold_secs`; the span is `embed_frame.rs`'s `wake_from_clock_secs`, the

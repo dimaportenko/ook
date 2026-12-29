@@ -1099,17 +1099,34 @@ fn day_paper() -> u8 {
 
 /// The smallest of any channel over a rect (window points) of the whole view as drawn, at scale
 /// 3: [`day_paper`] where it's all Day paper, lower wherever ink or another colour shows.
-fn darkest(rt: &mut Runtime<ook_ui::State>, [x, y, rw, rh]: [f32; 4]) -> u8 {
+fn darkest(rt: &mut Runtime<ook_ui::State>, rect: [f32; 4]) -> u8 {
+    darkest_run(rt, rect, 1)
+}
+
+/// [`darkest`] over the averages of each `run` pixels along a row, rounded: grain evens out, and
+/// anything drawn there still shows.
+fn darkest_run(rt: &mut Runtime<ook_ui::State>, [x, y, rw, rh]: [f32; 4], run: usize) -> u8 {
     let pixels = rt.capture_subtree_pixels("book").expect("the view draws");
     let (w, _, rgba) = pixels.to_rgba().expect("CPU pixels");
     let mut min = u8::MAX;
     for py in (y * 3.0) as usize..((y + rh) * 3.0) as usize {
-        for px in (x * 3.0) as usize..((x + rw) * 3.0) as usize {
-            let i = (py * w as usize + px) * 4;
-            min = min.min(rgba[i]).min(rgba[i + 1]).min(rgba[i + 2]);
+        let row = &rgba[(py * w as usize + (x * 3.0) as usize) * 4..][..(rw * 3.0) as usize * 4];
+        for pixels in row.chunks(run * 4) {
+            for channel in 0..3 {
+                let sum: usize = pixels.iter().skip(channel).step_by(4).map(|&v| v as usize).sum();
+                let n = pixels.len() / 4;
+                min = min.min(((sum + n / 2) / n) as u8);
+            }
         }
     }
     min
+}
+
+/// Shadows are drawn plain, without the grain Rune adds by default (#440). Read off the setting: a
+/// headless capture dithers whatever it says.
+#[test]
+fn shadows_are_not_dithered() {
+    assert!(!phone(testing::services()).dither());
 }
 
 /// On the iPhone the chrome and the page sit inside the safe areas (#63): the page is laid out at
@@ -1150,10 +1167,10 @@ fn safe_area_insets_the_page() {
     // The status bar's and home indicator's strips are plain paper, but for the faint top of the
     // chrome group's soft shadow just above it (#318 §2: 4 %, 12 pt): no text, no control.
     assert_eq!(darkest(&mut rt, [0.0, 0.0, 390.0, 59.0 - 12.0]), day_paper());
-    assert!(
-        day_paper().abs_diff(darkest(&mut rt, [0.0, 47.0, 390.0, 12.0])) <= 6,
-        "only a shadow"
-    );
+    // Rune's headless capture dithers the shadow whatever `App::dither` says (the window doesn't), so
+    // each 96 px along a row are averaged first (#440).
+    let shadow = day_paper().abs_diff(darkest_run(&mut rt, [0.0, 47.0, 390.0, 12.0], 96));
+    assert!(shadow <= 6, "only a shadow: {shadow}");
     assert_eq!(darkest(&mut rt, [0.0, 844.0 - 34.0, 390.0, 34.0]), day_paper());
 
     for _ in 0..4 {

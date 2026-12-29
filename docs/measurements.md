@@ -2693,3 +2693,65 @@ That's why it's a profile of its own: `just perf`, `just corpus` and `just walk`
 **Same output.** 60 `--snap` scenes (macOS and phone sizes) and 15 chat-panel snapshots are byte-identical between the two profiles (both built with debug assertions, which `--snap` needs). `cargo test --workspace --profile dist`: 1151 passed, 34 ignored, and two `missing_glyph*_log*` tests failed, as they do on `release` (they assert a debug-only log).
 
 **Crash reports.** A temporary `abort()` in `ook-ui`, on a stripped macOS build (no window) and a stripped simulator build: `atos` on the saved dSYM gave the function, file and line of each frame, the inlined one included (`running-the-app.md`). Not tried on a phone's report.
+
+## The Rune bump to `f45386f` (#440)
+
+Measured by an agent on 2026-12-28 and 29. "Before" is `main` at **`301bfd8`** (Rune `6069225`), "after" the bump on top of it at `4f8b550` (Rune `f45386f`, 862 commits on). One Mac, one heavy build at a time. No device, no real Mac window, no user book, no real key, no speech aloud. Two small commits came after the sizes and timings and weren't measured: the chat's selection reset, and where Speak's popup sits.
+
+### Binary sizes (shipped `dist`, stripped)
+
+| Binary | Before | After | Growth |
+|---|---|---|---|
+| macOS `ook-macos` | 46,699,280 B | 48,635,696 B | **+1,936,416 B (+1.85 MiB)** |
+| iOS `Ook.app/Ook` | 43,140,200 B | 44,781,280 B | **+1,641,080 B (+1.57 MiB)** |
+| macOS, not stripped | 56,658,152 B | 59,046,280 B | +2,388,128 B |
+
+Both are over the 1 MiB at which Ook asks. **The user accepted the growth on 29 December 2026.** It's spread over Rune's own crates (runtime +295 KB, UI kit +268, core +197, painting +113, text +90); no single feature was found to switch off.
+
+### Timings
+
+`just perf`, medians, before → after:
+
+| Reading | Before | After |
+|---|---|---|
+| Page count, `pg1661`, phone / Mac size | 220 / 204 ms | 221 / 208 ms |
+| First open, `pg1661` | 48.8 ms | 46.5 ms |
+| First open, humanist at 150 % | 46.1 ms | 46.4 ms |
+| First open, Waste Land | 27.5 ms | 30.5 ms (within its spread) |
+| First open, Eliot | 80.9 ms | 81.9 ms |
+| First open, `pgimg`, fresh / illustration | 70.6 / 73.1 ms | 70.4 / 73.9 ms |
+| Theme / typography change | 4.05 / 35.45 ms | 3.95 / 35.25 ms |
+| Chat frame, long reply | 1.11 ms | 1.07 ms |
+| Accessibility tree, `pg1661` page | 124.7 µs | 122.5 µs |
+
+- **`just corpus`:** the same page counts, so saved positions hold.
+- **`app` tests,** 3 runs: 613 in 12.73 / 11.16 / 11.66 s before (114,900 files in `deps`), 620 in 12.69 / 11.61 / 11.38 s after (149,804).
+- **iOS stack guard** (Debug, limit 512 KB): 38 and 51 KB.
+- **Screens:** 86 scenes differ only by the build stamp, 2 stray pixels in each of two scenes, and grain of up to 6 levels in 256 round the chat's and the selection's shadows (Rune's headless capture ignores Ook's `.dither(false)`). 56 scenes draw 0 frames at rest.
+- **Glass:** the ToC's and Aa's shadows are now eight bands round the panel, none across its middle; before, two full boxes. What that does to the ToC's flings is the phone's to say (#422).
+
+### The simulator
+
+A throwaway iPhone 13 Pro (iOS 27.2, 390 × 844 pt), deleted afterwards, at `734de76` plus the local probe: Rune's silent fake voice, a scripted chat reply, probe libraries of `pg1661`.
+
+| Check | Result |
+|---|---|
+| Selection menu up, tap Aa | one tap: menu and selection gone, Aa open |
+| Selection menu up, tap Speak's button | one tap: Stop becomes Play, the selection stays |
+| Double tap at the page's edge, 250 ms apart | no turn; the nearest text selected, menu up |
+| Two taps there, 1 s apart | two turns |
+| Double tap on a word | the word selected, menu up |
+| Chat, text selected, tap a link | the selection goes, the link isn't followed; the next tap opens it |
+| 16 s at rest: page, reading, Play shown, Aa open | 0 polls, 0 view runs in each |
+
+**Found there:** iOS's selection menu now always opens over the text (Rune `42be950b`), where before it opened under a selection in the upper half of the page. It covered Speak's button on those lines. So the user chose, on 29 December, to have the button under the selection on iOS, 28 pt off the text.
+
+**The button with the real menu up,** at `d6dee40` plus the probe, on throwaway simulators (iPhone 13 Pro and iPad Pro 11-inch, iOS 27.2), each upright and on its side. The menu opened over the text every time, the first line included, and one tap on the button closed it and worked the button.
+
+| The selection | The button | Room between the menu and it |
+|---|---|---|
+| a word on the first line, mid-page, and low on the page | 28 pt under the text | 65 pt |
+| a word on one of the last two lines | 66 pt over the text, past the menu | 7 pt |
+| the whole page | at the page's side, halfway down | 115–510 pt |
+
+**Not checked off the phone:** the main thread's hold at the first Speak (#411), the ToC's flings (#422), the Silent switch, other apps' audio, a real call, VoiceOver itself.

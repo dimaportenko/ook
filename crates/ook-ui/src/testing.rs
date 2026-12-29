@@ -124,7 +124,11 @@ impl TestLibrary {
 /// focus-only work only in a focused window, and a headless one starts unfocused (#84: a caret
 /// blinking at 2 Hz passed every headless test).
 pub fn headless(services: Services, size: (f32, f32), scale: f32) -> Runtime<State> {
+    let ios = services.ios;
     let mut rt = crate::app(services).headless_runtime(size, rune::Env::new(false, scale));
+    // As Rune's iOS host sets it: a finger that lands with the edit menu up closes the menu and is
+    // the app's (anomalyco/rune#11974).
+    rt.core_mut().host.text_menus = ios;
     rt.window_focus(true);
     rt
 }
@@ -1269,6 +1273,21 @@ impl TestSpeech {
     /// How many passages the synthesizer had been given at each activation of the audio session.
     pub fn spoken_at_activation(&self) -> Vec<usize> {
         self.session.spoken.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    /// Pauses the passage being read without Ook asking, as iOS does for a call: Rune sends `Paused`.
+    pub fn pause_active(&self) {
+        let speech = self.speech.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        speech.expect("a synthesizer").pause();
+    }
+
+    /// Has a paused or interrupted passage go on, as iOS may after a call. Whether one did.
+    pub fn resume_active(&self) -> bool {
+        let speech = self.speech.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        speech.is_some_and(|speech| {
+            speech.resume();
+            speech.is_speaking()
+        })
     }
 
     /// Cancels the passage being read without Ook asking, for what happens if iOS cancels it:
