@@ -2696,7 +2696,7 @@ That's why it's a profile of its own: `just perf`, `just corpus` and `just walk`
 
 ## The Rune bump to `f45386f` (#440)
 
-Measured by an agent on 2026-12-28 and 29. "Before" is `main` at **`301bfd8`** (Rune `6069225`), "after" the bump on top of it at `2654a6d` (Rune `f45386f`, 862 commits on). One Mac, one heavy build at a time. No device, no real Mac window, no user book, no real key, no speech aloud. Two small commits came after the sizes and timings and weren't measured: the chat's selection reset, and where Speak's popup sits.
+Measured by an agent on 2026-12-28 and 29. "Before" is `main` at **`301bfd8`** (Rune `6069225`), "after" the bump on top of it at `4f8b550` (Rune `f45386f`, 862 commits on). One Mac, one heavy build at a time. No device, no real Mac window, no user book, no real key, no speech aloud. Two small commits came after the sizes and timings and weren't measured: the chat's selection reset, and where Speak's popup sits.
 
 ### Binary sizes (shipped `dist`, stripped)
 
@@ -2732,7 +2732,7 @@ Both are over the 1 MiB at which Ook asks. **The user accepted the growth on 29 
 
 ### The simulator
 
-A throwaway iPhone 13 Pro (iOS 27.2, 390 × 844 pt), deleted afterwards, at `b0971c5` plus the local probe: Rune's silent fake voice, a scripted chat reply, probe libraries of `pg1661`.
+A throwaway iPhone 13 Pro (iOS 27.2, 390 × 844 pt), deleted afterwards, at `734de76` plus the local probe: Rune's silent fake voice, a scripted chat reply, probe libraries of `pg1661`.
 
 | Check | Result |
 |---|---|
