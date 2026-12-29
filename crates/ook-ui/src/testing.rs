@@ -1275,6 +1275,21 @@ impl TestSpeech {
         self.session.spoken.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
+    /// Pauses the passage being read without Ook asking, as iOS does for a call: Rune sends `Paused`.
+    pub fn pause_active(&self) {
+        let speech = self.speech.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        speech.expect("a synthesizer").pause();
+    }
+
+    /// Has a paused or interrupted passage go on, as iOS may after a call. Whether one did.
+    pub fn resume_active(&self) -> bool {
+        let speech = self.speech.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        speech.is_some_and(|speech| {
+            speech.resume();
+            speech.is_speaking()
+        })
+    }
+
     /// Cancels the passage being read without Ook asking, for what happens if iOS cancels it:
     /// Rune sends `Cancelled`. Whether one was being read.
     pub fn cancel_active(&self) -> bool {

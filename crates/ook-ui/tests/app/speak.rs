@@ -286,6 +286,51 @@ fn a_list_of_voices_that_never_comes_is_waited_for_once() {
     assert_eq!(last.options.voice_id(), Some("voice.fr"), "the list came after all");
 }
 
+/// The Mac's first Speak has no audio session to wait for, and waits for the voices all the same
+/// (#440): read before they're in, it would be in the system's voice, not the book's language.
+#[test]
+fn the_first_speak_waits_for_the_voices_with_no_audio_session() {
+    let (mut rt, speech) = languages_with(&["fr"], false, false);
+    unlist(&speech);
+    drag_words(&mut rt, "old waiter", "twice");
+    right_click_on(&mut rt, "waiter");
+    pick(&mut rt, "speak");
+    frames(&mut rt, 10);
+    assert_eq!((speech.made(), spoken(&speech).len()), (1, 0), "no voices yet");
+    assert_eq!(button(&rt).as_deref(), Some("Stop"));
+    speech.fake.set_voices(voices());
+    frames(&mut rt, 1);
+    let read = speech.fake.spoken();
+    assert_eq!((read.len(), read[0].options.voice_id()), (1, Some("voice.fr")));
+    assert_eq!(speech.session(), (0, 0));
+}
+
+/// A passage stopped and read again in one frame waits for the voices afresh: 5 s from then, not from
+/// the first wait's start (#440).
+#[test]
+fn a_new_wait_for_the_voices_has_its_own_deadline() {
+    let (mut rt, speech) = languages(&["en"]);
+    unlist(&speech);
+    drag_words(&mut rt, "à la", "mode");
+    right_click_on(&mut rt, "mode");
+    pick(&mut rt, "speak");
+    for _ in 0..3 {
+        rt.frame(1.0);
+    }
+    for _ in 0..2 {
+        assert!(rt.accessibility_action("speak-popup", Action::Click, None));
+    }
+    rt.frame(0.0);
+    assert_eq!(button(&rt).as_deref(), Some("Stop"), "stopped, then played");
+    for _ in 0..4 {
+        rt.frame(1.0);
+    }
+    assert_eq!(spoken(&speech).len(), 0, "4 s into the second wait, 7 into the first");
+    rt.frame(1.1);
+    assert_eq!(spoken(&speech).len(), 1, "after its 5 s");
+    assert_eq!(rt.wake_deadline(), None);
+}
+
 /// Stopped before the voices are listed (the popup's Stop, Stop Speaking, a new selection, leaving the
 /// app on iOS), nothing is read, then or as the list comes (#440). Where the popup stays, Play reads
 /// the passage in its own language's voice.
@@ -329,22 +374,49 @@ fn a_stop_before_the_voices_are_listed_reads_nothing() {
     }
 }
 
-/// A call or an alarm that interrupts a reading ends it (#440): Rune pauses the voice and leaves it so.
-/// The app is woken once, the popup turns to Play and the session is let go, so the next reading
-/// activates it again.
+/// A call or an alarm that interrupts a reading ends it (#440), whichever Rune hears first of iOS's
+/// pause and its interruption (it drops the second). The app is woken, the popup turns to Play and the
+/// session is let go. The passage is stopped, not held: it can't go on by itself after the call, and
+/// Play reads it from its start.
 #[test]
 fn an_interrupted_reading_ends() {
-    for ((mut rt, speech), speak, press) in devices() {
-        speak(&mut rt);
-        let wakes = testing::app_wakes(&rt);
-        assert!(speech.fake.interrupt_active());
-        assert_eq!(testing::app_wakes(&rt), wakes + 1, "the app is woken");
-        frames(&mut rt, 1);
-        assert_eq!((button(&rt).as_deref(), speech.session()), (Some("Play"), (1, 1)));
-        assert_eq!(speech.fake.stop_count(), 1);
-        press_button(&mut rt, press);
-        assert_eq!((spoken(&speech).len(), speech.session()), (2, (2, 1)), "read again");
-        assert_eq!(button(&rt).as_deref(), Some("Stop"));
+    type Event = fn(&TestSpeech);
+    let interrupted: Event = |speech| assert!(speech.fake.interrupt_active());
+    let paused: Event = TestSpeech::pause_active;
+    for (how, events) in [
+        ("interrupted", &[interrupted][..]),
+        ("paused", &[paused]),
+        ("interrupted, then paused", &[interrupted, paused]),
+        ("paused, then interrupted", &[paused, interrupted]),
+    ] {
+        for ((mut rt, speech), speak, press) in devices() {
+            speak(&mut rt);
+            speech.fake.step_word();
+            let wakes = testing::app_wakes(&rt);
+            for event in events {
+                event(&speech);
+            }
+            assert_eq!(testing::app_wakes(&rt), wakes + 1, "{how}: the app is woken once");
+            frames(&mut rt, 1);
+            assert_eq!(
+                (button(&rt).as_deref(), speech.session()),
+                (Some("Play"), (1, 1)),
+                "{how}"
+            );
+            assert_eq!(speech.fake.stop_count(), 1, "{how}: stopped");
+            assert!(!speech.resume_active(), "{how}: it went on by itself");
+            frames(&mut rt, 10);
+            assert_eq!(
+                (button(&rt).as_deref(), spoken(&speech).len()),
+                (Some("Play"), 1),
+                "{how}"
+            );
+            press_button(&mut rt, press);
+            let read = spoken(&speech);
+            assert_eq!((read.len(), speech.session()), (2, (2, 1)), "{how}: read again");
+            assert_eq!(read[0], read[1], "{how}: from its start");
+            assert_eq!(button(&rt).as_deref(), Some("Stop"), "{how}");
+        }
     }
 }
 
@@ -499,13 +571,21 @@ fn languages(dc_languages: &[&str]) -> (Rt, TestSpeech) {
 
 /// [`languages`], on iOS's app or the Mac's: what leaving it does (`on_visibility`).
 fn languages_on(dc_languages: &[&str], ios: bool) -> (Rt, TestSpeech) {
+    languages_with(dc_languages, ios, true)
+}
+
+/// [`languages_on`], with an audio session or, as in the Mac's app, with none.
+fn languages_with(dc_languages: &[&str], ios: bool, session: bool) -> (Rt, TestSpeech) {
     let body = r#"<p>The old waiter said <i xml:lang="fr">à la mode</i> twice, and then <i xml:lang="la">e pluribus unum</i> once more, as the evening wore on.</p>"#;
     let bytes: &'static [u8] = Box::leak(ook_testkit::language_book(dc_languages, "", body).into_boxed_slice());
     let services = Services {
         ios,
         ..Services::compiled_in(bytes)
     };
-    let (services, speech) = testing::with_speech(services);
+    let (mut services, speech) = testing::with_speech(services);
+    if !session {
+        services.speech_session = None;
+    }
     speech.fake.set_voices(voices());
     let mut rt = testing::headless(services, (800.0, 600.0), 2.0);
     settle(&mut rt);
