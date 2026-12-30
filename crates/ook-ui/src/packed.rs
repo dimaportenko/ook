@@ -30,15 +30,17 @@ impl PackedPage {
         let mut chunks = Vec::with_capacity(raster.rgba.len() / 8);
         // The pixels from `loose` to `at` are in no run.
         let (mut loose, mut at) = (0, 0);
-        while at < pixels.len() {
-            let run = run_at(&pixels[at..]);
-            if run >= SHORTEST_RUN {
-                push_loose(&mut chunks, &pixels[loose..at]);
-                chunks.extend_from_slice(&(RUN | run as u16).to_le_bytes());
-                chunks.extend_from_slice(&pixels[at][..3]);
-                loose = at + run;
+        while let Some(next) = pixels[at..].first_chunk::<SHORTEST_RUN>() {
+            if !all_are(next, next[0]) {
+                at += 1;
+                continue;
             }
+            let run = run_at(&pixels[at..]);
+            push_loose(&mut chunks, &pixels[loose..at]);
+            chunks.extend_from_slice(&(RUN | run as u16).to_le_bytes());
+            chunks.extend_from_slice(&next[0][..3]);
             at += run;
+            loose = at;
         }
         push_loose(&mut chunks, &pixels[loose..]);
         PackedPage {
@@ -72,20 +74,28 @@ impl PackedPage {
     }
 }
 
+/// Whether every pixel is `colour`, without a branch per pixel: packing is on the way of every page.
+fn all_are(pixels: &[[u8; 4]], colour: [u8; 4]) -> bool {
+    let colour = u32::from_ne_bytes(colour);
+    pixels.iter().fold(0, |d, &p| d | (u32::from_ne_bytes(p) ^ colour)) == 0
+}
+
 /// How many of the first pixels are the first one's colour, up to [`LONGEST`].
 fn run_at(pixels: &[[u8; 4]]) -> usize {
     let pixels = &pixels[..pixels.len().min(LONGEST)];
-    let wide = [pixels[0]; 16];
-    let (wides, _) = pixels.as_chunks::<16>();
-    let same = wides.iter().take_while(|w| **w == wide).count() * 16;
-    same + pixels[same..].iter().take_while(|p| **p == wide[0]).count()
+    let colour = pixels[0];
+    let (wides, _) = pixels.as_chunks::<32>();
+    let same = wides.iter().take_while(|w| all_are(&w[..], colour)).count() * 32;
+    same + pixels[same..].iter().take_while(|&&p| p == colour).count()
 }
 
 fn push_loose(chunks: &mut Vec<u8>, pixels: &[[u8; 4]]) {
     for pixels in pixels.chunks(LONGEST) {
         chunks.extend_from_slice(&(pixels.len() as u16).to_le_bytes());
-        for p in pixels {
-            chunks.extend_from_slice(&p[..3]);
+        let from = chunks.len();
+        chunks.resize(from + pixels.len() * 3, 0);
+        for (into, p) in chunks[from..].as_chunks_mut::<3>().0.iter_mut().zip(pixels) {
+            into.copy_from_slice(&p[..3]);
         }
     }
 }
