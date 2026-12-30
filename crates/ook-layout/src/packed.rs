@@ -1,6 +1,6 @@
 //! A page's raster, packed (#233): small enough to keep beside the page's texture, and quick enough
 //! to unpack inside the frame that needs the texture again. A page is mostly runs of its paper, so
-//! it packs to about a tenth (an illustrated one to a quarter).
+//! one of text packs to about a tenth. One that's mostly a photo may hardly pack, and isn't.
 
 use crate::Raster;
 
@@ -12,6 +12,11 @@ const LONGEST: usize = 0x7fff;
 /// The fewest equal pixels worth a run of their own.
 const SHORTEST_RUN: usize = 4;
 
+/// The most of a raster its packed copy may take, in percent. Five pages are mounted, and right
+/// after a memory warning three of them are unpacked too: at 40 % that's as much as the five
+/// rasters themselves (5 × 0.4 + 3 = 5), and above it packing would cost memory just then.
+const LARGEST: usize = 40;
+
 /// An opaque raster, lossless: chunks of a little-endian count and RGB colours ([`RUN`]).
 pub struct PackedRaster {
     chunks: Box<[u8]>,
@@ -20,8 +25,9 @@ pub struct PackedRaster {
 }
 
 impl PackedRaster {
-    /// `raster`, which is opaque, as every page is ([`Raster`]).
-    pub fn of(raster: &Raster) -> PackedRaster {
+    /// `raster`, which is opaque, as every page is ([`Raster`]). None if it packs to more than
+    /// [`LARGEST`]: its bytes are the better copy.
+    pub fn of(raster: &Raster) -> Option<PackedRaster> {
         let (pixels, _) = raster.rgba.as_chunks::<4>();
         debug_assert!(pixels.iter().all(|p| p[3] == 255), "a page is opaque");
         let mut chunks = Vec::with_capacity(raster.rgba.len() / 8);
@@ -40,10 +46,10 @@ impl PackedRaster {
             loose = at;
         }
         push_loose(&mut chunks, &pixels[loose..]);
-        PackedRaster {
+        (chunks.len() * 100 <= raster.rgba.len() * LARGEST).then(|| PackedRaster {
             chunks: chunks.into_boxed_slice(),
             len: raster.rgba.len(),
-        }
+        })
     }
 
     /// The raster's bytes, as they were.
@@ -121,20 +127,45 @@ mod tests {
         let mut rgba = Vec::new();
         for (k, &len) in lengths.iter().enumerate() {
             rgba.extend([k as u8, 7, 9, 255].repeat(len));
-            // No two neighbours alike.
-            rgba.extend((0..len).flat_map(|i| [i as u8, (i >> 8) as u8, 200, 255]));
+            rgba.extend(loose(len));
         }
-        let raster = Raster {
+        // Paper enough for the whole to be worth packing.
+        rgba.extend([255; 4].repeat(rgba.len() / 4));
+        let raster = row(rgba);
+        assert!(PackedRaster::of(&raster).unwrap().unpack() == raster.rgba);
+        // The last pixels loose, not a run.
+        let raster = row([vec![255; 400], loose(3)].concat());
+        assert!(PackedRaster::of(&raster).unwrap().unpack() == raster.rgba);
+        assert!(PackedRaster::of(&row(Vec::new())).unwrap().unpack().is_empty());
+    }
+
+    /// Loose pixels take 3 bytes of 4, so 40 % is a little over half of them.
+    #[test]
+    fn a_raster_that_packs_badly_is_left() {
+        let page = |percent: usize| [loose(percent * 100), [255; 4].repeat((100 - percent) * 100)].concat();
+        for flipped in [false, true] {
+            let packs = |percent| {
+                let mut page = page(percent);
+                if flipped {
+                    page.reverse();
+                    page.as_chunks_mut::<4>().0.iter_mut().for_each(|p| p.rotate_left(1));
+                }
+                PackedRaster::of(&row(page)).is_some()
+            };
+            assert!(packs(53) && !packs(54) && !packs(100), "flipped: {flipped}");
+        }
+    }
+
+    /// Pixels with no two neighbours alike.
+    fn loose(len: usize) -> Vec<u8> {
+        (0..len).flat_map(|i| [i as u8, (i >> 8) as u8, 200, 255]).collect()
+    }
+
+    fn row(rgba: Vec<u8>) -> Raster {
+        Raster {
             width: rgba.len() as u32 / 4,
             height: 1,
             rgba,
-        };
-        assert!(PackedRaster::of(&raster).unpack() == raster.rgba);
-        let empty = Raster {
-            width: 0,
-            height: 0,
-            rgba: Vec::new(),
-        };
-        assert!(PackedRaster::of(&empty).unpack().is_empty());
+        }
     }
 }

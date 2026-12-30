@@ -18,9 +18,12 @@ use crate::theme::{assert_still_for, pick};
 
 const FRAME: f64 = 1.0 / 120.0;
 
+/// A picture's width, height and bytes.
+type Picture = (u32, u32, Vec<u8>);
+
 /// The host's side of the image atlas: each of its pages' texture, by index.
 #[derive(Default)]
-struct Gpu(HashMap<usize, Vec<u8>>);
+struct Gpu(HashMap<usize, Picture>);
 
 impl Gpu {
     /// Draws the view as `RuneView` does: builds it, and uploads what's new. The atlas keeps no
@@ -29,15 +32,17 @@ impl Gpu {
         let core = rt.core_mut();
         core.images.release_cpu_pages();
         core.build();
+        self.0.retain(|&i, _| i < core.images.pages.len());
         for i in 0..core.images.pages.len() {
             let page = &core.images.pages[i];
             if !page.is_active() {
                 self.0.remove(&i);
                 continue;
             }
-            let (width, len) = (page.width as usize, (page.width * page.height * 4) as usize);
-            let texture = self.0.entry(i).or_default();
-            texture.resize(len, 0);
+            let width = page.width as usize;
+            let (w, h, texture) = self.0.entry(i).or_default();
+            (*w, *h) = (page.width, page.height);
+            texture.resize(width * page.height as usize * 4, 0);
             core.images.drain_page_uploads(i, false, |x, y, w, h, rgba| {
                 for row in 0..h as usize {
                     let to = ((y as usize + row) * width + x as usize) * 4;
@@ -53,8 +58,8 @@ impl Gpu {
         self.draw(rt);
     }
 
-    /// Whether the last frame drew `page` from its texture.
-    fn drew(&self, rt: &Rt, page: &[u8]) -> bool {
+    /// Whether the last frame drew `page` from its texture, which has its size too.
+    fn drew(&self, rt: &Rt, page: &Picture) -> bool {
         (rt.core().instances.iter())
             .filter(|i| i.kind() == Some(Kind::Image))
             .any(|i| self.0.get(&(i.params[0] as usize)).is_some_and(|t| t == page))
@@ -81,7 +86,7 @@ fn ios() -> Services {
 }
 
 /// Spine 3's first pages as the worker draws them: a Mac's book, which keeps its bytes.
-fn pages(theme: Theme) -> Vec<Vec<u8>> {
+fn pages(theme: Theme) -> Vec<Picture> {
     let mut rt = league(testing::services());
     if theme != Theme::Day {
         pick(&mut rt, theme);
@@ -92,9 +97,9 @@ fn pages(theme: Theme) -> Vec<Vec<u8>> {
 }
 
 /// The bytes the app still holds of spine 3's `page`.
-fn bytes(rt: &Rt, page: usize) -> Option<Vec<u8>> {
+fn bytes(rt: &Rt, page: usize) -> Option<Picture> {
     let pixels = rt.state.book().unwrap().pixels(Spot { spine_index: 3, page });
-    Some(pixels.expect("the page is drawn").to_rgba()?.2)
+    pixels.expect("the page is drawn").to_rgba()
 }
 
 /// Spine 3's first page on the GPU, its frames at rest.
@@ -238,7 +243,7 @@ fn a_dropped_page_comes_back_during_a_resize() {
     gpu.frame(&mut rt, 0.2);
     settle(&mut rt);
     let new = &bytes(&rt, 0).expect("not drawn yet");
-    assert_ne!(new.len(), old.len(), "the page is the old size");
+    assert_ne!(new.0, old.0, "the page is the old size");
     for _ in 0..2 {
         gpu.frame(&mut rt, FRAME);
         assert!(gpu.drew(&rt, new) && !gpu.drew(&rt, old), "the old size came back");
@@ -282,22 +287,60 @@ fn a_page_comes_back_after_the_device_is_lost() {
     assert!(gpu.drew(&rt, page));
 }
 
-/// Closing a book lets its pages go: a texture dropped after that asks for nothing.
+/// Closing a book lets its pages go: their textures are dropped in the next frame, not after the
+/// 90 Rune gives a page someone still holds, and nothing is unpacked.
 #[test]
-fn a_closed_books_pages_are_not_unpacked() {
+fn a_closed_books_pages_are_let_go() {
     let (mut rt, mut gpu) = opened(ios());
-    let held = {
-        let book = rt.state.book().unwrap();
-        book.pixels(book.spot().unwrap()).unwrap().clone()
-    };
+    let page_textures = |gpu: &Gpu| gpu.0.values().filter(|(_, _, t)| t.len() > 3_000_000).count();
+    assert!(page_textures(&gpu) > 0);
+    let before = testing::unpacks();
     testing::close_book(&mut rt);
-    gpu.frame(&mut rt, FRAME);
+    for _ in 0..2 {
+        gpu.frame(&mut rt, FRAME);
+    }
     assert!(rt.state.book().is_none());
+    assert_eq!(page_textures(&gpu), 0, "a closed book's pages are still held");
     gpu.memory_warning(&mut rt);
     gpu.frame(&mut rt, FRAME);
-    assert!(held.to_rgba().is_none(), "a closed book's page was unpacked");
-    assert!(
-        gpu.0.values().all(|t| t.len() < 4_000_000),
-        "its texture is still there"
-    );
+    assert_eq!(testing::unpacks(), before, "a closed book's page was unpacked");
+}
+
+/// A page is packed only while four fit in the 48 MiB of textures Rune keeps, whichever way a
+/// resize goes; past that Rune would want a page's bytes in the middle of every slide (#233's
+/// review). Under the limit it wants one 90 drawn frames after a turn, unless another turn comes
+/// first. So a turn's slide unpacks nothing, in slow turns or quick ones.
+#[test]
+fn no_page_is_unpacked_in_a_slide() {
+    // Pages of 440 × 794 pt at 3×, just under 12 MiB, and of 440 × 796, just over.
+    let (under, over) = (794.0, 796.0);
+    let (mut rt, mut gpu) = (league(ios()), Gpu::default());
+    for (height, packed) in [(under, true), (over, false), (under, true)] {
+        // The chrome and the title bar's band above the page.
+        rt.set_viewport((440.0, height + 84.0), 3.0);
+        // The new size is reported in the second frame, and laid out after the resize's pause.
+        gpu.frame(&mut rt, FRAME);
+        gpu.frame(&mut rt, FRAME);
+        gpu.frame(&mut rt, 0.2);
+        settle(&mut rt);
+        gpu.frame(&mut rt, FRAME);
+        let book = rt.state.book().unwrap();
+        let (width, tall, _) = gpu.0.values().max_by_key(|(_, _, t)| t.len()).unwrap();
+        assert_eq!((*width, *tall), (1320, height as u32 * 3));
+        let here = book.pixels(book.spot().unwrap()).expect("the page is drawn");
+        assert_eq!(here.to_rgba().is_none(), packed, "a page {height} pt tall");
+
+        let (mut in_slides, mut at_rest) = (0, 0);
+        for frames in [110, 60, 25, 25, 25] {
+            turn(&mut rt);
+            testing::settle_workers(&mut rt);
+            for _ in 0..frames {
+                let (before, sliding) = (testing::unpacks(), testing::sliding(&rt));
+                gpu.frame(&mut rt, FRAME);
+                *(if sliding { &mut in_slides } else { &mut at_rest }) += testing::unpacks() - before;
+            }
+        }
+        assert_eq!(in_slides, 0, "unpacked in a slide, a page {height} pt tall");
+        assert_eq!(at_rest > 0, packed, "the slow turn's page, {height} pt tall");
+    }
 }
