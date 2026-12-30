@@ -1,5 +1,5 @@
 //! On iOS a mounted page is held as its texture and a packed copy, not as bytes too (#233,
-//! `ook_ui`'s `packed`). Rune drops the textures on a memory warning and in the background, and the
+//! `book.rs`'s `show`). Rune drops the textures on a memory warning and in the background, and the
 //! frame that needs one again must draw the page: never blank, never an old look. A headless
 //! runtime has no GPU, so [`Gpu`] stands in for the host's: it takes the uploads a frame makes and
 //! says what the page on screen is drawn from.

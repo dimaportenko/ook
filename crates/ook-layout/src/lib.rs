@@ -22,6 +22,7 @@ mod embedded;
 mod fonts;
 mod hyphenate;
 mod image;
+mod packed;
 mod page;
 pub mod parse;
 pub mod prepass;
@@ -55,6 +56,7 @@ pub use hyphenate::{Dictionary, SOFT_HYPHEN};
 #[cfg(feature = "testing")]
 pub use image::PANICS_THE_DECODER;
 pub use image::{ImageBox, ImageError, ImageInfo, MAX_CROP, decode_image, decode_image_filling};
+pub use packed::PackedRaster;
 pub use page::{Glyph, GlyphRun, ImageSource, LinkFragment, LinkRegion, Page, PageImage, Segment};
 pub use parse::ParseError;
 pub use raster::{Raster, RasterContext, raster};

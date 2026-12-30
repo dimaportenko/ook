@@ -35,15 +35,14 @@ use ook_core::{
     Typography, chapter_label, toc::entry_index_for_spine,
 };
 use ook_layout::{
-    BookFonts, Chapter, ChapterCache, ContentDocument, Count, LayoutKey, Page, RasterContext, ReaderEngine,
-    StyledDocument, StylesheetCache, Viewport, raster,
+    BookFonts, Chapter, ChapterCache, ContentDocument, Count, LayoutKey, PackedRaster, Page, Raster, RasterContext,
+    ReaderEngine, StyledDocument, StylesheetCache, Viewport, raster,
 };
 use rune::{Pixels, PositionedText, TextSelection, Waker};
 
 use crate::Source;
 use crate::counter::{Counted, Counter};
 use crate::gate::Gate;
-use crate::packed::{self, PackedPage};
 
 /// What to open and where: a loose book from the command line, or a library book's managed
 /// copy with its stored reading position (#108).
@@ -438,7 +437,7 @@ pub struct ImageLayer {
     pub before: usize,
 }
 
-/// A mounted page's raster.
+/// A mounted page's raster: on iOS its texture and a packed copy ([`show`], #233), else its bytes.
 struct Slot {
     pixels: Pixels,
     drawn: bool,
@@ -530,9 +529,9 @@ enum Update {
         generation: u64,
         spot: Spot,
         theme: Theme,
-        raster: ook_layout::Raster,
+        raster: Raster,
         /// Its packed copy, in a book whose pages live only as textures (#233).
-        packed: Option<PackedPage>,
+        packed: Option<PackedRaster>,
     },
     Failed(String),
 }
@@ -549,7 +548,7 @@ impl Book {
     /// opening itself, while closed the worker opens nothing and sends nothing, so a test can
     /// keep a book loading for as long as it likes without racing the worker (#130); and on the
     /// rasters (#203). With `gpu_only` (iOS), a page's raster is held as its texture and a packed
-    /// copy, not as bytes too (#233, [`crate::packed`]).
+    /// copy, not as bytes too (#233, [`show`]).
     #[doc(hidden)]
     pub fn open_held(
         opening: Opening,
@@ -1882,10 +1881,10 @@ impl Book {
                     // On screen in the old theme, which the view still shows: kept there until
                     // the swap.
                     let next = Pixels::new();
-                    packed::show(&next, raster, packed);
+                    show(&next, raster, packed);
                     slot.next = Some(next);
                 } else {
-                    packed::show(&slot.pixels, raster, packed);
+                    show(&slot.pixels, raster, packed);
                     (slot.drawn, slot.theme, slot.standin) = (true, theme, false);
                 }
                 let here = self.spot() == Some(spot);
@@ -2021,6 +2020,20 @@ impl Book {
             });
         }
     }
+}
+
+/// Shows `raster` in `pixels`. With its `packed` copy, `pixels` give their bytes up once they're a
+/// texture, and whenever Rune wants them again (it drops the textures on a memory warning and in
+/// the background) they're unpacked at once, on the UI thread: the frame that asks draws the page,
+/// where a raster from the worker would leave it blank until it came.
+pub(crate) fn show(pixels: &Pixels, raster: Raster, packed: Option<PackedRaster>) {
+    let Raster { width, height, rgba } = raster;
+    let Some(packed) = packed else {
+        return pixels.set(width, height, rgba);
+    };
+    // Replaces the callback of the raster shown before (another theme's), which goes with it.
+    pixels.on_reload(move |pixels| pixels.set_gpu_only(width, height, packed.unpack()));
+    pixels.set_gpu_only(width, height, rgba);
 }
 
 /// `focus` and its neighbours, within a spine of `count`.
@@ -2415,7 +2428,7 @@ impl Worker {
                     mark_typography(&self.typography_change, generation, |t| &mut t.raster_received);
                 }
                 let raster = raster(page, key.scale, theme, &mut self.cx, &self.book);
-                let packed = self.gpu_only.then(|| PackedPage::of(&raster));
+                let packed = self.gpu_only.then(|| PackedRaster::of(&raster));
                 #[cfg(feature = "testing")]
                 {
                     mark(&self.first_open, |t| &mut t.rastered);

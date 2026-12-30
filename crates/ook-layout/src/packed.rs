@@ -1,11 +1,8 @@
-//! A page's raster, packed (#233). On iOS Rune keeps a mounted page only as a texture
-//! (`Pixels::set_gpu_only`), and drops the texture on a memory warning and when the app goes to
-//! the background. The page's packed raster is what fills it again, inside the frame that draws
-//! it: a page is mostly runs of its paper, so it packs to about a tenth, and unpacks in a
-//! fraction of the time the worker takes to draw it.
+//! A page's raster, packed (#233): small enough to keep beside the page's texture, and quick enough
+//! to unpack inside the frame that needs the texture again. A page is mostly runs of its paper, so
+//! it packs to about a tenth (an illustrated one to a quarter).
 
-use ook_layout::Raster;
-use rune::Pixels;
+use crate::Raster;
 
 /// Set on a chunk's count when the chunk is a run: that many pixels of the one colour after it.
 /// Without it, the count's pixels follow, each its own colour.
@@ -16,15 +13,15 @@ const LONGEST: usize = 0x7fff;
 const SHORTEST_RUN: usize = 4;
 
 /// An opaque raster, lossless: chunks of a little-endian count and RGB colours ([`RUN`]).
-pub(crate) struct PackedPage {
+pub struct PackedRaster {
     chunks: Box<[u8]>,
     /// The raster's length in bytes.
     len: usize,
 }
 
-impl PackedPage {
+impl PackedRaster {
     /// `raster`, which is opaque, as every page is ([`Raster`]).
-    pub(crate) fn of(raster: &Raster) -> PackedPage {
+    pub fn of(raster: &Raster) -> PackedRaster {
         let (pixels, _) = raster.rgba.as_chunks::<4>();
         debug_assert!(pixels.iter().all(|p| p[3] == 255), "a page is opaque");
         let mut chunks = Vec::with_capacity(raster.rgba.len() / 8);
@@ -43,14 +40,14 @@ impl PackedPage {
             loose = at;
         }
         push_loose(&mut chunks, &pixels[loose..]);
-        PackedPage {
+        PackedRaster {
             chunks: chunks.into_boxed_slice(),
             len: raster.rgba.len(),
         }
     }
 
     /// The raster's bytes, as they were.
-    pub(crate) fn unpack(&self) -> Vec<u8> {
+    pub fn unpack(&self) -> Vec<u8> {
         let mut rgba = Vec::with_capacity(self.len);
         let mut rest = &self.chunks[..];
         while let Some((&count, after)) = rest.split_first_chunk::<2>() {
@@ -100,20 +97,6 @@ fn push_loose(chunks: &mut Vec<u8>, pixels: &[[u8; 4]]) {
     }
 }
 
-/// Shows `raster` in `pixels`. With its `packed` copy, `pixels` give their bytes up once they're a
-/// texture, and whenever Rune wants them again (it drops the textures on a memory warning and in
-/// the background) they're unpacked at once, on the UI thread: the frame that asks draws the page,
-/// where a raster from the worker would leave it blank until it came.
-pub(crate) fn show(pixels: &Pixels, raster: Raster, packed: Option<PackedPage>) {
-    let Raster { width, height, rgba } = raster;
-    let Some(packed) = packed else {
-        return pixels.set(width, height, rgba);
-    };
-    // Replaces the callback of the raster shown before (another theme's), which goes with it.
-    pixels.on_reload(move |pixels| pixels.set_gpu_only(width, height, packed.unpack()));
-    pixels.set_gpu_only(width, height, rgba);
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -146,12 +129,12 @@ mod tests {
             height: 1,
             rgba,
         };
-        assert!(PackedPage::of(&raster).unpack() == raster.rgba);
+        assert!(PackedRaster::of(&raster).unpack() == raster.rgba);
         let empty = Raster {
             width: 0,
             height: 0,
             rgba: Vec::new(),
         };
-        assert!(PackedPage::of(&empty).unpack().is_empty());
+        assert!(PackedRaster::of(&empty).unpack().is_empty());
     }
 }

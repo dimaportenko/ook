@@ -53,7 +53,6 @@ mod gesture;
 mod import;
 pub mod keychain;
 mod library;
-mod packed;
 mod panel;
 mod pills;
 mod prompt_template;
@@ -172,7 +171,7 @@ pub struct Services {
     pub providers: Providers,
     /// Whether the app runs on iOS (iPhone, iPad): `cfg!(target_os = "ios")` in the apps, and a
     /// headless test's stand-in for the iOS host. iOS draws no focus ring (#351,
-    /// [`theme::set_focus_rings`]).
+    /// [`theme::set_focus_rings`]), and holds a mounted page as its texture and a packed copy (#233).
     pub ios: bool,
     /// Makes the synthesizer Speak reads with (slice 16, decision 9), at the first Speak and
     /// never at launch: Rune's `Speech::new` in the apps ([`system_speech`]), `Speech::fake` in
