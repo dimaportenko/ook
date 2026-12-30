@@ -53,6 +53,7 @@ mod gesture;
 mod import;
 pub mod keychain;
 mod library;
+mod packed;
 mod panel;
 mod pills;
 mod prompt_template;
@@ -619,6 +620,7 @@ fn open(s: &mut State, opening: Result<Opening, String>, tx: &mut Tx) {
         Ok(opening) => Book::open_held(
             opening,
             s.settings,
+            s.services.ios,
             s.services.neighbour_gate.clone(),
             holds(&s.services),
             wake,
@@ -813,6 +815,7 @@ fn setup(s: &mut State, wake: Waker) {
         s.book = Some(Book::open_held(
             opening,
             s.settings,
+            s.services.ios,
             s.services.neighbour_gate.clone(),
             holds(&s.services),
             wake.clone(),

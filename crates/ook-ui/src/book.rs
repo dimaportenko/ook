@@ -43,6 +43,7 @@ use rune::{Pixels, PositionedText, TextSelection, Waker};
 use crate::Source;
 use crate::counter::{Counted, Counter};
 use crate::gate::Gate;
+use crate::packed::{self, PackedPage};
 
 /// What to open and where: a loose book from the command line, or a library book's managed
 /// copy with its stored reading position (#108).
@@ -530,6 +531,8 @@ enum Update {
         spot: Spot,
         theme: Theme,
         raster: ook_layout::Raster,
+        /// Its packed copy, in a book whose pages live only as textures (#233).
+        packed: Option<PackedPage>,
     },
     Failed(String),
 }
@@ -538,18 +541,20 @@ impl Book {
     /// Opens `opening`'s publication on a new worker thread, which calls `wake` whenever it has
     /// something for the UI. `gate` is the tests' hold on neighbour layouts (`None` in the apps).
     pub fn open(opening: Opening, gate: Option<Gate>, wake: Waker) -> Book {
-        Book::open_held(opening, ReadingSettings::default(), gate, Holds::default(), wake)
+        Book::open_held(opening, ReadingSettings::default(), false, gate, Holds::default(), wake)
     }
 
     /// As [`Book::open`], laid out and drawn under `settings`, with the tests' holds (none in the
     /// apps): on the
     /// opening itself, while closed the worker opens nothing and sends nothing, so a test can
     /// keep a book loading for as long as it likes without racing the worker (#130); and on the
-    /// rasters (#203).
+    /// rasters (#203). With `gpu_only` (iOS), a page's raster is held as its texture and a packed
+    /// copy, not as bytes too (#233, [`crate::packed`]).
     #[doc(hidden)]
     pub fn open_held(
         opening: Opening,
         settings: ReadingSettings,
+        gpu_only: bool,
         gate: Option<Gate>,
         holds: Holds,
         wake: Waker,
@@ -584,6 +589,7 @@ impl Book {
         let wake = layout_wakes.wrap_after(wake);
         let worker_opening = WorkerOpening {
             opening,
+            gpu_only,
             gate: worker_gate,
             hold,
             raster_hold: rasters.clone(),
@@ -1857,6 +1863,7 @@ impl Book {
                 spot,
                 theme,
                 raster,
+                packed,
             } => {
                 // A raster in a theme the reader has left (asked before the change, drawn after
                 // it) is dropped, as one under an old layout is (#203).
@@ -1875,10 +1882,10 @@ impl Book {
                     // On screen in the old theme, which the view still shows: kept there until
                     // the swap.
                     let next = Pixels::new();
-                    next.set(raster.width, raster.height, raster.rgba);
+                    packed::show(&next, raster, packed);
                     slot.next = Some(next);
                 } else {
-                    slot.pixels.set(raster.width, raster.height, raster.rgba);
+                    packed::show(&slot.pixels, raster, packed);
                     (slot.drawn, slot.theme, slot.standin) = (true, theme, false);
                 }
                 let here = self.spot() == Some(spot);
@@ -2052,6 +2059,8 @@ pub struct Holds {
 /// What the worker is started with.
 struct WorkerOpening {
     opening: Opening,
+    /// Whether each raster goes with its packed copy (#233).
+    gpu_only: bool,
     gate: Option<Gate>,
     /// The tests' hold on the opening itself.
     hold: Option<Gate>,
@@ -2070,6 +2079,8 @@ struct Worker {
     /// The publication, reading each of its stylesheets once (slice 6).
     book: StylesheetCache<Publication>,
     engine: ReaderEngine,
+    /// Whether each raster goes with its packed copy (#233).
+    gpu_only: bool,
     gate: Option<Gate>,
     raster_hold: Option<Gate>,
     /// What the book was opened from, for the tests' faults.
@@ -2138,6 +2149,7 @@ fn worker(start: WorkerOpening, jobs: Receiver<Job>, updates: Sender<Update>, wa
 fn run_worker(start: WorkerOpening, jobs: Receiver<Job>, updates: &Sender<Update>, wake: &Waker) {
     let WorkerOpening {
         opening,
+        gpu_only,
         gate,
         hold,
         raster_hold,
@@ -2187,6 +2199,7 @@ fn run_worker(start: WorkerOpening, jobs: Receiver<Job>, updates: &Sender<Update
     let mut w = Worker {
         book,
         engine,
+        gpu_only,
         gate,
         raster_hold,
         #[cfg(feature = "testing")]
@@ -2402,6 +2415,7 @@ impl Worker {
                     mark_typography(&self.typography_change, generation, |t| &mut t.raster_received);
                 }
                 let raster = raster(page, key.scale, theme, &mut self.cx, &self.book);
+                let packed = self.gpu_only.then(|| PackedPage::of(&raster));
                 #[cfg(feature = "testing")]
                 {
                     mark(&self.first_open, |t| &mut t.rastered);
@@ -2415,6 +2429,7 @@ impl Worker {
                     spot,
                     theme,
                     raster,
+                    packed,
                 });
             }
         }

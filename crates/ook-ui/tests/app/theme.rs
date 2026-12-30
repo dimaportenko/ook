@@ -80,7 +80,7 @@ fn span(shot: &(usize, Vec<u8>), scale: f32, [x, y, w, h]: [f32; 4]) -> (u8, u8)
 }
 
 /// Picks `theme` in the panel: opens it if it's closed, then the listbox, then taps the option.
-fn pick(rt: &mut Rt, theme: Theme) {
+pub(crate) fn pick(rt: &mut Rt, theme: Theme) {
     if !panel_open(rt) {
         open_panel(rt);
     }
