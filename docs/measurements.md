@@ -2768,3 +2768,59 @@ iPhone 13 Pro, 2026-12-29, at `3d06ca9` with the local probe (`aa951ad`), fixtur
 | … GPU per frame, p50 | 12.6 ms; 10.6 with #439 | 8.3 ms, so no room to spare |
 
 The first launch after installing held once for 223 ms, and none of the eight after it did. After a restart, on the old Rune, there was no longer hold than usual (154 s and 315 s after boot). By hand, all as expected: Speak with the Silent switch on and music playing, Stop, leaving the app, an alarm, and the button's place.
+
+## Rune's unused image decoders, SVG icons and spellcheck (#309)
+
+Measured by an agent on 2026-12-30, an Apple M1 Pro, Rune `f45386f`. "Before" is `main` at **`07338d5`**, "after" the same with `jpeg`, `gif`, `webp`, `svg`, `svg-raster`, `icc` and `spellcheck` off. No device, no simulator, no real Mac window, no user book, no key.
+
+### Binary sizes (shipped `dist`, stripped)
+
+| Binary | Before | After | Change |
+|---|---|---|---|
+| macOS `ook-macos` | 48,635,696 B | 47,709,664 B | **−926,032 B** |
+| iOS `Ook.app/Ook` | 44,781,280 B | 43,911,864 B | **−869,416 B** |
+| macOS, not stripped | 59,046,152 B | 57,970,376 B | −1,075,776 B |
+
+iOS is `xcodebuild -configuration Release -destination generic/platform=iOS CODE_SIGNING_ALLOWED=NO DEBUG_INFORMATION_FORMAT=dwarf` (the last so no dSYM is added to `ook-dsyms`).
+
+### Each feature (macOS, `release`, stripped, so not the `dist` figures)
+
+Against a base with the five image features and `svg` off, 60,509,024 B:
+
+| Feature | Saves | Kept or dropped |
+|---|---|---|
+| `jpeg`, `gif`, `webp`, `svg-raster`, `icc` together | 414,624 B | dropped: nothing in Ook decodes through Rune |
+| `svg` | 566,480 B | dropped: neither app links an icon naming its own colours |
+| `spellcheck` | 85,776 B | dropped: no field asks for it |
+| `aat` | 33,280 B | kept: under 50 KB |
+| `autohint` | 16,848 B | kept: under 50 KB |
+| `tt-hinting` | 82,960 B | kept: small CJK text blurs without it |
+| `partial-damage` | 502,864 B | kept: speed and battery |
+| `retained-paint` | 1,854,032 B | kept: speed and battery |
+| `layer-effects` | 1,955,184 B | kept: the glass |
+| `virtual-list`, `text-selection` | 0 | kept: `rune-kit` and `text-edit` turn them on |
+
+**Not taken:** `macos-standard-menus` on iOS. It brings `desktop-shell` there, which the table after #420 put at about 0.29 MB stripped. Dropping it needs per-target features and a device or simulator check: it also gates the iOS view's native menu methods.
+
+### Same output
+
+71 pictures at a macOS and a phone size are byte-identical before and after: 57 `--snap` scenes (library, the book in each theme, `fixtures/images.epub`'s pages, ToC, Aa, the scrubber, Settings) and 14 from a temporary headless test (selection, the Speak popup, and a chat reply with code, a table, image alt text and colour emoji, in each theme).
+
+### What's left in the iOS binary
+
+Code (`__TEXT,__text`, 30.5 MB) by the crate in each symbol's name, from an unstripped `dist` build. With fat LTO, inlined code counts for its caller, so read these as rough.
+
+| Crate | Code |
+|---|---|
+| `rune_runtime` | 5.89 MB |
+| `core` (generic instantiations) | 2.50 MB |
+| `rune_runtime_paint` | 2.14 MB |
+| `rune_text` | 2.06 MB |
+| `rune_kit_core` | 1.46 MB |
+| `rune_el` | 1.12 MB |
+| SQLite (C) | 0.85 MB |
+| `rune_render_core` | 0.78 MB |
+| `rune_render_fx` | 0.75 MB |
+| `std` | 0.70 MB |
+
+Data is mostly `__TEXT,__const` (8.7 MB), where the bundled fonts are (about 5.6 MB of TTF).
