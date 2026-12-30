@@ -2824,3 +2824,32 @@ Code (`__TEXT,__text`, 30.5 MB) by the crate in each symbol's name, from an unst
 | `std` | 0.70 MB |
 
 Data is mostly `__TEXT,__const` (8.7 MB), where the bundled fonts are (about 5.6 MB of TTF).
+
+## A mounted page held once on iOS (#233)
+
+Measured by an agent on 2026-12-30, on a throwaway simulator (iPhone 14, 390 × 844 pt at 3×, iOS 27) and the Mac. **No iPhone reading yet**: the round is prepared, not run. One Release probe build held both variants (`OOK_PROBE_CPU=1` keeps the old copies), run in turn, each launch on its own fresh library. Sizes are MiB, written "MB".
+
+**What holds a page's pixels while reading** (1170 × 2085 px in the headless run, 9.3 MB; 10.2 MB for the 1170 × 2289 page of #186):
+
+| Copy | Before | After | How known |
+|---|---|---|---|
+| `Pixels`' bytes, five mounted pages | 5 pages | the ones with no texture yet: 1 after a turn, 2 after an open | headless probe on a GPU-backed atlas; `MALLOC_LARGE` below |
+| Textures: the page on screen, one each side, one more just after a turn | 3–4 pages | the same | headless probe; four seen on the iPhone in #186 |
+| Packed copies, five | none | 0.04–2.8 MB each, 0.4–1.0 for text | the probe's lines |
+| Rune's atlas, CPU side | none | none | read 0 in the headless probe |
+| The worker's raster | moved into `Pixels` | the same | source |
+| The upload's staging | one page, for a frame | the same | source, not measured |
+
+**Footprint in the simulator**, medians of three runs, old → new. The simulator doesn't count textures in it, so these are the CPU side only.
+
+| | pg1661 spine 3 | `pgimg-1342` spine 2 |
+|---|---|---|
+| Book open | 89.4 → 61.0 | 93.0 → 69.3 |
+| After 20 turns | 84.2 → 47.0 | 93.1 → 47.5 |
+| After a memory warning | 98.9 → 61.9 | 98.2 → 73.1 |
+| `MALLOC_LARGE`, open / after 20 turns | 47.3 / 47.3 → 18.9 / 9.5 | 47.3 / 47.3 → 22.8 / 11.6 |
+
+- **No turn landed on a page that wasn't drawn**: 21 turns in each of the 12 runs, 0.8 s apart.
+- **A memory warning, and coming back from the background**, unpack three pages in the next frame, 2.0–5.0 ms each. On the two returns recorded, the last was in 25 and 15 ms after `entering-foreground`. No frame of either recording was blank.
+- **Packing** takes the worker 0.5–2.4 ms a page (median 1.9), unpacking 0.6–2.0 (median 1.5), over 44 pages of four books on the Mac in release. Every page's raster comes that much later on iOS. In the simulator packing's median was 2.2–2.8 ms beside rasters of 9–13.
+- **`just perf`, `main` against this change**: the raster's median is 7.6 ms in both. It never takes the iOS path, so it only shows that the Mac's didn't move; `main`'s run was the noisier.
