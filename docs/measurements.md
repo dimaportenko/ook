@@ -2840,7 +2840,29 @@ Measured by an agent on 2026-12-30, on a throwaway simulator (iPhone 14, 390 × 
 | The worker's raster | moved into `Pixels` | the same | source |
 | The upload's staging | one page, for a frame | the same | source, not measured |
 
-**Footprint in the simulator**, medians of three runs, old → new. The simulator doesn't count textures in it, so these are the CPU side only.
+**Which screens it's for.** Only pages of up to 12 MB are packed: four then fit in the 48 MB of textures Rune keeps. A larger page keeps its bytes, as before. Each was opened upright on its own throwaway simulator (iOS 27.2), pg1661 at spine 3, and turned nine or ten times (the 13" iPad's taps missed: no turns).
+
+| Page | px | MB | Packed |
+|---|---|---|---|
+| iPhone Duo, as it starts (its other screen not measured) | 1146 × 1764 | 7.7 | yes |
+| iPhone 13 Pro | 1170 × 2121 | 9.5 | yes |
+| iPhone 17 Pro | 1206 × 2166 | 10.0 | yes |
+| iPhone Air | 1260 × 2262 | 10.9 | yes |
+| iPhone 15 Pro Max | 1290 × 2349 | 11.6 | yes |
+| iPhone 14 Plus | 1284 × 2367 | 11.6 | yes |
+| iPad mini (A17 Pro) | 1488 × 2050 | 11.6 | yes |
+| iPhone 16, 17 and 18 Pro Max | 1320 × 2412 | 12.2 | no |
+| iPad (A16) | 1640 × 2144 | 13.4 | no |
+| iPad Pro 11" (M5) | 1668 × 2204 | 14.0 | no |
+| iPad Pro 13" (M5) | 2064 × 2536 | 20.0 | no |
+
+**When a page is unpacked** (headless, 120 Hz):
+
+- **After a memory warning or the background,** in the next frame, the page on screen and its neighbours.
+- **When Rune evicts the page two back,** 90 drawn frames after a turn, unless another turn comes first. Ten turns 6 to 200 frames apart unpacked none during a slide at any size, 51 frames long. Without the 12 MB limit, a page just over it was unpacked in every slide from 60 frames apart on, and a 20 MB page in every slide at any pace.
+- **Under a finger, if it drags for long:** a drag held after a turn isn't a new turn, so the 90 frames can run out during it. With the drag begun 45 frames after the turn, two pages were unpacked in its 102nd frame; begun after 60, one in its 30th; after 80, one in its 10th. At rest no frames are drawn on a device, so there it's a drag of more than about 40 frames after a finished slide.
+
+**Footprint in the simulator** (an iPhone 14, before the 12 MB and 40 % limits, which don't touch its pages), medians of three runs, old → new. The simulator doesn't count textures in it, so these are the CPU side only.
 
 | | pg1661 spine 3 | `pgimg-1342` spine 2 |
 |---|---|---|
@@ -2850,6 +2872,6 @@ Measured by an agent on 2026-12-30, on a throwaway simulator (iPhone 14, 390 × 
 | `MALLOC_LARGE`, open / after 20 turns | 47.3 / 47.3 → 18.9 / 9.5 | 47.3 / 47.3 → 22.8 / 11.6 |
 
 - **No turn landed on a page that wasn't drawn**: 21 turns in each of the 12 runs, 0.8 s apart.
-- **A memory warning, and coming back from the background**, unpack three pages in the next frame, 2.0–5.0 ms each. On the two returns recorded, the last was in 25 and 15 ms after `entering-foreground`. No frame of either recording was blank.
-- **Packing** takes the worker 0.5–2.4 ms a page (median 1.9), unpacking 0.6–2.0 (median 1.5), over 44 pages of four books on the Mac in release. Every page's raster comes that much later on iOS. In the simulator packing's median was 2.2–2.8 ms beside rasters of 9–13.
+- **A memory warning, and coming back from the background**, unpack three pages in the next frame, 2.0–5.0 ms each in the simulator. On the two returns recorded, the last was in 25 and 15 ms after `entering-foreground`. No frame of either recording was blank.
+- **Packing** takes the worker 0.5–2.4 ms a page (median 1.9), unpacking 0.6–2.0 (median 1.5), over 44 pages of four books on the Mac in release. Every packed page's raster comes that much later. A page that would pack to over 40 % of its raster isn't packed; noise packs to 75 %. In the simulator packing's median was 2.2–2.8 ms beside rasters of 9–13.
 - **`just perf`, `main` against this change**: the raster's median is 7.6 ms in both. It never takes the iOS path, so it only shows that the Mac's didn't move; `main`'s run was the noisier.
