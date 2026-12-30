@@ -10,7 +10,7 @@ use ook_core::{Spot, Theme, Typography};
 use ook_ui::Services;
 use ook_ui::testing::{self, TestLibrary, settle};
 use rune::render::Kind;
-use rune::{Key, KeyEvent, Mods};
+use rune::{Key, KeyEvent, Mods, TouchPhase};
 
 use crate::library::open_book;
 use crate::settings::{Rt, league};
@@ -309,7 +309,7 @@ fn a_closed_books_pages_are_let_go() {
 /// A page is packed only while four fit in the 48 MiB of textures Rune keeps, whichever way a
 /// resize goes; past that Rune would want a page's bytes in the middle of every slide (#233's
 /// review). Under the limit it wants one 90 drawn frames after a turn, unless another turn comes
-/// first. So a turn's slide unpacks nothing, in slow turns or quick ones.
+/// first. So a key's turn unpacks nothing in its slide, slow turns or quick ones.
 #[test]
 fn no_page_is_unpacked_in_a_slide() {
     // Pages of 440 × 794 pt at 3×, just under 12 MiB, and of 440 × 796, just over.
@@ -343,4 +343,47 @@ fn no_page_is_unpacked_in_a_slide() {
         assert_eq!(in_slides, 0, "unpacked in a slide, a page {height} pt tall");
         assert_eq!(at_rest > 0, packed, "the slow turn's page, {height} pt tall");
     }
+}
+
+/// A finger's swipe prepares all five mounted pages, where a key's turn has four. At an iPhone 13
+/// Pro's size, 9.5 MiB, five still fit, so nothing is unpacked, back or forward. A larger iPhone's
+/// don't fit, and swipes back in a row unpack one each (`LARGEST_PACKED_PAGE`).
+#[test]
+fn no_page_is_unpacked_in_a_swipe_on_an_iphone_13_pro() {
+    let services = Services {
+        spine: Some(3),
+        ..ios()
+    };
+    // The chrome and the title bar's band above a page of 390 × 707 pt.
+    let (mut rt, mut gpu) = (testing::headless(services, (390.0, 707.0 + 84.0), 3.0), Gpu::default());
+    settle(&mut rt);
+    gpu.draw(&mut rt);
+    // Pages to swipe back through.
+    for _ in 0..4 {
+        turn(&mut rt);
+        settle(&mut rt);
+        gpu.draw(&mut rt);
+    }
+    let (before, mut most, mut now) = (testing::unpacks(), 0, 0.0);
+    for (from, to) in [(80.0, 300.0); 3].into_iter().chain([(300.0, 80.0); 3]) {
+        let page = rt.state.book().unwrap().spot();
+        for frame in 0..96 {
+            now += FRAME;
+            let x = from + (to - from) * frame as f32 / 17.0;
+            match frame {
+                0 => rt.touch(1, TouchPhase::Started, x, 400.0, now),
+                1..18 => rt.touch(1, TouchPhase::Moved, x, 400.0, now),
+                18 => {
+                    rt.touch(1, TouchPhase::Ended, to, 400.0, now);
+                    testing::settle_workers(&mut rt);
+                }
+                _ => {}
+            }
+            gpu.frame(&mut rt, FRAME);
+            most = most.max(gpu.0.values().filter(|t| (t.0, t.1) == (1170, 2121)).count());
+        }
+        assert_ne!(rt.state.book().unwrap().spot(), page, "the swipe turned no page");
+    }
+    assert_eq!(most, 5, "the swipes didn't prepare every mounted page");
+    assert_eq!(testing::unpacks(), before);
 }

@@ -2030,10 +2030,14 @@ impl Book {
 }
 
 /// The largest raster, in bytes, held as a texture and a packed copy: four fit in the 48 MiB of
-/// textures Rune keeps (`IMAGE_ATLAS_MAX_BYTES`, private, in `rune-image/src/atlas.rs`). A turn has
-/// four: the two pages in the slide and one either side. Past that, Rune drops one at every turn
-/// and asks for its bytes at once, though it's off screen: 2-3 ms of a sliding frame. So a larger
-/// screen's pages keep their bytes (#233).
+/// textures Rune keeps (`IMAGE_ATLAS_MAX_BYTES`, private, in `rune-image/src/atlas.rs`). A key's or
+/// a tap's turn has four: the two pages in the slide and one either side. Past that, Rune drops one
+/// at every turn and asks for its bytes at once, though it's off screen: 2-3 ms of a sliding frame.
+/// So a larger screen's pages keep their bytes (#233).
+///
+/// A finger's swipe has all five mounted pages, so above 9.6 MiB (iPhones larger than a 13 Pro)
+/// swipes back in a row unpack one each, about 2 ms as the drag begins. A limit of five pages would
+/// spare them that, and take the whole saving from those iPhones.
 const LARGEST_PACKED_PAGE: usize = 48 * 1024 * 1024 / 4;
 
 /// `raster`'s packed copy, or None for one whose page keeps its bytes: a large one, or one that

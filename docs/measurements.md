@@ -2840,7 +2840,7 @@ Measured by an agent on 2026-12-30, on a throwaway simulator (iPhone 14, 390 × 
 | The worker's raster | moved into `Pixels` | the same | source |
 | The upload's staging | one page, for a frame | the same | source, not measured |
 
-**Which screens it's for.** Only pages of up to 12 MB are packed: four then fit in the 48 MB of textures Rune keeps. A larger page keeps its bytes, as before. Each was opened upright on its own throwaway simulator (iOS 27.2), pg1661 at spine 3, and turned nine or ten times (the 13" iPad's taps missed: no turns).
+**Which screens it's for.** Only pages of up to 12 MB are packed: the four a key's or a tap's turn has then fit in the 48 MB of textures Rune keeps. A larger page keeps its bytes, as before. Each was opened upright on its own throwaway simulator (iOS 27.2), pg1661 at spine 3, and turned nine or ten times (the 13" iPad's taps missed: no turns).
 
 | Page | px | MB | Packed |
 |---|---|---|---|
@@ -2859,7 +2859,16 @@ Measured by an agent on 2026-12-30, on a throwaway simulator (iPhone 14, 390 × 
 **When a page is unpacked** (headless, 120 Hz):
 
 - **After a memory warning or the background,** in the next frame, the page on screen and its neighbours.
-- **When Rune evicts the page two back,** 90 drawn frames after a turn, unless another turn comes first. Ten turns 6 to 200 frames apart unpacked none during a slide at any size, 51 frames long. Without the 12 MB limit, a page just over it was unpacked in every slide from 60 frames apart on, and a 20 MB page in every slide at any pace.
+- **When Rune evicts the page two back,** 90 drawn frames after a turn, unless another turn comes first. Ten **key** turns 6 to 200 frames apart unpacked none during a slide, 51 frames long, at four sizes from 9.5 to 20 MB. Swipes differ (below). Without the 12 MB limit, a page just over it was unpacked in every slide from 60 frames apart on, and a 20 MB page in every slide at any pace.
+- **In swipes, on pages over 9.6 MB.** Once a finger drags, all five mounted pages on an iPhone have textures. Eight swipes a run of 18 frames, 75 or 96 frames apart, after ten key turns, at each device's page size:
+
+  | Page | Five textures | Forward | Back | Forward and back in turn |
+  |---|---|---|---|---|
+  | 13 Pro, 9.5 MB | 47.3 MB | none | none | none |
+  | 17 Pro 10.0, Air 10.9, 15 Pro Max and 14 Plus 11.6 | 49.8–58.0 MB | none | one a swipe from the second on, in the drag's 3rd frame | none |
+  | iPad mini, 11.6 | at most four, 46.5 MB | none | one in the first swipe's slide, then none | one a swipe from the second on, 13 or 14 frames into the slide |
+
+  The iPhones' is the page two ahead, over the 48 MB; the iPad mini's is the 90-frame rule. (With frames drawn only while something moves, as on a device. The run that also drew them at rest changed only the iPad mini's: with swipes 96 frames apart, one a swipe in every direction, 9 frames into the drag. #444's review saw it in a slide's 18th frame.) After swipes forward the iPhones' starts later: after six, from the third swipe back. **The line stays at 12 MB all the same:** a strict five-page line, 9.6 MB, would take the saving from every iPhone in the second row to spare about 2 ms when paging back, and nothing is ever blank.
 - **Under a finger, if it drags for long:** a drag held after a turn isn't a new turn, so the 90 frames can run out during it. With the drag begun 45 frames after the turn, two pages were unpacked in its 102nd frame; begun after 60, one in its 30th; after 80, one in its 10th. At rest no frames are drawn on a device, so there it's a drag of more than about 40 frames after a finished slide.
 
 **Footprint in the simulator** (an iPhone 14, before the 12 MB and 40 % limits, which don't touch its pages), medians of three runs, old → new. The simulator doesn't count textures in it, so these are the CPU side only.
