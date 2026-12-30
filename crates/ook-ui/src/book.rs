@@ -2026,7 +2026,7 @@ impl Book {
 /// texture, and whenever Rune wants them again (it drops the textures on a memory warning and in
 /// the background) they're unpacked at once, on the UI thread: the frame that asks draws the page,
 /// where a raster from the worker would leave it blank until it came.
-pub(crate) fn show(pixels: &Pixels, raster: Raster, packed: Option<PackedRaster>) {
+fn show(pixels: &Pixels, raster: Raster, packed: Option<PackedRaster>) {
     let Raster { width, height, rgba } = raster;
     let Some(packed) = packed else {
         return pixels.set(width, height, rgba);
