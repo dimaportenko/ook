@@ -35,8 +35,8 @@ use ook_core::{
     Typography, chapter_label, toc::entry_index_for_spine,
 };
 use ook_layout::{
-    BookFonts, Chapter, ChapterCache, ContentDocument, Count, LayoutKey, Page, RasterContext, ReaderEngine,
-    StyledDocument, StylesheetCache, Viewport, raster,
+    BookFonts, Chapter, ChapterCache, ContentDocument, Count, LayoutKey, PackedRaster, Page, Raster, RasterContext,
+    ReaderEngine, StyledDocument, StylesheetCache, Viewport, raster,
 };
 use rune::{Pixels, PositionedText, TextSelection, Waker};
 
@@ -437,9 +437,18 @@ pub struct ImageLayer {
     pub before: usize,
 }
 
+/// What a raster is drawn from: on iOS its texture and a packed copy, if it's worth packing
+/// ([`pack`], #233), else its bytes.
+#[derive(Default)]
+struct Picture {
+    pixels: Pixels,
+    /// `pixels` have a callback that unpacks a raster.
+    reloads: bool,
+}
+
 /// A mounted page's raster.
 struct Slot {
-    pixels: Pixels,
+    picture: Picture,
     drawn: bool,
     /// The theme `pixels` are in, once drawn.
     theme: Theme,
@@ -447,7 +456,7 @@ struct Slot {
     /// neighbour's, before the page on screen's): it takes `pixels`' place at the swap. It's
     /// always in the book's theme: rasters in any other are dropped as they come, and a change of
     /// theme drops the ones waiting (#211's review), so it needs no theme of its own.
-    next: Option<Pixels>,
+    next: Option<Picture>,
     /// The theme it was last asked for in, so it's asked once per theme.
     asked: Option<Theme>,
     /// `pixels` are the page that was on screen before a re-pagination at the same page size in
@@ -459,7 +468,7 @@ struct Slot {
 impl Slot {
     fn asked() -> Slot {
         Slot {
-            pixels: Pixels::new(),
+            picture: Picture::default(),
             drawn: false,
             theme: Theme::default(),
             next: None,
@@ -529,7 +538,9 @@ enum Update {
         generation: u64,
         spot: Spot,
         theme: Theme,
-        raster: ook_layout::Raster,
+        raster: Raster,
+        /// Its packed copy, in a book whose pages live only as textures (#233).
+        packed: Option<PackedRaster>,
     },
     Failed(String),
 }
@@ -538,18 +549,20 @@ impl Book {
     /// Opens `opening`'s publication on a new worker thread, which calls `wake` whenever it has
     /// something for the UI. `gate` is the tests' hold on neighbour layouts (`None` in the apps).
     pub fn open(opening: Opening, gate: Option<Gate>, wake: Waker) -> Book {
-        Book::open_held(opening, ReadingSettings::default(), gate, Holds::default(), wake)
+        Book::open_held(opening, ReadingSettings::default(), false, gate, Holds::default(), wake)
     }
 
     /// As [`Book::open`], laid out and drawn under `settings`, with the tests' holds (none in the
     /// apps): on the
     /// opening itself, while closed the worker opens nothing and sends nothing, so a test can
     /// keep a book loading for as long as it likes without racing the worker (#130); and on the
-    /// rasters (#203).
+    /// rasters (#203). With `gpu_only` (iOS), a page's raster is held as its texture and a packed
+    /// copy, not as bytes too (#233, [`show`]).
     #[doc(hidden)]
     pub fn open_held(
         opening: Opening,
         settings: ReadingSettings,
+        gpu_only: bool,
         gate: Option<Gate>,
         holds: Holds,
         wake: Waker,
@@ -584,6 +597,7 @@ impl Book {
         let wake = layout_wakes.wrap_after(wake);
         let worker_opening = WorkerOpening {
             opening,
+            gpu_only,
             gate: worker_gate,
             hold,
             raster_hold: rasters.clone(),
@@ -1221,7 +1235,7 @@ impl Book {
     pub fn pixels(&self, spot: Spot) -> Option<&Pixels> {
         (self.rasters.get(&spot))
             .filter(|r| r.drawn && r.theme == self.shown)
-            .map(|r| &r.pixels)
+            .map(|r| &r.picture.pixels)
     }
 
     /// The theme the book view draws in now (#203): the page, the paper and the chrome. After a
@@ -1286,7 +1300,7 @@ impl Book {
         self.shown = self.theme;
         for slot in self.rasters.values_mut() {
             if let Some(next) = slot.next.take() {
-                (slot.pixels, slot.drawn, slot.theme, slot.standin) = (next, true, self.theme, false);
+                (slot.picture, slot.drawn, slot.theme, slot.standin) = (next, true, self.theme, false);
             }
         }
     }
@@ -1857,6 +1871,7 @@ impl Book {
                 spot,
                 theme,
                 raster,
+                packed,
             } => {
                 // A raster in a theme the reader has left (asked before the change, drawn after
                 // it) is dropped, as one under an old layout is (#203).
@@ -1874,11 +1889,9 @@ impl Book {
                 if slot.drawn && slot.theme != theme && self.shown != theme {
                     // On screen in the old theme, which the view still shows: kept there until
                     // the swap.
-                    let next = Pixels::new();
-                    next.set(raster.width, raster.height, raster.rgba);
-                    slot.next = Some(next);
+                    slot.next.get_or_insert_default().show(raster, packed);
                 } else {
-                    slot.pixels.set(raster.width, raster.height, raster.rgba);
+                    slot.picture.show(raster, packed);
                     (slot.drawn, slot.theme, slot.standin) = (true, theme, false);
                 }
                 let here = self.spot() == Some(spot);
@@ -1970,7 +1983,7 @@ impl Book {
             && let Some(slot) = self.rasters.get_mut(&at)
             && !slot.drawn
         {
-            (slot.pixels, slot.drawn, slot.theme, slot.standin) = (old.pixels, true, old.theme, true);
+            (slot.picture, slot.drawn, slot.theme, slot.standin) = (old.picture, true, old.theme, true);
         }
         true
     }
@@ -2016,6 +2029,51 @@ impl Book {
     }
 }
 
+/// The largest raster, in bytes, held as a texture and a packed copy: four fit in the 48 MiB of
+/// textures Rune keeps (`IMAGE_ATLAS_MAX_BYTES`, private, in `rune-image/src/atlas.rs`). A key's or
+/// a tap's turn has four: the two pages in the slide and one either side. Past that, Rune drops one
+/// at every turn and asks for its bytes at once, though it's off screen: 2-3 ms of a sliding frame.
+/// So a larger screen's pages keep their bytes (#233).
+///
+/// A finger's swipe has all five mounted pages, so above 9.6 MiB (iPhones larger than a 13 Pro)
+/// swipes back in a row unpack one each, about 2 ms as the drag begins. A limit of five pages would
+/// spare them that, and take the whole saving from those iPhones.
+const LARGEST_PACKED_PAGE: usize = 48 * 1024 * 1024 / 4;
+
+/// `raster`'s packed copy, or None for one whose page keeps its bytes: a large one, or one that
+/// packs badly. Each raster decides for itself, so a rotation or a window's resize is followed.
+fn pack(raster: &Raster) -> Option<PackedRaster> {
+    (raster.rgba.len() <= LARGEST_PACKED_PAGE)
+        .then(|| PackedRaster::of(raster))
+        .flatten()
+}
+
+impl Picture {
+    /// Shows `raster` in `pixels`. With its `packed` copy, `pixels` give their bytes up once they're
+    /// a texture, and whenever Rune asks for them again they're unpacked at once, on the UI thread.
+    /// It asks when it drops the texture (off screen for 90 frames, or past its 48 MiB), and after a
+    /// memory warning or the background in the frame that draws the page, where a raster from the
+    /// worker would leave it blank until it came.
+    fn show(&mut self, raster: Raster, packed: Option<PackedRaster>) {
+        let Raster { width, height, rgba } = raster;
+        let Some(packed) = packed else {
+            // `Pixels` can't take a callback back: ones with another raster's go with it.
+            if std::mem::take(&mut self.reloads) {
+                self.pixels = Pixels::new();
+            }
+            return self.pixels.set(width, height, rgba);
+        };
+        self.reloads = true;
+        // Replaces the callback of the raster shown before (another layout's), which goes with it.
+        self.pixels.on_reload(move |pixels| {
+            #[cfg(feature = "testing")]
+            crate::testing::count_unpack();
+            pixels.set_gpu_only(width, height, packed.unpack());
+        });
+        self.pixels.set_gpu_only(width, height, rgba);
+    }
+}
+
 /// `focus` and its neighbours, within a spine of `count`.
 fn window(focus: usize, count: usize) -> RangeInclusive<usize> {
     focus.saturating_sub(1)..=(focus + 1).min(count.saturating_sub(1))
@@ -2052,6 +2110,8 @@ pub struct Holds {
 /// What the worker is started with.
 struct WorkerOpening {
     opening: Opening,
+    /// Whether each raster goes with its packed copy (#233).
+    gpu_only: bool,
     gate: Option<Gate>,
     /// The tests' hold on the opening itself.
     hold: Option<Gate>,
@@ -2070,6 +2130,8 @@ struct Worker {
     /// The publication, reading each of its stylesheets once (slice 6).
     book: StylesheetCache<Publication>,
     engine: ReaderEngine,
+    /// Whether each raster goes with its packed copy (#233).
+    gpu_only: bool,
     gate: Option<Gate>,
     raster_hold: Option<Gate>,
     /// What the book was opened from, for the tests' faults.
@@ -2138,6 +2200,7 @@ fn worker(start: WorkerOpening, jobs: Receiver<Job>, updates: Sender<Update>, wa
 fn run_worker(start: WorkerOpening, jobs: Receiver<Job>, updates: &Sender<Update>, wake: &Waker) {
     let WorkerOpening {
         opening,
+        gpu_only,
         gate,
         hold,
         raster_hold,
@@ -2187,6 +2250,7 @@ fn run_worker(start: WorkerOpening, jobs: Receiver<Job>, updates: &Sender<Update
     let mut w = Worker {
         book,
         engine,
+        gpu_only,
         gate,
         raster_hold,
         #[cfg(feature = "testing")]
@@ -2402,6 +2466,7 @@ impl Worker {
                     mark_typography(&self.typography_change, generation, |t| &mut t.raster_received);
                 }
                 let raster = raster(page, key.scale, theme, &mut self.cx, &self.book);
+                let packed = self.gpu_only.then(|| pack(&raster)).flatten();
                 #[cfg(feature = "testing")]
                 {
                     mark(&self.first_open, |t| &mut t.rastered);
@@ -2415,6 +2480,7 @@ impl Worker {
                     spot,
                     theme,
                     raster,
+                    packed,
                 });
             }
         }
@@ -2687,8 +2753,35 @@ fn page_layers(page: &Page, chapter: &Chapter) -> PageLayers {
 
 #[cfg(test)]
 mod tests {
-    use super::target_label;
+    use super::{PackedRaster, Picture, Raster, target_label};
     use ook_core::{LinkTarget, TocEntry};
+
+    /// A raster shown as bytes after a packed one lets that one's callback, and the copy in it, go
+    /// (a photo a larger text size brought in, #233). Bytes after bytes stay in the same `Pixels`.
+    #[test]
+    fn bytes_after_a_packed_raster_drop_its_callback() {
+        let raster = || Raster {
+            width: 8,
+            height: 1,
+            rgba: vec![255; 32],
+        };
+        let mut picture = Picture::default();
+        let empty = picture.pixels.id();
+        picture.show(raster(), None);
+        picture.show(raster(), PackedRaster::of(&raster()));
+        assert_eq!(picture.pixels.id(), empty);
+        picture.show(raster(), None);
+        assert_ne!(
+            picture.pixels.id(),
+            empty,
+            "the packed raster's callback is still there"
+        );
+        let plain = picture.pixels.id();
+        picture.show(raster(), None);
+        assert_eq!(picture.pixels.id(), plain);
+        picture.show(raster(), PackedRaster::of(&raster()));
+        assert_eq!(picture.pixels.id(), plain);
+    }
 
     /// An image link's label by where it goes (#218), per kind of target: an internal link's
     /// chapter by its ToC label (the chrome's: an earlier entry's for a document the ToC skips),

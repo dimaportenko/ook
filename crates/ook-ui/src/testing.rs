@@ -1458,6 +1458,19 @@ pub fn app_wakes(rt: &Runtime<State>) -> u64 {
     rt.state.wakes.count()
 }
 
+thread_local! {
+    static UNPACKS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// How many pages this thread has unpacked for Rune (#233): the test's, which is its UI thread.
+pub fn unpacks() -> usize {
+    UNPACKS.get()
+}
+
+pub(crate) fn count_unpack() {
+    UNPACKS.set(UNPACKS.get() + 1);
+}
+
 /// Whether the chat's tokio runtime has been built.
 pub fn chat_runtime_started(rt: &Runtime<State>) -> bool {
     rt.state.chat.runtime_started()

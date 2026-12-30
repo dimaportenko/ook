@@ -171,7 +171,7 @@ pub struct Services {
     pub providers: Providers,
     /// Whether the app runs on iOS (iPhone, iPad): `cfg!(target_os = "ios")` in the apps, and a
     /// headless test's stand-in for the iOS host. iOS draws no focus ring (#351,
-    /// [`theme::set_focus_rings`]).
+    /// [`theme::set_focus_rings`]), and holds a mounted page as its texture and a packed copy (#233).
     pub ios: bool,
     /// Makes the synthesizer Speak reads with (slice 16, decision 9), at the first Speak and
     /// never at launch: Rune's `Speech::new` in the apps ([`system_speech`]), `Speech::fake` in
@@ -619,6 +619,7 @@ fn open(s: &mut State, opening: Result<Opening, String>, tx: &mut Tx) {
         Ok(opening) => Book::open_held(
             opening,
             s.settings,
+            s.services.ios,
             s.services.neighbour_gate.clone(),
             holds(&s.services),
             wake,
@@ -813,6 +814,7 @@ fn setup(s: &mut State, wake: Waker) {
         s.book = Some(Book::open_held(
             opening,
             s.settings,
+            s.services.ios,
             s.services.neighbour_gate.clone(),
             holds(&s.services),
             wake.clone(),

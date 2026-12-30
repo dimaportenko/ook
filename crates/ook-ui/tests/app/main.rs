@@ -16,6 +16,7 @@ mod cover_guard;
 mod first_open;
 mod focus_rings;
 mod fonts;
+mod gpu_pages;
 mod headless;
 mod images;
 mod layout_worker;
